@@ -42,8 +42,17 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
   useEffect(() => {
     const dock = ref.current
     if (!dock || !target) return
-    if (leaves(dock.getModel().root).some((l) => l.tabs.some((tab) => tab.id === target.id))) dock.selectTab(target.id)
-    else dock.addTab(target, { select: true })
+    const groups = leaves(dock.getModel().root)
+    if (groups.some((l) => l.tabs.some((tab) => tab.id === target.id))) dock.selectTab(target.id)
+    else if (target.data === 'source') {
+      // R-DESK-04: citations open beside the answer; reuse an existing source tabset.
+      const sourceTabset = groups.find((l) => l.tabs.some((tab) => tab.data === 'source'))
+      if (sourceTabset) dock.addTab(target, { tabsetId: sourceTabset.id, select: true })
+      else {
+        const tabsetId = dock.getActiveTabsetId() ?? groups[0]?.id
+        if (tabsetId) dock.addTab(target, { target: { region: 'right', tabsetId }, select: true, size: '50%' })
+      }
+    } else dock.addTab(target, { select: true })
     select(target)
   }, [ref, target, select])
   function closeTab(id: string) {
