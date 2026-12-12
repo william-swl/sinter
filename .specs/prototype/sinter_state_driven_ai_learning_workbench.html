@@ -1,5 +1,7 @@
 <!DOCTYPE html>
-<!-- 状态：已确认（深色 + 浅色，2026-12-12） -->
+<!-- 状态：已确认（深色 + 浅色，2026-12-12）
+     1A 补充（已确认，2026-12-12）：首次启动 / 无工作区、工作区菜单「打开文件夹 / 新建工作区」、无效概念文件标记、Provider 异常与熔断态。
+     预览：命令面板搜索 "Preview"，或在地址后加 #preview=first-run | invalid | provider-error | circuit -->
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
@@ -623,6 +625,14 @@
             <div class="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-fg-3" data-i18n="workspaces">工作区 (Local Folders)</div>
             <div id="workspace-menu-list" class="space-y-0.5 mt-0.5"></div>
             <div class="my-1.5 border-t" style="border-color: var(--border-subtle);"></div>
+            <button id="btn-menu-open-folder" class="w-full l-row justify-between">
+              <span class="flex items-center gap-2 text-[12px]"><i data-lucide="folder-open" class="w-3.5 h-3.5 text-fg-3"></i><span data-i18n="openFolder">打开文件夹…</span></span>
+              <span class="kbd">⌘O</span>
+            </button>
+            <button id="btn-menu-new-workspace" class="w-full l-row">
+              <span class="flex items-center gap-2 text-[12px]"><i data-lucide="folder-plus" class="w-3.5 h-3.5 text-fg-3"></i><span data-i18n="newWorkspace">新建工作区…</span></span>
+            </button>
+            <div class="my-1.5 border-t" style="border-color: var(--border-subtle);"></div>
             <div class="px-2 py-1 text-[11px] text-fg-3 flex items-center justify-between">
               <span data-i18n="sharedSession">共享浏览器登录态</span>
               <span class="font-mono-num text-[10px] text-mastered">persist:workbench</span>
@@ -692,6 +702,35 @@
     <!-- Main 3-Pane Workbench Body -->
     <main class="flex-1 flex min-h-0 overflow-hidden relative">
 
+      <!-- FIRST RUN / NO WORKSPACE (1A, pending confirmation) -->
+      <section id="empty-workspace" class="hidden absolute inset-0 z-30 overflow-y-auto" style="background: var(--bg-canvas);">
+        <div class="min-h-full flex items-center justify-center px-4 py-10">
+          <div class="w-full max-w-[460px] animate-view-in">
+            <div class="flex items-center gap-2.5 mb-5">
+              <span class="w-8 h-8 rounded-[9px] flex items-center justify-center text-[15px] font-semibold text-white" style="background: linear-gradient(135deg, rgb(var(--c-accent)), rgb(var(--c-review)));">S</span>
+              <div>
+                <div class="text-[15px] font-semibold tracking-[-0.02em]" data-i18n="emptyTitle">打开一个学习工作区</div>
+                <div class="text-[12px] text-fg-2" data-i18n="emptySubtitle">每个工作区就是一个本地文件夹，概念、语料与会话都是纯 Markdown，可直接用 Obsidian 打开。</div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-6">
+              <button id="btn-empty-new" class="soft-card border p-3.5 text-left flex flex-col justify-start" style="background: var(--bg-surface); border-color: var(--border-subtle);">
+                <span class="flex items-center gap-2 text-[12.5px] font-medium text-fg"><i data-lucide="folder-plus" class="w-4 h-4 text-accent-fg"></i><span data-i18n="newWorkspace">新建工作区…</span></span>
+                <span class="block mt-1 text-[11.5px] text-fg-2 leading-snug" data-i18n="newWorkspaceHint">选择一个空文件夹，自动生成 .workbench/、concepts/、raw/ 与 INDEX.md。</span>
+              </button>
+              <button id="btn-empty-open" class="soft-card border p-3.5 text-left flex flex-col justify-start" style="background: var(--bg-surface); border-color: var(--border-subtle);">
+                <span class="flex items-center justify-between text-[12.5px] font-medium text-fg"><span class="flex items-center gap-2"><i data-lucide="folder-open" class="w-4 h-4 text-accent-fg"></i><span data-i18n="openFolder">打开文件夹…</span></span><span class="kbd">⌘O</span></span>
+                <span class="block mt-1 text-[11.5px] text-fg-2 leading-snug" data-i18n="openFolderHint">打开已有的工作区或 Obsidian 库，缺失的结构会补齐，已有文件不会被覆盖。</span>
+              </button>
+            </div>
+
+            <div class="px-1 mb-1.5 text-[10.5px] font-medium uppercase tracking-wider text-fg-3" data-i18n="recentWorkspaces">最近打开</div>
+            <div id="empty-recent-list" class="space-y-0.5"></div>
+          </div>
+        </div>
+      </section>
+
       <!-- LEFT SIDEBAR (Cmd+1): Explorer (INDEX.md, concepts/, raw/, sessions/) -->
       <aside id="pane-left" class="pane-shell w-60 shrink-0 hidden lg:flex flex-col border-r overflow-hidden" style="background: var(--bg-sidebar); border-color: var(--border-subtle);">
         <div class="h-8 px-2.5 flex items-center justify-between border-b shrink-0" style="border-color: var(--border-subtle);">
@@ -709,23 +748,8 @@
           <!-- Dynamically rendered: INDEX.md, concepts/, raw/, sessions/ -->
         </div>
 
-        <!-- Bottom Provider Router Mini Status -->
-        <div class="p-2 border-t text-[11px] shrink-0 space-y-1" style="border-color: var(--border-subtle); background: var(--bg-inset);">
-          <div class="flex items-center justify-between text-fg-2">
-            <span class="flex items-center gap-1.5">
-              <span class="w-1.5 h-1.5 rounded-full bg-mastered"></span>
-              <span class="font-mono-num text-[10.5px]">claude_cli</span>
-            </span>
-            <span class="font-mono-num text-[10px] text-fg-3">opus-4-6</span>
-          </div>
-          <div class="flex items-center justify-between text-fg-2">
-            <span class="flex items-center gap-1.5">
-              <span class="w-1.5 h-1.5 rounded-full bg-mastered"></span>
-              <span class="font-mono-num text-[10.5px]">local_magpie</span>
-            </span>
-            <span class="font-mono-num text-[10px] text-fg-3 whitespace-nowrap">2.5-flash · 82%</span>
-          </div>
-        </div>
+        <!-- Bottom Provider Router Mini Status (rendered by renderProviderStatus) -->
+        <div id="provider-status" class="p-2 border-t text-[11px] shrink-0 space-y-1" style="border-color: var(--border-subtle); background: var(--bg-inset);"></div>
       </aside>
 
       <!-- CENTER AREA (Cmd+2): Dockview Multi-Tab Free Split Engine -->
@@ -1009,7 +1033,15 @@
           suspected_resolved: '疑似已核销',
           resolved: '已核销'
         },
-        feedbackTags: ['慢', '编译错', '漏核销', '答非所问', '交互卡', '体验好']
+        feedbackTags: ['慢', '编译错', '漏核销', '答非所问', '交互卡', '体验好'],
+        emptyTitle: '打开一个学习工作区',
+        emptySubtitle: '每个工作区就是一个本地文件夹，概念、语料与会话都是纯 Markdown，可直接用 Obsidian 打开。',
+        newWorkspace: '新建工作区…',
+        newWorkspaceHint: '选择一个空文件夹，自动生成 .workbench/、concepts/、raw/ 与 INDEX.md。',
+        openFolder: '打开文件夹…',
+        openFolderHint: '打开已有的工作区或 Obsidian 库，缺失的结构会补齐，已有文件不会被覆盖。',
+        recentWorkspaces: '最近打开',
+        noWorkspace: '未打开工作区'
       },
       en: {
         workspaces: 'Workspaces (Local Folders)',
@@ -1047,7 +1079,15 @@
           suspected_resolved: 'Suspected',
           resolved: 'Resolved'
         },
-        feedbackTags: ['Slow', 'Compile Error', 'Missed Resolve', 'Off-topic', 'UI Jank', 'Great UX']
+        feedbackTags: ['Slow', 'Compile Error', 'Missed Resolve', 'Off-topic', 'UI Jank', 'Great UX'],
+        emptyTitle: 'Open a learning workspace',
+        emptySubtitle: 'Each workspace is a local folder. Concepts, sources and sessions stay plain Markdown, readable in Obsidian.',
+        newWorkspace: 'New Workspace…',
+        newWorkspaceHint: 'Pick an empty folder; .workbench/, concepts/, raw/ and INDEX.md are created for you.',
+        openFolder: 'Open Folder…',
+        openFolderHint: 'Open an existing workspace or Obsidian vault. Missing structure is added; existing files are never overwritten.',
+        recentWorkspaces: 'Recent',
+        noWorkspace: 'No workspace'
       }
     };
 
@@ -1369,6 +1409,8 @@
       activeWorkspaceId: 'bispecific-antibodies',
       workspaces: createInitialWorkspaces(),
       focusedPane: 'center', // 'left' | 'center' | 'right'
+      // 1A preview toggles (prototype only): see header comment
+      preview: { firstRun: false, invalid: false, providerError: false, circuit: false },
       rightTab: 'queue', // 'queue' | 'graph' | 'logs'
       queueFilter: 'active', // 'active' | 'archived'
       splitOpen: true,
@@ -1536,6 +1578,133 @@
     // =========================================================================
     // RENDER: LEFT SIDEBAR (Explorer)
     // =========================================================================
+    // =========================================================================
+    // 1A ADDITIONS (pending confirmation): first run, invalid concept, provider status
+    // =========================================================================
+    const INVALID_REASON = {
+      zh: 'Frontmatter 第 4 行：status 必须是 blind_spot | exploring | mastered | needs_review，当前为 "learning"。修正后自动重新载入。',
+      en: 'Frontmatter line 4: status must be one of blind_spot | exploring | mastered | needs_review, got "learning". Fix the file and it reloads automatically.'
+    };
+
+    function invalidConceptRow() {
+      return `
+        <div class="l-row" style="padding-left:8px" data-invalid-concept="true" title="${escapeHtml(INVALID_REASON[state.lang])}">
+          <i data-lucide="triangle-alert" class="w-3.5 h-3.5 text-danger shrink-0"></i>
+          <span class="truncate flex-1 text-[12.5px] text-fg-2">kih-notes.md</span>
+          <span class="text-[9.5px] px-1 rounded bg-danger/10 text-danger shrink-0">${state.lang === 'zh' ? '无效' : 'invalid'}</span>
+        </div>
+      `;
+    }
+
+    const RECENT_WORKSPACES = [
+      { name: 'bispecific-antibodies', path: '~/Sinter/bispecific-antibodies', meta: { zh: '4 个概念 · 今天', en: '4 concepts · today' } },
+      { name: 'protein-language-models', path: '~/Sinter/protein-language-models', meta: { zh: '12 个概念 · 3 天前', en: '12 concepts · 3 days ago' } },
+      { name: 'old-vault', path: '~/Documents/old-vault', missing: true }
+    ];
+
+    function renderEmptyWorkspace() {
+      const on = state.preview.firstRun;
+      document.getElementById('empty-workspace').classList.toggle('hidden', !on);
+      document.getElementById('workspace-name-label').textContent = on ? I18N[state.lang].noWorkspace : ws().id;
+      ['compiler-pill', 'btn-toggle-split', 'btn-open-history'].forEach(id => { document.getElementById(id).style.visibility = on ? 'hidden' : ''; });
+      document.getElementById('footer-path').textContent = on ? '' : ws().path;
+      if (!on) return;
+      document.getElementById('empty-recent-list').innerHTML = RECENT_WORKSPACES.map(r => r.missing ? `
+        <div class="l-row justify-between cursor-default hover:bg-transparent" title="${escapeHtml(r.path)}">
+          <span class="flex items-center gap-2 min-w-0">
+            <i data-lucide="folder-x" class="w-3.5 h-3.5 text-fg-3 shrink-0"></i>
+            <span class="min-w-0">
+              <span class="block truncate text-[12.5px] text-fg-3 line-through">${escapeHtml(r.name)}</span>
+              <span class="block truncate font-mono-num text-[10.5px] text-fg-3">${escapeHtml(r.path)}</span>
+            </span>
+          </span>
+          <span class="flex items-center gap-1.5 shrink-0">
+            <span class="text-[10.5px] text-danger">${state.lang === 'zh' ? '文件夹不存在' : 'Folder not found'}</span>
+            <button class="l-btn h-6 px-1.5 text-[11px]" data-remove-recent="${escapeHtml(r.name)}">${state.lang === 'zh' ? '移除' : 'Remove'}</button>
+          </span>
+        </div>` : `
+        <button class="w-full l-row justify-between h-auto py-1.5" data-open-recent="${escapeHtml(r.name)}">
+          <span class="flex items-center gap-2 min-w-0">
+            <i data-lucide="folder" class="w-3.5 h-3.5 text-fg-3 shrink-0"></i>
+            <span class="min-w-0 text-left">
+              <span class="block truncate text-[12.5px] text-fg">${escapeHtml(r.name)}</span>
+              <span class="block truncate font-mono-num text-[10.5px] text-fg-3">${escapeHtml(r.path)}</span>
+            </span>
+          </span>
+          <span class="text-[10.5px] text-fg-3 shrink-0">${r.meta[state.lang]}</span>
+        </button>`).join('');
+      lucide.createIcons();
+      document.querySelectorAll('[data-open-recent]').forEach(el => el.addEventListener('click', () => {
+        if (state.workspaces[el.dataset.openRecent]) state.activeWorkspaceId = el.dataset.openRecent;
+        leaveFirstRun(state.lang === 'zh' ? `已打开 · ${el.dataset.openRecent}` : `Opened · ${el.dataset.openRecent}`);
+      }));
+      document.querySelectorAll('[data-remove-recent]').forEach(el => el.addEventListener('click', () => {
+        el.closest('.l-row').remove();
+        showToast(state.lang === 'zh' ? '已从最近列表移除' : 'Removed from recent list', state.lang === 'zh' ? '磁盘上的文件不受影响' : 'Nothing on disk was touched');
+      }));
+    }
+
+    function leaveFirstRun(title, detail) {
+      state.preview.firstRun = false;
+      renderAll();
+      if (title) showToast(title, detail || '', 'success');
+    }
+
+    function simulateOpenFolder() {
+      document.getElementById('workspace-menu').classList.add('hidden');
+      leaveFirstRun(
+        state.lang === 'zh' ? `已打开 · ${ws().id}` : `Opened · ${ws().id}`,
+        state.lang === 'zh' ? '已补齐缺失的 .workbench/ 结构，现有文件未改动' : 'Missing .workbench/ structure added; existing files untouched'
+      );
+    }
+
+    function simulateNewWorkspace() {
+      document.getElementById('workspace-menu').classList.add('hidden');
+      leaveFirstRun(
+        state.lang === 'zh' ? '工作区已创建' : 'Workspace created',
+        state.lang === 'zh' ? '已生成 .workbench/、concepts/、raw/、sessions/ 与 INDEX.md' : '.workbench/, concepts/, raw/, sessions/ and INDEX.md generated'
+      );
+    }
+
+    function renderProviderStatus() {
+      const el = document.getElementById('provider-status');
+      const zh = state.lang === 'zh';
+      const providers = [
+        { id: 'claude_cli', detail: 'opus-4-6', ok: true },
+        { id: 'local_magpie', detail: '2.5-flash · 82%', ok: !state.preview.providerError,
+          error: zh ? '无法连接 http://127.0.0.1:8080/v1（连接被拒绝）。请确认本地网关已启动。' : 'Cannot reach http://127.0.0.1:8080/v1 (connection refused). Make sure the local gateway is running.' }
+      ];
+      const circuit = state.preview.circuit ? `
+        <div class="mb-1.5 p-2 rounded-md border" style="background: rgb(var(--c-exploring) / 0.08); border-color: rgb(var(--c-exploring) / 0.3);">
+          <div class="flex items-center gap-1.5 text-exploring font-medium"><i data-lucide="circle-pause" class="w-3.5 h-3.5"></i>${zh ? '后台任务已暂停' : 'Background tasks paused'}</div>
+          <div class="mt-0.5 text-fg-2 leading-snug">${zh ? '连续 4 次模型调用失败，已触发熔断。主对话不受影响。' : '4 consecutive model calls failed, circuit breaker tripped. Chat is unaffected.'}</div>
+          <button id="btn-resume-circuit" class="mt-1.5 l-btn l-btn-subtle h-6 px-2 text-[11px]"><i data-lucide="play" class="w-3 h-3"></i>${zh ? '恢复后台任务' : 'Resume'}</button>
+        </div>` : '';
+      el.innerHTML = circuit + providers.map(p => `
+        <div class="flex items-center justify-between ${p.ok ? 'text-fg-2' : 'text-danger'}" title="${p.ok ? '' : escapeHtml(p.error)}">
+          <span class="flex items-center gap-1.5">
+            <span class="w-1.5 h-1.5 rounded-full ${p.ok ? (state.preview.circuit ? 'bg-exploring' : 'bg-mastered') : 'bg-danger'}"></span>
+            <span class="font-mono-num text-[10.5px]">${p.id}</span>
+          </span>
+          <span class="font-mono-num text-[10px] ${p.ok ? 'text-fg-3' : 'text-danger'} whitespace-nowrap">${p.ok ? p.detail : (zh ? '不可用' : 'unreachable')}</span>
+        </div>
+        ${p.ok ? '' : `<div class="pl-3 text-[10.5px] text-fg-2 leading-snug">${escapeHtml(p.error)}</div>`}
+      `).join('');
+      lucide.createIcons();
+      document.getElementById('btn-resume-circuit')?.addEventListener('click', () => {
+        state.preview.circuit = false;
+        renderProviderStatus();
+        showToast(zh ? '后台任务已恢复' : 'Background tasks resumed', zh ? '熔断计数已清零' : 'Failure counter reset', 'success');
+      });
+    }
+
+    function applyPreviewFromHash() {
+      const m = location.hash.match(/preview=([\w,-]+)/);
+      if (!m) return;
+      const keys = { 'first-run': 'firstRun', invalid: 'invalid', 'provider-error': 'providerError', circuit: 'circuit' };
+      m[1].split(',').forEach(k => { if (keys[k]) state.preview[keys[k]] = true; });
+    }
+
     function renderLeftTree() {
       const w = ws();
       const container = document.getElementById('left-tree-container');
@@ -1552,7 +1721,7 @@
             <span class="font-mono-num text-[10px] text-fg-3">${c.id}</span>
           </div>
         `;
-      }).join('');
+      }).join('') + (state.preview.invalid ? invalidConceptRow() : '');
 
       const rawHtml = w.rawFiles.map(f => {
         const icon = f.type === 'pdf' ? 'file-text' : f.type === 'code' ? 'file-code' : 'globe';
@@ -1590,7 +1759,7 @@
         <div>
           <div class="px-2 mb-1 flex items-center justify-between text-[10.5px] font-medium uppercase tracking-wider text-fg-3">
             <span>concepts/ (SSOT)</span>
-            <span class="font-mono-num">${w.concepts.length}</span>
+            <span class="font-mono-num whitespace-nowrap flex items-center gap-1">${w.concepts.length}${state.preview.invalid ? ` · <span class="text-danger inline-flex items-center gap-0.5" title="${state.lang === 'zh' ? '1 个文件未通过校验' : '1 file failed validation'}"><i data-lucide="triangle-alert" class="w-3 h-3"></i>1</span>` : ''}</span>
           </div>
           <div class="space-y-0.5">${conceptsHtml}</div>
         </div>
@@ -1626,6 +1795,13 @@
           const s = w.sessions.find(x => x.id === el.dataset.openSession);
           if (s) openInPrimary({ id: 'tab_chat_' + s.id, type: 'chat', refId: s.id, title: s.title });
         });
+      });
+      container.querySelector('[data-invalid-concept]')?.addEventListener('click', () => {
+        showToast(
+          state.lang === 'zh' ? 'concepts/kih-notes.md 未通过校验' : 'concepts/kih-notes.md failed validation',
+          INVALID_REASON[state.lang],
+          'warn'
+        );
       });
       container.querySelectorAll('[data-open-raw]').forEach(el => {
         el.addEventListener('click', () => {
@@ -2628,7 +2804,14 @@
         { id: 'split', icon: 'columns-2', label: state.lang === 'zh' ? '切换 Dockview 自由分屏' : 'Toggle Dockview Split View', kbd: '', run: () => { state.splitOpen = !state.splitOpen; renderCenterPanes(); } },
         { id: 'ingest', icon: 'file-plus', label: state.lang === 'zh' ? '模拟拖入 PDF 触发冷启动 Kickoff' : 'Simulate PDF Ingest & Kickoff', kbd: '', run: () => simulateIngestKickoff('clinical_trial_2026.pdf', 'pdf') },
         { id: 'tokens', icon: 'sliders-horizontal', label: 'Inspect Linear Design Tokens', kbd: '', run: () => openOverlay('tokens') },
-        { id: 'lang', icon: 'languages', label: state.lang === 'zh' ? 'Switch UI Language to English' : '切换界面语言为中文', kbd: '', run: () => toggleLanguage() }
+        { id: 'lang', icon: 'languages', label: state.lang === 'zh' ? 'Switch UI Language to English' : '切换界面语言为中文', kbd: '', run: () => toggleLanguage() },
+        { id: 'pv_first', icon: 'eye', label: 'Preview: First run (no workspace)', kbd: '1A', run: () => { state.preview.firstRun = !state.preview.firstRun; renderAll(); } },
+        { id: 'pv_invalid', icon: 'eye', label: 'Preview: Invalid concept file', kbd: '1A', run: () => { state.preview.invalid = !state.preview.invalid; renderAll(); } },
+        { id: 'pv_provider', icon: 'eye', label: 'Preview: Provider unreachable', kbd: '1A', run: () => { state.preview.providerError = !state.preview.providerError; renderAll(); } },
+        { id: 'pv_circuit', icon: 'eye', label: 'Preview: Circuit breaker tripped', kbd: '1A', run: () => {
+          state.preview.circuit = !state.preview.circuit; renderAll();
+          if (state.preview.circuit) showToast(state.lang === 'zh' ? '后台任务已暂停' : 'Background tasks paused', state.lang === 'zh' ? '连续 4 次模型调用失败' : '4 consecutive model calls failed', 'warn');
+        } }
       ];
       w.concepts.forEach(c => {
         cmds.push({
@@ -2856,6 +3039,8 @@
 
     function renderAll() {
       renderWorkspaceMenu();
+      renderEmptyWorkspace();
+      renderProviderStatus();
       renderLeftTree();
       renderCenterPanes();
       renderRightPanel();
@@ -2867,6 +3052,14 @@
     // EVENT LISTENERS & KEYBOARD SHORTCUTS
     // =========================================================================
     function initEvents() {
+      document.getElementById('btn-menu-open-folder').addEventListener('click', simulateOpenFolder);
+      document.getElementById('btn-menu-new-workspace').addEventListener('click', simulateNewWorkspace);
+      document.getElementById('btn-empty-open').addEventListener('click', simulateOpenFolder);
+      document.getElementById('btn-empty-new').addEventListener('click', simulateNewWorkspace);
+      window.addEventListener('keydown', (e) => {
+        if (e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); simulateOpenFolder(); }
+      });
+      window.addEventListener('hashchange', () => { applyPreviewFromHash(); renderAll(); });
       // Workspace Switcher dropdown
       document.getElementById('workspace-switcher-btn').addEventListener('click', (e) => {
         e.stopPropagation();
@@ -3075,6 +3268,7 @@
     }
 
     // Boot
+    applyPreviewFromHash();
     applyI18n();
     renderAll();
     initEvents();
