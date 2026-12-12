@@ -1,0 +1,21 @@
+{
+  "topbar": {
+    "toggleLeft": "Toggle Explorer",
+    "toggleRight": "Toggle Queue & Graph",
+    "switchTheme": "Switch Theme (Light / Dark)",
+    "switchLanguage": "Switch Language (中文 / EN)",
+    "languageLabel": "EN"
+  },
+  "left": {
+    "title": "Local Vault"
+  },
+  "right": {
+    "tabQueue": "Queue",
+    "tabGraph": "Graph",
+    "tabLogs": "Logs",
+    "queueEmpty": "Queue is empty"
+  },
+  "status": {
+    "version": "v{{version}}"
+  }
+}

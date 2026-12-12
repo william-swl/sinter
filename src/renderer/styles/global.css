@@ -1,0 +1,225 @@
+@import 'tailwindcss';
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/jetbrains-mono/400.css';
+@import '@fontsource/jetbrains-mono/500.css';
+@import './tokens.css';
+
+/* Theme-aware Tailwind utilities, all backed by tokens.css. */
+@theme inline {
+  --color-*: initial;
+  --color-fg: rgb(var(--c-fg));
+  --color-fg-body: rgb(var(--c-fg-body));
+  --color-fg-2: rgb(var(--c-fg-2));
+  --color-fg-3: rgb(var(--c-fg-3));
+  --color-accent: rgb(var(--c-accent));
+  --color-accent-fg: rgb(var(--c-accent-fg));
+  --color-accent-soft: rgb(var(--c-accent-soft));
+  --color-on-accent: var(--text-on-accent);
+  --color-mastered: rgb(var(--c-mastered));
+  --color-exploring: rgb(var(--c-exploring));
+  --color-review: rgb(var(--c-review));
+  --color-blind: rgb(var(--c-blind));
+  --color-danger: rgb(var(--c-error));
+  --color-ink: rgb(var(--c-ink));
+  --color-app: var(--bg-app);
+  --color-sidebar: var(--bg-sidebar);
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-elevated: var(--bg-elevated);
+  --color-sunken: var(--bg-sunken);
+  --color-inset: var(--bg-inset);
+  --color-hover: var(--bg-hover);
+  --color-active: var(--bg-active);
+  --color-line-subtle: var(--border-subtle);
+  --color-line: var(--border-default);
+  --color-line-strong: var(--border-strong);
+  --color-line-accent: var(--border-accent);
+
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+}
+
+/* Type scale and radii recurring in the prototype. */
+@theme {
+  --text-2xs: 10px;
+  --text-xs: 10.5px;
+  --text-meta: 11px;
+  --text-dense: 11.5px;
+  --text-ui: 12px;
+  --text-body: 13px;
+  --text-title: 15px;
+
+  --radius-kbd: 5px;
+  --radius-tab: 7px;
+  --radius-control: 8px;
+  --radius-seg: 9px;
+  --radius-card: 12px;
+  --radius-modal: 16px;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    margin: 0;
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+  }
+
+  body {
+    background: var(--bg-app);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.48;
+    letter-spacing: -0.011em;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background: rgb(var(--c-accent) / 0.3);
+    color: inherit;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgb(var(--c-ink) / 0.09);
+    border-radius: 99px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgb(var(--c-ink) / 0.2);
+  }
+}
+
+@layer components {
+  .font-mono-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+  }
+
+  /* macOS title bar drag region; interactive children opt out. */
+  .app-drag {
+    -webkit-app-region: drag;
+  }
+  .app-drag button,
+  .app-drag [role='button'] {
+    -webkit-app-region: no-drag;
+  }
+
+  .kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 18px;
+    min-width: 18px;
+    padding: 0 5px;
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: 0;
+    color: var(--text-secondary);
+    background: rgb(var(--c-ink) / 0.055);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-kbd);
+  }
+
+  .l-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 27px;
+    padding: 0 9px;
+    border-radius: var(--radius-control);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    color: var(--text-secondary);
+    background: transparent;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition:
+      background var(--dur-fast) var(--ease-out-expo),
+      color var(--dur-fast) var(--ease-out-expo),
+      border-color var(--dur-fast) ease,
+      transform 140ms var(--ease-spring);
+  }
+  .l-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+  .l-btn:active {
+    transform: scale(0.96);
+  }
+  .l-btn:focus-visible {
+    outline: 2px solid var(--border-accent);
+    outline-offset: 1px;
+  }
+  .l-btn-subtle {
+    background: rgb(var(--c-ink) / 0.045);
+    border-color: var(--border-subtle);
+    color: var(--text-primary);
+  }
+  .l-btn-subtle:hover {
+    background: rgb(var(--c-ink) / 0.08);
+    border-color: var(--border-default);
+  }
+
+  /* Pane focus glow (Cmd+1 / 2 / 3) */
+  .pane-shell {
+    position: relative;
+  }
+  .pane-shell[data-focused='true']::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    box-shadow:
+      inset 0 0 0 1px rgb(var(--c-accent) / 0.34),
+      inset 0 0 24px -12px rgb(var(--c-accent) / 0.18);
+    z-index: 20;
+  }
+
+  /* Segmented control with gliding pill */
+  .seg-track {
+    position: relative;
+    display: flex;
+    align-items: center;
+    padding: 2.5px;
+    border-radius: var(--radius-seg);
+    background: rgb(var(--c-ink) / 0.03);
+    border: 1px solid var(--border-subtle);
+  }
+  .seg-indicator {
+    position: absolute;
+    top: 2.5px;
+    bottom: 2.5px;
+    left: 2.5px;
+    border-radius: var(--radius-tab);
+    background: rgb(var(--c-ink) / 0.085);
+    border: 1px solid rgb(var(--c-ink) / 0.06);
+    transition: transform 300ms var(--ease-spring);
+    pointer-events: none;
+  }
+
+  /* Resize handles between panes */
+  .pane-resize-handle {
+    width: 1px;
+    background: var(--border-subtle);
+    transition: background var(--dur-fast) ease;
+  }
+  .pane-resize-handle:hover,
+  .pane-resize-handle[data-separator='active'] {
+    background: var(--border-accent);
+  }
+}

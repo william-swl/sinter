@@ -16,12 +16,27 @@
 - 前端：React、TypeScript、Vite
 - 主进程：Node.js、TypeScript
 - 数据：本地文件夹、Markdown、YAML、JSON 和 JSONL
+- 工具链：pnpm（`pnpm-lock.yaml` 入库）、Node 26 LTS（`.nvmrc`）、electron-vite、TypeScript 6（strict）、Tailwind CSS v4、Vitest + Testing Library、ESLint + typescript-eslint、GitHub Actions（macOS）
+- 界面库：i18next / react-i18next、react-resizable-panels（三栏布局）、lucide-react、@fontsource（Inter、JetBrains Mono 本地打包）
 - 计划使用：Dockview、React Flow、chokidar、pdfjs-dist、Readability
+
+## 工程约定（M0 结论）
+
+- **本地检查**：`pnpm check` 依次运行 lint、typecheck、test；`pnpm build` 构建产物到 `out/`。CI（`.github/workflows/ci.yml`）在 push 和 PR 上运行同样的步骤。
+- **目录**：`src/main`（主进程）、`src/preload`（`contextBridge`，只暴露 `window.sinter`）、`src/shared`（三端共用的 IPC 契约 `ipc.ts`）、`src/renderer`（React）。测试按运行环境分为 `tests/node` 与 `tests/renderer`。
+- **IPC**：所有通道集中在 `src/shared/ipc.ts`。主进程 handler 由 `createIpcHandlers` 构造，可以脱离 Electron 单测；渲染进程传来的参数一律先校验。
+- **Design tokens**：`src/renderer/styles/tokens.css` 是颜色、阴影、动效、字体的唯一取值来源，从原型原样复制。`global.css` 的 `@theme` 把 tokens 映射为 Tailwind 工具类（`text-fg`、`bg-sidebar`、`border-line-subtle`、`bg-accent/20` 等）。测试会阻止渲染层出现裸色值。
+- **主题**：深浅两色主题共用同一组 token 名。未手动选择时跟随 macOS 外观并实时响应；点击切换后保存为显式选择（`localStorage: sinter.theme`），同时通过 IPC 同步 `nativeTheme` 和窗口底色。窗口底色常量 `WINDOW_BACKGROUND` 由测试保证与 `--bg-app` 一致。
+- **对比度**：正文、二级文字、强调文字和状态色在两种主题、所有表面上都 ≥ 4.5:1，由测试校验。三级文字 `--c-fg-3` 在浅色下达标；深色下约 3.2:1（原型既定），只用于时间戳、ID、快捷键提示等非正文信息。
+- **双语**：默认英文，可切换中文并持久化（`localStorage: sinter.lang`），同时更新 `<html lang>`。文案在 `src/renderer/i18n/locales/{en,zh}.json`，测试保证两份 key 完全一致且没有空值。
+- **布局**：左 / 右栏可拖拽、可折叠，宽度与折叠状态持久化。窗口宽度 < 1024px 时两侧栏自动折叠，顶栏出现展开按钮。`⌘1 / ⌘2 / ⌘3` 把焦点切到左 / 中 / 右栏。
+- **依赖安装**：pnpm 11 默认拦截发布未满 1 天的版本，选版本时取已过等待期的版本，不加豁免。Electron 45 在首次运行时才下载二进制（无安装脚本）；本机走代理时需设置 `ELECTRON_GET_USE_PROXY=1`。
+- **待评估**：react-resizable-panels v4 已内置可拖拽标签页工作区（Workspace / Tabset）。1C 引入 Dockview 前，先评估能否直接复用它，以免多一个依赖。
 
 ## 里程碑
 
-- [ ] 初始化工程骨架、依赖锁文件、本地检查与 CI。
-- [ ] 确认覆盖中英文及界面状态的 UI 原型和 design tokens。
+- [x] 初始化工程骨架、依赖锁文件、本地检查与 CI。
+- [x] 确认覆盖中英文及界面状态的 UI 原型和 design tokens（深浅两色主题）。
 - [ ] v0.1 阶段 1A：文件系统契约、快照、日志和模型路由。
 - [ ] v0.1 阶段 1B：文档摄入、状态机、上下文与编译队列。
 - [ ] v0.1 阶段 1C：桌面交互、内置浏览器、体验打点与诊断包。

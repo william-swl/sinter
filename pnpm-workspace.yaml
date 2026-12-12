@@ -1,0 +1,3 @@
+# Electron downloads its binary lazily on first run, no install script needed.
+allowBuilds:
+  electron: false

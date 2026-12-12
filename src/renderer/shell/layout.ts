@@ -1,0 +1,78 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { usePanelRef, type PanelImperativeHandle } from 'react-resizable-panels'
+
+export type PaneId = 'left' | 'center' | 'right'
+export type SidePaneId = Exclude<PaneId, 'center'>
+
+/** Below the prototype's `lg` breakpoint both side panes collapse so the center keeps its room. */
+export const NARROW_QUERY = '(max-width: 1023px)'
+
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const media = window.matchMedia(query)
+    const onChange = (e: MediaQueryListEvent) => setMatches(e.matches)
+    media.addEventListener('change', onChange)
+    return () => media.removeEventListener('change', onChange)
+  }, [query])
+  return matches
+}
+
+export function useShellLayout() {
+  const leftRef = usePanelRef()
+  const rightRef = usePanelRef()
+  const refs = useMemo<Record<SidePaneId, RefObject<PanelImperativeHandle | null>>>(
+    () => ({ left: leftRef, right: rightRef }),
+    [leftRef, rightRef]
+  )
+  const [collapsed, setCollapsed] = useState<Record<SidePaneId, boolean>>({ left: false, right: false })
+  const narrow = useMediaQuery(NARROW_QUERY)
+  const wasNarrow = useRef<boolean | null>(null)
+
+  // Collapse on entering the narrow range, restore on leaving it; manual toggles in between are kept.
+  useEffect(() => {
+    if (wasNarrow.current === narrow) return
+    const first = wasNarrow.current === null
+    wasNarrow.current = narrow
+    if (first && !narrow) return
+    for (const ref of Object.values(refs)) {
+      if (narrow) ref.current?.collapse()
+      else ref.current?.expand()
+    }
+  }, [narrow, refs])
+
+  const syncCollapsed = useCallback((pane: SidePaneId) => {
+    const isCollapsed = refs[pane].current?.isCollapsed() ?? false
+    setCollapsed((prev) => (prev[pane] === isCollapsed ? prev : { ...prev, [pane]: isCollapsed }))
+  }, [refs])
+
+  const toggle = useCallback((pane: SidePaneId) => {
+    const ref = refs[pane].current
+    if (!ref) return
+    if (ref.isCollapsed()) ref.expand()
+    else ref.collapse()
+  }, [refs])
+
+  const expand = useCallback((pane: SidePaneId) => {
+    if (refs[pane].current?.isCollapsed()) refs[pane].current?.expand()
+  }, [refs])
+
+  return { leftRef, rightRef, collapsed, narrow, syncCollapsed, toggle, expand }
+}
+
+const PANE_KEYS: Record<string, PaneId> = { '1': 'left', '2': 'center', '3': 'right' }
+
+/** Cmd+1 / 2 / 3 move focus to the left / center / right pane. */
+export function usePaneShortcuts(onFocusPane: (pane: PaneId) => void): void {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!e.metaKey || e.shiftKey || e.altKey || e.ctrlKey) return
+      const pane = PANE_KEYS[e.key]
+      if (!pane) return
+      e.preventDefault()
+      onFocusPane(pane)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onFocusPane])
+}

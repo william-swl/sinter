@@ -1,0 +1,21 @@
+{
+  "topbar": {
+    "toggleLeft": "切换知识库侧栏",
+    "toggleRight": "切换队列与脑图侧栏",
+    "switchTheme": "切换主题（浅色 / 深色）",
+    "switchLanguage": "Switch Language (中文 / EN)",
+    "languageLabel": "中文"
+  },
+  "left": {
+    "title": "本地知识库"
+  },
+  "right": {
+    "tabQueue": "问题队列",
+    "tabGraph": "概念脑图",
+    "tabLogs": "日志",
+    "queueEmpty": "当前队列为空"
+  },
+  "status": {
+    "version": "v{{version}}"
+  }
+}
