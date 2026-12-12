@@ -1,0 +1,131 @@
+import { CircleAlert, FileSearch, RotateCw, ShieldCheck } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { SourcePassage } from '../../shared/workspace'
+import { toast } from '../store/toasts'
+import { parseSourceTabId } from './tab'
+
+function RiskList({ risk }: { risk: string[] }) {
+  const { t } = useTranslation()
+  if (!risk.length) return null
+  return (
+    <div className="mt-4 flex flex-wrap gap-1.5" data-testid="source-risk">
+      {risk.map((r) => (
+        <span key={r} className="px-2 py-0.5 rounded-full border border-review/40 bg-review/10 text-meta text-review">
+          {t(`source.risk.${r}`, { defaultValue: r })}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+export function SourceView({ id }: { id: string }) {
+  const { t } = useTranslation()
+  const parsed = parseSourceTabId(id)
+  const [passage, setPassage] = useState<SourcePassage | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    const target = parseSourceTabId(id)
+    if (!target) return
+    let live = true
+    window.sinter.source
+      .read(target.source, target.chunkId)
+      .then((p) => live && setPassage(p))
+      .catch(() => live && setFailed(true))
+    return () => {
+      live = false
+    }
+  }, [id])
+
+  if (failed || !parsed) {
+    return (
+      <div className="h-full grid place-items-center p-6 text-fg-2" data-testid="source-view">
+        <div className="flex items-center gap-2">
+          <CircleAlert className="w-4 h-4 text-danger" />
+          {t('source.loadFailed')}
+        </div>
+      </div>
+    )
+  }
+  if (!passage) {
+    return (
+      <div className="h-full grid place-items-center p-6 text-fg-2" data-testid="source-view">
+        {t('source.loading')}
+      </div>
+    )
+  }
+
+  const stale = passage.status !== 'valid'
+  const reingest = async () => {
+    setBusy(true)
+    try {
+      await window.sinter.ingest.reingest(passage.source)
+      toast({ tone: 'success', title: t('source.reingestQueued'), detail: passage.source })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="h-full flex flex-col bg-canvas" data-testid="source-view">
+      <div className="px-3.5 py-2 border-b border-line-subtle flex flex-wrap items-center gap-2 text-meta shrink-0 bg-ink/[0.015]">
+        <FileSearch className="w-3.5 h-3.5 text-accent-fg" />
+        <span className="font-mono-num text-fg-body truncate" title={passage.source}>
+          {passage.source}
+        </span>
+        {passage.page !== null && <span className="px-1.5 py-0.5 rounded bg-ink/5 border border-ink/10 text-fg-2">p.{passage.page}</span>}
+        <span className="px-1.5 py-0.5 rounded bg-ink/5 border border-ink/10 text-fg-2">{t(`source.extraction.${passage.extraction}`)}</span>
+        {!stale && (
+          <span className="ml-auto inline-flex items-center gap-1 text-mastered">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            {t('source.verified')}
+          </span>
+        )}
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
+        <div className="max-w-[760px] mx-auto">
+          <div className="text-meta text-fg-2">{passage.sectionTitle || t('source.untitledSection')}</div>
+          <h1 className="mt-1 text-[22px] leading-tight font-semibold text-fg">{passage.title}</h1>
+          <div className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-meta">
+            <span className="text-fg-3">{t('source.anchor')}</span>
+            <span className="font-mono-num text-fg-2 break-all">{passage.anchor}</span>
+            <span className="text-fg-3">{t('source.fingerprint')}</span>
+            <span className="font-mono-num text-fg-2">{passage.fingerprint || '—'}</span>
+          </div>
+
+          {stale && (
+            <div className="mt-4 p-3 rounded-lg border border-review/40 bg-review/10" role="alert" data-testid="source-stale">
+              <div className="flex items-start gap-2">
+                <CircleAlert className="w-4 h-4 text-review shrink-0 mt-0.5" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-ui font-medium text-fg">{t(`source.status.${passage.status}.title`)}</div>
+                  <div className="mt-0.5 text-dense text-fg-2 leading-snug">{t(`source.status.${passage.status}.body`)}</div>
+                  {passage.status !== 'source_missing' && (
+                    <button type="button" className="mt-2 l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => void reingest()} disabled={busy}>
+                      <RotateCw className="w-3 h-3" />
+                      {t('source.reingest')}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <article className="mt-6 text-body leading-[1.8] text-fg-body whitespace-pre-wrap select-text" data-testid="source-text">
+            {passage.before && <span className="text-fg-3">…{passage.before}</span>}
+            {stale ? (
+              <span className="text-fg-body">{passage.text}</span>
+            ) : (
+              <mark className="bg-accent/20 text-fg rounded-sm px-0.5">{passage.text}</mark>
+            )}
+            {passage.after && <span className="text-fg-3">{passage.after}…</span>}
+          </article>
+          <RiskList risk={passage.risk} />
+        </div>
+      </div>
+    </div>
+  )
+}

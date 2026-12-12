@@ -52,6 +52,8 @@ export function taskProblemText(t: TFunction, p: TaskProblem): string {
       return t('problems.task.unsupported', { ext: p.ext })
     case 'unreadable':
       return t('problems.task.unreadable', { message: p.message })
+    case 'cancelled':
+      return t('problems.task.cancelled')
     case 'circuit_open':
       return t('problems.task.circuit_open')
     case 'no_route':

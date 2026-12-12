@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { writeFile } from 'node:fs/promises'
+import { rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { RawCacheMeta } from '../../../src/shared/schema'
@@ -72,5 +72,7 @@ describe('citations', () => {
     await writeFile(join(dir, '.workbench/raw_cache', m.id, 'text.md'), body)
     await writeFile(join(dir, 'raw/paper.pdf'), 'PDF-CHANGED')
     expect((await resolveCitations(dir, '[^raw/paper.pdf#p12_chunk3]'))[0]).toMatchObject({ page: 12, status: 'source_changed' })
+    await rm(join(dir, 'raw/paper.pdf'))
+    expect((await resolveCitations(dir, '[^raw/paper.pdf#p12_chunk3]'))[0]).toMatchObject({ page: 12, status: 'source_missing' })
   })
 })

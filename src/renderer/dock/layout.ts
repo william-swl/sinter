@@ -1,6 +1,6 @@
 import { normalizeWorkspaceModel, type WorkspaceNode, type WorkspaceModel } from 'react-resizable-panels'
 import type { WorkspaceView } from '../../shared/workspace'
-export type Kind = 'chat' | 'index' | 'concept' | 'browser'
+export type Kind = 'chat' | 'index' | 'concept' | 'browser' | 'source'
 export function restoreLayout(view: WorkspaceView): WorkspaceModel<Kind> {
   const empty: WorkspaceModel<Kind> = { version: 1, root: { type: 'tabset', id: 'main', tabs: [] } }
   try {
@@ -11,7 +11,8 @@ export function restoreLayout(view: WorkspaceView): WorkspaceModel<Kind> {
             (data === 'chat' && view.sessions.some((s) => s.id === id)) ||
             (data === 'index' && id === 'index') ||
             (data === 'concept' && view.concepts.some((c) => c.id === id)) ||
-            (data === 'browser' && id.startsWith('web_'))
+            (data === 'browser' && id.startsWith('web_')) ||
+            (data === 'source' && id.startsWith('src|'))
           )
             return { id, data, title }
           return null

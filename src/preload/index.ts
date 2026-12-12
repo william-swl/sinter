@@ -43,7 +43,11 @@ const api: SinterApi = {
     // Sandboxed renderers no longer see File.path; webUtils resolves the dropped file's path.
     importFiles: (files) => invoke(IpcChannel.ingestImport, files.map((f) => webUtils.getPathForFile(f)).filter(Boolean)),
     file: (path) => invoke(IpcChannel.ingestFile, path),
+    reingest: (path) => invoke(IpcChannel.ingestReingest, path),
     status: () => invoke(IpcChannel.ingestStatus)
+  },
+  source: {
+    read: (source, chunkId) => invoke(IpcChannel.sourceRead, source, chunkId)
   },
   queue: {
     list: () => invoke(IpcChannel.queueList),
@@ -56,6 +60,7 @@ const api: SinterApi = {
     open: (id) => invoke(IpcChannel.sessionOpen, id),
     send: (id, text, attachment) => invoke(IpcChannel.sessionSend, id, text, attachment),
     retry: (id) => invoke(IpcChannel.sessionRetry, id),
+    cancel: (id) => invoke(IpcChannel.sessionCancel, id),
     queueBubble: (id, messageId, index) => invoke(IpcChannel.sessionQueueBubble, id, messageId, index),
     queueSelection: (id, text) => invoke(IpcChannel.sessionQueueSelection, id, text)
   },

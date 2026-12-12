@@ -75,6 +75,7 @@
     "task": {
       "unsupported": "Unsupported format {{ext}}",
       "unreadable": "Could not read file. {{message}}",
+      "cancelled": "Reply stopped.",
       "circuit_open": "Background tasks are paused.",
       "no_route": "No provider configured for {{task}}.",
       "provider": "Model call failed. {{message}}",
@@ -100,6 +101,8 @@
     "ingestDocument": "Ingest document",
     "cacheHit": "Cache hit {{percent}}%",
     "interrupted": "Reply interrupted",
+    "stopped": "Reply stopped",
+    "stop": "Stop",
     "partialKept": "Partial reply saved.",
     "retry": "Retry",
     "bubblesHint": "Add a follow-up to the queue",
@@ -110,6 +113,52 @@
     "slashPill": "Queue only",
     "placeholder": "Ask a question or type /q to queue it",
     "send": "Send"
+  },
+  "source": {
+    "loading": "Loading cited passage…",
+    "loadFailed": "Could not read this citation.",
+    "verified": "Verified against cache",
+    "untitledSection": "Source",
+    "anchor": "Anchor",
+    "fingerprint": "Chunk fingerprint",
+    "reingest": "Re-ingest source",
+    "reingestQueued": "Re-ingest queued",
+    "extraction": {
+      "text": "Text layer",
+      "vision": "Vision transcription",
+      "mixed": "Text + vision",
+      "html": "Web article",
+      "plain": "Plain text",
+      "code": "Code"
+    },
+    "risk": {
+      "blank": "Blank page",
+      "missing_text": "Little or no text layer",
+      "disorder": "Reading order uncertain",
+      "garbled": "Garbled glyphs",
+      "math": "Formula-heavy",
+      "columns": "Two columns",
+      "images": "Contains images",
+      "vectors": "Drawn figures"
+    },
+    "status": {
+      "source_missing": {
+        "title": "Source no longer available",
+        "body": "The cited file is not in this workspace's cache. The passage cannot be located."
+      },
+      "chunk_missing": {
+        "title": "Chunk missing from cache",
+        "body": "This cache has no matching chunk. Re-ingest the source to rebuild citations."
+      },
+      "fingerprint_changed": {
+        "title": "Cached text changed",
+        "body": "The cache no longer matches the saved fingerprint. Verify the passage before trusting it."
+      },
+      "source_changed": {
+        "title": "Source file changed",
+        "body": "The raw file no longer matches the cached SHA-256. Re-ingest or restore the file before using this citation."
+      }
+    }
   },
   "queue": {
     "added": "Question queued",

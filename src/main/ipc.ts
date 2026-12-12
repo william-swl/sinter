@@ -35,6 +35,9 @@ export interface IpcDeps {
     | 'queueItems'
     | 'compilerState'
     | 'openSession'
+    | 'readSource'
+    | 'reingest'
+    | 'cancelSession'
   >
 }
 
@@ -63,6 +66,11 @@ function text(value: unknown): string {
 
 function rawFile(value: unknown): string {
   if (typeof value !== 'string' || !value.startsWith('raw/') || value.split('/').includes('..')) throw new Error('Invalid raw file')
+  return value
+}
+
+function chunkId(value: unknown): string {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(value)) throw new Error('Invalid chunk id')
   return value
 }
 
@@ -115,7 +123,9 @@ export function createIpcHandlers(deps: IpcDeps) {
       return s.learning().importFiles(paths.map(absolutePath))
     },
     [IpcChannel.ingestFile]: (file: unknown) => s.learning().ingest(rawFile(file)),
+    [IpcChannel.ingestReingest]: (file: unknown) => s.reingest(rawFile(file)),
     [IpcChannel.ingestStatus]: () => s.ingestStatus(),
+    [IpcChannel.sourceRead]: (source: unknown, id: unknown) => s.readSource(rawFile(source), chunkId(id)),
     [IpcChannel.queueList]: () => s.queueItems(),
     [IpcChannel.queueFlags]: (id: unknown, flags: unknown) => {
       const f = (flags ?? {}) as { pinned?: unknown; archived?: unknown }
@@ -133,6 +143,7 @@ export function createIpcHandlers(deps: IpcDeps) {
       return attachment === undefined ? s.learning().send(key, text(input)) : s.learning().send(key, text(input), text(attachment))
     },
     [IpcChannel.sessionRetry]: (id: unknown) => s.learning().retry(matching(id, SESSION_ID, 'session id')),
+    [IpcChannel.sessionCancel]: (id: unknown) => s.cancelSession(matching(id, SESSION_ID, 'session id')),
     [IpcChannel.sessionQueueBubble]: (id: unknown, messageId: unknown, index: unknown) => {
       if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index > 10) throw new Error('Invalid bubble index')
       return s.learning().queueBubble(matching(id, SESSION_ID, 'session id'), matching(messageId, MESSAGE_ID, 'message id'), index)

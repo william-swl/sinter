@@ -1,0 +1,90 @@
+import type { Citation, SourcePassage } from '../../src/shared/workspace'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { RichText } from '../../src/renderer/chat/RichText'
+import { setLanguage } from '../../src/renderer/i18n'
+import { SourceView } from '../../src/renderer/source/SourceView'
+import { sourceTabId } from '../../src/renderer/source/tab'
+import { fake } from './fake-sinter'
+
+const citation: Citation = {
+  raw: '[^raw/paper.pdf#p3_chunk2]',
+  source: 'raw/paper.pdf',
+  chunkId: 'p3_chunk2',
+  page: 3,
+  status: 'valid'
+}
+
+const passage: SourcePassage = {
+  source: 'raw/paper.pdf',
+  chunkId: 'p3_chunk2',
+  page: 3,
+  title: 'Chain pairing',
+  sectionTitle: 'Interface',
+  anchor: citation.raw,
+  fingerprint: '0123456789abcdef',
+  status: 'valid',
+  text: 'The knob fits the cavity.',
+  before: 'Before. ',
+  after: ' After.',
+  extraction: 'text',
+  risk: ['columns']
+}
+
+beforeEach(async () => {
+  await setLanguage('en')
+  vi.mocked(fake().source.read).mockResolvedValue(passage)
+})
+
+it('[R-ING-14] renders a citation as a button and reports the clicked reference', () => {
+  const onClick = vi.fn()
+  render(<RichText text="Answer with evidence [^raw/paper.pdf#p3_chunk2]." citations={[citation]} onCitation={onClick} />)
+  fireEvent.click(screen.getByTestId('citation'))
+  expect(onClick).toHaveBeenCalledWith(citation)
+})
+
+it('[R-ING-14] marks stale citations without pretending they are valid', () => {
+  render(<RichText text="[^raw/paper.pdf#p3_chunk2]" citations={[{ ...citation, status: 'source_changed' }]} onCitation={() => {}} />)
+  expect(screen.getByTestId('citation')).toHaveAttribute('title', 'source_changed')
+})
+
+it('[R-DESK-04][R-ING-14] shows the cited passage with page, extraction and risk labels', async () => {
+  render(<SourceView id={sourceTabId(passage.source, passage.chunkId)} />)
+  expect(await screen.findByText('Chain pairing')).toBeVisible()
+  expect(screen.getByText('p.3')).toBeVisible()
+  expect(screen.getByText('Text layer')).toBeVisible()
+  expect(screen.getByText('Two columns')).toBeVisible()
+  expect(screen.getByText('The knob fits the cavity.')).toBeVisible()
+  expect(fake().source.read).toHaveBeenCalledWith('raw/paper.pdf', 'p3_chunk2')
+})
+
+it('[R-ING-14] offers re-ingest when the source bytes changed', async () => {
+  vi.mocked(fake().source.read).mockResolvedValue({ ...passage, status: 'source_changed' })
+  render(<SourceView id={sourceTabId(passage.source, passage.chunkId)} />)
+  expect(await screen.findByTestId('source-stale')).toBeVisible()
+  fireEvent.click(screen.getByText('Re-ingest source'))
+  expect(fake().ingest.reingest).toHaveBeenCalledWith('raw/paper.pdf')
+})
+
+it('[R-CTX-08] shows a stop button while a reply streams', async () => {
+  const { ChatView } = await import('../../src/renderer/chat/ChatView')
+  render(
+    <ChatView
+      session={{
+        id: 'sess_1',
+        title: 'Q',
+        conceptId: null,
+        questionId: null,
+        parentSessionId: null,
+        createdAt: 't',
+        summary: '',
+        summaryFinal: false,
+        busy: true,
+        messages: [],
+        context: { indexChars: 0, parentSummary: 'none', parentPreview: '', routed: [], totalChars: 0 }
+      }}
+    />
+  )
+  fireEvent.click(screen.getByText('Stop'))
+  expect(fake().session.cancel).toHaveBeenCalledWith('sess_1')
+})

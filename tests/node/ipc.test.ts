@@ -12,6 +12,7 @@ const engine = {
   startFromQuestion: vi.fn(async () => ({})),
   send: vi.fn(async () => ({})),
   retry: vi.fn(async () => undefined),
+  cancel: vi.fn(),
   queueBubble: vi.fn(async () => ({})),
   queueSelection: vi.fn(async () => null),
   compileNow: vi.fn()
@@ -25,6 +26,9 @@ function fakeServices(): IpcDeps['services'] {
     queueItems: vi.fn(() => []),
     compilerState: vi.fn(() => ({ state: 'idle' as const })),
     openSession: vi.fn(async () => ({}) as never),
+    readSource: vi.fn(async () => ({}) as never),
+    reingest: vi.fn(),
+    cancelSession: vi.fn(),
     layout: vi.fn(),
     note: vi.fn(),
     change: vi.fn(),
@@ -113,7 +117,7 @@ describe('IPC handlers', () => {
   })
 
   it('learning handlers validate ids, raw paths, text and bubble indexes', async () => {
-    const { handlers } = setup()
+    const { handlers, services } = setup()
     const q = 'q_01jfx9a2k8m4abcdefghjkmnpq'
     const sess = 'sess_01JFX9A2K8M4ABCDEFGHJKMNPQ'
     const msg = 'm_01jfx9a2k8m4abcdefghjkmnpq'
@@ -135,6 +139,15 @@ describe('IPC handlers', () => {
     expect(() => handlers[IpcChannel.ingestFile]('concepts/a.md')).toThrow('Invalid raw file')
     expect(() => handlers[IpcChannel.ingestImport](['relative.pdf'])).toThrow('Expected an absolute path')
     expect(() => handlers[IpcChannel.ingestImport](Array(51).fill('/a.pdf'))).toThrow('Invalid file list')
+    handlers[IpcChannel.ingestReingest]('raw/my paper.pdf')
+    expect(services.reingest).toHaveBeenCalledWith('raw/my paper.pdf')
+    expect(() => handlers[IpcChannel.ingestReingest]('raw/../secret')).toThrow('Invalid raw file')
+    await handlers[IpcChannel.sourceRead]('raw/my paper.pdf', 'p3_chunk2')
+    expect(services.readSource).toHaveBeenCalledWith('raw/my paper.pdf', 'p3_chunk2')
+    expect(() => handlers[IpcChannel.sourceRead]('raw/paper.pdf', '../chunk')).toThrow('Invalid chunk id')
+    handlers[IpcChannel.sessionCancel](sess)
+    expect(services.cancelSession).toHaveBeenCalledWith(sess)
+    expect(() => handlers[IpcChannel.sessionCancel]('sess_bad')).toThrow('Invalid session id')
   })
 
   it('registers every channel on ipcMain', () => {

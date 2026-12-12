@@ -98,9 +98,12 @@ export class ProviderRouter {
           continue
         }
         this.logCall(provider, req, attempt, { error: e as Error }, queueMs)
-        this.failures++
-        const threshold = this.opts.config.execution.circuit_breaker.consecutive_failures
-        if (this.failures >= threshold) this.trip(`${this.failures} consecutive model calls failed`, { kind: 'failures', count: this.failures })
+        // R-CTX-08: a user cancellation is not a provider failure and must not trip the circuit.
+        if (!req.signal?.aborted) {
+          this.failures++
+          const threshold = this.opts.config.execution.circuit_breaker.consecutive_failures
+          if (this.failures >= threshold) this.trip(`${this.failures} consecutive model calls failed`, { kind: 'failures', count: this.failures })
+        }
         throw e
       }
     }

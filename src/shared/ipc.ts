@@ -45,7 +45,9 @@ export const IpcChannel = {
   ingestPick: 'ingest:pick',
   ingestImport: 'ingest:import',
   ingestFile: 'ingest:file',
+  ingestReingest: 'ingest:reingest',
   ingestStatus: 'ingest:status',
+  sourceRead: 'source:read',
   queueList: 'queue:list',
   queueFlags: 'queue:flags',
   queueConfirm: 'queue:confirm',
@@ -54,6 +56,7 @@ export const IpcChannel = {
   sessionOpen: 'session:open',
   sessionSend: 'session:send',
   sessionRetry: 'session:retry',
+  sessionCancel: 'session:cancel',
   sessionQueueBubble: 'session:queueBubble',
   sessionQueueSelection: 'session:queueSelection',
   compilerState: 'compiler:state',
@@ -136,7 +139,13 @@ export interface SinterApi {
     importFiles(files: File[]): Promise<string[]>
     /** Ingest (or retry) a file already in raw/. */
     file(path: string): Promise<void>
+    /** Explicitly rebuild the cache for an already indexed file (R-ING-13). */
+    reingest(path: string): Promise<void>
     status(): Promise<IngestStatus[]>
+  }
+  source: {
+    /** Read a cited passage through the current cache; arbitrary paths are never accepted. */
+    read(source: string, chunkId: string): Promise<import('./workspace').SourcePassage>
   }
   queue: {
     list(): Promise<QueueItem[]>
@@ -149,6 +158,8 @@ export interface SinterApi {
     open(id: string): Promise<SessionView>
     send(id: string, text: string, attachment?: string): Promise<{ queued?: QueueItem }>
     retry(id: string): Promise<void>
+    /** Stop the active reply; the partial answer is kept (R-CTX-08). */
+    cancel(id: string): Promise<void>
     queueBubble(id: string, messageId: string, index: number): Promise<QueueItem>
     queueSelection(id: string, text: string): Promise<QueueItem | null>
   }

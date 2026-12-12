@@ -58,6 +58,18 @@ describe('section splitting', () => {
     expect(markdownSections('plain\ntext', 'notes.txt').sections).toEqual([{ id: 's1', title: 'notes.txt', start: 0, end: 10, summary: '' }])
     expect(splitByHeadings([{ text: 'a', heading: false }]).sections).toEqual([])
   })
+
+  it('[R-ING-05] numbered section headings slightly larger than body count; abstract gets its own title', () => {
+    expect(classifyHeading({ text: '1. Introduction', heading: false, size: 11.5 }, { bodySize: 10.1 })).toBe(true)
+    expect(classifyHeading({ text: '1. a list item', heading: false, size: 10.1 }, { bodySize: 10.1 })).toBe(false)
+    expect(classifyHeading({ text: '• bullet', heading: false, size: 11.5 }, { bodySize: 10.1 })).toBe(false)
+    const split = splitByHeadings([
+      { text: 'Paper title', heading: true },
+      { text: 'Abstract. A short summary.', heading: true },
+      { text: '1. Introduction', heading: true }
+    ])
+    expect(split.sections.map((s) => s.title)).toEqual(['Paper title', 'Abstract', '1. Introduction'])
+  })
 })
 
 describe('PDF text layer', () => {

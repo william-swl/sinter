@@ -6,6 +6,7 @@ import { Workspace, useWorkspaceRef, type TabNode } from 'react-resizable-panels
 import { useTranslation } from 'react-i18next'
 import { ChatView } from '../chat/ChatView'
 import { NoSession } from '../chat/NoSession'
+import { SourceView } from '../source/SourceView'
 import { useLearning } from '../store/learning'
 import { useWorkspace } from '../store/workspace'
 import { leaves, restoreLayout, type Kind } from '../dock/layout'
@@ -64,6 +65,12 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
         </div>
       )
     if (tab.data === 'index') return <pre className="h-full p-4 whitespace-pre-wrap overflow-auto select-text">{view.indexText}</pre>
+    if (tab.data === 'source')
+      return (
+        <div className="h-full" onFocusCapture={() => select(tab)}>
+          <SourceView id={tab.id} />
+        </div>
+      )
     return (
       <BrowserTab
         root={view.root}

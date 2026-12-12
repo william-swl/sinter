@@ -28,7 +28,7 @@ export interface OutlineHeading {
   page: number
 }
 
-export const HEADING_MIN_RATIO = 1.15
+export const HEADING_MIN_RATIO = 1.12
 export const HEADING_STRONG_RATIO = 1.35
 export const MAX_HEADING_LENGTH = 120
 const MATH_SYMBOLS = /[=+−×÷±≈≠≤≥∞∑∏∫√∂∇∈∉⊂⊃∪∩→←↔^_]|[α-ωΑ-Ω]/gu
@@ -74,7 +74,7 @@ export function classifyHeading(line: SourceLine, ctx: HeadingContext): boolean 
   const body = ctx.bodySize || line.size
   const ratio = line.size / body
   const numbered = NUMBERED_HEADING.test(text)
-  if (BULLET.test(text) && !numbered && ratio < HEADING_MIN_RATIO) return false
+  if (BULLET.test(text) && !numbered) return false
   if (line.pageHeight && line.y !== undefined) {
     const fromTop = line.pageHeight - line.y
     const nearEdge = fromTop < line.pageHeight * 0.08 || line.y < line.pageHeight * 0.08
@@ -83,7 +83,8 @@ export function classifyHeading(line: SourceLine, ctx: HeadingContext): boolean 
   if (ratio >= HEADING_STRONG_RATIO) return true
   if (line.bold && ratio >= HEADING_MIN_RATIO) return true
   if (line.bold && numbered && ratio >= 1.05) return true
-  if (numbered && ratio >= 1.2 && (line.gapBefore ?? 0) >= body * 0.6) return true
+  if (numbered && ratio >= 1.1) return true
+  if (ratio >= HEADING_MIN_RATIO) return true
   return false
 }
 
@@ -142,7 +143,8 @@ export function splitByHeadings(lines: SourceLine[]): SplitResult {
   for (const line of lines) {
     if (line.heading) {
       close(Math.max(0, offset - 1))
-      current = { title: line.text.replace(/^#{1,3}\s+/, '').trim(), start: offset }
+      const title = line.text.replace(/^#{1,3}\s+/, '').trim()
+      current = { title: /^abstract[.:]?(\s|$)/i.test(title) ? 'Abstract' : title, start: offset }
     } else if (!current && line.text.trim()) {
       current = { title: FRONT_MATTER, start: offset }
     }

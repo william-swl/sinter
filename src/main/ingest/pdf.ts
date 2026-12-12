@@ -369,7 +369,7 @@ export function pdfLines(
     outlineByPage.get(entry.page)!.add(key)
   }
   for (const line of source) {
-    if (line.text && /^#{1,3}\s+\S/.test(line.text)) {
+    if (line.text && (/^#{1,3}\s+\S/.test(line.text) || /^abstract[.:]?\s/i.test(line.text))) {
       line.heading = true
       continue
     }

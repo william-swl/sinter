@@ -82,6 +82,7 @@ export type CircuitCause = { kind: 'failures'; count: number } | { kind: 'tokens
 export type TaskProblem =
   | { kind: 'unsupported'; ext: string }
   | { kind: 'unreadable'; message: string }
+  | { kind: 'cancelled' }
   | { kind: 'circuit_open' }
   | { kind: 'no_route'; task: string }
   | { kind: 'provider'; message: string; health?: HealthProblem }
@@ -104,6 +105,25 @@ export interface Citation {
   chunkId: string
   page: number | null
   status: 'valid' | 'source_missing' | 'chunk_missing' | 'fingerprint_changed' | 'source_changed'
+}
+
+/** Read-only source passage shown beside the answer (R-ING-14). */
+export interface SourcePassage {
+  source: string
+  chunkId: string
+  page: number | null
+  title: string
+  sectionTitle: string
+  anchor: string
+  fingerprint: string
+  status: Citation['status']
+  /** Cache text around the cited chunk; `before + text + after` is the readable context. */
+  text: string
+  before: string
+  after: string
+  extraction: 'text' | 'vision' | 'mixed' | 'html' | 'plain' | 'code'
+  /** Page-level parser risks from page_routes, localized by the renderer. */
+  risk: string[]
 }
 
 /** One chat message as shown in the UI (R-CTX-07). */

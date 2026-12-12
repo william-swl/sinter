@@ -12,7 +12,7 @@ import { routeCandidates } from '../../../src/main/learning/context'
 import { LearningEngine, SESSION_CONTEXT_DIR, type EngineNotice } from '../../../src/main/learning/engine'
 import { parseSession, serializeSession } from '../../../src/main/learning/session-file'
 import type { Logger } from '../../../src/main/observability/logger'
-import { conceptText, fakeRouter, tempDir, writeFiles, type Script } from '../helpers'
+import { conceptText, eventually, fakeRouter, tempDir, writeFiles, type Script } from '../helpers'
 
 const meta = (id: string, source: string, sections: [string, string, number, number][]): RawCacheMeta => ({
   id,
@@ -208,10 +208,13 @@ describe('learning engine', () => {
 
   it('[R-CTX-03] routes a chunk id, injects only that chunk and keeps its readable anchor', async () => {
     const chunkBody = 'CHUNK-TEXT-WITH-UNIQUE-MARKER'
+    const rawBytes = 'PDF-CONTENT'
     const base = meta('c', 'raw/c.pdf', [['s1', 'Chunked', 0, chunkBody.length]])
     await writeFiles(dir, {
+      'raw/c.pdf': rawBytes,
       '.workbench/raw_cache/c/meta.json': JSON.stringify({
         ...base,
+        sha256: sha256(rawBytes),
         chunks: [{ id: 'p1_chunk1', section_id: 's1', page: 1, start: 0, end: chunkBody.length, kind: 'paragraph', fingerprint: sha256(chunkBody).slice(0, 16) }]
       }),
       '.workbench/raw_cache/c/text.md': chunkBody
@@ -278,6 +281,21 @@ describe('learning engine', () => {
     expect(prompts).toHaveLength(2)
     expect(prompts[0]).toBe(prompts[1])
     expect(calls.filter((c) => c.taskType === 'chat_primary')[1]!.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user'])
+  })
+
+  it('[R-CTX-08] cancelling a reply keeps the partial text and marks the message stopped', async () => {
+    const { e } = await engine({ chat_primary: () => new Promise<string>(() => {}) })
+    const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })
+    const view = await e.startFromQuestion(item.id)
+    const reply = e.send(view.id, 'long answer')
+    await eventually(async () => {
+      expect((await e.view(view.id)).busy).toBe(true)
+    })
+    e.cancel(view.id)
+    await reply
+    const last = sessions.at(-1)!.messages.at(-1)!
+    expect(last).toMatchObject({ role: 'assistant', text: '', error: { kind: 'cancelled' } })
+    expect((await e.view(view.id)).busy).toBe(false)
   })
 
   it('[R-CTX-06] streams the reply without the blind-spot block and stores the bubbles', async () => {

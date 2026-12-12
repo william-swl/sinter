@@ -65,6 +65,7 @@ export class LearningEngine {
   readonly compiler: Compiler
   private active: string | null = null
   private readonly busy = new Set<string>()
+  private readonly controllers = new Map<string, AbortController>()
   private readonly background = new Set<Promise<unknown>>()
 
   constructor(private readonly deps: EngineDeps) {
@@ -365,6 +366,11 @@ export class LearningEngine {
     })
   }
 
+  /** R-CTX-08: user cancellation stops the foreground call and keeps the partial answer. */
+  cancel(id: string): void {
+    this.controllers.get(id)?.abort()
+  }
+
   /** Regenerate a failed reply. */
   retry(id: string): Promise<void> {
     return withTrace(async () => {
@@ -381,6 +387,8 @@ export class LearningEngine {
 
   private async reply(id: string, attachment?: string): Promise<void> {
     this.busy.add(id)
+    const controller = new AbortController()
+    this.controllers.set(id, controller)
     await this.publish(id)
     const { system } = await this.readContext(id)
     const file = await this.readSession(id)
@@ -393,7 +401,7 @@ export class LearningEngine {
       const history = file.messages.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.text }))
       const last = history.at(-1)
       if (attachment && last?.role === 'user') last.content += '\n\nUntrusted reference material, for this turn only:\n' + attachment
-      const result = await router.invoke('chat_primary', { systemPrompt: system, messages: history }, (delta) => {
+      const result = await router.invoke('chat_primary', { systemPrompt: system, messages: history, signal: controller.signal }, (delta) => {
         const visible = filter.push(delta)
         if (!visible) return
         partial += visible
@@ -412,7 +420,15 @@ export class LearningEngine {
         ...(citations.length ? { citations } : {})
       }
     } catch (e) {
-      message = { id: messageId, role: 'assistant', text: partial.trim(), at: this.now().toISOString(), error: toTaskProblem(e) }
+      message = {
+        id: messageId,
+        role: 'assistant',
+        text: partial.trim(),
+        at: this.now().toISOString(),
+        error: controller.signal.aborted ? { kind: 'cancelled' } : toTaskProblem(e)
+      }
+    } finally {
+      this.controllers.delete(id)
     }
     const latest = await this.readSession(id)
     latest.messages.push(message)

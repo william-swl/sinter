@@ -3,7 +3,8 @@ import { useWorkspace } from '../store/workspace'
 import { ArrowUp, Check, CircleAlert, CornerDownRight, PlusCircle, RotateCw, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ChatMessage, SessionView } from '../../shared/workspace'
+import type { ChatMessage, Citation, SessionView } from '../../shared/workspace'
+import { sourceTabId, sourceTabTitle } from '../source/tab'
 import { useLearning } from '../store/learning'
 import { toast } from '../store/toasts'
 import { taskProblemText } from '../workspace/problems'
@@ -28,6 +29,12 @@ function AssistantMessage({ session, message }: { session: SessionView; message:
   const { t } = useTranslation()
   const retry = useLearning((s) => s.retry)
   const isLast = session.messages.at(-1)?.id === message.id
+  const openCitation = (citation: Citation) =>
+    useLearning.getState().show({
+      id: sourceTabId(citation.source, citation.chunkId),
+      title: sourceTabTitle(citation.source, citation.page),
+      data: 'source'
+    })
 
   return (
     <div className="space-y-2.5 animate-view-in" data-testid="assistant-message">
@@ -40,14 +47,16 @@ function AssistantMessage({ session, message }: { session: SessionView; message:
       </div>
       {message.text && (
         <div className="text-body leading-[1.65] text-fg whitespace-pre-line select-text" data-source="session">
-          <RichText text={message.text} />
+          <RichText text={message.text} citations={message.citations} onCitation={openCitation} />
         </div>
       )}
       {message.error && (
         <div className="p-2.5 rounded-lg border border-danger/30 bg-danger/5 flex items-start gap-2" role="alert">
           <CircleAlert className="w-4 h-4 text-danger shrink-0 mt-0.5" />
           <div className="min-w-0 flex-1">
-            <div className="text-ui font-medium text-danger">{t('chat.interrupted')}</div>
+            <div className="text-ui font-medium text-danger">
+              {message.error.kind === 'cancelled' ? t('chat.stopped') : t('chat.interrupted')}
+            </div>
             <div className="mt-0.5 text-dense text-fg-2 leading-snug">
               {taskProblemText(t, message.error)} {message.text ? t('chat.partialKept') : ''}
             </div>
@@ -240,6 +249,9 @@ export function ChatView({ session }: { session: SessionView }) {
               {!live?.text && <TypingDots />}
             </div>
             {live?.text && <div className="text-body leading-[1.65] text-fg whitespace-pre-line">{live.text}</div>}
+            <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta text-fg-2" onClick={() => void window.sinter.session.cancel(session.id)}>
+              {t('chat.stop')}
+            </button>
           </div>
         )}
       </div>

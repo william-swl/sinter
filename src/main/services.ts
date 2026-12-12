@@ -5,6 +5,7 @@ import { CONFIG_FILE } from './workspace/config'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { readNote, change } from './learning/graph'
+import { readSourcePassage } from './ingest/citations'
 import { readLogs } from './observability/logger'
 import { saveState } from './workspace/state'
 import type { QueueItem, TimelineEntry } from '../shared/schema'
@@ -145,6 +146,15 @@ export class AppServices {
   }
   note(root: string, id: string) {
     return readNote(this.workspace(root).root, id)
+  }
+  readSource(source: string, chunkId: string) {
+    return readSourcePassage(this.workspace().root, source, chunkId)
+  }
+  reingest(file: string) {
+    this.learning().pipeline.enqueue(file, { reingest: true })
+  }
+  cancelSession(id: string) {
+    this.learning().cancel(id)
   }
   async change(root: string, value: unknown) {
     const ws = this.workspace(root)

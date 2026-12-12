@@ -1,8 +1,9 @@
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import type { Citation } from '../../shared/workspace'
+import { basename, join } from 'node:path'
+import type { Citation, SourcePassage } from '../../shared/workspace'
 import { sha256 } from '../fs/internal-writes'
 import { listMetas, readCacheText } from './cache'
+import { chunkAnchor } from './chunks'
 
 /** R-ING-14: readable anchors emitted by the model, e.g. `[^raw/paper.pdf#p12_chunk3]`. */
 const ANCHOR = /\[\^([^\]]+?)#([^\]\s]+)\]/g
@@ -69,11 +70,64 @@ export async function resolveCitations(root: string, text: string): Promise<Cita
       )
     }
     const sourceHash = sourceHashes.get(meta.source)
-    if (sourceHash !== null && sourceHash !== meta.sha256) {
+    if (sourceHash === null) {
+      out.push({ ...anchor, page: chunk.page, status: 'source_missing' })
+      continue
+    }
+    if (sourceHash !== meta.sha256) {
       out.push({ ...anchor, page: chunk.page, status: 'source_changed' })
       continue
     }
     out.push({ ...anchor, page: chunk.page, status: 'valid' })
   }
   return out
+}
+
+/** R-ING-14: read-only passage for the side-by-side source view; never reads an arbitrary model-supplied path. */
+export async function readSourcePassage(root: string, source: string, chunkId: string): Promise<SourcePassage> {
+  const resolution = (await resolveCitations(root, `[^${source}#${chunkId}]`))[0]
+  const metas = await listMetas(root)
+  const meta = metas.find((m) => m.source === source || m.aliases.includes(source))
+  if (!meta) {
+    return {
+      source,
+      chunkId,
+      page: null,
+      title: basename(source),
+      sectionTitle: '',
+      anchor: `[^${source}#${chunkId}]`,
+      fingerprint: '',
+      status: 'source_missing',
+      text: '',
+      before: '',
+      after: '',
+      extraction: 'text',
+      risk: []
+    }
+  }
+  const chunk = meta.chunks.find((c) => c.id === chunkId)
+  const section = chunk ? meta.sections.find((s) => s.id === chunk.section_id) : undefined
+  let text = ''
+  try {
+    text = await readCacheText(root, meta.id)
+  } catch {
+    // A missing text.md is reported as chunk_missing below.
+  }
+  const pageRoute = chunk?.page != null ? meta.page_routes.find((r) => r.page === chunk.page) : undefined
+  const extraction = pageRoute?.route === 'vision' ? 'vision' : meta.mode
+  return {
+    source,
+    chunkId,
+    page: chunk?.page ?? null,
+    title: meta.title,
+    sectionTitle: section?.title ?? '',
+    anchor: chunkAnchor(source, { id: chunkId }),
+    fingerprint: chunk?.fingerprint ?? '',
+    status: resolution?.status ?? 'source_missing',
+    text: chunk ? text.slice(chunk.start, chunk.end) : '',
+    before: chunk ? text.slice(Math.max(0, chunk.start - 400), chunk.start) : '',
+    after: chunk ? text.slice(chunk.end, Math.min(text.length, chunk.end + 400)) : '',
+    extraction,
+    risk: pageRoute?.reasons ?? []
+  }
 }

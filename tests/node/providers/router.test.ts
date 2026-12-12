@@ -138,6 +138,21 @@ describe('ProviderRouter', () => {
     })
   })
 
+  it('[R-CTX-08] a user cancellation does not count as a provider failure', async () => {
+    const { router } = setup(
+      (req) =>
+        new Promise((_, reject) => {
+          req.signal?.addEventListener('abort', () => reject(new ProviderError('Request aborted', false)))
+        }),
+      config({ circuit_breaker: { consecutive_failures: 1, max_tokens_per_10min: 1000 } })
+    )
+    const controller = new AbortController()
+    const pending = router.invoke('chat_primary', { ...ask, signal: controller.signal })
+    controller.abort()
+    await expect(pending).rejects.toEqual(new ProviderError('Request aborted', false))
+    expect(router.circuitState.open).toBe(false)
+  })
+
   it('[R-PROV-06] an open circuit blocks background calls only, logs once, and resume clears it', async () => {
     const { router, provider, logger, circuit } = setup(fail(false))
     for (let i = 0; i < 3; i++) await expect(router.invoke('queue_resolver', ask)).rejects.toThrow()

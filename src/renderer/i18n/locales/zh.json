@@ -75,6 +75,7 @@
     "task": {
       "unsupported": "不支持的格式 {{ext}}",
       "unreadable": "无法读取文件。{{message}}",
+      "cancelled": "回复已停止。",
       "circuit_open": "后台任务已暂停。",
       "no_route": "未为 {{task}} 配置模型。",
       "provider": "模型调用失败。{{message}}",
@@ -100,6 +101,8 @@
     "ingestDocument": "摄入文档",
     "cacheHit": "缓存命中 {{percent}}%",
     "interrupted": "回复中断",
+    "stopped": "回复已停止",
+    "stop": "停止",
     "partialKept": "已保留部分回复。",
     "retry": "重试",
     "bubblesHint": "选择盲区问题加入队列",
@@ -110,6 +113,52 @@
     "slashPill": "仅入队",
     "placeholder": "输入问题或用 /q 入队",
     "send": "发送"
+  },
+  "source": {
+    "loading": "正在读取引用原文…",
+    "loadFailed": "无法读取这条引用。",
+    "verified": "已与缓存核对",
+    "untitledSection": "原文",
+    "anchor": "锚点",
+    "fingerprint": "片段指纹",
+    "reingest": "重新摄入来源",
+    "reingestQueued": "重新摄入已入队",
+    "extraction": {
+      "text": "文本层",
+      "vision": "视觉转录",
+      "mixed": "文本 + 视觉",
+      "html": "网页正文",
+      "plain": "纯文本",
+      "code": "代码"
+    },
+    "risk": {
+      "blank": "空白页",
+      "missing_text": "文本层过少",
+      "disorder": "阅读顺序不确定",
+      "garbled": "乱码",
+      "math": "公式密集",
+      "columns": "双栏",
+      "images": "含图片",
+      "vectors": "含矢量图形"
+    },
+    "status": {
+      "source_missing": {
+        "title": "来源已不可用",
+        "body": "当前工作区缓存中没有这个文件，无法定位原文。"
+      },
+      "chunk_missing": {
+        "title": "缓存中缺少该片段",
+        "body": "这条引用没有对应片段。重新摄入来源可重建引用。"
+      },
+      "fingerprint_changed": {
+        "title": "缓存正文已变化",
+        "body": "缓存内容与保存的指纹不一致，请先核对原文再使用这条引用。"
+      },
+      "source_changed": {
+        "title": "来源文件已变化",
+        "body": "raw 文件与缓存的 SHA-256 不一致。请重新摄入或恢复文件后再使用这条引用。"
+      }
+    }
   },
   "queue": {
     "added": "问题已入队",
