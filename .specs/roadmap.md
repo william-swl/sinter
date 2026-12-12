@@ -31,13 +31,24 @@
 - **双语**：默认英文，可切换中文并持久化（`localStorage: sinter.lang`），同时更新 `<html lang>`。文案在 `src/renderer/i18n/locales/{en,zh}.json`，测试保证两份 key 完全一致且没有空值。
 - **布局**：左 / 右栏可拖拽、可折叠，宽度与折叠状态持久化。窗口宽度 < 1024px 时两侧栏自动折叠，顶栏出现展开按钮。`⌘1 / ⌘2 / ⌘3` 把焦点切到左 / 中 / 右栏。
 - **依赖安装**：pnpm 11 默认拦截发布未满 1 天的版本，选版本时取已过等待期的版本，不加豁免。Electron 45 在首次运行时才下载二进制（无安装脚本）；本机走代理时需设置 `ELECTRON_GET_USE_PROXY=1`。
+- **业务规则文档**：`docs/logic/*.md`，每条规则编号 `R-<域>-<序号>`，测试名以 `[R-xx-nn]` 开头；`tests/node/traceability.test.ts` 保证文档与测试的编号双向一致。
 - **待评估**：react-resizable-panels v4 已内置可拖拽标签页工作区（Workspace / Tabset）。1C 引入 Dockview 前，先评估能否直接复用它，以免多一个依赖。
+
+## 1A 结论
+
+- **模块位置**：`src/main/fs`（Frontmatter、概念树、INDEX 投影、内部写入表、唯一写盘入口 `Writer`、chokidar 监听）、`src/main/history`（快照）、`src/main/observability`（日志、脱敏、trace）、`src/main/providers`（CLI / HTTP 适配器、路由、login shell 环境）、`src/main/workspace`（配置、锁、骨架、`Workspace`、`WorkspaceManager`）、`src/main/services.ts`（IPC 背后的应用服务）。渲染层状态用 zustand（`src/renderer/store`）。
+- **写盘与刷新**：所有写盘经 `Writer.commit`（快照 → 登记哈希 → 原子写 → 通知刷新）。监听器只负责外部编辑；内部写入由 `Writer` 主动触发刷新，不依赖监听器。`INDEX.md` 不进快照，但用户自己写的 `INDEX.md` 首次被覆盖前会进快照（R-FS-11）。
+- **双语与结构化错误**：无效文件、Provider 异常、熔断原因由主进程以结构化对象（`FileProblem` / `HealthProblem` / `CircuitCause`）传给界面翻译；`INDEX.md` 与日志保留英文原文。
+- **Provider**：`gateway` 与 `api_key` 共用一个 HTTP 适配器（`http.ts`）；CLI 与 API Key 都使用 login shell 完整环境（R-PROV-10）。CLI 输出格式按官方文档编写测试回放，真实 CLI 联调放到 1B 接入对话时做。API Key 的 `safeStorage` 持久化推迟到出现密钥输入界面时。
+- **熔断**：失败计数包含前台与后台调用，但熔断只拦截后台任务；Token 预算只统计后台调用。
+- **测试隔离**：环境变量 `SINTER_USER_DATA_DIR` 把 userData 指向临时目录，真实应用验证与后续 e2e 不会改动用户的最近工作区列表。
+- **已知取舍**：1A 的左栏条目暂不可点击（打开标签页在 1C）；打开 / 新建失败用系统原生错误框提示，成功提示的 toast 在 1B 引入。
 
 ## 里程碑
 
 - [x] 初始化工程骨架、依赖锁文件、本地检查与 CI。
 - [x] 确认覆盖中英文及界面状态的 UI 原型和 design tokens（深浅两色主题）。
-- [ ] v0.1 阶段 1A：文件系统契约、快照、日志和模型路由。
+- [x] v0.1 阶段 1A：文件系统契约、快照、日志和模型路由。
 - [ ] v0.1 阶段 1B：文档摄入、状态机、上下文与编译队列。
 - [ ] v0.1 阶段 1C：桌面交互、内置浏览器、体验打点与诊断包。
 - [ ] 按现有规格验证 v0.1 端到端学习闭环。

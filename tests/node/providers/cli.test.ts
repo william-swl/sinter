@@ -1,0 +1,124 @@
+// @vitest-environment node
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { cliDialect, createCliProvider, renderTranscript } from '../../../src/main/providers/cli'
+import { loadLoginShellEnv, parseEnvOutput } from '../../../src/main/providers/login-shell-env'
+import { ProviderError, type ModelRequest } from '../../../src/main/providers/types'
+import { tempDir } from '../helpers'
+
+const FIX = join(__dirname, '../../fixtures/providers')
+const req = (over: Partial<ModelRequest> = {}): ModelRequest => ({
+  traceId: 'tr_1',
+  taskType: 'chat_primary',
+  model: 'claude-opus-4-6',
+  systemPrompt: 'Be brief.',
+  messages: [{ role: 'user', content: 'Hi' }],
+  ...over
+})
+
+describe('CLI providers', () => {
+  let dir: string
+  let cleanup: () => Promise<void>
+  let capture: string
+  let mode = 'ok'
+  beforeEach(async () => {
+    ;({ dir, cleanup } = await tempDir())
+    capture = join(dir, 'capture.json')
+    mode = 'ok'
+  })
+  afterEach(() => cleanup())
+
+  let t = 0
+  const clock = { now: () => (t += 10) }
+  const provider = (script: string) =>
+    createCliProvider({ id: 'cli', command: join(FIX, script), clock, env: async () => ({ ...process.env, FAKE_CAPTURE: capture, FAKE_MODE: mode }) })
+
+  it('[R-PROV-08] streams Claude text deltas and reads usage from the result line', async () => {
+    const chunks: string[] = []
+    const result = await provider('fake-claude.mjs').invoke(req(), (d) => chunks.push(d))
+    expect(chunks).toEqual(['Hel', 'lo'])
+    expect(result.text).toBe('Hello')
+    expect(result.usage).toMatchObject({ inputTokens: 120, outputTokens: 2, cacheReadTokens: 100, cacheCreationTokens: 20 })
+    expect(result.usage.ttftMs).toBeGreaterThan(0)
+    expect(result.usage.durationMs).toBeGreaterThan(result.usage.ttftMs)
+    const { argv, stdin } = JSON.parse(await readFile(capture, 'utf-8'))
+    expect(argv).toEqual([
+      '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--no-session-persistence',
+      '--model', 'claude-opus-4-6', '--system-prompt', 'Be brief.'
+    ])
+    expect(stdin).toBe('Hi')
+  })
+
+  it('[R-PROV-08] multi-turn messages become a labelled transcript; images are rejected', async () => {
+    expect(
+      renderTranscript([
+        { role: 'user', content: 'Q1' },
+        { role: 'assistant', content: 'A1' },
+        { role: 'user', content: [{ type: 'text', text: 'Q2' }] }
+      ])
+    ).toBe('User: Q1\n\nAssistant: A1\n\nUser: Q2')
+    const withImage = req({ messages: [{ role: 'user', content: [{ type: 'image', mediaType: 'image/png', dataBase64: 'AA==' }] }] })
+    await expect(provider('fake-claude.mjs').invoke(withImage)).rejects.toMatchObject({ retryable: false })
+  })
+
+  it('[R-PROV-08] an error result or non-zero exit fails as retryable', async () => {
+    mode = 'error-result'
+    await expect(provider('fake-claude.mjs').invoke(req())).rejects.toEqual(new ProviderError('model overloaded', true))
+    mode = 'exit1'
+    await expect(provider('fake-claude.mjs').invoke(req())).rejects.toMatchObject({ retryable: true, message: expect.stringMatching(/exited with code 1: boom/) })
+  })
+
+  it('[R-PROV-08] aborting kills the process and fails as non-retryable', async () => {
+    mode = 'hang'
+    const ctrl = new AbortController()
+    const p = provider('fake-claude.mjs').invoke(req({ signal: ctrl.signal }))
+    setTimeout(() => ctrl.abort(), 200)
+    await expect(p).rejects.toEqual(new ProviderError('Request aborted', false))
+  })
+
+  it('[R-PROV-09] parses Codex agent messages and usage; dialect follows the command name', async () => {
+    expect(cliDialect('/opt/homebrew/bin/codex')).toBe('codex')
+    expect(cliDialect('claude')).toBe('claude')
+    const chunks: string[] = []
+    const result = await provider('fake-codex.mjs').invoke(req({ model: 'gpt-5-codex' }), (d) => chunks.push(d))
+    expect(result.text).toBe('First.\n\nSecond.')
+    expect(chunks).toEqual(['First.', '\n\nSecond.'])
+    expect(result.usage).toMatchObject({ inputTokens: 50, outputTokens: 7, cacheReadTokens: 30, cacheCreationTokens: 0 })
+    const { argv, stdin } = JSON.parse(await readFile(capture, 'utf-8'))
+    expect(argv).toEqual(['exec', '--json', '--skip-git-repo-check', '--sandbox', 'read-only', '-m', 'gpt-5-codex', '-'])
+    expect(stdin).toBe('<system>\nBe brief.\n</system>\n\nHi')
+  })
+
+  it('[R-PROV-09] turn.failed fails the call', async () => {
+    mode = 'fail'
+    await expect(provider('fake-codex.mjs').invoke(req())).rejects.toEqual(new ProviderError('rate limited', true))
+  })
+
+  it('[R-PROV-07] CLI health check runs --version', async () => {
+    expect(await provider('fake-claude.mjs').healthCheck()).toEqual({ ok: true, detail: '2.1.332 (Claude Code)' })
+    const missing = createCliProvider({ id: 'x', command: 'definitely-not-a-command-xyz', env: async () => process.env })
+    expect(await missing.healthCheck()).toEqual({
+      ok: false,
+      detail: 'Command "definitely-not-a-command-xyz" not found on PATH',
+      problem: { kind: 'command_not_found', command: 'definitely-not-a-command-xyz' }
+    })
+  })
+})
+
+describe('login shell environment', () => {
+  it('[R-PROV-10] reads the env between markers, ignoring rc-file noise', async () => {
+    const env = await loadLoginShellEnv({ shell: join(FIX, 'fake-shell.sh'), base: { PATH: '/usr/bin:/bin', KEEP: 'base' } })
+    expect(env['PATH']).toMatch(/^\/opt\/fake\/bin:/)
+    expect(env['FAKE_LOGIN_VAR']).toBe('from-login-shell')
+    expect(env['KEEP']).toBe('base')
+    expect(parseEnvOutput('noise __SINTER_ENV_BEGIN__A=1\0B=x=y\0__SINTER_ENV_END__ tail')).toEqual({ A: '1', B: 'x=y' })
+    expect(parseEnvOutput('no markers')).toBeNull()
+  })
+
+  it('[R-PROV-10] falls back to the process env when the shell fails or times out', async () => {
+    const base = { PATH: '/usr/bin', ONLY: 'base' }
+    expect(await loadLoginShellEnv({ shell: '/nonexistent/shell', base })).toEqual(base)
+    expect(await loadLoginShellEnv({ shell: join(FIX, 'fake-shell.sh'), base, timeoutMs: 1 })).toEqual(base)
+  })
+})

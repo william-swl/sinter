@@ -7,7 +7,10 @@
     "languageLabel": "EN"
   },
   "left": {
-    "title": "Local Vault"
+    "title": "Local Vault",
+    "invalid": "invalid",
+    "invalidCount_one": "{{count}} file failed validation",
+    "invalidCount_other": "{{count}} files failed validation"
   },
   "right": {
     "tabQueue": "Queue",
@@ -17,5 +20,54 @@
   },
   "status": {
     "version": "v{{version}}"
+  },
+  "workspace": {
+    "none": "No workspace",
+    "menuTitle": "Workspaces (Local Folders)",
+    "openFolder": "Open Folder…",
+    "newWorkspace": "New Workspace…",
+    "conceptCountShort": "{{count}}c"
+  },
+  "empty": {
+    "title": "Open a learning workspace",
+    "subtitle": "Each workspace is a local folder. Concepts, sources and sessions stay plain Markdown, readable in Obsidian.",
+    "newHint": "Pick an empty folder; .workbench/, concepts/, raw/ and INDEX.md are created for you.",
+    "openHint": "Open an existing workspace or Obsidian vault. Missing structure is added; existing files are never overwritten.",
+    "recent": "Recent",
+    "conceptCount_one": "{{count}} concept",
+    "conceptCount_other": "{{count}} concepts",
+    "missing": "Folder not found",
+    "remove": "Remove"
+  },
+  "providers": {
+    "checking": "checking…",
+    "unreachable": "unreachable",
+    "paused": "Background tasks paused",
+    "resume": "Resume",
+    "circuitFailures": "{{count}} consecutive model calls failed, circuit breaker tripped. Chat is unaffected.",
+    "circuitTokens": "Background token budget exceeded ({{tokens}} > {{budget}} in 10 min). Chat is unaffected.",
+    "circuitGeneric": "Circuit breaker tripped. Chat is unaffected.",
+    "configError": "Config error"
+  },
+  "problems": {
+    "file": {
+      "missing_frontmatter": "Missing frontmatter: the file must start with a --- block.",
+      "yaml_syntax": "Frontmatter line {{line}}: invalid YAML.",
+      "field_required": "Frontmatter: {{key}} is required.",
+      "field_enum": "Frontmatter: {{key}} must be one of {{allowed}}, got \"{{got}}\". Fix the file and it reloads automatically.",
+      "field_enum_line": "Frontmatter line {{line}}: {{key}} must be one of {{allowed}}, got \"{{got}}\". Fix the file and it reloads automatically.",
+      "field_invalid": "Frontmatter: {{key}} {{message}}",
+      "field_invalid_line": "Frontmatter line {{line}}: {{key}} {{message}}",
+      "duplicate_id": "Duplicate id \"{{id}}\" (also used by {{other}}).",
+      "missing_parent": "parent_id \"{{id}}\" does not exist.",
+      "invalid_parent": "Parent \"{{id}}\" is itself invalid.",
+      "cycle": "parent_id forms a cycle."
+    },
+    "health": {
+      "unreachable": "Cannot reach {{url}} (connection refused). Make sure the local gateway is running.",
+      "command_not_found": "Command \"{{command}}\" was not found on your PATH.",
+      "key_missing": "Environment variable {{env}} is not set.",
+      "http_status": "The server answered HTTP {{status}}."
+    }
   }
 }

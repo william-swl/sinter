@@ -175,6 +175,63 @@
     border-color: var(--border-default);
   }
 
+  .l-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 30px;
+    padding: 0 9px;
+    border-radius: var(--radius-control);
+    color: var(--text-secondary);
+    user-select: none;
+    transition:
+      background var(--dur-fast) var(--ease-out-expo),
+      color var(--dur-fast) var(--ease-out-expo);
+  }
+  .l-row:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+  .l-row.active {
+    background: var(--bg-active);
+    color: var(--text-primary);
+  }
+  button.l-row {
+    width: 100%;
+    cursor: pointer;
+    text-align: left;
+  }
+
+  .soft-card {
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+    transition:
+      transform var(--dur-med) var(--ease-out-expo),
+      box-shadow var(--dur-med) var(--ease-out-expo),
+      border-color var(--dur-med) ease;
+  }
+  .soft-card:hover {
+    transform: translateY(-1.5px);
+    box-shadow: var(--shadow-card-hover);
+    border-color: rgb(var(--c-ink) / 0.14);
+  }
+
+  .soft-modal {
+    border-radius: var(--radius-modal);
+    box-shadow: var(--shadow-modal);
+    background: linear-gradient(180deg, var(--bg-modal-top) 0%, var(--bg-modal-bottom) 100%);
+  }
+
+  .animate-modal {
+    animation: modal-in 280ms var(--ease-spring) both;
+  }
+  .animate-view-in {
+    animation: view-in 240ms var(--ease-out-expo) both;
+  }
+  .pulse-dot {
+    animation: pulse-opacity 1.4s ease-in-out infinite;
+  }
+
   /* Pane focus glow (Cmd+1 / 2 / 3) */
   .pane-shell {
     position: relative;
@@ -221,5 +278,35 @@
   .pane-resize-handle:hover,
   .pane-resize-handle[data-separator='active'] {
     background: var(--border-accent);
+  }
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes pulse-opacity {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
   }
 }

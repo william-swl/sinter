@@ -1,0 +1,195 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest'
+import { ConfigSchema, type Config } from '../../../src/shared/schema'
+import type { Logger } from '../../../src/main/observability/logger'
+import { withTrace } from '../../../src/main/observability/trace'
+import { createProviders } from '../../../src/main/providers/factory'
+import { CircuitOpenError, ProviderRouter, RoutingError, type CircuitState } from '../../../src/main/providers/router'
+import { ProviderError, type ModelProvider, type ModelRequest, type ModelResult } from '../../../src/main/providers/types'
+
+function config(execution: Record<string, unknown> = {}, extraRouting: Record<string, unknown> = {}): Config {
+  return ConfigSchema.parse({
+    providers: { fake: { type: 'cli', command: 'fake' } },
+    routing: { chat_primary: { provider: 'fake', model: 'big' }, queue_resolver: { provider: 'fake', model: 'small' }, ...extraRouting },
+    execution: { max_retries: 2, max_concurrency: 2, circuit_breaker: { consecutive_failures: 3, max_tokens_per_10min: 1000 }, ...execution }
+  })
+}
+
+const ok = (tokens = 10): ModelResult => ({
+  text: 'ok',
+  usage: { ttftMs: 5, durationMs: 9, inputTokens: tokens / 2, outputTokens: tokens / 2, cacheReadTokens: 0, cacheCreationTokens: 0 }
+})
+
+type Script = (req: ModelRequest) => Promise<ModelResult>
+
+function fakeProvider(script: Script): ModelProvider & { calls: ModelRequest[] } {
+  const calls: ModelRequest[] = []
+  return { id: 'fake', type: 'cli', calls, healthCheck: async () => ({ ok: true, detail: 'v1' }), invoke: (req) => (calls.push(req), script(req)) }
+}
+
+function memoryLogger(): Logger & { events: { event: string; payload: Record<string, unknown> }[] } {
+  const events: { event: string; payload: Record<string, unknown> }[] = []
+  return { events, log: (event, payload = {}) => (events.push({ event, payload }), {} as never), flush: async () => {} }
+}
+
+function setup(script: Script, cfg = config()) {
+  const provider = fakeProvider(script)
+  const sleeps: number[] = []
+  let clock = 0
+  const circuit: CircuitState[] = []
+  const logger = memoryLogger()
+  const router = new ProviderRouter({
+    config: cfg,
+    providers: new Map([['fake', provider]]),
+    logger,
+    now: () => clock,
+    sleep: async (ms) => void sleeps.push(ms),
+    onCircuitChange: (s) => circuit.push(s)
+  })
+  return { router, provider, sleeps, circuit, logger, advance: (ms: number) => (clock += ms) }
+}
+
+const ask = { systemPrompt: 's', messages: [{ role: 'user' as const, content: 'q' }] }
+const fail = (retryable: boolean) => () => Promise.reject(new ProviderError('down', retryable))
+
+describe('ProviderRouter', () => {
+  it('[R-PROV-01] routes by task type and names what is missing', async () => {
+    const { router, provider } = setup(async () => ok())
+    await router.invoke('queue_resolver', ask)
+    expect(provider.calls[0]).toMatchObject({ taskType: 'queue_resolver', model: 'small', traceId: expect.stringMatching(/^tr_/) })
+    expect(() => router.route('pdf_vision')).toThrow(new RoutingError('No route configured for task "pdf_vision" (routing.pdf_vision in config.yaml)'))
+    const broken = new ProviderRouter({ config: config(), providers: new Map() })
+    expect(() => broken.route('chat_primary')).toThrow('Route for "chat_primary" points to unknown provider "fake"')
+  })
+
+  it('[R-PROV-02] caps concurrent background calls; foreground calls bypass the cap', async () => {
+    let active = 0
+    let peak = 0
+    const releases: (() => void)[] = []
+    const { router } = setup(
+      (req) =>
+        new Promise((resolve) => {
+          if (req.taskType === 'chat_primary') return resolve(ok())
+          peak = Math.max(peak, ++active)
+          releases.push(() => (active--, resolve(ok())))
+        })
+    )
+    const background = Array.from({ length: 5 }, () => router.invoke('queue_resolver', ask))
+    await new Promise((r) => setTimeout(r, 10))
+    expect(releases).toHaveLength(2)
+    await expect(router.invoke('chat_primary', ask)).resolves.toBeTruthy()
+    while (releases.length) {
+      releases.shift()!()
+      await new Promise((r) => setTimeout(r, 5))
+    }
+    await Promise.all(background)
+    expect(peak).toBe(2)
+  })
+
+  it('[R-PROV-03] retries retryable errors with exponential backoff, then gives up', async () => {
+    const { router, provider, sleeps } = setup(fail(true))
+    await expect(router.invoke('queue_resolver', ask)).rejects.toThrow('down')
+    expect(provider.calls).toHaveLength(3)
+    expect(sleeps).toEqual([500, 1000])
+  })
+
+  it('[R-PROV-03] recovers when a retry succeeds; non-retryable errors fail at once', async () => {
+    let n = 0
+    const flaky = setup(() => (++n < 2 ? Promise.reject(new ProviderError('blip', true)) : Promise.resolve(ok())))
+    await expect(flaky.router.invoke('queue_resolver', ask)).resolves.toMatchObject({ text: 'ok' })
+    expect(flaky.sleeps).toEqual([500])
+    const hard = setup(fail(false))
+    await expect(hard.router.invoke('queue_resolver', ask)).rejects.toThrow('down')
+    expect(hard.provider.calls).toHaveLength(1)
+  })
+
+  it('[R-PROV-04] trips after N consecutive failed calls; a success resets the count', async () => {
+    let mode: 'fail' | 'ok' = 'fail'
+    const { router, circuit } = setup(() => (mode === 'fail' ? Promise.reject(new ProviderError('x', false)) : Promise.resolve(ok())))
+    await expect(router.invoke('chat_primary', ask)).rejects.toThrow()
+    await expect(router.invoke('queue_resolver', ask)).rejects.toThrow()
+    mode = 'ok'
+    await router.invoke('queue_resolver', ask)
+    mode = 'fail'
+    await expect(router.invoke('queue_resolver', ask)).rejects.toThrow()
+    await expect(router.invoke('queue_resolver', ask)).rejects.toThrow()
+    expect(router.circuitState.open).toBe(false)
+    await expect(router.invoke('chat_primary', ask)).rejects.toThrow()
+    const tripped = { open: true, reason: '3 consecutive model calls failed', cause: { kind: 'failures', count: 3 } }
+    expect(router.circuitState).toEqual(tripped)
+    expect(circuit).toEqual([tripped])
+  })
+
+  it('[R-PROV-05] trips when background tokens exceed the 10-minute budget; old usage slides out', async () => {
+    const { router, advance } = setup(async () => ok(400))
+    await router.invoke('queue_resolver', ask)
+    await router.invoke('queue_resolver', ask)
+    advance(10 * 60 * 1000)
+    await router.invoke('queue_resolver', ask)
+    await router.invoke('chat_primary', ask)
+    await router.invoke('chat_primary', ask)
+    expect(router.circuitState.open).toBe(false)
+    await router.invoke('queue_resolver', ask)
+    await router.invoke('queue_resolver', ask)
+    expect(router.circuitState).toEqual({
+      open: true,
+      reason: 'background token budget exceeded (1200 > 1000 in 10 min)',
+      cause: { kind: 'tokens', tokens: 1200, budget: 1000 }
+    })
+  })
+
+  it('[R-PROV-06] an open circuit blocks background calls only, logs once, and resume clears it', async () => {
+    const { router, provider, logger, circuit } = setup(fail(false))
+    for (let i = 0; i < 3; i++) await expect(router.invoke('queue_resolver', ask)).rejects.toThrow()
+    const calls = provider.calls.length
+    await expect(router.invoke('wiki_compiler', ask)).rejects.toBeInstanceOf(RoutingError)
+    await expect(router.invoke('queue_resolver', ask)).rejects.toBeInstanceOf(CircuitOpenError)
+    expect(provider.calls).toHaveLength(calls)
+    await expect(router.invoke('chat_primary', ask)).rejects.toThrow('down')
+    expect(provider.calls).toHaveLength(calls + 1)
+    expect(logger.events.filter((e) => e.event === 'circuit.tripped')).toHaveLength(1)
+
+    router.resume()
+    expect(router.circuitState).toEqual({ open: false })
+    expect(circuit.at(-1)).toEqual({ open: false })
+    await expect(router.invoke('queue_resolver', ask)).rejects.toThrow('down')
+    expect(router.circuitState.open).toBe(false)
+  })
+
+  it('[R-PROV-11] logs every call with routing, usage, retries and the full prompt', async () => {
+    const { router, logger } = setup(async () => ok(10))
+    await withTrace(() => router.invoke('queue_resolver', ask), 'tr_fixed')
+    const call = logger.events.find((e) => e.event === 'llm.call')!
+    expect(call.payload).toEqual({
+      task_type: 'queue_resolver',
+      provider: 'fake',
+      model: 'small',
+      retries: 0,
+      ok: true,
+      ttft_ms: 5,
+      duration_ms: 9,
+      usage: { input_tokens: 5, output_tokens: 5, cache_read_tokens: 0, cache_creation_tokens: 0 },
+      full_prompt: { system: 's', messages: ask.messages },
+      raw_output: 'ok'
+    })
+    const quiet = setup(fail(false), ConfigSchema.parse({ ...config(), observability: { log_full_prompts: false } }))
+    await expect(quiet.router.invoke('queue_resolver', ask)).rejects.toThrow()
+    const failed = quiet.logger.events.find((e) => e.event === 'llm.call')!
+    expect(failed.payload).toMatchObject({ ok: false, error: 'down' })
+    expect(failed.payload).not.toHaveProperty('full_prompt')
+  })
+
+  it('[R-PROV-07] builds one provider per config entry and checks them all', async () => {
+    const cfg = ConfigSchema.parse({
+      providers: {
+        c: { type: 'cli', command: 'claude' },
+        g: { type: 'gateway', protocol: 'openai_compatible', base_url: 'http://127.0.0.1:9/v1' },
+        k: { type: 'api_key', protocol: 'anthropic', api_key_env: 'MY_KEY' }
+      }
+    })
+    const providers = createProviders(cfg, async () => ({ MY_KEY: 'sk-ant-xxxxxxxxxxxxxxxxxxxx' }))
+    expect([...providers.values()].map((p) => [p.id, p.type])).toEqual([['c', 'cli'], ['g', 'gateway'], ['k', 'api_key']])
+    const health = await new ProviderRouter({ config: cfg, providers: new Map([['k', providers.get('k')!]]) }).healthCheckAll()
+    expect(health.get('k')).toEqual({ ok: true, detail: 'key from MY_KEY' })
+  })
+})

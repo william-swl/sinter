@@ -1,0 +1,72 @@
+// @vitest-environment node
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ProviderStatus, WorkspaceView } from '../../src/shared/workspace'
+import { AppServices } from '../../src/main/services'
+import { eventually, tempDir } from './helpers'
+
+describe('AppServices', () => {
+  let ws: string, data: string
+  const cleanups: (() => Promise<void>)[] = []
+  let services: AppServices
+  let statuses: ProviderStatus[]
+  let views: (WorkspaceView | null)[]
+  let picked: string | null
+  const showError = vi.fn()
+
+  beforeEach(async () => {
+    const [a, b] = await Promise.all([tempDir(), tempDir()])
+    ;[ws, data] = [a.dir, b.dir]
+    cleanups.push(a.cleanup, b.cleanup)
+    statuses = []
+    views = []
+    picked = ws
+    showError.mockReset()
+    services = new AppServices({
+      userDataDir: data,
+      pickFolder: async () => picked,
+      showError,
+      emitWorkspace: (v) => views.push(v),
+      emitProviders: (s) => statuses.push(s),
+      emitTrace: () => {},
+      env: async () => ({ PATH: '/nonexistent' })
+    })
+  })
+  afterEach(async () => {
+    await services.close()
+    await Promise.all(cleanups.splice(0).map((c) => c()))
+  })
+
+  it('creates a workspace, then publishes pending and checked provider health', async () => {
+    const result = await services.openDialog('create')
+    expect(result).toMatchObject({ status: 'opened', view: { root: ws, concepts: [] } })
+    expect(statuses[0]!.providers.every((p) => p.ok === null)).toBe(true)
+    expect(statuses[0]!.models).toMatchObject({ claude_cli: 'claude-opus-4-6', local_magpie: 'gemini-2.5-flash' })
+    await eventually(() => expect(services.providerStatus().providers.every((p) => p.ok !== null)).toBe(true), 15000)
+    const cli = services.providerStatus().providers.find((p) => p.id === 'claude_cli')!
+    expect(cli).toMatchObject({ ok: false, problem: { kind: 'command_not_found', command: 'claude' } })
+    const key = services.providerStatus().providers.find((p) => p.id === 'direct_api')!
+    expect(key).toMatchObject({ ok: false, problem: { kind: 'key_missing', env: 'ANTHROPIC_API_KEY' } })
+  }, 20000)
+
+  it('reports a cancel without error and shows a native dialog on failure', async () => {
+    picked = null
+    expect(await services.openDialog('open')).toEqual({ status: 'canceled' })
+    picked = ws
+    await writeFile(join(ws, 'notes.md'), 'x')
+    expect(await services.openDialog('create')).toMatchObject({ status: 'error' })
+    expect(showError).toHaveBeenCalledWith('Cannot create workspace', expect.stringMatching(/not empty/))
+  })
+
+  it('only reopens folders from the recent list and exposes history and restore', async () => {
+    expect(await services.openRecent(ws)).toMatchObject({ status: 'error', message: 'Not in the recent list' })
+    await services.openDialog('create')
+    const current = services.manager.current!
+    const entry = await current.writer.commit([{ path: 'concepts/a.md', content: 'x' }], { actor: 'user', reason: 'add' })
+    expect((await services.history()).map((e) => e.snapshot_id)).toEqual([entry!.snapshot_id])
+    await services.restore(entry!.snapshot_id)
+    expect((await services.history())[0]!.reason).toBe(`rollback to ${entry!.snapshot_id}`)
+    expect(await services.openRecent(ws)).toMatchObject({ status: 'opened' })
+  })
+})

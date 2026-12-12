@@ -1,0 +1,34 @@
+/** R-OBS-03 / R-OBS-04: recursive redaction applied to every log payload before it touches disk. */
+
+export const REDACTED = '[REDACTED]'
+
+const EXACT_KEYS = new Set(['authorization', 'proxy-authorization', 'cookie', 'set-cookie', 'x-api-key', 'api_key', 'api-key', 'apikey'])
+const KEY_FRAGMENTS = ['token', 'secret', 'password']
+
+const SECRET_PATTERNS = [
+  /sk-[A-Za-z0-9_-]{16,}/g,
+  /Bearer\s+[A-Za-z0-9._~+/=-]{16,}/g,
+  /gh[pousr]_[A-Za-z0-9]{20,}/g,
+  /AKIA[0-9A-Z]{16}/g
+]
+
+function isSensitiveKey(key: string): boolean {
+  const k = key.toLowerCase()
+  return EXACT_KEYS.has(k) || KEY_FRAGMENTS.some((f) => k.includes(f))
+}
+
+export function redactString(value: string): string {
+  return SECRET_PATTERNS.reduce((s, re) => s.replace(re, REDACTED), value)
+}
+
+export function sanitize(value: unknown): unknown {
+  if (typeof value === 'string') return redactString(value)
+  if (Array.isArray(value)) return value.map(sanitize)
+  if (value && typeof value === 'object') {
+    if (value instanceof Error) return { name: value.name, message: redactString(value.message), stack: value.stack && redactString(value.stack) }
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, typeof v === 'string' && isSensitiveKey(k) ? REDACTED : sanitize(v)])
+    )
+  }
+  return value
+}

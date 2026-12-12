@@ -1,0 +1,100 @@
+// @vitest-environment node
+import { readdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createLogger, LOGS_DIR, logFileName, pruneLogs } from '../../../src/main/observability/logger'
+import { REDACTED, sanitize } from '../../../src/main/observability/sanitizer'
+import { currentTraceId, withTrace } from '../../../src/main/observability/trace'
+import { tempDir, writeFiles } from '../helpers'
+
+describe('sanitizer', () => {
+  it('[R-OBS-03] redacts sensitive keys recursively, but keeps numeric token counts', () => {
+    const out = sanitize({
+      headers: { Authorization: 'Bearer abc', Cookie: 'sid=1', 'x-api-key': 'k' },
+      nested: [{ refresh_token: 'r', client_secret: 's', password: 'p' }],
+      usage: { input_tokens: 3420, cache_read_tokens: 2800 },
+      model: 'gemini-2.5-flash'
+    })
+    expect(out).toEqual({
+      headers: { Authorization: REDACTED, Cookie: REDACTED, 'x-api-key': REDACTED },
+      nested: [{ refresh_token: REDACTED, client_secret: REDACTED, password: REDACTED }],
+      usage: { input_tokens: 3420, cache_read_tokens: 2800 },
+      model: 'gemini-2.5-flash'
+    })
+  })
+
+  it('[R-OBS-04] redacts secret-shaped fragments inside any string', () => {
+    expect(sanitize("curl -H 'x-api-key: sk-ant-abcdefghijklmnopqrstu'")).toBe(`curl -H 'x-api-key: ${REDACTED}'`)
+    expect(sanitize({ prompt: 'use Bearer eyJhbGciOiJIUzI1NiJ9.payload and ghp_abcdefghijklmnopqrstuvwxyz AKIAABCDEFGHIJKLMNOP' })).toEqual({
+      prompt: `use ${REDACTED} and ${REDACTED} ${REDACTED}`
+    })
+    expect(sanitize('sk-short')).toBe('sk-short')
+  })
+})
+
+describe('trace ids', () => {
+  it('[R-OBS-02] propagate across awaits and are kept by nested withTrace', async () => {
+    const seen: (string | undefined)[] = []
+    await withTrace(async () => {
+      seen.push(currentTraceId())
+      await new Promise((r) => setTimeout(r, 1))
+      seen.push(currentTraceId())
+      await withTrace(async () => seen.push(currentTraceId()), 'tr_other')
+    }, 'tr_outer')
+    expect(seen).toEqual(['tr_outer', 'tr_outer', 'tr_outer'])
+    expect(currentTraceId()).toBeUndefined()
+  })
+})
+
+describe('logger', () => {
+  let dir: string
+  let cleanup: () => Promise<void>
+  beforeEach(async () => ({ dir, cleanup } = await tempDir()))
+  afterEach(() => cleanup())
+
+  const readLines = async (name: string) =>
+    (await readFile(join(dir, LOGS_DIR, name), 'utf-8')).trim().split('\n').map((l) => JSON.parse(l))
+
+  it('[R-OBS-01] writes the documented event shape with a sanitized payload', async () => {
+    const logger = createLogger({ root: dir, workspace: 'ws', retentionDays: 7, maxBytes: 1e9, now: () => new Date('2026-12-12T17:10:04.218Z') })
+    withTrace(() => logger.log('llm.call', { api_key: 'secret', usage: { input_tokens: 1 } }), 'tr_1')
+    logger.log('ui.action', { action: 'open' }, { actor: 'user' })
+    await logger.flush()
+    const [a, b] = await readLines('2026-12-12.jsonl')
+    expect(a).toEqual({ ts: '2026-12-12T17:10:04.218Z', trace_id: 'tr_1', event: 'llm.call', workspace: 'ws', actor: 'system', payload: { api_key: REDACTED, usage: { input_tokens: 1 } } })
+    expect(b.actor).toBe('user')
+    expect(b.trace_id).toMatch(/^tr_[0-9A-Z]{26}$/)
+  })
+
+  it('[R-OBS-05] picks the file by UTC date and rolls over at midnight', async () => {
+    expect(logFileName(new Date('2026-12-12T23:59:59Z'))).toBe('2026-12-12.jsonl')
+    expect(logFileName(new Date('2026-12-13T00:00:00Z'))).toBe('2026-12-13.jsonl')
+    let clock = new Date('2026-12-12T23:59:59Z')
+    const logger = createLogger({ root: dir, workspace: 'ws', retentionDays: 7, maxBytes: 1e9, now: () => clock })
+    logger.log('a')
+    clock = new Date('2026-12-13T00:00:01Z')
+    logger.log('b')
+    await logger.flush()
+    expect((await readdir(join(dir, LOGS_DIR))).sort()).toEqual(['2026-12-12.jsonl', '2026-12-13.jsonl'])
+  })
+
+  it('[R-OBS-06] keeps exactly retention_days days including today', async () => {
+    const days = ['2026-12-04', '2026-12-05', '2026-12-06', '2026-12-12']
+    await writeFiles(dir, Object.fromEntries(days.map((d) => [`${LOGS_DIR}/${d}.jsonl`, '{}\n'])))
+    const deleted = await pruneLogs(join(dir, LOGS_DIR), new Date('2026-12-12T10:00:00Z'), 7, 1e9)
+    expect(deleted).toEqual(['2026-12-04.jsonl', '2026-12-05.jsonl'])
+    expect((await readdir(join(dir, LOGS_DIR))).sort()).toEqual(['2026-12-06.jsonl', '2026-12-12.jsonl'])
+  })
+
+  it('[R-OBS-07] deletes the oldest files until under the size cap, never today', async () => {
+    await writeFiles(dir, {
+      [`${LOGS_DIR}/2026-12-10.jsonl`]: 'x'.repeat(100),
+      [`${LOGS_DIR}/2026-12-11.jsonl`]: 'x'.repeat(100),
+      [`${LOGS_DIR}/2026-12-12.jsonl`]: 'x'.repeat(300),
+      [`${LOGS_DIR}/notes.txt`]: 'not a log'
+    })
+    const deleted = await pruneLogs(join(dir, LOGS_DIR), new Date('2026-12-12T10:00:00Z'), 7, 350)
+    expect(deleted).toEqual(['2026-12-10.jsonl', '2026-12-11.jsonl'])
+    expect((await readdir(join(dir, LOGS_DIR))).sort()).toEqual(['2026-12-12.jsonl', 'notes.txt'])
+  })
+})

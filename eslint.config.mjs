@@ -8,7 +8,7 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ['src/main/**/*.ts', 'src/preload/**/*.ts', '*.config.{mts,mjs}', 'tests/node/**/*.ts'],
+    files: ['src/main/**/*.ts', 'src/preload/**/*.ts', '*.config.{mts,mjs}', 'tests/node/**/*.ts', 'tests/fixtures/**/*.mjs'],
     languageOptions: { globals: globals.node }
   },
   {

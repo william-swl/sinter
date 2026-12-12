@@ -1,0 +1,120 @@
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join } from 'node:path'
+import type { LogEvent } from '../../shared/schema'
+import type { RecentWorkspace, WorkspaceView } from '../../shared/workspace'
+import { displayPath, Workspace, type OpenOptions } from './workspace'
+
+const RECENT_FILE = 'recent-workspaces.json'
+const MAX_RECENT = 10
+
+interface RecentRecord {
+  root: string
+  lastOpenedAt: string
+}
+
+export interface ManagerOptions {
+  userDataDir: string
+  onChange: (view: WorkspaceView | null) => void
+  onLog?: (event: LogEvent) => void
+  onOpened?: (ws: Workspace) => void | Promise<void>
+  onClosing?: (ws: Workspace) => void | Promise<void>
+  now?: () => Date
+  lock?: OpenOptions['lock']
+}
+
+/** Tracks recent workspaces and keeps exactly one open at a time. */
+export class WorkspaceManager {
+  private ws: Workspace | null = null
+  private queue: Promise<unknown> = Promise.resolve()
+
+  constructor(private readonly opts: ManagerOptions) {}
+
+  get current(): Workspace | null {
+    return this.ws
+  }
+
+  private async readRecent(): Promise<RecentRecord[]> {
+    try {
+      const data = JSON.parse(await readFile(join(this.opts.userDataDir, RECENT_FILE), 'utf-8'))
+      return Array.isArray(data) ? data.filter((r) => typeof r?.root === 'string' && typeof r?.lastOpenedAt === 'string') : []
+    } catch {
+      return []
+    }
+  }
+
+  private async writeRecent(records: RecentRecord[]): Promise<void> {
+    const path = join(this.opts.userDataDir, RECENT_FILE)
+    await mkdir(dirname(path), { recursive: true })
+    await writeFile(path, `${JSON.stringify(records.slice(0, MAX_RECENT), null, 2)}\n`)
+  }
+
+  async recent(): Promise<RecentWorkspace[]> {
+    return Promise.all(
+      (await this.readRecent()).map(async (r) => {
+        const exists = await stat(r.root).then((s) => s.isDirectory(), () => false)
+        const conceptCount = exists ? await readdir(join(r.root, 'concepts')).then((n) => n.filter((f) => f.endsWith('.md')).length, () => 0) : 0
+        return { root: r.root, name: basename(r.root), displayPath: displayPath(r.root), exists, conceptCount, lastOpenedAt: r.lastOpenedAt }
+      })
+    )
+  }
+
+  async removeRecent(root: string): Promise<void> {
+    await this.writeRecent((await this.readRecent()).filter((r) => r.root !== root))
+  }
+
+  /** Close the current workspace (if any) and open `root`. Calls are serialized. */
+  open(root: string, { create = false } = {}): Promise<WorkspaceView> {
+    const run = async () => {
+      if (!isAbsolute(root)) throw new Error('Workspace path must be absolute')
+      await this.closeCurrent()
+      // Declared up front: Workspace.open already refreshes (and calls onChange) before it returns.
+      let opened: Workspace | null = null
+      const ws = await Workspace.open(root, {
+        create,
+        onChange: (view) => {
+          if (opened && this.ws === opened) this.opts.onChange(view)
+        },
+        ...(this.opts.lock ? { lock: this.opts.lock } : {}),
+        ...(this.opts.onLog ? { onLog: this.opts.onLog } : {}),
+        ...(this.opts.now ? { now: this.opts.now } : {})
+      })
+      opened = ws
+      this.ws = ws
+      const now = (this.opts.now?.() ?? new Date()).toISOString()
+      await this.writeRecent([{ root, lastOpenedAt: now }, ...(await this.readRecent()).filter((r) => r.root !== root)])
+      await this.opts.onOpened?.(ws)
+      this.opts.onChange(ws.view())
+      return ws.view()
+    }
+    const result = this.queue.then(run, run)
+    this.queue = result.catch(() => undefined)
+    return result
+  }
+
+  /** Reopen the most recent workspace that still exists; failures (e.g. locked) leave no workspace open. */
+  async reopenLast(): Promise<WorkspaceView | null> {
+    const last = (await this.recent()).find((r) => r.exists)
+    if (!last) return null
+    try {
+      return await this.open(last.root)
+    } catch {
+      return null
+    }
+  }
+
+  private async closeCurrent(): Promise<void> {
+    const ws = this.ws
+    if (!ws) return
+    this.ws = null
+    await this.opts.onClosing?.(ws)
+    await ws.close()
+    this.opts.onChange(null)
+  }
+
+  close(): Promise<void> {
+    const run = () => this.closeCurrent()
+    const result = this.queue.then(run, run)
+    this.queue = result.catch(() => undefined)
+    return result
+  }
+}

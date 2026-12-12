@@ -1,0 +1,124 @@
+// @vitest-environment node
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { createHttpProvider, toProviderError } from '../../../src/main/providers/http'
+import { ProviderError, type ModelRequest } from '../../../src/main/providers/types'
+
+let server: Server
+let base: string
+let lastBody: Record<string, unknown> = {}
+let lastHeaders: IncomingMessage['headers'] = {}
+let nextStatus = 200
+
+const sse = (res: ServerResponse, events: string[]) => {
+  res.writeHead(200, { 'content-type': 'text/event-stream' })
+  for (const e of events) res.write(e)
+  res.end()
+}
+
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    let body = ''
+    req.on('data', (c) => (body += c)).on('end', () => {
+      lastBody = body ? JSON.parse(body) : {}
+      lastHeaders = req.headers
+      if (nextStatus !== 200) {
+        res.writeHead(nextStatus, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'nope' } }))
+        return
+      }
+      if (req.url?.endsWith('/models')) {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ id: 'a', object: 'model' }, { id: 'b', object: 'model' }], has_more: false }))
+        return
+      }
+      if (req.url?.endsWith('/chat/completions')) {
+        const chunk = (o: object) => `data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', created: 1, model: 'm', ...o })}\n\n`
+        sse(res, [
+          chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: 'Hel' }, finish_reason: null }] }),
+          chunk({ choices: [{ index: 0, delta: { content: 'lo' }, finish_reason: 'stop' }] }),
+          chunk({ choices: [], usage: { prompt_tokens: 40, completion_tokens: 2, total_tokens: 42, prompt_tokens_details: { cached_tokens: 32 } } }),
+          'data: [DONE]\n\n'
+        ])
+        return
+      }
+      if (req.url?.endsWith('/messages')) {
+        const ev = (type: string, o: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...o })}\n\n`
+        sse(res, [
+          ev('message_start', { message: { id: 'm1', type: 'message', role: 'assistant', model: 'claude', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 30, output_tokens: 1, cache_read_input_tokens: 25, cache_creation_input_tokens: 5 } } }),
+          ev('content_block_start', { index: 0, content_block: { type: 'text', text: '' } }),
+          ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'Bon' } }),
+          ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'jour' } }),
+          ev('content_block_stop', { index: 0 }),
+          ev('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 3 } }),
+          ev('message_stop', {})
+        ])
+        return
+      }
+      res.writeHead(404).end()
+    })
+  })
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+})
+afterAll(() => new Promise<void>((r) => server.close(() => r())))
+
+const req: ModelRequest = { traceId: 't', taskType: 'queue_resolver', model: 'm', systemPrompt: 'sys', messages: [{ role: 'user', content: 'Hi' }] }
+
+describe('HTTP providers', () => {
+  it('[R-PROV-12] OpenAI-compatible gateway: streams text and maps usage incl. cached tokens', async () => {
+    nextStatus = 200
+    const p = createHttpProvider({ id: 'gw', type: 'gateway', protocol: 'openai_compatible', baseURL: `${base}/v1` })
+    const chunks: string[] = []
+    const r = await p.invoke(req, (d) => chunks.push(d))
+    expect(chunks).toEqual(['Hel', 'lo'])
+    expect(r.text).toBe('Hello')
+    expect(r.usage).toMatchObject({ inputTokens: 40, outputTokens: 2, cacheReadTokens: 32, cacheCreationTokens: 0 })
+    expect(lastBody).toMatchObject({ model: 'm', stream: true, stream_options: { include_usage: true }, messages: [{ role: 'system', content: 'sys' }, { role: 'user', content: 'Hi' }] })
+  })
+
+  it('[R-PROV-12] Anthropic protocol with an API key from the environment', async () => {
+    nextStatus = 200
+    const p = createHttpProvider({ id: 'api', type: 'api_key', protocol: 'anthropic', baseURL: base, apiKeyEnv: 'ANTHROPIC_API_KEY', apiKey: async () => 'sk-ant-test' })
+    const r = await p.invoke(req)
+    expect(r.text).toBe('Bonjour')
+    expect(r.usage).toMatchObject({ inputTokens: 30, outputTokens: 3, cacheReadTokens: 25, cacheCreationTokens: 5 })
+    expect(lastHeaders['x-api-key'] ?? lastHeaders['authorization']).toMatch(/sk-ant-test/)
+    expect(lastBody).toMatchObject({ system: 'sys', model: 'm', stream: true })
+  })
+
+  it('[R-PROV-12] a missing API key fails without retry', async () => {
+    const p = createHttpProvider({ id: 'api', type: 'api_key', protocol: 'anthropic', apiKeyEnv: 'ANTHROPIC_API_KEY', apiKey: async () => undefined })
+    await expect(p.invoke(req)).rejects.toMatchObject({ message: 'Environment variable ANTHROPIC_API_KEY is missing', retryable: false, problem: { kind: 'key_missing', env: 'ANTHROPIC_API_KEY' } })
+  })
+
+  it('[R-PROV-03] HTTP status decides retryability', async () => {
+    const p = createHttpProvider({ id: 'gw', type: 'gateway', protocol: 'openai_compatible', baseURL: `${base}/v1` })
+    for (const [status, retryable] of [[429, true], [503, true], [400, false], [401, false]] as const) {
+      nextStatus = status
+      await expect(p.invoke(req)).rejects.toMatchObject({ status, retryable })
+    }
+    nextStatus = 200
+    expect(toProviderError({ name: 'APIUserAbortError' })).toEqual(new ProviderError('Request aborted', false))
+  })
+
+  it('[R-PROV-07] health checks: gateway counts models, api_key checks the variable, unreachable explains why', async () => {
+    nextStatus = 200
+    expect(await createHttpProvider({ id: 'gw', type: 'gateway', protocol: 'openai_compatible', baseURL: `${base}/v1` }).healthCheck()).toEqual({ ok: true, detail: '2 models' })
+    expect(await createHttpProvider({ id: 'k', type: 'api_key', protocol: 'anthropic', apiKeyEnv: 'K', apiKey: async () => 'x' }).healthCheck()).toEqual({ ok: true, detail: 'key from K' })
+    expect(await createHttpProvider({ id: 'k', type: 'api_key', protocol: 'anthropic', apiKeyEnv: 'K', apiKey: async () => '' }).healthCheck()).toEqual({
+      ok: false,
+      detail: 'Environment variable K is missing',
+      problem: { kind: 'key_missing', env: 'K' }
+    })
+    const closed = createServer()
+    await new Promise<void>((r) => closed.listen(0, '127.0.0.1', () => r()))
+    const port = (closed.address() as AddressInfo).port
+    await new Promise<void>((r) => closed.close(() => r()))
+    const down = await createHttpProvider({ id: 'gw', type: 'gateway', protocol: 'openai_compatible', baseURL: `http://127.0.0.1:${port}/v1` }).healthCheck()
+    expect(down).toEqual({
+      ok: false,
+      detail: `Cannot reach http://127.0.0.1:${port}/v1 (connection refused)`,
+      problem: { kind: 'unreachable', url: `http://127.0.0.1:${port}/v1` }
+    })
+  })
+})

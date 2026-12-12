@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
-import { afterEach, beforeEach, vi } from 'vitest'
+import { afterEach, beforeEach } from 'vitest'
+import { createFakeSinter } from './renderer/fake-sinter'
 
 // jsdom lacks these browser APIs; give deterministic stand-ins.
 if (typeof window !== 'undefined') {
@@ -44,10 +45,7 @@ if (typeof window !== 'undefined') {
     listeners.clear()
     localStorage.clear()
     delete document.documentElement.dataset.theme
-    window.sinter = {
-      getAppInfo: vi.fn().mockResolvedValue({ version: '0.0.1', platform: 'darwin' }),
-      setTheme: vi.fn().mockResolvedValue(undefined)
-    }
+    window.sinter = createFakeSinter()
   })
 
   afterEach(() => cleanup())

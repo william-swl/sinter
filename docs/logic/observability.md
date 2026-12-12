@@ -1,0 +1,53 @@
+# 日志与可观测性（R-OBS）
+
+日志按工作区存放在 `.workbench/logs/YYYY-MM-DD.jsonl`，每行一个事件。
+
+### R-OBS-01 事件结构
+
+```json
+{"ts":"2026-12-12T17:10:04.218Z","trace_id":"tr_01J...","event":"llm.call","workspace":"bispecific-antibodies","actor":"system","payload":{}}
+```
+
+- `ts`：UTC ISO 8601，毫秒精度。
+- `trace_id`：当前调用链的 ID（R-OBS-02）。
+- `event`：`ui.action`、`context.assembled`、`llm.call`、`compiler.commit`、`circuit.tripped`、`error.caught`、`human.feedback`、`workspace.open` 等。
+- `actor`：`system` 或 `user`。
+- `payload`：事件内容，落盘前经过脱敏（R-OBS-03、R-OBS-04）。
+
+### R-OBS-02 trace_id 贯穿整条调用链
+
+在 `withTrace(fn)` 内发生的所有日志（包括 `await` 之后的异步代码）都带同一个 `trace_id`；没有外层链路时，每条日志生成新的 `trace_id`（`tr_` + ULID）。嵌套调用 `withTrace` 不会覆盖外层已有的 `trace_id`。
+
+### R-OBS-03 按键名脱敏
+
+对 `payload` 递归处理（对象和数组），键名命中以下规则、且值是字符串时，值替换为 `[REDACTED]`：
+
+- 完全匹配（不区分大小写）：`authorization`、`proxy-authorization`、`cookie`、`set-cookie`、`x-api-key`、`api_key`、`api-key`、`apikey`
+- 包含（不区分大小写）：`token`、`secret`、`password`
+
+数值不脱敏，所以 `input_tokens: 3420` 这类用量统计保持原样。
+
+### R-OBS-04 按密钥形态脱敏
+
+任何字符串中出现以下形态的片段，只替换该片段为 `[REDACTED]`，其余文字保留：
+
+| 形态 | 正则 |
+| :--- | :--- |
+| Anthropic / OpenAI 密钥 | `sk-[A-Za-z0-9_-]{16,}` |
+| Bearer 令牌 | `Bearer\s+[A-Za-z0-9._~+/=-]{16,}` |
+| GitHub 令牌 | `gh[pousr]_[A-Za-z0-9]{20,}` |
+| AWS Access Key | `AKIA[0-9A-Z]{16}` |
+
+示例：`"curl -H 'x-api-key: sk-ant-abcdefghijklmnopqrstu'"` → `"curl -H 'x-api-key: [REDACTED]'"`。
+
+### R-OBS-05 按天写入文件
+
+文件名取事件 `ts` 的 UTC 日期：`2026-12-12T23:59:59Z` 写入 `2026-12-12.jsonl`，`2026-12-13T00:00:00Z` 写入 `2026-12-13.jsonl`。
+
+### R-OBS-06 按天数清理
+
+打开工作区时和日期变化时清理：保留最近 `retention_days` 天（含今天）的文件。`retention_days = 7`、今天是 12-12 时，保留 12-06 到 12-12，删除 12-05 及更早的文件。
+
+### R-OBS-07 按总量清理
+
+按天数清理之后，若所有日志文件总大小仍超过 `max_log_size_mb`，从日期最早的文件开始删除，直到不超过上限。当天的文件不删除。

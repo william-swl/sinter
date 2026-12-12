@@ -1,0 +1,87 @@
+# 模型路由（R-PROV）
+
+所有模型调用经过 `ProviderRouter`，它按任务类型选择 Provider，负责并发、重试、熔断和日志。接口定义见 roadmap §5。
+
+任务类型分两类：
+
+- **前台**：`chat_primary`（用户正在等待的主对话）。
+- **后台**：`queue_resolver`、`wiki_compiler`、`session_summarizer`、`raw_router`、`pdf_vision`。
+
+### R-PROV-01 按任务类型路由
+
+`config.yaml` 的 `routing.<任务类型>` 指定 `{provider, model}`。任务类型未配置路由，或路由指向不存在的 Provider 时，调用直接失败，错误信息说明缺了哪一项。
+
+### R-PROV-02 后台调用并发上限
+
+同一时刻执行中的后台调用不超过 `execution.max_concurrency`，多出的排队等待。前台调用不受此限制。
+
+### R-PROV-03 可重试错误按指数退避重试
+
+可重试的错误（网络错误、超时、HTTP 408/409/429/5xx、CLI 进程非零退出）最多重试 `execution.max_retries` 次，第 n 次重试前等待 `500 ms × 2^(n-1)`（500、1000、2000…）。不可重试的错误（其他 4xx、参数错误、被中止）立即失败。
+
+### R-PROV-04 连续失败触发熔断
+
+一次调用在用尽重试后仍失败，记为一次失败；任意一次调用成功则计数清零。连续失败次数达到 `circuit_breaker.consecutive_failures` 时熔断。前台与后台调用都计数。
+
+### R-PROV-05 Token 预算触发熔断
+
+统计最近 10 分钟（滑动窗口）内**后台**调用的输入加输出 Token 总数；超过 `circuit_breaker.max_tokens_per_10min` 时熔断。
+
+### R-PROV-06 熔断只暂停后台，手动恢复
+
+熔断后：
+
+- 新的后台调用立即失败（错误类型为熔断），不调用 Provider。
+- 前台主对话照常调用。
+- 记录一条 `circuit.tripped` 事件（原因、计数），并通知界面。
+- 用户点击「恢复后台任务」后解除熔断，失败计数与 Token 窗口清零。
+
+### R-PROV-07 健康检查
+
+| 类型 | 检查方式 | 正常时显示 |
+| :--- | :--- | :--- |
+| `cli` | 运行 `<command> --version`，10 秒内退出码为 0 | 版本号第一行 |
+| `gateway` | 请求网关的模型列表接口 | `N models` |
+| `api_key` | 环境变量 `api_key_env` 存在且非空 | `key from <变量名>` |
+
+异常时给出人能读懂的原因（例如「无法连接 http://127.0.0.1:8080/v1（连接被拒绝）」）。
+
+### R-PROV-08 Claude CLI 输出解析
+
+以 `claude -p --output-format stream-json --verbose --include-partial-messages --no-session-persistence --model <model> --system-prompt <system>` 启动，提示词从标准输入写入。逐行解析 JSON：
+
+- `{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"…"}}}` → 增量文本；第一段增量到达的时间记为 TTFT。
+- `{"type":"result","subtype":"success","result":"…","usage":{…}}` → 最终文本与用量：`input_tokens`、`output_tokens`、`cache_read_input_tokens`、`cache_creation_input_tokens`。
+- `result` 中 `is_error: true` 或 `subtype` 不是 `success` → 调用失败。
+- 无法解析的行忽略。
+
+多轮消息转成文本时，按 `User:` / `Assistant:` 标注逐条拼接，以最后一条用户消息结尾。CLI 不支持图片输入，请求中含图片时直接失败（不可重试）。
+
+### R-PROV-09 Codex CLI 输出解析
+
+以 `codex exec --json --skip-git-repo-check --sandbox read-only -m <model> -` 启动，System 提示与对话拼在一起从标准输入写入。逐行解析 JSON：
+
+- `{"type":"item.completed","item":{"type":"agent_message","text":"…"}}` → 文本（多条依次拼接）。
+- `{"type":"turn.completed","usage":{"input_tokens":…,"cached_input_tokens":…,"output_tokens":…}}` → 用量，`cached_input_tokens` 记为缓存读取。
+- `{"type":"turn.failed"}` 或 `{"type":"error"}` → 调用失败。
+
+`command` 的文件名包含 `codex` 时使用此规则，否则使用 R-PROV-08。
+
+### R-PROV-10 继承 login shell 环境
+
+macOS 从图形界面启动的应用拿不到 shell 配置文件里设置的 PATH 和环境变量（如 Homebrew、nvm 路径和 `ANTHROPIC_API_KEY`）。启动 CLI 或读取 API Key 前，先用用户的 login shell（`$SHELL -ilc`）输出一次完整环境并缓存，与当前进程环境合并（login shell 的值优先）。
+
+shell 输出中可能夹杂配置文件打印的其他文字，只取标记 `__SINTER_ENV_BEGIN__` 与 `__SINTER_ENV_END__` 之间的部分。5 秒内没有结果或执行失败时，退回使用当前进程环境。
+
+### R-PROV-11 每次调用记录 llm.call
+
+每次调用（成功或最终失败）记录一条 `llm.call`：任务类型、Provider、模型、TTFT、总耗时、Token 与缓存统计、重试次数、结果；`log_full_prompts` 为 true 时附带完整输入与输出（经 R-OBS-03/04 脱敏）。
+
+### R-PROV-12 OpenAI 兼容与 Anthropic 协议的 HTTP 适配
+
+`gateway` 与 `api_key` 两种类型共用同一套 HTTP 适配，按 `protocol` 选择 SDK：
+
+- `openai_compatible`：流式 Chat Completions，请求末尾附带用量；`prompt_tokens` → 输入，`completion_tokens` → 输出，`prompt_tokens_details.cached_tokens` → 缓存读取。
+- `anthropic`：流式 Messages；`input_tokens`、`output_tokens`、`cache_read_input_tokens`、`cache_creation_input_tokens` 原样对应。
+
+`gateway` 不要求密钥（本地网关已托管登录态）；`api_key` 从合并后的环境（R-PROV-10）读取 `api_key_env` 指定的变量，缺失时调用失败（不可重试）。

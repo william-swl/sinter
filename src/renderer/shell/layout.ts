@@ -18,7 +18,8 @@ function useMediaQuery(query: string): boolean {
   return matches
 }
 
-export function useShellLayout() {
+/** `active`: the panel group is mounted (a workspace is open). */
+export function useShellLayout(active = true) {
   const leftRef = usePanelRef()
   const rightRef = usePanelRef()
   const refs = useMemo<Record<SidePaneId, RefObject<PanelImperativeHandle | null>>>(
@@ -31,6 +32,10 @@ export function useShellLayout() {
 
   // Collapse on entering the narrow range, restore on leaving it; manual toggles in between are kept.
   useEffect(() => {
+    if (!active) {
+      wasNarrow.current = null
+      return
+    }
     if (wasNarrow.current === narrow) return
     const first = wasNarrow.current === null
     wasNarrow.current = narrow
@@ -39,7 +44,7 @@ export function useShellLayout() {
       if (narrow) ref.current?.collapse()
       else ref.current?.expand()
     }
-  }, [narrow, refs])
+  }, [narrow, refs, active])
 
   const syncCollapsed = useCallback((pane: SidePaneId) => {
     const isCollapsed = refs[pane].current?.isCollapsed() ?? false

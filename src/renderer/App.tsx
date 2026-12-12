@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels'
 import { CenterPane } from './shell/CenterPane'
 import { LeftPane } from './shell/LeftPane'
@@ -6,11 +6,29 @@ import { RightPane } from './shell/RightPane'
 import { StatusBar } from './shell/StatusBar'
 import { TopBar } from './shell/TopBar'
 import { usePaneShortcuts, useShellLayout, type PaneId } from './shell/layout'
+import { useWorkspace } from './store/workspace'
 import { useTheme } from './theme'
+import { EmptyWorkspace } from './workspace/EmptyWorkspace'
 
 export function App() {
   const { theme, toggleTheme } = useTheme()
-  const layout = useShellLayout()
+  const ready = useWorkspace((s) => s.ready)
+  const hasWorkspace = useWorkspace((s) => s.view !== null)
+  const layout = useShellLayout(ready && hasWorkspace)
+
+  useEffect(() => useWorkspace.getState().init(), [])
+
+  // ⌘O opens a folder from anywhere (prototype shortcut).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'o') {
+        e.preventDefault()
+        void useWorkspace.getState().openFolder()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const persisted = useDefaultLayout({ id: 'sinter-shell', storage: localStorage })
   const [focused, setFocused] = useState<PaneId>('center')
   const paneEls = useRef<Record<PaneId, HTMLElement | null>>({ left: null, center: null, right: null })
@@ -46,12 +64,17 @@ export function App() {
       <TopBar
         theme={theme}
         onToggleTheme={toggleTheme}
-        showLeftToggle={layout.narrow || layout.collapsed.left}
-        showRightToggle={layout.narrow || layout.collapsed.right}
+        showLeftToggle={hasWorkspace && (layout.narrow || layout.collapsed.left)}
+        showRightToggle={hasWorkspace && (layout.narrow || layout.collapsed.right)}
         onToggleLeft={() => layout.toggle('left')}
         onToggleRight={() => layout.toggle('right')}
       />
 
+      {!ready ? (
+        <div className="flex-1 bg-canvas" />
+      ) : !hasWorkspace ? (
+        <EmptyWorkspace />
+      ) : (
       <Group
         orientation="horizontal"
         className="flex-1 min-h-0"
@@ -88,6 +111,7 @@ export function App() {
           {pane('right', <RightPane />)}
         </Panel>
       </Group>
+      )}
 
       <StatusBar />
     </div>

@@ -1,0 +1,47 @@
+import type { TFunction } from 'i18next'
+import type { CircuitCause, FileProblem, HealthProblem } from '../../shared/workspace'
+
+/** Localize structured problems from main (R-FS-04, R-FS-06, R-PROV-07). */
+
+export function fileProblemText(t: TFunction, p: FileProblem): string {
+  switch (p.kind) {
+    case 'missing_frontmatter':
+      return t('problems.file.missing_frontmatter')
+    case 'yaml_syntax':
+      return t('problems.file.yaml_syntax', { line: p.line })
+    case 'field_required':
+      return t('problems.file.field_required', { key: p.key })
+    case 'field_enum':
+      return t(p.line ? 'problems.file.field_enum_line' : 'problems.file.field_enum', { line: p.line, key: p.key, allowed: p.allowed.join(' | '), got: p.got })
+    case 'field_invalid':
+      return t(p.line ? 'problems.file.field_invalid_line' : 'problems.file.field_invalid', { line: p.line, key: p.key, message: p.message })
+    case 'duplicate_id':
+      return t('problems.file.duplicate_id', { id: p.id, other: p.otherFile })
+    case 'missing_parent':
+      return t('problems.file.missing_parent', { id: p.parentId })
+    case 'invalid_parent':
+      return t('problems.file.invalid_parent', { id: p.parentId })
+    case 'cycle':
+      return t('problems.file.cycle')
+  }
+}
+
+export function healthProblemText(t: TFunction, p: HealthProblem): string {
+  switch (p.kind) {
+    case 'unreachable':
+      return t('problems.health.unreachable', { url: p.url })
+    case 'command_not_found':
+      return t('problems.health.command_not_found', { command: p.command })
+    case 'key_missing':
+      return t('problems.health.key_missing', { env: p.env })
+    case 'http_status':
+      return t('problems.health.http_status', { status: p.status })
+    case 'other':
+      return p.message
+  }
+}
+
+export function circuitCauseText(t: TFunction, c: CircuitCause | undefined): string {
+  if (!c) return t('providers.circuitGeneric')
+  return c.kind === 'failures' ? t('providers.circuitFailures', { count: c.count }) : t('providers.circuitTokens', { tokens: c.tokens, budget: c.budget })
+}

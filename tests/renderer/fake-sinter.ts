@@ -1,0 +1,67 @@
+import { vi } from 'vitest'
+import type { IpcEventName, IpcEventPayloads, SinterApi } from '../../src/shared/ipc'
+import type { ProviderStatus, RecentWorkspace, WorkspaceView } from '../../src/shared/workspace'
+
+export interface FakeSinter extends SinterApi {
+  /** Push a main-process event to subscribed listeners. */
+  emit<E extends IpcEventName>(event: E, payload: IpcEventPayloads[E]): void
+  state: { view: WorkspaceView | null; recent: RecentWorkspace[]; providers: ProviderStatus }
+}
+
+export const EMPTY_PROVIDERS: ProviderStatus = { providers: [], circuit: { open: false }, configErrors: [], models: {} }
+
+/** In-memory stand-in for the preload bridge. */
+export function createFakeSinter(): FakeSinter {
+  const listeners = new Map<string, Set<(p: unknown) => void>>()
+  const state: FakeSinter['state'] = { view: null, recent: [], providers: EMPTY_PROVIDERS }
+  return {
+    state,
+    getAppInfo: vi.fn().mockResolvedValue({ version: '0.0.1', platform: 'darwin' }),
+    setTheme: vi.fn().mockResolvedValue(undefined),
+    workspace: {
+      current: vi.fn(async () => state.view),
+      recent: vi.fn(async () => state.recent),
+      openDialog: vi.fn(async () => ({ status: 'canceled' as const })),
+      createDialog: vi.fn(async () => ({ status: 'canceled' as const })),
+      openRecent: vi.fn(async () => ({ status: 'canceled' as const })),
+      removeRecent: vi.fn(async (root: string) => {
+        state.recent = state.recent.filter((r) => r.root !== root)
+      })
+    },
+    providers: { status: vi.fn(async () => state.providers), resume: vi.fn(async () => undefined) },
+    history: { list: vi.fn(async () => []), restore: vi.fn(async () => undefined) },
+    logUiAction: vi.fn(async () => undefined),
+    on: (event, listener) => {
+      const set = listeners.get(event) ?? new Set()
+      set.add(listener as (p: unknown) => void)
+      listeners.set(event, set)
+      return () => set.delete(listener as (p: unknown) => void)
+    },
+    emit: (event, payload) => listeners.get(event)?.forEach((l) => l(payload))
+  }
+}
+
+export const fake = () => window.sinter as FakeSinter
+
+export function sampleView(over: Partial<WorkspaceView> = {}): WorkspaceView {
+  return {
+    root: '/Users/me/Sinter/bispecific-antibodies',
+    name: 'bispecific-antibodies',
+    displayPath: '~/Sinter/bispecific-antibodies',
+    concepts: [
+      { id: 'c_01', title: 'Core architecture', status: 'mastered', slug: 'core', file: 'concepts/core.md', depth: 0 },
+      { id: 'c_02', title: 'Chain pairing', status: 'exploring', slug: 'kih', file: 'concepts/kih.md', depth: 1 }
+    ],
+    invalid: [
+      {
+        file: 'concepts/kih-notes.md',
+        reason: 'Frontmatter line 4: status must be one of …',
+        problem: { kind: 'field_enum', key: 'status', line: 4, allowed: ['blind_spot', 'exploring', 'mastered', 'needs_review'], got: 'learning' }
+      }
+    ],
+    raw: [{ file: 'raw/paper_2025.pdf', name: 'paper_2025.pdf', kind: 'pdf' }],
+    sessions: [{ file: 'sessions/sess_1.md', id: 'sess_1', title: 'Explore: chain pairing' }],
+    masteredCount: 1,
+    ...over
+  }
+}

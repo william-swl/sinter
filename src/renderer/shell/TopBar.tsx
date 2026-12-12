@@ -1,6 +1,7 @@
 import { Moon, PanelLeft, PanelRight, Sun } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { currentLanguage, setLanguage } from '../i18n'
+import { WorkspaceMenu } from '../workspace/WorkspaceMenu'
 
 interface TopBarProps {
   theme: 'light' | 'dark'
@@ -23,12 +24,7 @@ export function TopBar({ theme, onToggleTheme, showLeftToggle, showRightToggle, 
             <PanelLeft className="w-3.5 h-3.5" />
           </button>
         )}
-        <span className="flex items-center gap-1.5 h-7 px-2 rounded-control">
-          <span className="w-4 h-4 rounded-[4px] flex items-center justify-center text-2xs font-semibold text-on-accent bg-linear-135 from-accent to-review">
-            S
-          </span>
-          <span className="font-medium text-ui tracking-tight">Sinter</span>
-        </span>
+        <WorkspaceMenu />
       </div>
 
       <div className="flex items-center gap-1">
