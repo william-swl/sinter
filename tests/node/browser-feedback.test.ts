@@ -1,0 +1,57 @@
+// @vitest-environment node
+import { it, expect, describe } from 'vitest'
+import { bounds, webUrl } from '../../src/shared/browser'
+import { routeDownload } from '../../src/main/browser/session'
+import { clean, eventRefs, report } from '../../src/main/observability/diagnostic'
+import { htmlToMarkdown } from '../../src/main/ingest/html'
+import type { LogEvent } from '../../src/shared/schema'
+
+describe('guest', () => {
+  it('[R-BRW-01] limits top-level destinations and clamps native rectangles', () => {
+    expect(webUrl('https://example.org')).toBe('https://example.org/')
+    for (const s of ['file:///private', 'javascript:void(0)', 'data:text/html,a', 'https://u:p@example.org']) expect(webUrl(s)).toBeNull()
+    expect(bounds({ x: 10, y: 15, width: 80, height: 90 }, 100, 120, 2)).toEqual({ x: 20, y: 30, width: 80, height: 90 })
+    expect(bounds({ x: 0, y: 0, width: 0, height: 0 }, 100, 120, 1).width).toBe(0)
+  })
+  it('[R-BRW-02] pins the path to the originating project and separates incomplete files', () => {
+    for (const root of ['/a', '/b']) {
+      expect(routeDownload(root, false, 'a.pdf')).toBeNull()
+      const download = routeDownload(root, true, '../test.pdf')!
+      expect(download.pending.startsWith(root + '/.workbench/download-')).toBe(true)
+      expect(download.temp.endsWith('test.pdf.part')).toBe(true)
+    }
+    expect(routeDownload(undefined, true, 'a.pdf')).toBeNull()
+  })
+  it('[R-BRW-03] extracts readable text from a local document', () => {
+    const d = htmlToMarkdown('<html><head><title>Light</title></head><body><article><p>Visible light</p></article></body></html>', 'doc')
+    expect(d.markdown).toContain('Visible light')
+  })
+})
+const at = Date.parse('2026-12-12T00:00:00Z')
+const event = (delta: number, event: string, payload: Record<string, unknown> = {}): LogEvent => ({
+  event,
+  ts: new Date(at + delta).toISOString(),
+  actor: 'user',
+  workspace: 'test',
+  trace_id: 'tr_1',
+  payload
+})
+const events = [
+  event(-10001, 'outside'),
+  event(-10000, 'context.assembled'),
+  event(0, 'human.feedback', { at: new Date(at).toISOString(), text: 'Try again', tag: 'slow', anchor_trace_id: 'tr_1' }),
+  event(10000, 'llm.call', { usage: { input_tokens: 100, cache_read_tokens: 25 }, duration_ms: 180, full_prompt: 'excluded', raw_output: 'excluded' })
+]
+it('[R-FB-01] includes both edges across UTC midnight, excluding the pin', () => {
+  expect(eventRefs(events, at).map((e) => e.event)).toEqual(['context.assembled', 'llm.call'])
+  expect(report(events, at + 9000)).toContain('Incomplete event window')
+})
+it('[R-FB-02] exports deterministic redacted metrics and the complete anchored trace', () => {
+  const text = report(events, at + 10000)
+  expect(text).toContain('"cache_hit": 0.25')
+  expect(text).not.toContain('excluded')
+  expect(text).toMatchSnapshot()
+  expect(clean('https://a:b@example.org/doc?token=x#test')).toBe('https://example.org/doc')
+  expect(clean('Cookie: topsecret')).not.toContain('topsecret')
+  expect(report([], at, true)).toContain('暂无打点')
+})

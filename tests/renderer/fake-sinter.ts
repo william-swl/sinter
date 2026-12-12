@@ -16,8 +16,22 @@ export function createFakeSinter(): FakeSinter {
   const state: FakeSinter['state'] = { view: null, recent: [], providers: EMPTY_PROVIDERS }
   return {
     state,
+    dirty: vi.fn(),
+    exitDecision: vi.fn(),
     getAppInfo: vi.fn().mockResolvedValue({ version: '0.0.1', platform: 'darwin' }),
     setTheme: vi.fn().mockResolvedValue(undefined),
+    layout: vi.fn(),
+    readSession: vi.fn(),
+    focusSession: vi.fn(),
+    note: vi.fn(),
+    change: vi.fn(),
+    preview: vi.fn(),
+    logs: vi.fn(async () => []),
+    feedback: vi.fn(),
+    report: vi.fn(),
+    saveReport: vi.fn(),
+    config: vi.fn(),
+    browser: vi.fn(async () => ''),
     workspace: {
       current: vi.fn(async () => state.view),
       recent: vi.fn(async () => state.recent),
@@ -29,6 +43,10 @@ export function createFakeSinter(): FakeSinter {
       })
     },
     providers: { status: vi.fn(async () => state.providers), resume: vi.fn(async () => undefined) },
+    ingest: { pick: vi.fn(), importFiles: vi.fn(), file: vi.fn(), status: vi.fn(async () => []) },
+    queue: { list: vi.fn(async () => []), setFlags: vi.fn(), confirm: vi.fn(), reject: vi.fn(), explore: vi.fn() },
+    session: { open: vi.fn(), send: vi.fn(), retry: vi.fn(), queueBubble: vi.fn(), queueSelection: vi.fn() },
+    compiler: { state: vi.fn(async () => ({ state: 'idle' as const })), flush: vi.fn() },
     history: { list: vi.fn(async () => []), restore: vi.fn(async () => undefined) },
     logUiAction: vi.fn(async () => undefined),
     on: (event, listener) => {
@@ -59,7 +77,7 @@ export function sampleView(over: Partial<WorkspaceView> = {}): WorkspaceView {
         problem: { kind: 'field_enum', key: 'status', line: 4, allowed: ['blind_spot', 'exploring', 'mastered', 'needs_review'], got: 'learning' }
       }
     ],
-    raw: [{ file: 'raw/paper_2025.pdf', name: 'paper_2025.pdf', kind: 'pdf' }],
+    raw: [{ file: 'raw/paper_2025.pdf', name: 'paper_2025.pdf', kind: 'pdf', indexed: true }],
     sessions: [{ file: 'sessions/sess_1.md', id: 'sess_1', title: 'Explore: chain pairing' }],
     masteredCount: 1,
     ...over

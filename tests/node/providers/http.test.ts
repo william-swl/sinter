@@ -81,7 +81,7 @@ describe('HTTP providers', () => {
     const p = createHttpProvider({ id: 'api', type: 'api_key', protocol: 'anthropic', baseURL: base, apiKeyEnv: 'ANTHROPIC_API_KEY', apiKey: async () => 'sk-ant-test' })
     const r = await p.invoke(req)
     expect(r.text).toBe('Bonjour')
-    expect(r.usage).toMatchObject({ inputTokens: 30, outputTokens: 3, cacheReadTokens: 25, cacheCreationTokens: 5 })
+    expect(r.usage).toMatchObject({ inputTokens: 60, outputTokens: 3, cacheReadTokens: 25, cacheCreationTokens: 5 })
     expect(lastHeaders['x-api-key'] ?? lastHeaders['authorization']).toMatch(/sk-ant-test/)
     expect(lastBody).toMatchObject({ system: 'sys', model: 'm', stream: true })
   })

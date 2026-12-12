@@ -26,3 +26,12 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - run: pnpm test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: electron-offline
+          path: |
+            out/artifacts/**/*.png
+            out/artifacts/**/*.log
+          if-no-files-found: ignore

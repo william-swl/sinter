@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import OpenAI from 'openai'
+import { schemaInstruction } from '../learning/structured'
 import { isRetryableStatus, ProviderError, systemClock, type Clock, type ContentBlock, type ModelProvider, type ModelResult } from './types'
 
 /** R-PROV-12: one HTTP adapter for both `gateway` (no key) and `api_key` providers. */
@@ -105,7 +106,7 @@ export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
                     : { role: 'assistant' as const, content: typeof m.content === 'string' ? m.content : m.content.map((b) => (b.type === 'text' ? b.text : '')).join('') }
                 )
               ],
-              ...(req.jsonSchema ? { response_format: { type: 'json_schema' as const, json_schema: { name: 'output', schema: req.jsonSchema, strict: true } } } : {})
+              ...(req.jsonSchema ? { response_format: { type: 'json_schema' as const, json_schema: { name: 'output', schema: req.jsonSchema, strict: false } } } : {})
             },
             req.signal ? { signal: req.signal } : {}
           )
@@ -134,7 +135,7 @@ export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
           {
             model: req.model,
             max_tokens: opts.maxTokens ?? 8192,
-            ...(req.systemPrompt ? { system: req.systemPrompt } : {}),
+            ...(req.systemPrompt || req.jsonSchema ? { system: `${req.systemPrompt}${req.jsonSchema ? schemaInstruction(req.jsonSchema) : ''}` } : {}),
             messages: req.messages.map((m) => ({ role: m.role, content: anthropicContent(m.content) }))
           },
           req.signal ? { signal: req.signal } : {}
@@ -147,7 +148,8 @@ export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
           usage: {
             ttftMs: ttft,
             durationMs: clock.now() - started,
-            inputTokens: message.usage.input_tokens,
+            // R-PROV-14: inputTokens includes cached prompt tokens.
+            inputTokens: message.usage.input_tokens + (message.usage.cache_read_input_tokens ?? 0) + (message.usage.cache_creation_input_tokens ?? 0),
             outputTokens: message.usage.output_tokens,
             cacheReadTokens: message.usage.cache_read_input_tokens ?? 0,
             cacheCreationTokens: message.usage.cache_creation_input_tokens ?? 0

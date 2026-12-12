@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { useLearning } from '../store/learning'
+import { taskProblemText } from '../workspace/problems'
 import { BookOpen, File, FileCode, FileText, Globe, MessageSquare, TriangleAlert, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -23,26 +26,47 @@ function SectionHeader({ label, count, extra }: { label: string; count: number; 
 
 export function LeftPane() {
   const { t } = useTranslation()
+  const [drag, setDrag] = useState(false)
+  const ingest = useLearning((s) => s.ingest)
   const view = useWorkspace((s) => s.view)
 
   return (
-    <div className="h-full flex flex-col bg-sidebar">
+    <div
+      className={`h-full flex flex-col bg-sidebar ${drag ? 'ring-2 ring-inset ring-accent bg-accent/10' : ''}`}
+      onDragOver={(e) => {
+        e.preventDefault()
+        setDrag(true)
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrag(false)
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        setDrag(false)
+        if (view && e.dataTransfer.files.length) void window.sinter.ingest.importFiles(Array.from(e.dataTransfer.files))
+      }}
+    >
       <div className="h-8 px-2.5 flex items-center border-b border-line-subtle shrink-0">
         <span className="text-meta font-medium text-fg-2 flex items-center gap-1.5">
           <span className="kbd">⌘1</span>
           <span>{t('left.title')}</span>
         </span>
+        {view && (
+          <button className="l-btn ml-auto px-2 text-ui text-accent-soft" onClick={() => void window.sinter.ingest.pick()}>
+            + {t('left.ingest')}
+          </button>
+        )}
       </div>
 
       {view && (
         <div className="flex-1 overflow-y-auto px-2 py-2 space-y-4" data-testid="left-tree">
-          <div className="l-row">
+          <button className="l-row w-full text-left" onClick={() => useLearning.getState().show({ id: 'index', title: 'INDEX.md', data: 'index' })}>
             <BookOpen className="w-3.5 h-3.5 text-accent-fg shrink-0" />
             <span className="font-medium text-[12.5px] flex-1">INDEX.md</span>
             <span className="font-mono-num text-2xs text-mastered">
               {view.masteredCount}/{view.concepts.length}
             </span>
-          </div>
+          </button>
 
           <div>
             <SectionHeader
@@ -62,11 +86,17 @@ export function LeftPane() {
             />
             <div className="space-y-0.5">
               {view.concepts.map((c) => (
-                <div key={c.file} className="l-row" style={{ paddingLeft: 8 + c.depth * 12 }} title={c.file}>
+                <button
+                  key={c.file}
+                  onClick={() => useLearning.getState().show({ id: c.id, title: c.slug + '.md', data: 'concept' })}
+                  className="l-row w-full text-left"
+                  style={{ paddingLeft: 8 + c.depth * 12 }}
+                  title={c.file}
+                >
                   <StatusIcon status={c.status} />
                   <span className="truncate flex-1 text-[12.5px]">{c.title}</span>
                   <span className="font-mono-num text-2xs text-fg-3">{c.id}</span>
-                </div>
+                </button>
               ))}
               {view.invalid.map((f) => (
                 <div key={f.file} className="l-row" style={{ paddingLeft: 8 }} title={fileProblemText(t, f.problem)} data-testid="invalid-file">
@@ -83,10 +113,21 @@ export function LeftPane() {
             <div className="space-y-0.5">
               {view.raw.map((f) => {
                 const Icon = RAW_ICON[f.kind]
+                const status = ingest.find((i) => i.file === f.file)
                 return (
                   <div key={f.file} className="l-row" title={f.file}>
                     <Icon className="w-3.5 h-3.5 text-fg-3 shrink-0" />
                     <span className="truncate flex-1 text-ui">{f.name}</span>
+                    {status && (
+                      <button
+                        className="text-meta text-accent-soft"
+                        disabled={status.state !== 'failed'}
+                        title={status.problem && taskProblemText(t, status.problem)}
+                        onClick={() => void window.sinter.ingest.file(f.file)}
+                      >
+                        {t('ingest.' + status.state)} {status.progress && `${status.progress.done}/${status.progress.total}`}
+                      </button>
+                    )}
                   </div>
                 )
               })}
@@ -97,10 +138,10 @@ export function LeftPane() {
             <SectionHeader label="sessions/" count={view.sessions.length} />
             <div className="space-y-0.5">
               {view.sessions.map((s) => (
-                <div key={s.file} className="l-row" title={s.file}>
+                <button key={s.file} onClick={() => void useLearning.getState().openSession(s.id)} className="l-row w-full text-left" title={s.file}>
                   <MessageSquare className="w-3.5 h-3.5 text-accent-fg shrink-0" />
                   <span className="truncate flex-1 text-ui">{s.title}</span>
-                </div>
+                </button>
               ))}
             </div>
           </div>

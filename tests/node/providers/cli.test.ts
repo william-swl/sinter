@@ -39,7 +39,7 @@ describe('CLI providers', () => {
     const result = await provider('fake-claude.mjs').invoke(req(), (d) => chunks.push(d))
     expect(chunks).toEqual(['Hel', 'lo'])
     expect(result.text).toBe('Hello')
-    expect(result.usage).toMatchObject({ inputTokens: 120, outputTokens: 2, cacheReadTokens: 100, cacheCreationTokens: 20 })
+    expect(result.usage).toMatchObject({ inputTokens: 240, outputTokens: 2, cacheReadTokens: 100, cacheCreationTokens: 20 })
     expect(result.usage.ttftMs).toBeGreaterThan(0)
     expect(result.usage.durationMs).toBeGreaterThan(result.usage.ttftMs)
     const { argv, stdin } = JSON.parse(await readFile(capture, 'utf-8'))

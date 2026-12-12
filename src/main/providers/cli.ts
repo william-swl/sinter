@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process'
 import { basename } from 'node:path'
+import { schemaInstruction } from '../learning/structured'
 import { hasImages, ProviderError, systemClock, textOf, type Clock, type ModelProvider, type ModelRequest, type ModelResult } from './types'
 
 export type CliDialect = 'claude' | 'codex'
@@ -22,6 +23,11 @@ export function renderTranscript(messages: ModelRequest['messages']): string {
   return messages.map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${textOf(m.content)}`).join('\n\n')
 }
 
+/** R-PROV-13: CLIs have no native JSON-schema option, so the schema goes into the system prompt. */
+export function effectiveSystemPrompt(req: ModelRequest): string {
+  return req.jsonSchema ? `${req.systemPrompt}${schemaInstruction(req.jsonSchema)}` : req.systemPrompt
+}
+
 export function cliArgs(dialect: CliDialect, req: ModelRequest): string[] {
   if (dialect === 'codex') return ['exec', '--json', '--skip-git-repo-check', '--sandbox', 'read-only', '-m', req.model, '-']
   return [
@@ -31,13 +37,14 @@ export function cliArgs(dialect: CliDialect, req: ModelRequest): string[] {
     '--include-partial-messages',
     '--no-session-persistence',
     '--model', req.model,
-    '--system-prompt', req.systemPrompt
+    '--system-prompt', effectiveSystemPrompt(req)
   ]
 }
 
 function cliStdin(dialect: CliDialect, req: ModelRequest): string {
   const transcript = renderTranscript(req.messages)
-  return dialect === 'codex' && req.systemPrompt ? `<system>\n${req.systemPrompt}\n</system>\n\n${transcript}` : transcript
+  const system = effectiveSystemPrompt(req)
+  return dialect === 'codex' && system ? `<system>\n${system}\n</system>\n\n${transcript}` : transcript
 }
 
 interface ParseState {
@@ -80,7 +87,8 @@ export function parseCliLine(dialect: CliDialect, line: string, state: ParseStat
       else if (typeof msg.result === 'string') state.text = msg.result
       const u = msg.usage ?? {}
       state.usage = {
-        input: u.input_tokens ?? 0,
+        // R-PROV-14: inputTokens includes cached prompt tokens.
+        input: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
         output: u.output_tokens ?? 0,
         cacheRead: u.cache_read_input_tokens ?? 0,
         cacheCreation: u.cache_creation_input_tokens ?? 0

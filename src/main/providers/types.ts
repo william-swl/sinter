@@ -20,6 +20,7 @@ export interface ModelRequest {
   signal?: AbortSignal
 }
 
+/** R-PROV-14: inputTokens counts every prompt token, cached ones included. */
 export interface ModelUsageMetrics {
   ttftMs: number
   durationMs: number
@@ -81,3 +82,8 @@ export interface Clock {
   now(): number
 }
 export const systemClock: Clock = { now: () => performance.now() }
+
+/** R-PROV-14 */
+export function cacheHitRate(usage: Pick<ModelUsageMetrics, 'inputTokens' | 'cacheReadTokens'>): number {
+  return usage.inputTokens > 0 ? usage.cacheReadTokens / usage.inputTokens : 0
+}

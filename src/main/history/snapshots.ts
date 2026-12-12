@@ -74,6 +74,11 @@ export async function listTimeline(root: string): Promise<TimelineEntry[]> {
 
 /** The file changes that bring the workspace back to snapshot `entry` (R-SNAP-03). */
 export async function restoreChanges(root: string, entry: TimelineEntry): Promise<{ path: string; content: Buffer | null }[]> {
+  if (
+    !/^snap_[0-9A-HJKMNP-TV-Z]{26}$/.test(entry.snapshot_id) ||
+    [...entry.affected_files, ...entry.absent].some((p) => !/^concepts\/[^/]+\.md$/.test(p) && p !== '.workbench/graph.json' && p !== 'INDEX.md')
+  )
+    throw new Error('Invalid snapshot path')
   const restored = await Promise.all(
     entry.affected_files.map(async (rel) => ({ path: rel, content: await readFile(join(root, HISTORY_DIR, entry.snapshot_id, rel)) }))
   )

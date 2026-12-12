@@ -1,0 +1,66 @@
+import { z } from 'zod'
+import { ProviderError } from '../providers/types'
+import type { ProviderRouter, RouterRequest } from '../providers/router'
+import type { TaskType } from '../../shared/schema'
+
+/** R-PROV-13: JSON-returning background calls, validated with zod before use. */
+
+export function toJsonSchema(schema: z.ZodType): Record<string, unknown> {
+  return z.toJSONSchema(schema, { target: 'draft-7' }) as Record<string, unknown>
+}
+
+/** Appended to the system prompt for providers without native JSON-schema support. */
+export function schemaInstruction(jsonSchema: Record<string, unknown>): string {
+  return `\n\nRespond with only a JSON object that matches this JSON Schema. No prose, no code fences.\n${JSON.stringify(jsonSchema)}`
+}
+
+/** The first brace-balanced `{…}` in `text`, ignoring braces inside strings and code fences. */
+export function extractJson(text: string): unknown {
+  const unfenced = text.replace(/```(?:json)?/gi, '')
+  const start = unfenced.indexOf('{')
+  if (start < 0) throw new SyntaxError('No JSON object found in the reply')
+  let depth = 0
+  let inString = false
+  let escaped = false
+  for (let i = start; i < unfenced.length; i++) {
+    const ch = unfenced[i]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') inString = true
+    else if (ch === '{') depth++
+    else if (ch === '}' && --depth === 0) return JSON.parse(unfenced.slice(start, i + 1))
+  }
+  throw new SyntaxError('Unbalanced JSON object in the reply')
+}
+
+export function parseStructured<T>(text: string, schema: z.ZodType<T>): T {
+  let raw: unknown
+  try {
+    raw = extractJson(text)
+  } catch (e) {
+    throw new ProviderError(`Model reply is not valid JSON: ${(e as Error).message}`, true)
+  }
+  const result = schema.safeParse(raw)
+  if (!result.success) {
+    const issue = result.error.issues[0]!
+    throw new ProviderError(`Model reply does not match the schema: ${issue.path.join('.') || '(root)'}: ${issue.message}`, true)
+  }
+  return result.data
+}
+
+/** Invoke `task` and return validated JSON; one extra attempt when the reply is malformed. */
+export async function invokeJson<T>(router: ProviderRouter, task: TaskType, req: RouterRequest, schema: z.ZodType<T>): Promise<T> {
+  const jsonSchema = toJsonSchema(schema)
+  for (let attempt = 0; ; attempt++) {
+    const result = await router.invoke(task, { ...req, jsonSchema })
+    try {
+      return parseStructured(result.text, schema)
+    } catch (e) {
+      if (attempt >= 1) throw e
+    }
+  }
+}

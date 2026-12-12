@@ -1,0 +1,126 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { z } from 'zod'
+import { ROOT_PARENT, type RawCacheMeta } from '../../shared/schema'
+import { readConceptFiles, type Concept } from '../fs/concepts'
+import { stringifyConcept, updateFrontmatter } from '../fs/frontmatter'
+import type { FileChange, Writer } from '../fs/writer'
+import type { Logger } from '../observability/logger'
+import type { ProviderRouter } from '../providers/router'
+import type { QueueStore } from './queue-store'
+import { slugify } from './slug'
+import { invokeJson } from './structured'
+
+export const KICKOFF_TEXT_CHARS = 12000
+export const MAX_KICKOFF_CONCEPTS = 12
+export const MAX_KICKOFF_QUESTIONS = 5
+
+export const KickoffSchema = z.object({
+  concepts: z.array(z.object({ title: z.string().min(1), parent: z.string().nullable(), summary: z.string() })),
+  questions: z.array(z.object({ question: z.string().min(1), concept: z.string().nullable() }))
+})
+export type KickoffOutput = z.infer<typeof KickoffSchema>
+
+const SYSTEM = [
+  'You build the concept skeleton of a learning workspace from a newly added document.',
+  'Extract the core concepts as a shallow tree (reuse existing concept titles when they match), and 3 to 5 starter questions a learner should explore first.',
+  'Write in the language of the document.'
+].join(' ')
+
+/** R-KICK-03: next `c_NN` id after the highest existing numeric id. */
+export function nextConceptId(existing: string[]): () => string {
+  let n = Math.max(0, ...existing.map((id) => Number(/^c_(\d+)$/.exec(id)?.[1] ?? 0)))
+  return () => `c_${String(++n).padStart(2, '0')}`
+}
+
+export interface KickoffPlan {
+  /** New concept files. */
+  creates: FileChange[]
+  /** Existing concepts that only gain this document in related_raw. */
+  links: { file: string; related_raw: string[] }[]
+  /** Concept id per output title slug, for questions. */
+  idBySlug: Map<string, string>
+  created: string[]
+  linked: string[]
+}
+
+/** R-KICK-03: turn the model output into file changes (pure apart from reading `existing`). */
+export function planKickoff(output: KickoffOutput, existing: Concept[], source: string, now: Date): KickoffPlan {
+  const bySlug = new Map(existing.map((c) => [c.slug, c]))
+  const nextId = nextConceptId(existing.map((c) => c.id))
+  const idBySlug = new Map<string, string>()
+  const fresh: { slug: string; id: string; title: string; parent: string | null; summary: string }[] = []
+  const linked: string[] = []
+  const creates: FileChange[] = []
+
+  for (const c of output.concepts.slice(0, MAX_KICKOFF_CONCEPTS)) {
+    const slug = slugify(c.title)
+    if (idBySlug.has(slug)) continue
+    const old = bySlug.get(slug)
+    if (old) {
+      idBySlug.set(slug, old.id)
+      if (!old.related_raw.includes(source)) linked.push(old.slug)
+    } else {
+      const id = nextId()
+      idBySlug.set(slug, id)
+      fresh.push({ slug, id, title: c.title.trim(), parent: c.parent, summary: c.summary.trim() })
+    }
+  }
+
+  const links = [...new Set(linked)].map((slug) => {
+    const old = bySlug.get(slug)!
+    return { file: old.file, related_raw: [...old.related_raw, source] }
+  })
+  for (const c of fresh) {
+    const parentSlug = c.parent ? slugify(c.parent) : null
+    const parent = parentSlug && parentSlug !== c.slug ? idBySlug.get(parentSlug) : undefined
+    const body = `## Summary\n\n${c.summary}\n\n## Sources\n\n- ${source}\n`
+    creates.push({
+      path: `concepts/${c.slug}.md`,
+      content: stringifyConcept(
+        { id: c.id, title: c.title, parent_id: parent ?? ROOT_PARENT, status: 'blind_spot', related_raw: [source], updated_at: now.toISOString() },
+        body
+      )
+    })
+  }
+  return { creates, links, idBySlug, created: fresh.map((c) => c.slug), linked: [...new Set(linked)] }
+}
+
+export interface KickoffDeps {
+  root: string
+  writer: Writer
+  router: ProviderRouter
+  queue: QueueStore
+  logger?: Logger
+  now?: () => Date
+}
+
+/** R-KICK-01 .. R-KICK-04 */
+export async function runKickoff(deps: KickoffDeps, meta: RawCacheMeta, text: string): Promise<KickoffPlan> {
+  const { concepts: existing } = await readConceptFiles(deps.root)
+  const outline = meta.sections.map((s) => `- ${s.title}: ${s.summary}`).join('\n')
+  const prompt = [
+    `Document: ${meta.title} (${meta.source})`,
+    `Existing concepts: ${existing.map((c) => c.title).join('; ') || '(none)'}`,
+    `Sections:\n${outline}`,
+    `Text:\n${text.slice(0, KICKOFF_TEXT_CHARS)}`
+  ].join('\n\n')
+  const output = await invokeJson(deps.router, 'wiki_compiler', { systemPrompt: SYSTEM, messages: [{ role: 'user', content: prompt }] }, KickoffSchema)
+  const now = deps.now?.() ?? new Date()
+  const plan = planKickoff(output, existing, meta.source, now)
+
+  // Linked concepts: add the source to related_raw without touching anything else (R-FS-05).
+  const changes: FileChange[] = [...plan.creates]
+  for (const link of plan.links) {
+    const current = await readFile(join(deps.root, link.file), 'utf-8')
+    changes.push({ path: link.file, content: updateFrontmatter(current, { related_raw: link.related_raw }) })
+  }
+  if (changes.length) await deps.writer.commit(changes, { actor: 'system', reason: `kickoff ${meta.source}` })
+
+  for (const q of output.questions.slice(0, MAX_KICKOFF_QUESTIONS)) {
+    const conceptId = q.concept ? (plan.idBySlug.get(slugify(q.concept)) ?? existing.find((c) => c.slug === slugify(q.concept!))?.id ?? null) : null
+    await deps.queue.add({ question: q.question, source: 'kickoff', parent_concept_id: conceptId, source_ref: { type: 'raw', id_or_url: meta.source, excerpt: '' } })
+  }
+  deps.logger?.log('kickoff.done', { source: meta.source, created: plan.created, linked: plan.linked, questions: Math.min(output.questions.length, MAX_KICKOFF_QUESTIONS) })
+  return plan
+}

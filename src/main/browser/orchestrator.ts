@@ -1,0 +1,229 @@
+import { WebContentsView, session, Menu, type BrowserWindow } from 'electron'
+import { join } from 'node:path'
+import { z } from 'zod'
+import { bounds, BrowserAction, webUrl, type BrowserUpdate } from '../../shared/browser'
+import type { AppServices } from '../services'
+import type { Workspace } from '../workspace/workspace'
+import { Downloads } from './session'
+import { fetchDocument, pageContent, pdfText } from './l1'
+import { slugify } from '../learning/slug'
+import { saveState } from '../workspace/state'
+
+const pages = z.record(z.string(), z.object({ url: z.string(), title: z.string(), history: z.array(z.string()), index: z.number().int() }))
+type Guest = { view: WebContentsView; ws: Workspace; id: string; zh: boolean; pdf: boolean }
+export class BrowserOrchestrator {
+  private guests = new Map<string, Guest>()
+  private downloads: Downloads
+  private partition = session.fromPartition('persist:workbench-browser')
+  private pages: z.infer<typeof pages> = {}
+  constructor(
+    private services: AppServices,
+    private window: () => BrowserWindow | null
+  ) {
+    this.downloads = new Downloads(services)
+    this.partition.webRequest.onHeadersReceived((details, callback) => {
+      const guest = Array.from(this.guests.values()).find((g) => g.view.webContents.id === details.webContentsId)
+      if (guest && details.resourceType === 'mainFrame')
+        guest.pdf = Object.entries(details.responseHeaders ?? {}).some(
+          ([key, values]) => key.toLowerCase() === 'content-type' && values.some((v) => v.includes('application/pdf'))
+        )
+      callback({})
+    })
+    this.partition.setPermissionRequestHandler((_wc, _p, cb) => cb(false))
+    this.partition.on('will-download', (_, item, wc) => {
+      const g = Array.from(this.guests.values()).find((g) => g.view.webContents === wc)
+      if (!g) return
+      this.downloads.accept(item, g.ws.root, g.ws.desktop.auto !== false, (ok) => this.emit(g, { notice: ok ? 'download' : 'downloadFailed' }))
+    })
+  }
+  async opened(ws: Workspace) {
+    this.pages = pages.safeParse(ws.desktop.pages).data ?? {}
+    await this.downloads.resume(ws.root)
+  }
+  closeAll() {
+    for (const g of this.guests.values()) this.close(g)
+  }
+  private close(g: Guest) {
+    this.guests.delete(g.id)
+    const win = this.window()
+    if (win && !win.isDestroyed()) win.contentView.removeChildView(g.view)
+    if (!g.view.webContents.isDestroyed()) g.view.webContents.close()
+  }
+  private emit(g: Guest, update: Omit<BrowserUpdate, 'id'>) {
+    const win = this.window()
+    if (win && !win.isDestroyed() && this.services.manager.current === g.ws) win.webContents.send('browser:update', { id: g.id, ...update })
+  }
+  private persist(ws: Workspace) {
+    if (ws !== this.services.manager.current) return
+    ws.desktop.pages = this.pages
+    void saveState(ws.writer, ws.desktop)
+  }
+  private mount(ws: Workspace, id: string, zh: boolean) {
+    const view = new WebContentsView({
+      webPreferences: {
+        session: this.partition,
+        preload: join(__dirname, '../preload/browser.js'),
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false
+      }
+    })
+    const g = { view, ws, id, zh, pdf: false } as Guest
+    this.guests.set(id, g)
+    view.setVisible(false)
+    this.window()!.contentView.addChildView(view)
+    const wc = view.webContents
+    const allow = (e: Electron.Event, url: string) => {
+      if (!webUrl(url)) {
+        e.preventDefault()
+        this.emit(g, { state: 'blocked' })
+      }
+    }
+    wc.on('will-navigate', (e, url) => allow(e, url))
+    wc.on('will-redirect', (e, url) => allow(e, url))
+    wc.setWindowOpenHandler(({ url }) => {
+      this.emit(g, webUrl(url) ? { open: url } : { state: 'blocked' })
+      return { action: 'deny' }
+    })
+    const sync = () => {
+      const url = webUrl(wc.getURL())
+      if (!url || this.guests.get(id) !== g) return
+      const title = wc.getTitle() || url
+      const history = wc.navigationHistory
+        .getAllEntries()
+        .map((e) => e.url)
+        .filter((s) => webUrl(s))
+      this.pages[id] = { url, title, history, index: wc.navigationHistory.getActiveIndex() }
+      this.emit(g, { url, title })
+      this.persist(ws)
+    }
+    wc.on('did-start-navigation', (_e, _url, _inPlace, main) => {
+      if (main) this.emit(g, { state: 'loading' })
+    })
+    wc.on('did-navigate', sync)
+    wc.on('did-navigate-in-page', () => {
+      sync()
+      this.emit(g, { state: 'ready' })
+    })
+    wc.on('page-title-updated', sync)
+    wc.on('did-finish-load', () => {
+      sync()
+      this.emit(g, { state: 'ready' })
+    })
+    wc.on('did-fail-load', (_, code, _message, _url, main) => {
+      if (main && code !== -3) this.emit(g, { state: 'failed' })
+    })
+    wc.on('before-input-event', (e, input) => {
+      if (!input.meta || input.type !== 'keyDown') return
+      const shortcut = (input.shift ? 'shift+' : '') + input.key.toLowerCase()
+      if (shortcut === 'j') {
+        e.preventDefault()
+        void this.queue(g).catch(() => this.emit(g, { notice: 'empty' }))
+      } else if (['k', 'shift+f', 'shift+z', '1', '2', '3', 'o'].includes(shortcut)) {
+        e.preventDefault()
+        this.window()?.webContents.focus()
+        this.emit(g, { shortcut })
+      }
+    })
+    wc.on('context-menu', (_, params) => {
+      const item = (url?: string) => ({
+        label: url ? (g.zh ? '摄入目标链接' : 'Ingest link') : g.zh ? '摄入当前页面' : 'Ingest current page',
+        click: () => void this.ingest(g, url).catch(() => this.emit(g, { notice: 'unreadable' }))
+      })
+      Menu.buildFromTemplate([item(), ...(webUrl(params.linkURL) ? [item(params.linkURL)] : []), { role: 'copy' }]).popup()
+    })
+    const saved = this.pages[id]
+    if (saved && webUrl(saved.url)) {
+      const entries = saved.history.filter((u) => webUrl(u)).map((url) => ({ url, title: url }))
+      if (entries[saved.index]?.url === saved.url)
+        void wc.navigationHistory.restore({ entries, index: saved.index }).catch(() => this.navigate(g, saved.url))
+      else this.navigate(g, saved.url)
+    }
+    this.emit(g, { auto: ws.desktop.auto !== false })
+    return g
+  }
+  private navigate(g: Guest, input: string) {
+    const url = webUrl(input)
+    if (url) void g.view.webContents.loadURL(url).catch(() => this.emit(g, { state: 'failed' }))
+    else this.emit(g, { state: 'blocked' })
+  }
+  private async queue(g: Guest) {
+    const { selected, url } = await pageContent(g.view.webContents)
+    if (!selected || !webUrl(url)) return this.emit(g, { notice: 'empty' })
+    if (g.ws !== this.services.manager.current) return
+    await this.services
+      .learning()
+      .queue.add({ question: selected, source: 'selection', source_ref: { type: 'browser', id_or_url: url, excerpt: selected } })
+    this.emit(g, { notice: 'queued' })
+  }
+  private async ingest(g: Guest, link?: string) {
+    const wc = g.view.webContents
+    const url = webUrl(link ?? wc.getURL())
+    if (!url) throw new Error('Invalid address')
+    const name = slugify(link ? new URL(url).pathname : wc.getTitle())
+    if (link || g.pdf || /\.pdf($|[?#])/i.test(url)) {
+      const { pdf, bytes } = await fetchDocument(wc, url)
+      await this.downloads.save(g.ws.root, name + (pdf ? '.pdf' : '.html'), bytes)
+    } else {
+      const doc = await pageContent(wc)
+      if (!doc.markdown_content.trim()) throw new Error('Empty page')
+      await this.downloads.save(g.ws.root, name + '.md', Buffer.from(doc.markdown_content))
+    }
+    this.emit(g, { notice: 'download' })
+  }
+  async handle(input: unknown) {
+    const a = BrowserAction.parse(input)
+    const ws = this.services.workspace(a.root)
+    const g = this.guests.get(a.id) ?? (a.op === 'mount' ? this.mount(ws, a.id, !!a.zh) : null)
+    if (!g || g.ws !== ws) return ''
+    const wc = g.view.webContents
+    if (a.zh !== undefined) g.zh = a.zh
+    switch (a.op) {
+      case 'bounds': {
+        const win = this.window()
+        if (!win || !a.rect) break
+        const { width: w, height: h } = win.getContentBounds()
+        const rect = bounds(a.rect, w, h, win.webContents.zoomFactor)
+        if (rect.width && rect.height) g.view.setBounds(rect)
+        g.view.setVisible(!!(rect.width && rect.height && a.enabled))
+        break
+      }
+      case 'close':
+        this.close(g)
+        break
+      case 'go':
+        this.navigate(g, a.url ?? '')
+        break
+      case 'reload':
+        wc.reload()
+        break
+      case 'back':
+        wc.navigationHistory.goBack()
+        break
+      case 'forward':
+        wc.navigationHistory.goForward()
+        break
+      case 'auto':
+        ws.desktop.auto = !!a.enabled
+        this.persist(ws)
+        for (const guest of this.guests.values()) this.emit(guest, { auto: !!a.enabled })
+        break
+      case 'ingest':
+        await this.ingest(g)
+        break
+      case 'select':
+        await this.queue(g)
+        break
+      case 'read': {
+        const url = wc.getURL()
+        if (!webUrl(url)) return ''
+        const text =
+          g.pdf || /\.pdf($|[?#])/i.test(url)
+            ? await pdfText((await fetchDocument(wc, url)).bytes)
+            : await pageContent(wc).then((d) => d.selected || d.markdown_content)
+        return text.trim() ? url + '\n' + text.slice(0, 12000) : ''
+      }
+    }
+    return ''
+  }
+}

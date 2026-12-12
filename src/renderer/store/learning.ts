@@ -1,0 +1,160 @@
+import type { TabNode } from 'react-resizable-panels'
+import type { Kind } from '../dock/layout'
+import i18n from '../i18n'
+import { toast, useToasts } from './toasts'
+import { taskProblemText } from '../workspace/problems'
+import { create } from 'zustand'
+import type { QueueItem } from '../../shared/schema'
+import type { CompilerState, IngestStatus, SessionView } from '../../shared/workspace'
+
+interface Streaming {
+  sessionId: string
+  messageId: string
+  text: string
+}
+
+interface LearningState {
+  queue: QueueItem[]
+  ingest: IngestStatus[]
+  compiler: CompilerState
+  sessions: Record<string, SessionView>
+  streams: Record<string, Streaming | undefined>
+  drafts: Record<string, string>
+  active: TabNode<Kind> | null
+  target: TabNode<Kind> | null
+  show(tab: TabNode<Kind>): void
+  hydrate(id: string): Promise<void>
+  queueFilter: 'active' | 'archived'
+  init(): () => void
+  /** Forget per-workspace state (workspace switched or closed). */
+  reset(): void
+  explore(questionId: string): Promise<void>
+  openSession(id: string): Promise<void>
+  send(id: string, text: string, attachment?: string): Promise<QueueItem | undefined>
+  retry(id: string): Promise<void>
+  setFilter(filter: 'active' | 'archived'): void
+}
+
+let sessionRequest = 0
+const api = () => window.sinter
+
+export const useLearning = create<LearningState>((set, get) => ({
+  queue: [],
+  ingest: [],
+  compiler: { state: 'idle' },
+  sessions: {},
+  streams: {},
+  drafts: {},
+  active: null,
+  target: null,
+  show(target) {
+    set({ target: { ...target } })
+  },
+  async hydrate(id) {
+    const epoch = sessionRequest
+    const session = await api()
+      .readSession(id)
+      .catch(() => null)
+    if (epoch === sessionRequest && session && !get().sessions[id]) set((s) => ({ sessions: { ...s.sessions, [id]: session } }))
+  },
+  queueFilter: 'active',
+
+  init() {
+    let active = true
+    let paused = false
+    const offs = [
+      api().on('providers:changed', ({ circuit }) => {
+        if (circuit.open && !paused)
+          toast({
+            tone: 'warn',
+            title: i18n.t('ingest.paused'),
+            action: { label: i18n.t('ingest.resume'), run: () => void api().providers.resume() }
+          })
+        paused = circuit.open
+      }),
+      api().on('notice', (n) => {
+        if (n.kind === 'kickoff_done') toast({ tone: 'success', title: i18n.t('ingest.done', { ...n }), detail: n.file })
+        else
+          toast({
+            tone: 'warn',
+            title: n.file,
+            detail: taskProblemText(i18n.t, n.problem),
+            action: { label: i18n.t('chat.retry'), run: () => void api().ingest.file(n.file) }
+          })
+      }),
+      api().on('queue:changed', (queue) => set({ queue })),
+      api().on('ingest:changed', (ingest) => set({ ingest })),
+      api().on('compiler:changed', (compiler) => {
+        set({ compiler })
+        if (compiler.state === 'error')
+          toast({
+            tone: 'warn',
+            title: i18n.t('compiler.failed'),
+            detail: taskProblemText(i18n.t, compiler.problem),
+            action: { label: i18n.t('chat.retry'), run: () => void api().compiler.flush() }
+          })
+      }),
+      api().on('session:changed', (view) => {
+        if (!get().sessions[view.id]) return
+        set((s) => ({ sessions: { ...s.sessions, [view.id]: view }, streams: view.busy ? s.streams : { ...s.streams, [view.id]: undefined } }))
+      }),
+      api().on('chat:delta', ({ sessionId, messageId, delta }) => {
+        if (!get().sessions[sessionId]?.busy) return
+        const prev = get().streams[sessionId]
+        const text = prev?.messageId === messageId ? prev.text + delta : delta
+        set((s) => ({ streams: { ...s.streams, [sessionId]: { sessionId, messageId, text } } }))
+      })
+    ]
+    const initial = get()
+    void Promise.all([api().queue.list(), api().ingest.status(), api().compiler.state()]).then(([queue, ingest, compiler]) => {
+      if (active)
+        set((s) => ({
+          queue: s.queue === initial.queue ? queue : s.queue,
+          ingest: s.ingest === initial.ingest ? ingest : s.ingest,
+          compiler: s.compiler === initial.compiler ? compiler : s.compiler
+        }))
+    })
+    return () => {
+      active = false
+      offs.forEach((off) => off())
+    }
+  },
+
+  reset() {
+    sessionRequest++
+    useToasts.setState({ toasts: [] })
+    set({
+      queue: [],
+      queueFilter: 'active',
+      ingest: [],
+      compiler: { state: 'idle' },
+      sessions: {},
+      streams: {},
+      drafts: {},
+      active: null,
+      target: null
+    })
+  },
+
+  async explore(questionId) {
+    const epoch = sessionRequest
+    const session = await api().queue.explore(questionId)
+    if (epoch === sessionRequest)
+      set((s) => ({ sessions: { ...s.sessions, [session.id]: session }, target: { id: session.id, title: session.title, data: 'chat' } }))
+  },
+  async openSession(id) {
+    const epoch = sessionRequest
+    const session = await api().session.open(id)
+    if (epoch === sessionRequest) set((s) => ({ sessions: { ...s.sessions, [id]: session }, target: { id, title: session.title, data: 'chat' } }))
+  },
+  async send(id, text, attachment) {
+    return (await (attachment ? api().session.send(id, text, attachment) : api().session.send(id, text))).queued
+  },
+  async retry(id) {
+    await api().session.retry(id)
+  },
+
+  setFilter(queueFilter) {
+    set({ queueFilter })
+  }
+}))

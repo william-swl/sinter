@@ -1,14 +1,22 @@
 # Sinter 项目路线图
 
+> 2026-12-12 · v0.1 已验收。下一阶段为 v0.1.1，尚未开始开发。本文记录架构、产品边界和验收标准，文件级任务见 [v0.1.x 开发计划](plans/0.1.x-document-ingest-and-research.md)。
+
 ## Goal
 
-构建面向 macOS 的状态驱动型 AI 学习工作台，以本地文件为知识来源，支持资料摄入、隔离探索、知识沉淀与测试诊断。
+构建面向 macOS 的本地 AI 学习工作台。用户可以从资料中提出问题，在隔离会话中探索，将确认的答案沉淀为概念。需要做判断时，再把结论升格为论断、查证原文、检验失效条件并导出研究简报。日常学习无需创建论断。
 
 ## Scope
 
-- v0.1：核心学习闭环、文件系统契约、模型路由、内置浏览器与可观测性。
-- v0.2：浏览器标签休眠、问题队列去重与聚类、快照可视化对比。
-- 不引入 Python Sidecar 或浏览器插件加载机制。
+| 版本 | 用户能做什么 | 边界 |
+|---|---|---|
+| v0.1 · 已验收 | 导入材料、独立探索、核销问题、编译概念、回退快照、导出诊断 | 当次真实验收覆盖文本型 PDF，复杂页读图与 Office 尚未验收 |
+| A · v0.1.1 | 从 PDF 回答定位到原文，按页处理复杂内容，缩短首次学习与对话等待 | 首先验证 Codex 图片与响应速度。运行时替换取决于实测 |
+| B · v0.1.2 | 从 DOCX、XLSX、PPTX 查找段落、表格、图表和备注 | 优先保留原生数据。无法还原的视觉内容逐页提示 |
+| C · v0.1.3 | 核验信源、创建论断、查看双灯、处理质询、导出 Research Brief | Deep Research 默认只列原链，用户勾选后批量抓取公开页。论断由人裁决 |
+| v0.2 | 用户发起 L1.5 只读共驾，管理休眠标签、合并重复问题、比较快照 | 在独立标签组运行，登录与验证码交由用户处理 |
+
+v0.1.x 不引入 Python Sidecar、浏览器插件、独立文档解析服务或额外分屏引擎。不自动切换收费服务。所有研究功能均沿用本地项目隔离与模型调用预算。
 
 ## 技术栈
 
@@ -18,11 +26,12 @@
 - 数据：本地文件夹、Markdown、YAML、JSON 和 JSONL
 - 工具链：pnpm（`pnpm-lock.yaml` 入库）、Node 26 LTS（`.nvmrc`）、electron-vite、TypeScript 6（strict）、Tailwind CSS v4、Vitest + Testing Library、ESLint + typescript-eslint、GitHub Actions（macOS）
 - 界面库：i18next / react-i18next、react-resizable-panels（三栏布局）、lucide-react、@fontsource（Inter、JetBrains Mono 本地打包）
-- 计划使用：Dockview、React Flow、chokidar、pdfjs-dist、Readability
+- 图谱、存储与解析使用 React Flow、chokidar、Zod、YAML、pdfjs-dist、@napi-rs/canvas、Readability 和 Turndown。
+- B 计划使用 mammoth 解析 DOCX、exceljs 解析 XLSX、ZIP/XML 库读取 PPTX。复杂幻灯片可用本机 LibreOffice 辅助渲染，安装包不内置办公套件。选库前验证许可、维护状态、兼容性和体积。
 
-## 工程约定（M0 结论）
+## 工程约定
 
-- **本地检查**：`pnpm check` 依次运行 lint、typecheck、test；`pnpm build` 构建产物到 `out/`。CI（`.github/workflows/ci.yml`）在 push 和 PR 上运行同样的步骤。
+- **本地检查**：`pnpm check` 依次运行 lint、typecheck、test；`pnpm build` 构建产物到 `out/`。`pnpm test:e2e` 运行离线 Electron 回归。CI 在 push 和 PR 上覆盖上述检查。
 - **目录**：`src/main`（主进程）、`src/preload`（`contextBridge`，只暴露 `window.sinter`）、`src/shared`（三端共用的 IPC 契约 `ipc.ts`）、`src/renderer`（React）。测试按运行环境分为 `tests/node` 与 `tests/renderer`。
 - **IPC**：所有通道集中在 `src/shared/ipc.ts`。主进程 handler 由 `createIpcHandlers` 构造，可以脱离 Electron 单测；渲染进程传来的参数一律先校验。
 - **Design tokens**：`src/renderer/styles/tokens.css` 是颜色、阴影、动效、字体的唯一取值来源，从原型原样复制。`global.css` 的 `@theme` 把 tokens 映射为 Tailwind 工具类（`text-fg`、`bg-sidebar`、`border-line-subtle`、`bg-accent/20` 等）。测试会阻止渲染层出现裸色值。
@@ -32,94 +41,80 @@
 - **布局**：左 / 右栏可拖拽、可折叠，宽度与折叠状态持久化。窗口宽度 < 1024px 时两侧栏自动折叠，顶栏出现展开按钮。`⌘1 / ⌘2 / ⌘3` 把焦点切到左 / 中 / 右栏。
 - **依赖安装**：pnpm 11 默认拦截发布未满 1 天的版本，选版本时取已过等待期的版本，不加豁免。Electron 45 在首次运行时才下载二进制（无安装脚本）；本机走代理时需设置 `ELECTRON_GET_USE_PROXY=1`。
 - **业务规则文档**：`docs/logic/*.md`，每条规则编号 `R-<域>-<序号>`，测试名以 `[R-xx-nn]` 开头；`tests/node/traceability.test.ts` 保证文档与测试的编号双向一致。
-- **待评估**：react-resizable-panels v4 已内置可拖拽标签页工作区（Workspace / Tabset）。1C 引入 Dockview 前，先评估能否直接复用它，以免多一个依赖。
+- **1C 分屏选型**：复用 react-resizable-panels v4 的 Workspace 与 Tabset。离线浏览器已验证四类标签、拖动拆分、布局序列化和重新加载，保留一个分屏引擎。
 
-## 1A 结论
+## v0.1 实现基线
 
 - **模块位置**：`src/main/fs`（Frontmatter、概念树、INDEX 投影、内部写入表、唯一写盘入口 `Writer`、chokidar 监听）、`src/main/history`（快照）、`src/main/observability`（日志、脱敏、trace）、`src/main/providers`（CLI / HTTP 适配器、路由、login shell 环境）、`src/main/workspace`（配置、锁、骨架、`Workspace`、`WorkspaceManager`）、`src/main/services.ts`（IPC 背后的应用服务）。渲染层状态用 zustand（`src/renderer/store`）。
 - **写盘与刷新**：所有写盘经 `Writer.commit`（快照 → 登记哈希 → 原子写 → 通知刷新）。监听器只负责外部编辑；内部写入由 `Writer` 主动触发刷新，不依赖监听器。`INDEX.md` 不进快照，但用户自己写的 `INDEX.md` 首次被覆盖前会进快照（R-FS-11）。
 - **双语与结构化错误**：无效文件、Provider 异常、熔断原因由主进程以结构化对象（`FileProblem` / `HealthProblem` / `CircuitCause`）传给界面翻译；`INDEX.md` 与日志保留英文原文。
-- **Provider**：`gateway` 与 `api_key` 共用一个 HTTP 适配器（`http.ts`）；CLI 与 API Key 都使用 login shell 完整环境（R-PROV-10）。CLI 输出格式按官方文档编写测试回放，真实 CLI 联调放到 1B 接入对话时做。API Key 的 `safeStorage` 持久化推迟到出现密钥输入界面时。
+- **Provider**：`gateway` 与 `api_key` 共用一个 HTTP 适配器（`http.ts`）；CLI 与 API Key 都使用 login shell 完整环境（R-PROV-10）。CLI 协议有离线回放测试，Codex 文本调用已通过 v0.1 真实验收。API Key 的 `safeStorage` 持久化推迟到出现密钥输入界面时。
 - **熔断**：失败计数包含前台与后台调用，但熔断只拦截后台任务；Token 预算只统计后台调用。
 - **测试隔离**：环境变量 `SINTER_USER_DATA_DIR` 把 userData 指向临时目录，真实应用验证与后续 e2e 不会改动用户的最近工作区列表。
-- **已知取舍**：1A 的左栏条目暂不可点击（打开标签页在 1C）；打开 / 新建失败用系统原生错误框提示，成功提示的 toast 在 1B 引入。
 
 ## 里程碑
 
 - [x] 初始化工程骨架、依赖锁文件、本地检查与 CI。
 - [x] 确认覆盖中英文及界面状态的 UI 原型和 design tokens（深浅两色主题）。
 - [x] v0.1 阶段 1A：文件系统契约、快照、日志和模型路由。
-- [ ] v0.1 阶段 1B：文档摄入、状态机、上下文与编译队列。
-- [ ] v0.1 阶段 1C：桌面交互、内置浏览器、体验打点与诊断包。
-- [ ] 按现有规格验证 v0.1 端到端学习闭环。
-- [ ] v0.2：标签休眠、问题去重与聚类、快照可视化 Diff。
-
----
-
-# 状态驱动型 AI 学习工作台 — v1.0 技术架构与工程规格文档
-
-本规格锁定 **v0.1（核心闭环与可观测性基建）** 与 **v0.2（体验增强）** 的系统边界、数据契约、状态机与工程实现规范，优先面向 **macOS** 构建与人工测试。
-
----
+- [x] v0.1 阶段 1B：文档摄入、状态机、上下文与编译队列。关闭工作区时会处理仍在防抖期内的编译请求。
+- [x] v0.1 阶段 1C：桌面交互、内置浏览器、体验打点与诊断包。
+- [x] 按 §7.2 验证 v0.1 端到端学习闭环。
+  - 2026-12-12 本地回归通过。pnpm check 覆盖 lint、类型检查和 218 项测试，pnpm test:e2e 的离线 Electron 用例与 pnpm build 通过。
+  - 真实验收用 Playwright 驱动生产构建的 Electron。在独立空项目中，经本机 HTTP 页面下载 [Bitcoin 白皮书](https://bitcoin.org/bitcoin.pdf) 原件（9 页，SHA-256 前缀 b1674191a88ec5cd）。仅验收项目配置 Orca Codex CLI 0.177.3 与 gpt-6.2-astra。11 次调用均成功，无重试。
+  - 摄入生成 7 个概念和 5 个问题。围绕 c_02 进行两轮隔离对话，起始问题、/q、气泡、划词共 4 项经疑似核销和人工确认，3 次编译提交覆盖全部 4 个问题，trace_id 与快照对应。概念自动从 blind_spot 经 exploring 变为 mastered，INDEX 为 1/7。退出时会话摘要落盘。
+  - 编辑后回退与原文件逐字节一致。3 次体验打点均关联真实模型调用，导出 Markdown 与预览一致。首次打点时尚无快照，报告明确提示缺失。
+  - 已知限制：字号启发式将一行公式误识别为章节标题。此次验证覆盖文本层 PDF，未覆盖复杂 PDF 的视觉识别（当时的 Sinter CLI 适配器拒绝图片输入）、外部站点登录或关闭入库后的系统实际另存。
+- [ ] A · v0.1.1 完成 PDF 页级解析、引用回查、Codex 图片与性能对照，按 §7.3 验收。
+- [ ] B · v0.1.2 完成三种 Office 格式摄入和视觉缺失提示，按 §7.3 验收。
+- [ ] C · v0.1.3 完成信源、原链、论断、双灯和简报，按 §7.3 验收。
+- [ ] v0.2 实现 L1.5 共驾、标签休眠、问题去重与聚类、快照可视化 Diff，范围见 §7.4。
 
 ## 1. 系统总览与 Electron 进程拓扑
 
-系统采用 **Electron + React + TypeScript + 纯 Node.js/TS 单栈**，以“本地文件夹即数据库”和“IDE 式统一多标签自由分屏”为核心底座，不引入 Python Sidecar 与 Chrome 插件加载机制。
+下文按 A、B、C 标出计划中的扩展。§7.2 保留 v0.1 验收口径。新增能力通过对应阶段验收后，才勾选里程碑并更新实现基线。
 
-```text
-+-----------------------------------------------------------------------------+
-| Electron Main Process (Node.js / TypeScript)                                |
-|  ├── WorkspaceManager      多项目文件夹切换、状态隔离、项目级单实例锁         |
-|  ├── FileSystemEngine      SSOT 校验、chokidar 监听、INDEX.md 投影、快照回退  |
-|  ├── BrowserOrchestrator   WebContentsView 布局同步、共享 Session、下载拦截   |
-|  ├── LearningOrchestrator  串行防抖编译队列、并发/熔断控制、状态反哺引擎      |
-|  ├── DocumentIngestor      pdfjs-dist / Readability / 学术 PDF 转图多模态     |
-|  ├── ProviderRouter        模式 C 统一模型路由 (CLI / 本地网关 / API Key)     |
-|  └── ObservabilityLogger   trace_id 串联、脱敏 JSONL 落盘、诊断包导出         |
-+------------------------------------+----------------------------------------+
-                                     | Typed IPC (contextBridge)
-          +--------------------------+--------------------------+
-          v                                                     v
-+---------------------------------------+   +---------------------------------+
-| Renderer Process (React + TypeScript) |   | WebContentsView Pool (Chromium) |
-|  ├── Dockview 统一多标签自由分屏引擎   |   |  ├── 共享登录态:                 |
-|  │    ├── 对话 Tab (纯净隔离上下文)    |   |  │   persist:workbench-browser  |
-|  │    ├── 概念 Markdown 编辑器 Tab     |   |  ├── 按项目隔离:                 |
-|  │    └── 浏览器宿主占位容器 Tab       |   |  │   标签页集合 / 历史 / raw/    |
-|  ├── 左侧栏: 项目切换 + raw/ + INDEX   |   |  └── L1 预加载注入脚本:          |
-|  ├── 右侧栏: 嵌套问题队列 / React Flow |   |      正文抽取 / 划词监听 / 右键   |
-|  └── 全局浮层: Cmd+K / Cmd+Shift+F    |   +---------------------------------+
-+---------------------------------------+
-```
+| 进程 | 已有职责 | 计划扩展 |
+|---|---|---|
+| Main · 工作区和文件 | WorkspaceManager 管理单实例锁与项目切换。Writer 串行提交，监听器处理外部编辑，INDEX 与图谱按文件投影 | C 将论断纳入同轨快照，独立热加载全局信源名录 |
+| Main · 摄入和学习 | 文档解析、Kickoff、隔离上下文、问题状态、编译队列 | A 统一片段和定位，B 添加 Office 解析，C 增加原链、证据审计和简报 |
+| Main · 模型和观测 | ProviderRouter 管理路由、并发和熔断，日志按项目落盘 | A 分解响应时间并验证图片，C 增加两种审计任务 |
+| Renderer · React | Workspace/Tabset 分屏、Markdown 编辑器、对话、队列、React Flow、命令面板 | A/B 只读原文对照，C 增加信源卡片、论断编辑、双灯和简报预览 |
+| WebContentsView | 共享登录分区，标签、历史、下载归属按项目分隔 | C 公开页抓取独立于登录态。v0.2 增加用户发起的共驾标签组 |
 
 ### 关键底层工程约束
 
-* **原生视图层级与分屏同步**：`WebContentsView` 为原生图层，层级高于 React DOM。前端统一分屏容器（推荐 `dockview`）通过 `ResizeObserver` 将浏览器占位 Tab 的矩形坐标 `{ x, y, width, height, visible }` 经 IPC 同步给 `BrowserOrchestrator`。当全局浮层（如 `Cmd+K` 命令面板或 `Cmd+Shift+F` 体验打点弹窗）打开时，主进程临时隐藏或截图冻结可见的 `WebContentsView`，避免原生视图遮挡交互浮层。
-* **外部编辑器联动防环路**：`FileSystemEngine` 通过 `chokidar` 监听当前项目的 `concepts/*.md` 变更（支持用户在 Obsidian 或 Zed 中随时手动修改）。内部编译器写盘前将目标文件路径与内容哈希注册到内存集合 `internalWriteHashes`，监听器识别到自写入时直接放行，仅对外部编辑触发 `INDEX.md` 投影刷新与脑图状态同步。
+* **原生视图层级与分屏同步**：`WebContentsView` 为原生图层，层级高于 React DOM。前端统一分屏容器（Workspace）通过 `ResizeObserver` 将浏览器占位 Tab 的矩形坐标 `{ x, y, width, height, visible }` 经 IPC 同步给 `BrowserOrchestrator`。当全局浮层（如 `Cmd+K` 命令面板或 `Cmd+Shift+F` 体验打点弹窗）打开时，主进程临时隐藏或截图冻结可见的 `WebContentsView`，避免原生视图遮挡交互浮层。
+* **防止重复写入**。内部提交登记路径和内容哈希，监听器忽略对应事件。外部编辑触发项目刷新。C 增加对 `claims/*.md` 的监听，全局信源名录使用独立监听器，不能把项目内单篇覆写同步到全局。
 
 ---
 
 ## 2. 本地文件系统协议与 SSOT 契约
 
-每个学习领域对应本地一个完全独立的文件夹，100% 人类可读且兼容 Obsidian 直接打开。
+项目各自保存知识、会话、缓存、日志与配置。C 增加跨项目共享的个人信源名录，仅存来源身份、授权领域和默认层级。
 
 ### 2.1 目录规范
 
 ```text
+~/.workbench/sources.yaml           # C · 全局名录，独立于项目
+
 {workspace-root}/
 ├── .workbench/
 │   ├── config.yaml                 # 模型路由、并发上限、熔断阈值、防抖窗口配置
 │   ├── workspace_state.json        # 当前项目的浏览器标签组、分屏布局、下载入库开关状态
 │   ├── queue.json                  # 侧边栏问题队列状态机
 │   ├── graph.json                  # 纯视图层布局数据（仅存坐标与折叠态）
-│   ├── raw_cache/                  # 原始语料解析缓存（纯文本、章节索引、摘要、PDF 渲染图）
+│   ├── raw_cache/                  # 解析缓存，A/B 增加章节树、定位、assets，C 增加信源与原链
+│   ├── session_context/            # 已组装的隔离会话上下文
 │   ├── history/                    # 零依赖自建快照时间轴（AI 编译与手动编辑同轨）
 │   │   ├── timeline.jsonl          # 快照索引（snapshot_id, actor, reason, affected_files）
 │   │   └── {snapshot_id}/          # 变更前受影响文件的完整备份副本
 │   └── logs/
 │       └── YYYY-MM-DD.jsonl        # 按天轮转的全链路结构化日志与人工体验打点
-├── raw/                            # 只读原始语料区（PDF、剪藏网页 MD、代码片段）
-├── concepts/                       # 原子概念词条（唯一事实来源 SSOT）
+├── raw/                            # 只读原始语料区（PDF、剪藏网页 MD、代码片段，B 支持 Office，C 支持研究报告）
+├── concepts/                       # 原子概念词条与掌握状态
+│   └── {slug}.md
+├── claims/                         # C · 论断、证据、失效条件和质询
 │   └── {slug}.md
 ├── sessions/                       # 隔离探索会话记录（含最终父级摘要 Frontmatter）
 │   └── sess_{id}.md
@@ -128,13 +123,17 @@
 
 ### 2.2 单一事实来源（SSOT）派生规则
 
-| 文件路径 | 角色定位 | 读写与一致性约束 |
-| :--- | :--- | :--- |
-| `concepts/*.md` | **知识与状态唯一事实来源（SSOT）** | YAML Frontmatter 持有 `id`、`title`、`parent_id`、`status`、`related_raw`、`updated_at`；正文持有编译后核心机制与已核销 Q&A。外部编辑后自动生效。 |
-| `.workbench/graph.json` | **纯视图状态文件** | 仅持久化 `{ node_id: { x, y, collapsed } }` 与画布视口位置；节点拓扑、标题与掌握状态启动及变更时全部实时从 `concepts/*.md` 派生，彻底消除双源漂移。 |
-| `INDEX.md` | **自动投影视图** | 每次内部编译提交或检测到外部手动修改 `concepts/*.md` 时，由引擎按树状层级与状态标签自动重新渲染覆盖，保证作为全局上下文锚点始终最新。 |
+| 文件 | 权威内容与派生关系 |
+|---|---|
+| `raw/` | 只读原始资料。A 起，解析结果按来源哈希和解析版本识别，重建派生索引不得丢失别名、人工覆写或已完成的 Kickoff。 |
+| `concepts/*.md` | 掌握状态、父子关系、关联资料、机制和已核销问答。C 增加证据链灯。 |
+| `claims/*.md`（C） | 论断措辞、关联概念和资料、人工裁决、双灯及冲击提示。失效条件仅在正文维护一份。 |
+| `.workbench/graph.json` | 仅保存坐标、折叠与视口。节点、关系、状态和角标从 Markdown 派生，概念与论断各有独立 ID。 |
+| `INDEX.md` | 自动生成。保留概念树与掌握统计，C 分列已掌握、探索与盲区、活跃论断。论断不计入掌握比例。 |
 
 ### 2.3 核心 Schema 定义
+
+以下示例对应 v0.1 的数据与配置。A–C 的增量契约列在示例之后。
 
 **概念词条（`concepts/{slug}.md`）**
 ```yaml
@@ -156,7 +155,7 @@ updated_at: "2026-12-12T08:15:00Z"
   "question": "长序列下的显存瓶颈具体出现在哪个张量操作？",
   "source": "selection",
   "source_ref": {
-    "type": "session | browser",
+    "type": "session",
     "id_or_url": "sess_c_01",
     "excerpt": "用户划词原文片段"
   },
@@ -173,6 +172,7 @@ updated_at: "2026-12-12T08:15:00Z"
     "confidence": 0.88,
     "detected_at": "2026-12-12T08:20:00Z"
   },
+  "session_id": null,
   "created_at": "2026-12-12T08:00:00Z"
 }
 ```
@@ -217,7 +217,12 @@ observability:
   max_log_size_mb: 200
 ```
 
----
+### 2.4 增量数据契约
+
+- **A/B 证据定位**。缓存记录原件 SHA-256、解析版本、章节路径、内容块、文本区间、片段 ID、资源和提取方式。定位按格式采用页码、段落、工作表及 A1 范围、幻灯片及对象。引用随回答、会话和编译后的概念保存。可读锚点如 `[^raw/paper.pdf#p12_chunk3]` 同时绑定来源版本和片段指纹。按项目内已登记的来源解析，失配时提示复核。
+- **C 论断**。`cl_` 前缀的 ID 与概念 ID 分开。Frontmatter 保存 `id`、`title`、`status`、`related_concepts`、`related_raw`、`evidence_light`、`rigor_light`、`impact_alert` 和 `updated_at`。正文按论断、证据、失效条件、待处理质询分区。审计明细关联被审版本，过期结果不得回写。
+- **C 队列**。保留 `source_ref.type` 的 `session / browser / raw`，增加 `claim_challenge`，可追溯到具体论断与质询。新增 `impact` 与 `conflict_flag`，不改变原有核销条件。
+- **C 模型配置**。在 §2.3 的六类任务外增加可选 `evidence_auditor` 和 `adversarial_auditor`。显式记录编译与质询模型家族，不根据 Provider 名称推断。缺配置仅影响对应审计，保留原学习流程。
 
 ## 3. 核心状态机与异步编排流水线
 
@@ -231,17 +236,19 @@ observability:
 
 ### 3.2 独立上下文组装与父级摘要回填
 
-点击队列问题发起探索时，系统开启全新隔离会话，按以下顺序组装上下文：
+首次探索问题时创建隔离会话。再次打开同一问题时恢复原会话。初始上下文按以下顺序组装。
 
 1. **全局大纲**：当前最新投影的 `INDEX.md`。
 2. **父级摘要**：绑定该问题来源父会话的**整段会话最终摘要**。
    * *边界兜底*：若父会话尚未关闭用户便立即点开子问题，引擎先对父会话当前已聊内容即时生成临时摘要注入新会话（不改变后续已启动子会话的 System Prefix，保护 Prompt Cache）；待父会话正式关闭或切换时，生成最终摘要并更新至所有仍处于 `open` 状态的派生子问题。
-3. **自动路由语料**：`raw_router` 读取 `.workbench/raw_cache/` 中各语料的元数据与章节摘要，自动选取最相关的 1–2 个文档片段注入上下文，无需手动指定。
-4. **L1 当前页上下文（按需附加）**：若用户在对话中显式开启“关联当前浏览器页”或从浏览器划词触发，附带当前活跃标签页的清洗正文或选中片段。
+3. **语料片段**。v0.1 根据章节摘要由 `raw_router` 选取最多两段。A 先在全库检索，再筛出最多 200 个候选。候选为空时不调用模型，唯一相关且能完整覆盖时本地选取，有歧义再交模型。允许返回空。
+4. **L1 页面材料**。浏览器划词入队保留来源和选段。对话中显式关联的网页正文只用于该轮，不写入后续轮次的固定前缀。
+
+C 的对话和编译先用已掌握概念解释新机制，再按论点、证据、分析组织回答。依据不足时明确标记。新建议须由用户选择后才入队或升格。
 
 ### 3.3 概念状态自动反哺与冲突仲裁
 
-* **自动状态跃迁**：每次有队列问题被人工确认 `resolved` 后，状态引擎检查其 `parent_concept_id` 下挂载的全部未归档子问题。当所有挂载问题均已核销且至少存在 1 条有效结论时，自动将该概念 Frontmatter 的 `status` 从 `exploring` 跃迁为 `mastered`，同步刷新 `INDEX.md` 与前端脑图。
+* **自动状态跃迁**：每次有队列问题被人工确认 `resolved` 后，状态引擎检查其 `parent_concept_id` 下挂载的全部未归档子问题。当所有未归档问题均已核销且至少存在 1 条有效结论时，自动将该概念 Frontmatter 的 `status` 从 `exploring` 跃迁为 `mastered`，同步刷新 `INDEX.md` 与前端脑图。
 * **单项目串行防抖编译队列**：
   * 每轮对话产生的知识更新请求进入该项目专属的**单线程串行 FIFO 队列**，禁止并发写同一份 Markdown。
   * 同一会话在 `compile_debounce_ms`（默认 20 秒）内的连续多轮问答自动合并为单次编译批次；前端提供**“立即编译”**按钮允许用户随时跳过等待。
@@ -249,19 +256,48 @@ observability:
   * 编译器执行前必须先从磁盘读取最新版本的 `concepts/*.md` 作为融合输入（保留用户在外部编辑器中的手写修改），随后将变更前的受影响 `.md` 文件与 `graph.json` 打包存入 `.workbench/history/{snapshot_id}/` 并追加 `timeline.jsonl`。
   * 用户在 React Flow 脑图中的手动操作（拖拽改 `parent_id`、手动增删节点、手动改掌握状态）写入同一条 `.workbench/history/` 时间轴，按 `Cmd+Shift+Z` 可统一回退至任意历史节点。
 
+C 将论断的人工编辑、质询和灯值更新纳入同一写入队列与快照。提交前复核文件版本，避免覆盖外部编辑。队列仍独立保存，回退后须检查质询引用是否失效。
+
 ### 3.4 语料摄入与冷启动预编译（Kickoff）
 
-拖入本地文件、浏览器自动下载或右键静默摄入进入 `raw/` 后，触发流水线：
+拖放、选择文件、外部新增文件、浏览器下载和手动摄入共用项目队列。已有项目打开时不自动重算历史资料。网页通过 Readability 与 Turndown 转为 Markdown，源码保留原文。摄入成功后生成或关联概念，新增概念始于 `blind_spot`，生成 3–5 个切入问题。
 
-1. **格式解析与分流**：
-   * 网页 HTML：主进程通过 `@mozilla/readability` + `turndown` 提取干净正文存为 Markdown。
-   * 代码片段：直接保留源码并按文件结构建立索引。
-   * PDF 文档：先由 `pdfjs-dist` 提取文本层与排版密度评估；常规文本型 PDF 直接按章节切分写入 `.workbench/raw_cache/`；若检测到**多栏复杂排版、高密度公式或扫描件**（文本层缺失或乱序率超阈值），按页渲染为高分辨率图像，分批路由至 `pdf_vision` 多模态模型还原为结构化 Markdown 存入缓存。
-2. **冷启动骨架提取**：解析完成后立即调用后台模型抽取该文献的核心概念骨架（合并写入 `concepts/*.md`，新概念初始状态设为 `blind_spot`），刷新 `INDEX.md`，并生成 3–5 个切入问题直接入队。
+**A · PDF 与检索**
 
----
+1. 逐页检查文字覆盖、阅读顺序、多栏、乱码、公式、表格与图形风险。可靠页本地提取，空白页跳过，扫描或高风险页才渲染 PNG 并调用 `pdf_vision`。每批最多 4 页，结果须逐页同序、完整且非空。保留原生文本、页图和转录来源。
+2. 用正文位置核对书签和标题标签，再结合连续编号、版式、行距与字体识别标题，排除公式、列表与页眉。缺少可信标题时按页组织。章节树与检索片段分离，正文片段最多 4,000 字符。完整表格与公式保留在缓存，超预算时提供带表头和坐标的局部视图或原块定位。
+3. 显式重摄入时才刷新过期索引。写入新资源并校验后，最后原子切换清单。失败保留上次可用结果。短文档验证能否一次生成摘要、概念与问题，长文档分步处理并覆盖尾部。复用已完成的 Kickoff。
+4. 点击引用在只读视图定位原文，显示范围、提取方式与风险。不得按模型提供的任意路径读盘，原件缺失或内容改变时不给出假定位。
 
-## 4. 内置 Chromium 浏览器架构（L1 感知与隔离模型）
+**B · Office**
+
+| 格式 | 原生数据 | 定位与降级 |
+|---|---|---|
+| DOCX | H1–H6、段落、脚注、表格、内嵌图片 | 章节与段落或表格，未经渲染不推算页码 |
+| XLSX | 区分原值、格式、公式、缓存结果、空值和错误 | 工作表与 A1 范围。≤50 行且预算内展示全表，否则用维度、列名、类型、前 20 行样本与完整分块 JSON |
+| PPTX | 按演示顺序保留正文、备注、原生表格、图表系列和图片 | 幻灯片及对象。对形状、连线、叠加标注等风险页用隔离的本机 `soffice` 辅助渲染。核对页序后仅风险页送视觉，缺工具或内容不完整时逐页告警 |
+
+Office 导入校验包内类型和资源边界，不执行宏、不跟随外部关系、不重算公式。辅助 PDF 不重复入库。图形解读不得覆盖原生数值。
+
+### 3.5 信源、论断与研究简报（C）
+
+**信源判定**分开记录证据层级、授权领域与单篇存疑原因。单篇人工覆写优先于全局名录，名录优先于模型推断。全局名录热加载出错时保留最近有效版本并提示。项目内的覆写只作用于该项目。
+
+- 按 `primary / secondary / tertiary / synthetic_research / synthetic_dialogue` 分层。跨领域标记 `out_of_domain`，单篇可标存疑。AI 报告和对话可用于学习，聊天中的外部事实标为 `unverified_fact`。同源转引只算一份独立来源。原链访问见 §4.3。
+- 划词、已核销问题、`/claim` 或对话建议均可起草论断。用户确认措辞和条件后建档，初始为 `hypothesis`。只有人能切换 `hypothesis / contested / supported_conditional / falsified`。任何灯值、疑似核销建议或警报均不能裁决论断。
+- 文档顶栏和脑图同时显示状态与原因。后台任务按正文、引用和信源版本去重，灯值更新不能触发循环审计。缺少配置、熔断或版本失效时标出未完成的核验，不阻断一般学习。
+
+| 信号 | 触发与权限 | 判定和操作 |
+|---|---|---|
+| 证据链灯 `evidence_light` | 概念及论断在编译、建档、编辑或关联信源变化后后台检查 | 待审或无可核验陈述为 pending。明确矛盾、伪造定位或关键夸大为红，缺证、存疑、仅同源转引或合成材料为黄。黄红可逐句对照原文 |
+| 抗压灯 `rigor_light` | 仅论断，手动触发。证据黄红时先提示核查。与编译模型同族或家族未知时禁止运行 | 检查隐藏变量、替代解释、失败案例与临界条件。仅追加文末质询，用户可转问题、反驳归档或忽略。`untested / challenged / verified` 表示未运行、待处置、人工完成。主张或条件实质变化后重验 |
+| 冲击提示 `impact_alert` | 新资料入库或关联概念重写 | 对照人工确认的失效条件。命中后提示新证据，由人处理，独立于双灯与掌握度 |
+
+证据评价使用受 ALCE 启发的项目指标。覆盖率为获充分支持的陈述数除以待核验陈述数。引用准确率为确实支持陈述的引用对数除以全部陈述与引用对数。分母为零时该项不可计算。两项均为 100% 且无风险才可绿，论断关键事实还须有可核验的一手来源。若 4 条陈述中有 3 条获支持，5 对引用中有 4 对有效，分别为 75% 和 80%，不能亮绿灯。
+
+**Research Brief** 由用户在 Cmd+K 选择概念与论断，预览后导出 Markdown。用结论型标题，依次呈现背景、利害关系、核心论点、证据、限制与失效条件，附可定位的出处、争议、待核验项和人工裁决。研究简报与测试诊断包分开导出。
+
+## 4. 内置 Chromium 浏览器架构与原链访问
 
 ### 4.1 身份与上下文解耦设计
 
@@ -281,11 +317,21 @@ observability:
 * **划词静默入队**：预加载脚本监听网页内选中态与 `Cmd+J` 快捷键，将选中文本与当前 URL 经 IPC 直接投递至当前项目的 `queue.json`。
 * **在线 PDF 读取**：检测到当前标签页为 Chromium 内置 PDF 预览器时，直接读取其源 URL 缓存字节流送入 `DocumentIngestor`，避免无法从 PDF Viewer DOM 中提取正文的问题。
 
----
+### 4.3 Deep Research 原链访问（C）
+
+1. 导入时在本地抽取正文、脚注、参考文献和 PDF 链接，去重并保留每处出处。默认全未选，导入、展开和重启均不请求原链、标题或图标。该规则独立于用户配置的学习模型调用。
+2. 仅在用户选中并发起批量抓取后访问所选公开 HTTP(S) 页面。任务不带浏览器登录态，逐跳检查目标，拒绝本地和私网地址。跨站跳转作为新候选，等待用户选择。禁止递归抓取。
+3. 限制并发、大小与等待时间。单项可取消或重试，部分失败保留成功结果。网页复用 Readability，PDF 走 A。登录、验证码或访问受限时转用户手动打开。切项目后停止旧任务，不得跨项目写入。可访问只代表取得材料，仍须核对其是否支持论断。
+
+### 4.4 只读共驾（v0.2）
+
+仅在用户发起横向核查、同源追溯或前后引文追踪后启动。使用独立的 AI 标签组，不抢占阅读页。动作仅限打开标签、搜索、读取正文与链接、滚动阅读及跟随引文。禁止提交表单或写入。遇登录或验证暂停，用户完成并交还后才继续。结束后归档临时标签，返回可点击的出处。共驾保留 §4.3 的导入默认行为。
 
 ## 5. 统一模型路由与本地登录态继承（模式 C）
 
 主进程抽象统一的 `ModelProvider` 接口，屏蔽底层协议差异，确保 `chat_primary` 与各后台微任务可按需分别路由至不同 Provider 与模型。
+
+当前接口见 [ModelProvider](../src/main/providers/types.ts) 和 [TaskType](../src/shared/schema.ts)。下列为 v0.1 核心字段，C 的可选任务见 §2.4。
 
 ```typescript
 export interface ModelRequest {
@@ -324,11 +370,16 @@ export interface ModelProvider {
 
 | 适配器类型 | 接入对象 | 实现要点（macOS 优先） |
 | :--- | :--- | :--- |
-| **1. CLI 子进程适配器** | 本机 `claude` / `codex` CLI | 启动时探测 login shell PATH（解决 macOS GUI 应用丢失 Homebrew/nvm 环境变量问题），通过 `spawn` 调用无头流式 JSON 接口，直接继承官方本地 OAuth 刷新机制，零逆向风险。 |
+| **1. CLI 子进程适配器** | 本机 `claude` / `codex` CLI | 启动时探测 login shell PATH（解决 macOS GUI 应用丢失 Homebrew/nvm 环境变量问题），通过 `spawn` 调用无头流式 JSON 接口，直接继承官方本地 OAuth 刷新机制，不接管其他应用的进程。 |
 | **2. 本地网关直连适配器** | 本机 Magpie 等 OpenAI/Anthropic 兼容端点 | 直发本地 HTTP/SSE 请求，低延迟、免进程冷启动，直接复用本地网关已托管的 `antigravity` / `claude` / `codex` 登录态，并完整解析响应头与 `usage` 字段中的 Prompt Cache 命中/写入统计。 |
-| **3. 标准 API Key 适配器** | 官方或第三方标准接口 | 从环境变量或 macOS Keychain 安全读取密钥，走标准 OpenAI / Anthropic SDK 协议。 |
+| **3. 标准 API Key 适配器** | 官方或第三方标准接口 | 从配置指定的环境变量读取密钥，走标准 OpenAI / Anthropic SDK 协议。 |
 
----
+
+### 5.1 Codex 运行时与图片（A）
+
+- 以当前 `exec` 为基线，在隔离项目验证 `--image` 的路径、页序和所选模型读图能力。仅传受控 PNG，临时副本限当前用户读取，成功、失败或取消后清理。
+- 对比当前 exec、精简 exec、独立 App Server 临时线程。App Server 由 Sinter 按需启动，使用 stdio 和既有鉴权，不接管 Orca，不开放端口，不扩大工具权限。只有响应收益、用量、质量、稳定性和隔离均通过实验门槛才替换。样本不足保留 exec 并注明未定，生产只保留一种实现。
+- 进程复用与历史复用分别判定。后台每次独立，持久线程只比较等价多轮对话。项目、会话、模型或上下文不匹配时从本地重建。取消、断流和项目切换不得污染其他会话，执行结果未知时不自动重发。结构化任务只消费成功结束后的最终结果。
 
 ## 6. 面向人工测试的可观测性与日志契约
 
@@ -370,6 +421,11 @@ export interface ModelProvider {
 * `compiler.commit`：防抖合并的轮次列表、变更文件清单、对应的 `.workbench/history/{snapshot_id}`。
 * `circuit.tripped` / `error.caught`：重试详情、熔断触发原因与错误堆栈。
 
+
+A 将排队、启动、握手、首段可见文本、完整消息、轮次结束、界面可用和进程退出分开记录。现有 Codex 回调的首条完整消息耗时不能当作首 token。缺失测量值记为 `null`，按同一口径报告输入、输出、缓存、失败和重试。
+
+A/B 增加 `parser.route`、`parser.fallback`、`parser.warning`，记录实际解析方式、逐页原因、降级和耗时。C 增加 `audit.evidence`、`audit.adversarial`，保留被审版本、指标分子分母、问题位置与处置记录。日志即使开启全量模式也不得记录图片载荷、临时路径或凭据。诊断导出另去除完整提示、原始回复和敏感查询串。
+
 ### 6.2 人工“体验打点（Feedback Pin）”与诊断包导出
 
 * **无打断打点（`Cmd+Shift+F`）**：测试中随时按下快捷键，弹出极简浮窗输入一句话感受，并可单键选择预设标签（`慢` / `编译错` / `漏核销` / `答非所问` / `交互卡` / `体验好`），回车关闭。
@@ -384,27 +440,41 @@ export interface ModelProvider {
 
 ## 7. 快捷键映射与分阶段实施路线
 
-### 7.1 第一性原理快捷键表（macOS 优先）
+### 7.1 快捷键表（macOS 优先）
 
 | 快捷键 | 作用域 | 动作语义 |
 | :--- | :--- | :--- |
 | `Cmd + J` | 对话区 / 内置浏览器划词态 | 静默将当前选中文本加入问题队列，不弹窗打断阅读 |
 | `/q {问题}` | 对话输入框 | 拦截输入直接写入问题队列，不发送给当前对话 |
+| `/claim {命题}`（C） | 对话输入框 | 起草论断，人工确认后建档 |
 | `Cmd + Enter` | 问题队列选中态 | 以干净独立上下文启动该问题的探索会话 |
 | `Cmd + 1 / 2 / 3` | 全局 | 焦点切换：左侧语料大纲 / 中间主分屏区 / 右侧队列与脑图 |
 | `Cmd + Shift + Z` | 全局 | 唤起快照时间轴或回退最近一次图谱/文档变更 |
-| `Cmd + K` | 全局 | 唤起命令面板（切项目、立即编译、导出诊断包、打开配置） |
+| `Cmd + K` | 全局 | 唤起命令面板（切项目、立即编译、导出诊断包、打开配置，C 新增导出研究简报） |
 | `Cmd + Shift + F` | 全局 | 唤起人工测试“体验打点（Feedback Pin）”快捷输入框 |
 
-### 7.2 分阶段里程碑与验收门槛
+### 7.2 v0.1 核心闭环与回归基线
 
-#### Phase 1 — v0.1 核心闭环与可观测性基建
 1. **阶段 1A（内核与数据契约）**：搭建 Electron + Vite + React + TS 工程骨架；实现 `FileSystemEngine`（SSOT 校验、`chokidar` 防环路监听、`INDEX.md` 自动投影、`.workbench/history/` 快照与回退）、`ObservabilityLogger`（JSONL 脱敏轮转、`trace_id` 透传）及 `ProviderRouter`（CLI / 本地网关 / API Key 三适配器 + 并发与熔断器）。
 2. **阶段 1B（状态机与文档摄入）**：实现 `DocumentIngestor`（`pdfjs-dist` + Readability + 复杂学术 PDF 转图多模态分流）与冷启动 Kickoff；跑通独立上下文组装、父会话最终摘要生成、后台疑似核销、概念状态自动反哺及串行防抖编译队列。
-3. **阶段 1C（桌面交互与内置浏览器）**：集成 `dockview` 统一多标签分屏、React Flow 概念脑图（支持手动编辑并入快照时间轴）、嵌套问题队列与盲区勾选气泡；集成 `WebContentsView` 浏览器（`persist:workbench-browser` 共享登录态、按项目隔离标签与 `raw/` 下载、下载入库小开关、右键静默摄入、L1 正文与划词感知）；落地 `Cmd+Shift+F` 体验打点与 Markdown 诊断包一键导出。
+3. **阶段 1C（桌面交互与内置浏览器）**：使用 react-resizable-panels 的 Workspace 统一多标签分屏、React Flow 概念脑图（支持手动编辑并入快照时间轴）、嵌套问题队列与盲区勾选气泡；集成 `WebContentsView` 浏览器（`persist:workbench-browser` 共享登录态、按项目隔离标签与 `raw/` 下载、下载入库小开关、右键静默摄入、L1 正文与划词感知）；落地 `Cmd+Shift+F` 体验打点与 Markdown 诊断包一键导出。
+
 * **v0.1 验收标准**：打开一个真实新领域空文件夹 → 浏览器打开论文页面右键摄入或下载 PDF 自动生成概念骨架与切入问题 → 划词/`/q`/气泡入队 → 独立会话探索并触发疑似核销与手动确认 → 概念自动跃迁 `mastered` → 手动修改并回退一次快照 → 全程打 3 个体验点并成功导出结构化 Markdown 诊断包。
 
-#### Phase 2 — v0.2 体验增强（不涉及浏览器插件导入）
+### 7.3 v0.1.x 阶段验收
+
+每阶段执行 §7.2 回归，分别记录离线测试、真实样本与未验证项。新界面先确认[双语原型](prototype/sinter_state_driven_ai_learning_workbench.html)，沿用主题、布局、对比度和语言资源约定。业务规则与确定性测试双向追溯。执行 `pnpm check`、`pnpm test:e2e`、`pnpm build` 与 `git diff --check`。
+
+| 阶段 | 功能验收 | 单独记录的结果 |
+|---|---|---|
+| A · v0.1.1 | 白皮书第 1–12 节顺序和定位正确，公式误判零次。能找回末段证据，双栏、扫描、混排逐页验证。两会话隔离、切换与取消通过 | Codex 运行时选择及证据、首次学习、简单选题、对话首段、后台核销与输入用量。性能目标单列，不能跳过必要任务 |
+| B · v0.1.2 | DOCX 脚注、XLSX 尾行、PPTX 图表与备注均可回查。原生值与视觉解读分开。验证缺少 LibreOffice 或页序不可信时有明确告警 | 三种格式已知答案、降级矩阵、依赖及构建体积增量 |
+| C · v0.1.3 | 导入报告零原链请求，勾选后只访问授权目标。核销、升格、双灯、质询转问题、失效条件冲击、人工裁决与简报导出贯通 | 请求清单、审计已知答案、真实异构模型结果和不可用路径、预览与导出一致性 |
+
+### 7.4 v0.2 后续范围
+
+C 验收后另行制定开发计划。共驾须通过 §4.4 的只读约束、标签隔离、人工接管与归档验收。其余功能继续保留。
+
 * **非活跃浏览器标签页自动休眠**：按 LRU 策略释放后台超时未访问标签的 `WebContentsView` 渲染进程，仅保留 URL、标题与滚动位置，唤醒时秒级恢复。
 * **队列智能去重与聚类**：基于后台快模型对长期积压的问题队列执行语义聚类，提供一键合并同类重复问题的确认面板。
-* **快照可视化 Diff 对比**：在历史时间轴界面中支持并排查看任意两次快照之间的 `concepts/*.md` 文本差异与脑图节点变更。
+* **快照可视化 Diff 对比**：在历史时间轴界面中支持并排查看任意两次快照之间的 `concepts/*.md` 和 `claims/*.md` 文本差异与脑图节点变更。

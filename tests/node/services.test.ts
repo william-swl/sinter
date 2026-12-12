@@ -30,6 +30,7 @@ describe('AppServices', () => {
       emitWorkspace: (v) => views.push(v),
       emitProviders: (s) => statuses.push(s),
       emitTrace: () => {},
+      emit: () => {},
       env: async () => ({ PATH: '/nonexistent' })
     })
   })
@@ -49,6 +50,18 @@ describe('AppServices', () => {
     const key = services.providerStatus().providers.find((p) => p.id === 'direct_api')!
     expect(key).toMatchObject({ ok: false, problem: { kind: 'key_missing', env: 'ANTHROPIC_API_KEY' } })
   }, 20000)
+
+  it('attaches a learning engine per open workspace and detaches it on close', async () => {
+    expect(() => services.learning()).toThrow('No workspace is open')
+    expect(services.queueItems()).toEqual([])
+    await services.openDialog('create')
+    const engine = services.learning()
+    await engine.queue.add({ question: 'Q?', source: 'slash' })
+    expect(services.queueItems().map((q) => q.question)).toEqual(['Q?'])
+    expect(services.compilerState()).toEqual({ state: 'idle' })
+    await services.close()
+    expect(() => services.learning()).toThrow('No workspace is open')
+  })
 
   it('reports a cancel without error and shows a native dialog on failure', async () => {
     picked = null

@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next'
-import type { CircuitCause, FileProblem, HealthProblem } from '../../shared/workspace'
+import type { CircuitCause, FileProblem, HealthProblem, TaskProblem } from '../../shared/workspace'
 
 /** Localize structured problems from main (R-FS-04, R-FS-06, R-PROV-07). */
 
@@ -44,4 +44,21 @@ export function healthProblemText(t: TFunction, p: HealthProblem): string {
 export function circuitCauseText(t: TFunction, c: CircuitCause | undefined): string {
   if (!c) return t('providers.circuitGeneric')
   return c.kind === 'failures' ? t('providers.circuitFailures', { count: c.count }) : t('providers.circuitTokens', { tokens: c.tokens, budget: c.budget })
+}
+
+export function taskProblemText(t: TFunction, p: TaskProblem): string {
+  switch (p.kind) {
+    case 'unsupported':
+      return t('problems.task.unsupported', { ext: p.ext })
+    case 'unreadable':
+      return t('problems.task.unreadable', { message: p.message })
+    case 'circuit_open':
+      return t('problems.task.circuit_open')
+    case 'no_route':
+      return t('problems.task.no_route', { task: p.task })
+    case 'provider':
+      return p.health ? healthProblemText(t, p.health) : t('problems.task.provider', { message: p.message })
+    case 'invalid_output':
+      return t('problems.task.invalid_output')
+  }
 }

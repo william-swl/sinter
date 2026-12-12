@@ -1,0 +1,148 @@
+import { useEffect, useRef, useState } from 'react'
+import { create } from 'zustand'
+import { useTranslation } from 'react-i18next'
+import type { Action, BrowserUpdate } from '../../shared/browser'
+import { useLearning } from '../store/learning'
+import { toast } from '../store/toasts'
+import i18n from '../i18n'
+
+export const usePage = create<{ id: string; url: string }>(() => ({ id: '', url: '' }))
+const pending = new Map<string, string>()
+export function openWeb(url = '') {
+  const id = 'web_' + crypto.randomUUID()
+  if (url) pending.set(id, url)
+  useLearning.getState().show({ id, data: 'browser', title: i18n.t('desk.browse') })
+}
+export function BrowserTab({ root, id, rename }: { root: string; id: string; rename: (title: string) => void }) {
+  const { t, i18n } = useTranslation()
+  const slot = useRef<HTMLDivElement>(null)
+  const [address, edit] = useState(pending.get(id) ?? '')
+  const [info, set] = useState<BrowserUpdate>({ id, auto: true })
+  const updateTitle = useRef(rename)
+  useEffect(() => {
+    updateTitle.current = rename
+  })
+  const hidden = info.state === 'failed' || info.state === 'blocked'
+  const send = (op: Action['op'], extra: Partial<Action> = {}) =>
+    window.sinter.browser({ id, root, op, ...extra }).catch(() => toast({ title: t('desk.unreadable'), tone: 'warn' }))
+  useEffect(() => {
+    const off = window.sinter.on('browser:update', (e) => {
+      if (e.id !== id) return
+      if (e.open) return openWeb(e.open)
+      if (e.shortcut) {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: e.shortcut.split('+').at(-1), metaKey: true, shiftKey: e.shortcut.startsWith('shift+') })
+        )
+        return
+      }
+      if (e.notice) {
+        toast({
+          tone: ['download', 'queued'].includes(e.notice) ? 'success' : 'warn',
+          title: i18n.t('desk.' + (e.notice === 'empty' ? 'emptySelection' : e.notice))
+        })
+        return
+      }
+      if (e.title) updateTitle.current(e.title)
+      if (e.url) {
+        edit(e.url)
+        if (slot.current?.clientWidth || !usePage.getState().id) usePage.setState({ id, url: e.url })
+      }
+      set((s) => ({ ...s, ...e }))
+    })
+    const request = (op: Action['op'], url?: string) => window.sinter.browser({ root, id, op, url, zh: i18n.language === 'zh' }).catch(() => {})
+    void request('mount')
+    const initial = pending.get(id)
+    if (initial) {
+      pending.delete(id)
+      void request('go', initial)
+    }
+    return () => {
+      off()
+      if (usePage.getState().id === id) usePage.setState({ id: '', url: '' })
+      void request('close')
+    }
+  }, [id, root, i18n])
+  useEffect(() => {
+    const el = slot.current!
+    let last = ''
+    function sync() {
+      const { x, y, width, height } = el.getBoundingClientRect()
+      const rect = { x, y, width, height }
+      if (width && height && info.url && usePage.getState().id !== id && useLearning.getState().active?.id === id)
+        usePage.setState({ id, url: info.url })
+      const enabled =
+        !hidden &&
+        !document.querySelector('[role=dialog],[role=menu],[aria-haspopup=menu][aria-expanded=true],[data-drop-indicator],[data-drag-preview]')
+      const next = JSON.stringify({ rect, enabled })
+      if (next === last) return
+      last = next
+      void window.sinter.browser({ id, root, op: 'bounds', rect, enabled, zh: i18n.language === 'zh' }).catch(() => {})
+    }
+    const observer = new ResizeObserver(sync)
+    observer.observe(el)
+    const mutations = new MutationObserver(sync)
+    mutations.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'aria-expanded', 'hidden'] })
+    sync()
+    return () => {
+      mutations.disconnect()
+      observer.disconnect()
+    }
+  }, [id, root, hidden, info.url, i18n.language])
+  return (
+    <div className="h-full flex flex-col text-ui" onFocusCapture={() => usePage.setState({ id, url: info.url ?? '' })}>
+      <form
+        className="p-2 flex flex-wrap gap-1 items-center border-b border-line"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void send('go', { url: address })
+        }}
+      >
+        {(['back', 'forward', 'reload'] as const).map((op, i) => (
+          <button
+            key={op}
+            type="button"
+            className="l-btn"
+            aria-label={t(op === 'reload' ? 'desk.reloadPage' : 'desk.' + op)}
+            onClick={() => void send(op)}
+          >
+            {['←', '→', '↻'][i]}
+          </button>
+        ))}
+        <input
+          aria-label={t('desk.address')}
+          className="px-2 py-1 bg-surface rounded border border-line flex-1 min-w-28"
+          value={address}
+          placeholder={t('desk.address')}
+          onChange={(e) => edit(e.target.value)}
+        />
+        <button className="l-btn px-2">{t('desk.go')}</button>
+        <label className="flex items-center gap-1 text-meta">
+          <input
+            type="checkbox"
+            checked={info.auto ?? true}
+            onChange={(e) => {
+              const enabled = e.target.checked
+              set((s) => ({ ...s, auto: enabled }))
+              void send('auto', { enabled })
+            }}
+          />
+          {t('desk.auto')}
+        </label>
+        <button type="button" className="l-btn px-2 text-accent-soft" disabled={!info.url} onClick={() => void send('ingest')}>
+          {t('desk.ingest')}
+        </button>
+        {info.state === 'loading' && <span role="status">{t('desk.loading')}</span>}
+      </form>
+      <div ref={slot} className="flex-1 min-h-0 grid place-items-center">
+        {hidden && (
+          <div>
+            {t('desk.' + info.state)}{' '}
+            <button className="l-btn" onClick={() => void send('go', { url: address })}>
+              {t('desk.retry')}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -1,9 +1,12 @@
+import { openWeb } from '../browser/BrowserTab'
+import { Globe } from 'lucide-react'
 import { Moon, PanelLeft, PanelRight, Sun } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { currentLanguage, setLanguage } from '../i18n'
 import { WorkspaceMenu } from '../workspace/WorkspaceMenu'
 
 interface TopBarProps {
+  compiler: React.ReactNode
   theme: 'light' | 'dark'
   onToggleTheme: () => void
   showLeftToggle: boolean
@@ -12,7 +15,7 @@ interface TopBarProps {
   onToggleRight: () => void
 }
 
-export function TopBar({ theme, onToggleTheme, showLeftToggle, showRightToggle, onToggleLeft, onToggleRight }: TopBarProps) {
+export function TopBar({ compiler, theme, onToggleTheme, showLeftToggle, showRightToggle, onToggleLeft, onToggleRight }: TopBarProps) {
   const { t } = useTranslation()
   const ThemeIcon = theme === 'dark' ? Sun : Moon
 
@@ -25,8 +28,14 @@ export function TopBar({ theme, onToggleTheme, showLeftToggle, showRightToggle, 
           </button>
         )}
         <WorkspaceMenu />
+        {compiler && (
+          <button className="l-btn" aria-label={t('desk.browse')} title={t('desk.browse')} onClick={() => openWeb()}>
+            <Globe size={14} />
+          </button>
+        )}
       </div>
 
+      {compiler}
       <div className="flex items-center gap-1">
         <button type="button" className="l-btn px-2" title={t('topbar.switchTheme')} aria-label={t('topbar.switchTheme')} onClick={onToggleTheme}>
           <ThemeIcon className="w-3.5 h-3.5" />

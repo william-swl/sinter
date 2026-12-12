@@ -1,3 +1,6 @@
+import { guard, useDrafts } from '../editor/drafts'
+import i18n from '../i18n'
+import { toast } from './toasts'
 import { create } from 'zustand'
 import type { OpenResult } from '../../shared/ipc'
 import type { ProviderStatus, RecentWorkspace, WorkspaceView } from '../../shared/workspace'
@@ -19,6 +22,10 @@ interface WorkspaceState {
 }
 
 export const useWorkspace = create<WorkspaceState>((set, get) => {
+  const notify = (key: string) => (result: OpenResult) => {
+    if (result.status === 'opened') toast({ tone: 'success', title: i18n.t(key) })
+    return result
+  }
   const refreshRecent = async () => set({ recent: await window.sinter.workspace.recent() })
 
   return {
@@ -44,9 +51,18 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       return () => offs.forEach((off) => off())
     },
 
-    openFolder: () => window.sinter.workspace.openDialog(),
-    newWorkspace: () => window.sinter.workspace.createDialog(),
-    openRecent: (root) => window.sinter.workspace.openRecent(root),
+    openFolder: async () =>
+      Object.keys(useDrafts.getState().notes).length > 0 && !(await guard())
+        ? { status: 'canceled' }
+        : window.sinter.workspace.openDialog().then(notify('left.opened')),
+    newWorkspace: async () =>
+      Object.keys(useDrafts.getState().notes).length > 0 && !(await guard())
+        ? { status: 'canceled' }
+        : window.sinter.workspace.createDialog().then(notify('left.created')),
+    openRecent: async (root) =>
+      Object.keys(useDrafts.getState().notes).length > 0 && !(await guard())
+        ? { status: 'canceled' }
+        : window.sinter.workspace.openRecent(root).then(notify('left.opened')),
     async removeRecent(root) {
       await window.sinter.workspace.removeRecent(root)
       await refreshRecent()

@@ -1,0 +1,438 @@
+// @vitest-environment node
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { RawCacheMeta } from '../../../src/shared/schema'
+import type { SessionView } from '../../../src/shared/workspace'
+import { readConceptFiles } from '../../../src/main/fs/concepts'
+import { InternalWrites } from '../../../src/main/fs/internal-writes'
+import { Writer } from '../../../src/main/fs/writer'
+import { BlindSpotStreamFilter, parseBlindSpots } from '../../../src/main/learning/blind-spots'
+import { routeCandidates } from '../../../src/main/learning/context'
+import { LearningEngine, SESSION_CONTEXT_DIR, type EngineNotice } from '../../../src/main/learning/engine'
+import { parseSession, serializeSession } from '../../../src/main/learning/session-file'
+import type { Logger } from '../../../src/main/observability/logger'
+import { conceptText, fakeRouter, tempDir, writeFiles, type Script } from '../helpers'
+
+const meta = (id: string, source: string, sections: [string, string, number, number][]): RawCacheMeta => ({
+  id,
+  source,
+  aliases: [],
+  sha256: id,
+  kind: 'pdf',
+  mode: 'text',
+  title: `Doc ${id}`,
+  vision_pages: [],
+  kickoff_done: true,
+  created_at: '2026-12-12T00:00:00Z',
+  sections: sections.map(([sid, title, start, end]) => ({ id: sid, title, start, end, summary: `about ${title}` }))
+})
+
+describe('blind spots and session files', () => {
+  it('[R-CTX-06] strips the block, keeps at most three non-empty strings, tolerates garbage', () => {
+    expect(parseBlindSpots('Answer.\n<blind_spots>["A?", "", "B?", "C?", "D?"]</blind_spots>')).toEqual({
+      text: 'Answer.',
+      bubbles: ['A?', 'B?', 'C?']
+    })
+    expect(parseBlindSpots('Answer.<blind_spots>not json</blind_spots>')).toEqual({ text: 'Answer.', bubbles: [] })
+    expect(parseBlindSpots('No block.')).toEqual({ text: 'No block.', bubbles: [] })
+    expect(parseBlindSpots('Cut off <blind_spots>["A?"')).toEqual({ text: 'Cut off', bubbles: [] })
+  })
+
+  it('[R-CTX-06] the stream filter stops forwarding at the block, even when split across chunks', () => {
+    const f = new BlindSpotStreamFilter()
+    const out = ['Hello ', 'world <bli', 'nd_spots>["x"]', '</blind_spots>'].map((d) => f.push(d))
+    expect(out.join('')).toBe('Hello world ')
+    const g = new BlindSpotStreamFilter()
+    expect(['a < b', ' ok'].map((d) => g.push(d)).join('')).toBe('a < b ok')
+  })
+
+  it('[R-CTX-07] session files round-trip, including multi-line text and metadata', () => {
+    const file = {
+      meta: {
+        id: 'sess_1',
+        title: 'Why KiH?',
+        concept_id: 'c_02',
+        question_id: 'q_1',
+        parent_session_id: null,
+        created_at: '2026-12-12T00:00:00.000Z',
+        summary: '',
+        summary_final: false,
+        summary_upto: null
+      },
+      messages: [
+        { id: 'm1', role: 'user' as const, text: 'Line one\n\nLine two with ### hashes', at: 't1' },
+        { id: 'm2', role: 'assistant' as const, text: 'Reply', at: 't2', model: 'opus', bubbles: ['Next?'], queued: [0], cacheHit: 0.84 },
+        { id: 'm3', role: 'assistant' as const, text: 'Partial', at: 't3', error: { kind: 'circuit_open' as const } }
+      ]
+    }
+    const text = serializeSession(file)
+    expect(text).toContain('### user\n<!-- sinter: {"id":"m1","at":"t1"} -->\nLine one')
+    expect(parseSession(text)).toEqual(file)
+  })
+
+  it('[R-CTX-03] candidates prefer documents linked to the concept and cap at 200', () => {
+    const many = Array.from({ length: 250 }, (_, i) => [`s${i}`, `T${i}`, 0, 1] as [string, string, number, number])
+    const a = meta('a', 'raw/a.pdf', many)
+    const b = meta('b', 'raw/b.pdf', [['s1', 'B1', 0, 1]])
+    const c = routeCandidates([a, b], ['raw/b.pdf'])
+    expect(c).toHaveLength(200)
+    expect(c[0]!.meta.id).toBe('b')
+  })
+})
+
+describe('learning engine', () => {
+  let dir: string
+  let cleanup: () => Promise<void>
+  let sessions: SessionView[]
+  let deltas: string[]
+  let notices: EngineNotice[]
+  let logs: { event: string; payload: Record<string, unknown> }[]
+
+  beforeEach(async () => {
+    ;({ dir, cleanup } = await tempDir())
+    sessions = []
+    deltas = []
+    notices = []
+    logs = []
+    const docA = 'A'.repeat(5000) + 'TAIL-A'
+    await writeFiles(dir, {
+      'INDEX.md': '# INDEX\n\n- **KiH** · blind_spot · [[kih]]\n',
+      'concepts/kih.md': conceptText({ id: 'c_02', title: 'KiH', status: 'blind_spot', extra: 'related_raw: [raw/a.pdf]\n' }, 'body\n'),
+      '.workbench/raw_cache/a/meta.json': JSON.stringify(
+        meta('a', 'raw/a.pdf', [
+          ['s1', 'Heavy chains', 0, 5006],
+          ['s2', 'Light chains', 0, 10]
+        ])
+      ),
+      '.workbench/raw_cache/a/text.md': docA,
+      '.workbench/raw_cache/b/meta.json': JSON.stringify(meta('b', 'raw/b.pdf', [['s1', 'Unrelated', 0, 5]])),
+      '.workbench/raw_cache/b/text.md': 'BBBBB'
+    })
+  })
+  const engines = new Set<LearningEngine>()
+  afterEach(async () => {
+    for (const e of engines) await e.dispose()
+    engines.clear()
+    await cleanup()
+  })
+
+  const logger: Logger = { log: (event, payload = {}) => (logs.push({ event, payload }), {} as never), flush: async () => {} }
+
+  async function engine(scripts: Partial<Record<string, Script>> = {}) {
+    const defaults: Record<string, Script> = {
+      raw_router: () =>
+        JSON.stringify({
+          picks: [
+            { cache_id: 'a', section_id: 's1' },
+            { cache_id: 'zzz', section_id: 's9' },
+            { cache_id: 'a', section_id: 's1' }
+          ]
+        }),
+      chat_primary: () => 'KiH pairs heavy chains.\n<blind_spots>["What about light chains?", "Why T366W?"]</blind_spots>',
+      queue_resolver: () => JSON.stringify({ results: [] }),
+      session_summarizer: () => JSON.stringify({ summary: 'Parent summary text.' }),
+      wiki_compiler: () => JSON.stringify({ body: 'Compiled body.' })
+    }
+    const { router, calls, config } = fakeRouter({ ...defaults, ...scripts } as never, { compile_debounce_ms: 20 })
+    const e = new LearningEngine({
+      root: dir,
+      writer: new Writer(dir, new InternalWrites()),
+      config,
+      logger,
+      router: () => router,
+      now: () => new Date('2026-12-12T09:00:00Z'),
+      events: {
+        queue: () => {},
+        ingest: () => {},
+        session: (v) => sessions.push(v),
+        delta: (d) => deltas.push(d.delta),
+        compiler: () => {},
+        notice: (n) => notices.push(n),
+        indexed: () => {}
+      }
+    })
+    engines.add(e)
+    await e.init()
+    return { e, calls }
+  }
+
+  it('[R-COMP-02] drains debounced conclusions before workspace cleanup', async () => {
+    const { e, calls } = await engine()
+    e.compiler.request({ sessionId: 'sess_a', conceptId: 'c_02', conclusions: [{ questionId: 'q_1', question: 'Why?', answer: 'Because.' }] })
+    await e.dispose()
+    engines.delete(e)
+    expect(calls.some((c) => c.taskType === 'wiki_compiler')).toBe(true)
+    expect(await readFile(join(dir, 'concepts/kih.md'), 'utf8')).toContain('Compiled body.')
+  })
+
+  it('[R-CTX-01] starts an isolated session with INDEX, routed excerpts and a logged assembly', async () => {
+    const { e, calls } = await engine()
+    const { item } = await e.queue.add({ question: 'Why does KiH need CrossMab?', source: 'kickoff', parent_concept_id: 'c_02' })
+    const view = await e.startFromQuestion(item.id)
+
+    expect(view).toMatchObject({
+      title: 'Why does KiH need CrossMab?',
+      conceptId: 'c_02',
+      questionId: item.id,
+      messages: [],
+      context: { parentSummary: 'none' }
+    })
+    const ctx = JSON.parse(await readFile(join(dir, SESSION_CONTEXT_DIR, `${view.id}.json`), 'utf-8'))
+    const system: string = ctx.system
+    expect(system.indexOf('You are Sinter')).toBe(0)
+    expect(system.indexOf('# Workspace outline')).toBeLessThan(system.indexOf('# Source excerpts'))
+    expect(system).not.toContain('# Parent session summary')
+    expect(system).toContain('## Doc a › Heavy chains (raw/a.pdf)')
+    expect(e.queue.get(item.id)).toMatchObject({ status: 'exploring', session_id: view.id })
+    const routing = calls.find((c) => c.taskType === 'raw_router')!
+    expect(String(routing.messages[0]!.content).indexOf('cache_id=a')).toBeLessThan(String(routing.messages[0]!.content).indexOf('cache_id=b'))
+    expect(logs.find((l) => l.event === 'context.assembled')!.payload).toMatchObject({
+      parent_summary: 'none',
+      routed: [{ cache_id: 'a', section_id: 's1', source: 'raw/a.pdf', title: 'Heavy chains', chars: 4000 }]
+    })
+  })
+
+  it('[R-CTX-03] keeps at most two known sections and 4000 characters each', async () => {
+    const { e } = await engine({
+      raw_router: () =>
+        JSON.stringify({
+          picks: [
+            { cache_id: 'a', section_id: 's1' },
+            { cache_id: 'a', section_id: 's2' },
+            { cache_id: 'b', section_id: 's1' }
+          ]
+        })
+    })
+    const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })
+    const view = await e.startFromQuestion(item.id)
+    expect(view.context.routed.map((r) => `${r.cacheId}/${r.sectionId}`)).toEqual(['a/s1', 'a/s2'])
+    const system = JSON.parse(await readFile(join(dir, SESSION_CONTEXT_DIR, `${view.id}.json`), 'utf-8')).system as string
+    expect(system).not.toContain('TAIL-A')
+  })
+
+  it('[R-Q-06] starting a question moves its blind-spot concept to exploring', async () => {
+    const { e } = await engine()
+    const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })
+    await e.startFromQuestion(item.id)
+    await e.settle()
+    expect((await readConceptFiles(dir)).concepts[0]!.status).toBe('exploring')
+  })
+
+  it('[R-CTX-02] every turn reuses the stored system prompt verbatim', async () => {
+    const { e, calls } = await engine()
+    const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })
+    const view = await e.startFromQuestion(item.id)
+    await e.send(view.id, 'first')
+    await e.send(view.id, 'second')
+    const prompts = calls.filter((c) => c.taskType === 'chat_primary').map((c) => c.systemPrompt)
+    expect(prompts).toHaveLength(2)
+    expect(prompts[0]).toBe(prompts[1])
+    expect(calls.filter((c) => c.taskType === 'chat_primary')[1]!.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user'])
+  })
+
+  it('[R-CTX-06] streams the reply without the blind-spot block and stores the bubbles', async () => {
+    const { e } = await engine()
+    const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })
+    const view = await e.startFromQuestion(item.id)
+    await e.send(view.id, 'Explain')
+    expect(deltas.join('')).toBe('KiH pairs heavy chains.\n')
+    const last = sessions.at(-1)!
+    expect(last.busy).toBe(false)
+    expect(last.messages.at(-1)).toMatchObject({
+      role: 'assistant',
+      text: 'KiH pairs heavy chains.',
+      bubbles: ['What about light chains?', 'Why T366W?'],
+      model: 'chat_primary-model',
+      cacheHit: 0.8
+    })
+  })
+
+  it('[R-Q-01] /q queues without calling the model; bubbles and selections are queued with session context', async () => {
+    const { e, calls } = await engine()
+    const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })
+    const view = await e.startFromQuestion(item.id)
+    const before = calls.length
+    const { queued } = await e.send(view.id, '/q Where is the T366W mutation?')
+    expect(calls.length).toBe(before)
+    expect(queued).toMatchObject({ question: 'Where is the T366W mutation?', source: 'slash', parent_session_id: view.id, parent_concept_id: 'c_02' })
+    expect(await e.send(view.id, '/q   ')).toEqual({})
+
+    await e.send(view.id, 'Explain')
+    const reply = sessions.at(-1)!.messages.at(-1)!
+    const bubble = await e.queueBubble(view.id, reply.id, 1)
+    expect(bubble).toMatchObject({ question: 'Why T366W?', source: 'bubble' })
+    expect(sessions.at(-1)!.messages.at(-1)!.queued).toEqual([1])
+    const sel = await e.queueSelection(view.id, '  heavy chains  ')
+    expect(sel).toMatchObject({
+      question: 'heavy chains',
+      source: 'selection',
+      source_ref: { type: 'session', id_or_url: view.id, excerpt: 'heavy chains' }
+    })
+  })
+
+  it('[R-Q-05] marks answered, non-archived questions above the threshold as suspected', async () => {
+    let ids: string[] = []
+    const { e, calls } = await engine({
+      queue_resolver: () =>
+        JSON.stringify({
+          results: [
+            { id: ids[0], confidence: 0.9, draft_answer: 'Because CH3.' },
+            { id: ids[1], confidence: 0.5, draft_answer: 'meh' },
+            { id: ids[2], confidence: 0.99, draft_answer: 'x' }
+          ]
+        })
+    })
+    const q1 = (await e.queue.add({ question: 'Q1', source: 'kickoff', parent_concept_id: 'c_02' })).item
+    const q2 = (await e.queue.add({ question: 'Q2', source: 'kickoff', parent_concept_id: 'c_02' })).item
+    const q3 = (await e.queue.add({ question: 'Q3', source: 'kickoff', parent_concept_id: 'c_02' })).item
+    await e.setFlags(q3.id, { archived: true })
+    ids = [q1.id, q2.id, q3.id]
+    const view = await e.startFromQuestion(q1.id)
+    await e.send(view.id, 'Explain')
+    await e.settle()
+    expect(String(calls.find((c) => c.taskType === 'queue_resolver')!.messages[0]!.content)).not.toContain('Q3')
+    expect(e.queue.get(q1.id)).toMatchObject({
+      status: 'suspected_resolved',
+      suspected_evidence: { session_id: view.id, draft_answer: 'Because CH3.', confidence: 0.9 }
+    })
+    expect(e.queue.get(q2.id)!.status).toBe('open')
+    expect(e.queue.get(q3.id)!.status).toBe('open')
+  })
+
+  it('[R-Q-07] confirming the last open question of an exploring concept masters it and compiles the conclusion', async () => {
+    let target = ''
+    const { e, calls } = await engine({
+      queue_resolver: () => JSON.stringify({ results: [{ id: target, confidence: 0.95, draft_answer: 'Conclusion.' }] })
+    })
+    const q1 = (await e.queue.add({ question: 'Q1', source: 'kickoff', parent_concept_id: 'c_02' })).item
+    const archived = (await e.queue.add({ question: 'Later', source: 'kickoff', parent_concept_id: 'c_02' })).item
+    await e.setFlags(archived.id, { archived: true })
+    target = q1.id
+    const view = await e.startFromQuestion(q1.id)
+    await e.send(view.id, 'Explain')
+    await e.settle()
+    await e.confirm(q1.id)
+    e.compileNow()
+    await e.settle()
+    const concept = (await readConceptFiles(dir)).concepts[0]!
+    expect(concept.status).toBe('mastered')
+    const compile = calls
+      .filter((c) => c.taskType === 'wiki_compiler')
+      .map((c) => String(c.messages[0]!.content))
+      .join('\n')
+    expect(compile).toContain('Resolved — Q: Q1\nA: Conclusion.')
+  })
+
+  it('[R-CTX-04] a child of an unfinished session gets a temporary parent summary', async () => {
+    const { e, calls } = await engine()
+    const root = (await e.queue.add({ question: 'Root', source: 'kickoff', parent_concept_id: 'c_02' })).item
+    const parent = await e.startFromQuestion(root.id)
+    await e.send(parent.id, 'Explain')
+    const { queued } = await e.send(parent.id, '/q Child question')
+    const child = await e.startFromQuestion(queued!.id)
+    expect(child.context).toMatchObject({ parentSummary: 'temp', parentPreview: 'Parent summary text.' })
+    expect(e.queue.get(queued!.id)).toMatchObject({ parent_summary: 'Parent summary text.', parent_summary_finalized: false })
+    expect(calls.filter((c) => c.taskType === 'session_summarizer')).toHaveLength(1)
+    const system = JSON.parse(await readFile(join(dir, SESSION_CONTEXT_DIR, `${child.id}.json`), 'utf-8')).system as string
+    expect(system).toContain('# Parent session summary\n\nParent summary text.')
+  })
+
+  it('[R-DESK-02] waits for a background reply before summarizing it once', async () => {
+    let release!: (text: string) => void
+    let start!: () => void
+    const started = new Promise<void>((resolve) => {
+      start = resolve
+    })
+    const { e, calls } = await engine({
+      chat_primary: async () => {
+        start()
+        return new Promise<string>((r) => {
+          release = r
+        })
+      }
+    })
+    const q = await e.queue.add({ question: 'Background', source: 'slash' })
+    const s = await e.startFromQuestion(q.item.id)
+    const pending = e.send(s.id, 'First')
+    await started
+    e.focus(null)
+    release('Last answer')
+    await pending
+    await e.settle()
+    expect(calls.filter((c) => c.taskType === 'session_summarizer')).toHaveLength(1)
+    expect((await e.view(s.id)).summaryFinal).toBe(true)
+  })
+
+  it('[R-BRW-03] links a webpage to only one turn', async () => {
+    const { e, calls } = await engine()
+    const q = await e.queue.add({
+      question: 'Article',
+      source: 'selection',
+      source_ref: { type: 'browser', excerpt: 'Original selection', id_or_url: 'https://example.org' }
+    })
+    const s = await e.startFromQuestion(q.item.id)
+    await e.send(s.id, 'First', 'Once only')
+    await e.send(s.id, 'Second')
+    const chat = calls.filter((c) => c.taskType === 'chat_primary')
+    expect(chat[0]?.systemPrompt).toContain('Original selection')
+    expect(chat[0]?.systemPrompt).toBe(chat[1]?.systemPrompt)
+    expect(JSON.stringify(chat[0]?.messages)).toContain('Once only')
+    expect(JSON.stringify(chat[1]?.messages)).not.toContain('Once only')
+  })
+
+  it('[R-CTX-05] switching away finalizes the summary and back-fills open children only', async () => {
+    let n = 0
+    const { e } = await engine({ session_summarizer: () => JSON.stringify({ summary: `Final ${++n}` }) })
+    const root = (await e.queue.add({ question: 'Root', source: 'kickoff', parent_concept_id: 'c_02' })).item
+    const other = (await e.queue.add({ question: 'Other', source: 'kickoff', parent_concept_id: 'c_02' })).item
+    const parent = await e.startFromQuestion(root.id)
+    await e.send(parent.id, 'Explain')
+    const open = (await e.send(parent.id, '/q Open child')).queued!
+    await e.startFromQuestion(other.id)
+    await e.settle()
+    const file = parseSession(await readFile(join(dir, 'sessions', `${parent.id}.md`), 'utf-8'))
+    expect(file.meta).toMatchObject({ summary: 'Final 1', summary_final: true })
+    expect(e.queue.get(open.id)).toMatchObject({ parent_summary: 'Final 1', parent_summary_finalized: true })
+
+    await e.open(parent.id)
+    await e.open((await e.startFromQuestion(other.id)).id)
+    await e.settle()
+    expect(n).toBe(1)
+  })
+
+  it('a failed reply keeps the partial text with a structured error; retry regenerates it', async () => {
+    let fail = true
+    const { e } = await engine({
+      chat_primary: () => {
+        if (fail) throw new Error('boom')
+        return 'Recovered.'
+      }
+    })
+    const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })
+    const view = await e.startFromQuestion(item.id)
+    await e.send(view.id, 'Explain')
+    expect(sessions.at(-1)!.messages.at(-1)).toMatchObject({ role: 'assistant', text: '', error: { kind: 'unreadable', message: 'boom' } })
+    fail = false
+    await e.retry(view.id)
+    const msgs = sessions.at(-1)!.messages
+    expect(msgs.map((m) => m.role)).toEqual(['user', 'assistant'])
+    expect(msgs[1]).toMatchObject({ text: 'Recovered.' })
+    expect(msgs[1]!.error).toBeUndefined()
+  })
+
+  it('[R-ING-10] external changes queue only existing files under raw/', async () => {
+    const { e } = await engine()
+    await writeFiles(dir, { 'raw/new.md': '# New\nbody' })
+    const seen: string[] = []
+    const original = e.pipeline.enqueue.bind(e.pipeline)
+    e.pipeline.enqueue = (f: string) => {
+      seen.push(f)
+      original(f)
+    }
+    await e.onExternalChange(['raw/new.md', 'raw/deleted.md', 'concepts/kih.md'])
+    expect(seen).toEqual(['raw/new.md'])
+    await e.settle()
+    expect(notices.some((n) => n.kind === 'kickoff_done' || n.kind === 'ingest_failed')).toBe(true)
+  })
+})

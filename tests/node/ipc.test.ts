@@ -3,8 +3,38 @@ import { describe, expect, it, vi } from 'vitest'
 import { createIpcHandlers, registerIpcHandlers, type IpcDeps } from '../../src/main/ipc'
 import { IpcChannel, WINDOW_BACKGROUND, type ThemeSource } from '../../src/shared/ipc'
 
+const engine = {
+  importFiles: vi.fn(async () => []),
+  ingest: vi.fn(),
+  setFlags: vi.fn(async () => undefined),
+  confirm: vi.fn(async () => undefined),
+  reject: vi.fn(async () => undefined),
+  startFromQuestion: vi.fn(async () => ({})),
+  send: vi.fn(async () => ({})),
+  retry: vi.fn(async () => undefined),
+  queueBubble: vi.fn(async () => ({})),
+  queueSelection: vi.fn(async () => null),
+  compileNow: vi.fn()
+}
+
 function fakeServices(): IpcDeps['services'] {
   return {
+    learning: vi.fn(() => engine as never),
+    pickAndImport: vi.fn(async () => []),
+    ingestStatus: vi.fn(() => []),
+    queueItems: vi.fn(() => []),
+    compilerState: vi.fn(() => ({ state: 'idle' as const })),
+    openSession: vi.fn(async () => ({}) as never),
+    layout: vi.fn(),
+    note: vi.fn(),
+    change: vi.fn(),
+    preview: vi.fn(),
+    logs: vi.fn(),
+    feedback: vi.fn(),
+    report: vi.fn(),
+    saveReport: vi.fn(),
+    config: vi.fn(),
+    browser: vi.fn(),
     current: vi.fn(() => null),
     recent: vi.fn(async () => []),
     openDialog: vi.fn(async () => ({ status: 'canceled' as const })),
@@ -80,6 +110,31 @@ describe('IPC handlers', () => {
     expect(services.uiAction).toHaveBeenCalledWith('pane.focus', { pane: 'left', n: 1 })
     expect(() => handlers[IpcChannel.logUiAction]('', {})).toThrow('Invalid ui action')
     expect(() => handlers[IpcChannel.logUiAction]('x', ['a'])).toThrow('Invalid ui action detail')
+  })
+
+  it('learning handlers validate ids, raw paths, text and bubble indexes', async () => {
+    const { handlers } = setup()
+    const q = 'q_01jfx9a2k8m4abcdefghjkmnpq'
+    const sess = 'sess_01JFX9A2K8M4ABCDEFGHJKMNPQ'
+    const msg = 'm_01jfx9a2k8m4abcdefghjkmnpq'
+    await handlers[IpcChannel.queueExplore](q)
+    expect(engine.startFromQuestion).toHaveBeenCalledWith(q)
+    expect(() => handlers[IpcChannel.queueConfirm]('q_bad')).toThrow('Invalid question id')
+    await handlers[IpcChannel.queueFlags](q, { pinned: true, archived: 'yes', evil: 1 })
+    expect(engine.setFlags).toHaveBeenCalledWith(q, { pinned: true })
+    await handlers[IpcChannel.sessionSend](sess, '/q hi')
+    expect(engine.send).toHaveBeenCalledWith(sess, '/q hi')
+    expect(() => handlers[IpcChannel.sessionSend](sess, 'x'.repeat(20001))).toThrow('Invalid text')
+    expect(() => handlers[IpcChannel.sessionOpen]('sess_../../x')).toThrow('Invalid session id')
+    await handlers[IpcChannel.sessionQueueBubble](sess, msg, 1)
+    expect(engine.queueBubble).toHaveBeenCalledWith(sess, msg, 1)
+    expect(() => handlers[IpcChannel.sessionQueueBubble](sess, msg, -1)).toThrow('Invalid bubble index')
+    handlers[IpcChannel.ingestFile]('raw/paper.pdf')
+    expect(engine.ingest).toHaveBeenCalledWith('raw/paper.pdf')
+    expect(() => handlers[IpcChannel.ingestFile]('raw/../concepts/a.md')).toThrow('Invalid raw file')
+    expect(() => handlers[IpcChannel.ingestFile]('concepts/a.md')).toThrow('Invalid raw file')
+    expect(() => handlers[IpcChannel.ingestImport](['relative.pdf'])).toThrow('Expected an absolute path')
+    expect(() => handlers[IpcChannel.ingestImport](Array(51).fill('/a.pdf'))).toThrow('Invalid file list')
   })
 
   it('registers every channel on ipcMain', () => {

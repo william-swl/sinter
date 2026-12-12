@@ -9,15 +9,60 @@ export interface IpcDeps {
   setWindowBackground(color: string): void
   services: Pick<
     AppServices,
-    'current' | 'recent' | 'openDialog' | 'openRecent' | 'removeRecent' | 'providerStatus' | 'resume' | 'history' | 'restore' | 'uiAction'
+    | 'layout'
+    | 'note'
+    | 'change'
+    | 'preview'
+    | 'logs'
+    | 'feedback'
+    | 'report'
+    | 'saveReport'
+    | 'config'
+    | 'browser'
+    | 'current'
+    | 'recent'
+    | 'openDialog'
+    | 'openRecent'
+    | 'removeRecent'
+    | 'providerStatus'
+    | 'resume'
+    | 'history'
+    | 'restore'
+    | 'uiAction'
+    | 'learning'
+    | 'pickAndImport'
+    | 'ingestStatus'
+    | 'queueItems'
+    | 'compilerState'
+    | 'openSession'
   >
 }
 
 const SNAPSHOT_ID = /^snap_[0-9A-HJKMNP-TV-Z]{26}$/
+const QUESTION_ID = /^q_[0-9a-z]{26}$/
+const SESSION_ID = /^sess_[0-9A-HJKMNP-TV-Z]{26}$/
+const MESSAGE_ID = /^m_[0-9a-z]{26}$/
+const MAX_TEXT = 20000
+const MAX_FILES = 50
 
 // Renderer input is untrusted: every handler validates before acting.
 function absolutePath(value: unknown): string {
   if (typeof value !== 'string' || !isAbsolute(value)) throw new Error('Expected an absolute path')
+  return value
+}
+
+function matching(value: unknown, re: RegExp, what: string): string {
+  if (typeof value !== 'string' || !re.test(value)) throw new Error(`Invalid ${what}`)
+  return value
+}
+
+function text(value: unknown): string {
+  if (typeof value !== 'string' || value.length > MAX_TEXT) throw new Error('Invalid text')
+  return value
+}
+
+function rawFile(value: unknown): string {
+  if (typeof value !== 'string' || !value.startsWith('raw/') || value.split('/').includes('..')) throw new Error('Invalid raw file')
   return value
 }
 
@@ -38,6 +83,18 @@ export function createIpcHandlers(deps: IpcDeps) {
       deps.nativeTheme.themeSource = source
       deps.setWindowBackground(WINDOW_BACKGROUND[deps.nativeTheme.shouldUseDarkColors ? 'dark' : 'light'])
     },
+    [IpcChannel.layout]: (root: unknown, model: unknown) => s.layout(absolutePath(root), model),
+    [IpcChannel.readSession]: (id: unknown) => s.learning().view(matching(id, SESSION_ID, 'session id')),
+    [IpcChannel.focusSession]: (id: unknown) => s.learning().focus(id === null ? null : matching(id, SESSION_ID, 'session id')),
+    [IpcChannel.note]: (root: unknown, id: unknown) => s.note(absolutePath(root), text(id)),
+    [IpcChannel.change]: (root: unknown, value: unknown) => s.change(absolutePath(root), value),
+    [IpcChannel.preview]: (id: unknown) => s.preview(matching(id, SNAPSHOT_ID, 'snapshot id')),
+    [IpcChannel.logs]: () => s.logs(),
+    [IpcChannel.feedback]: (root: unknown, input: unknown) => s.feedback(absolutePath(root), input),
+    [IpcChannel.report]: (zh: unknown) => s.report(zh === true),
+    [IpcChannel.saveReport]: () => s.saveReport(),
+    [IpcChannel.config]: () => s.config(),
+    [IpcChannel.browser]: (input: unknown) => s.browser(input),
     [IpcChannel.workspaceCurrent]: () => s.current(),
     [IpcChannel.workspaceRecent]: () => s.recent(),
     [IpcChannel.workspaceOpenDialog]: () => s.openDialog('open'),
@@ -47,14 +104,43 @@ export function createIpcHandlers(deps: IpcDeps) {
     [IpcChannel.providersStatus]: () => s.providerStatus(),
     [IpcChannel.providersResume]: () => s.resume(),
     [IpcChannel.historyList]: () => s.history(),
-    [IpcChannel.historyRestore]: (id: unknown) => {
-      if (typeof id !== 'string' || !SNAPSHOT_ID.test(id)) throw new Error('Invalid snapshot id')
-      return s.restore(id)
-    },
+    [IpcChannel.historyRestore]: (id: unknown) => s.restore(matching(id, SNAPSHOT_ID, 'snapshot id')),
     [IpcChannel.logUiAction]: (action: unknown, detail: unknown) => {
       if (typeof action !== 'string' || !action || action.length > 100) throw new Error('Invalid ui action')
       s.uiAction(action, uiDetail(detail))
-    }
+    },
+    [IpcChannel.ingestPick]: () => s.pickAndImport(),
+    [IpcChannel.ingestImport]: (paths: unknown) => {
+      if (!Array.isArray(paths) || paths.length > MAX_FILES) throw new Error('Invalid file list')
+      return s.learning().importFiles(paths.map(absolutePath))
+    },
+    [IpcChannel.ingestFile]: (file: unknown) => s.learning().ingest(rawFile(file)),
+    [IpcChannel.ingestStatus]: () => s.ingestStatus(),
+    [IpcChannel.queueList]: () => s.queueItems(),
+    [IpcChannel.queueFlags]: (id: unknown, flags: unknown) => {
+      const f = (flags ?? {}) as { pinned?: unknown; archived?: unknown }
+      const clean: { pinned?: boolean; archived?: boolean } = {}
+      if (typeof f.pinned === 'boolean') clean.pinned = f.pinned
+      if (typeof f.archived === 'boolean') clean.archived = f.archived
+      return s.learning().setFlags(matching(id, QUESTION_ID, 'question id'), clean)
+    },
+    [IpcChannel.queueConfirm]: (id: unknown) => s.learning().confirm(matching(id, QUESTION_ID, 'question id')),
+    [IpcChannel.queueReject]: (id: unknown) => s.learning().reject(matching(id, QUESTION_ID, 'question id')),
+    [IpcChannel.queueExplore]: (id: unknown) => s.learning().startFromQuestion(matching(id, QUESTION_ID, 'question id')),
+    [IpcChannel.sessionOpen]: (id: unknown) => s.openSession(matching(id, SESSION_ID, 'session id')),
+    [IpcChannel.sessionSend]: (id: unknown, input: unknown, attachment?: unknown) => {
+      const key = matching(id, SESSION_ID, 'session id')
+      return attachment === undefined ? s.learning().send(key, text(input)) : s.learning().send(key, text(input), text(attachment))
+    },
+    [IpcChannel.sessionRetry]: (id: unknown) => s.learning().retry(matching(id, SESSION_ID, 'session id')),
+    [IpcChannel.sessionQueueBubble]: (id: unknown, messageId: unknown, index: unknown) => {
+      if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index > 10) throw new Error('Invalid bubble index')
+      return s.learning().queueBubble(matching(id, SESSION_ID, 'session id'), matching(messageId, MESSAGE_ID, 'message id'), index)
+    },
+    [IpcChannel.sessionQueueSelection]: (id: unknown, selection: unknown) =>
+      s.learning().queueSelection(matching(id, SESSION_ID, 'session id'), text(selection)),
+    [IpcChannel.compilerState]: () => s.compilerState(),
+    [IpcChannel.compilerFlush]: () => s.learning().compileNow()
   }
 }
 
@@ -62,9 +148,13 @@ export type IpcHandlers = ReturnType<typeof createIpcHandlers>
 
 export function registerIpcHandlers(
   ipcMain: { handle(channel: string, listener: (event: unknown, ...args: unknown[]) => unknown): void },
-  handlers: IpcHandlers
+  handlers: IpcHandlers,
+  trusted?: (event: unknown) => boolean
 ): void {
   for (const [channel, handler] of Object.entries(handlers) as [string, (...args: unknown[]) => unknown][]) {
-    ipcMain.handle(channel, (_event, ...args) => handler(...args))
+    ipcMain.handle(channel, (event, ...args) => {
+      if (trusted && !trusted(event)) throw new Error('Invalid sender')
+      return handler(...args)
+    })
   }
 }

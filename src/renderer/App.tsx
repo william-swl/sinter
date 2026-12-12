@@ -1,3 +1,9 @@
+import { guard, useDrafts } from './editor/drafts'
+import { Actions } from './overlays/Actions'
+import { DraftPrompt } from './editor/ConceptEditor'
+import { useLearning } from './store/learning'
+import { Toasts } from './shell/Toasts'
+import { CompilerPill } from './shell/CompilerPill'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels'
 import { CenterPane } from './shell/CenterPane'
@@ -18,6 +24,30 @@ export function App() {
 
   useEffect(() => useWorkspace.getState().init(), [])
 
+  const root = useWorkspace((s) => s.view?.root)
+  const [queueRequest, setQueueRequest] = useState(0)
+  useEffect(() => {
+    if (!root) return
+    const off = useLearning.getState().init()
+    return () => {
+      off()
+      useLearning.getState().reset()
+    }
+  }, [root])
+
+  useEffect(() => {
+    const off = window.sinter.on('desktop:confirm-exit', () => {
+      void guard().then((ok) => window.sinter.exitDecision(ok))
+    })
+    const unsub = useDrafts.subscribe((next, prev) => {
+      const dirty = Object.keys(next.notes).length > 0
+      if (dirty !== Object.keys(prev.notes).length > 0) window.sinter.dirty(dirty)
+    })
+    return () => {
+      off()
+      unsub()
+    }
+  }, [])
   // ⌘O opens a folder from anywhere (prototype shortcut).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -61,7 +91,17 @@ export function App() {
 
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden select-none">
+      <Toasts />
+      <DraftPrompt />
       <TopBar
+        compiler={
+          hasWorkspace && (
+            <>
+              <CompilerPill />
+              <Actions key={root} />
+            </>
+          )
+        }
         theme={theme}
         onToggleTheme={toggleTheme}
         showLeftToggle={hasWorkspace && (layout.narrow || layout.collapsed.left)}
@@ -75,42 +115,51 @@ export function App() {
       ) : !hasWorkspace ? (
         <EmptyWorkspace />
       ) : (
-      <Group
-        orientation="horizontal"
-        className="flex-1 min-h-0"
-        defaultLayout={persisted.defaultLayout}
-        onLayoutChanged={persisted.onLayoutChanged}
-      >
-        <Panel
-          id="left"
-          panelRef={layout.leftRef}
-          defaultSize={240}
-          minSize={200}
-          maxSize={360}
-          collapsible
-          groupResizeBehavior="preserve-pixel-size"
-          onResize={() => layout.syncCollapsed('left')}
+        <Group
+          orientation="horizontal"
+          className="flex-1 min-h-0"
+          defaultLayout={persisted.defaultLayout}
+          onLayoutChanged={persisted.onLayoutChanged}
         >
-          {pane('left', <LeftPane />)}
-        </Panel>
-        <Separator className="pane-resize-handle" />
-        <Panel id="center" minSize={320}>
-          {pane('center', <CenterPane />)}
-        </Panel>
-        <Separator className="pane-resize-handle" />
-        <Panel
-          id="right"
-          panelRef={layout.rightRef}
-          defaultSize={320}
-          minSize={280}
-          maxSize={440}
-          collapsible
-          groupResizeBehavior="preserve-pixel-size"
-          onResize={() => layout.syncCollapsed('right')}
-        >
-          {pane('right', <RightPane />)}
-        </Panel>
-      </Group>
+          <Panel
+            id="left"
+            panelRef={layout.leftRef}
+            defaultSize={240}
+            minSize={200}
+            maxSize={360}
+            collapsible
+            groupResizeBehavior="preserve-pixel-size"
+            onResize={() => layout.syncCollapsed('left')}
+          >
+            {pane('left', <LeftPane />)}
+          </Panel>
+          <Separator className="pane-resize-handle" />
+          <Panel id="center" minSize={320}>
+            {pane(
+              'center',
+              <CenterPane
+                key={root}
+                onOpenQueue={() => {
+                  setQueueRequest((n) => n + 1)
+                  focusPane('right')
+                }}
+              />
+            )}
+          </Panel>
+          <Separator className="pane-resize-handle" />
+          <Panel
+            id="right"
+            panelRef={layout.rightRef}
+            defaultSize={320}
+            minSize={280}
+            maxSize={440}
+            collapsible
+            groupResizeBehavior="preserve-pixel-size"
+            onResize={() => layout.syncCollapsed('right')}
+          >
+            {pane('right', <RightPane key={queueRequest} />)}
+          </Panel>
+        </Group>
       )}
 
       <StatusBar />

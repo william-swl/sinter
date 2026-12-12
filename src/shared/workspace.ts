@@ -2,18 +2,23 @@ import type { ConceptStatus } from './schema'
 
 /** Read-only view of an open workspace, pushed to the renderer. */
 export interface WorkspaceView {
+  graph?: import('./desktop').Graph
+  layout?: unknown
+  indexText?: string
   root: string
   name: string
   /** Root with the home directory shown as `~`. */
   displayPath: string
   concepts: ConceptRow[]
   invalid: { file: string; reason: string; problem: FileProblem }[]
-  raw: { file: string; name: string; kind: RawKind }[]
+  /** `indexed`: a raw_cache entry exists for this file's content (R-ING-02). */
+  raw: { file: string; name: string; kind: RawKind; indexed: boolean }[]
   sessions: { file: string; id: string; title: string }[]
   masteredCount: number
 }
 
 export interface ConceptRow {
+  parent_id?: string
   id: string
   title: string
   status: ConceptStatus
@@ -72,3 +77,66 @@ export type HealthProblem =
 
 /** Why the circuit breaker opened (R-PROV-04 / R-PROV-05). */
 export type CircuitCause = { kind: 'failures'; count: number } | { kind: 'tokens'; tokens: number; budget: number }
+
+/** Why a background task (ingest, chat, compile) failed; the renderer localizes it. */
+export type TaskProblem =
+  | { kind: 'unsupported'; ext: string }
+  | { kind: 'unreadable'; message: string }
+  | { kind: 'circuit_open' }
+  | { kind: 'no_route'; task: string }
+  | { kind: 'provider'; message: string; health?: HealthProblem }
+  | { kind: 'invalid_output'; message: string }
+
+export type IngestState = 'queued' | 'parsing' | 'vision' | 'summarizing' | 'kickoff' | 'failed'
+
+/** Live state of a raw/ file that is being (or failed to be) ingested. Done files have no status. */
+export interface IngestStatus {
+  file: string
+  state: IngestState
+  progress?: { done: number; total: number }
+  problem?: TaskProblem
+}
+
+/** One chat message as shown in the UI (R-CTX-07). */
+export interface ChatMessage {
+  id: string
+  role: 'user' | 'assistant'
+  text: string
+  at: string
+  model?: string
+  bubbles?: string[]
+  /** Indexes of bubbles already queued. */
+  queued?: number[]
+  cacheHit?: number
+  error?: TaskProblem
+}
+
+/** What went into a session's fixed system prompt (R-CTX-01). */
+export interface ContextInfo {
+  indexChars: number
+  parentSummary: 'none' | 'temp' | 'final'
+  parentPreview: string
+  routed: { cacheId: string; sectionId: string; source: string; title: string; chars: number }[]
+  totalChars: number
+}
+
+export interface SessionView {
+  id: string
+  title: string
+  conceptId: string | null
+  questionId: string | null
+  parentSessionId: string | null
+  createdAt: string
+  summary: string
+  summaryFinal: boolean
+  messages: ChatMessage[]
+  context: ContextInfo
+  /** A reply is being generated. */
+  busy: boolean
+}
+
+export type CompilerState =
+  | { state: 'idle' }
+  | { state: 'debouncing'; pending: number; nextAt: string }
+  | { state: 'running'; pending: number }
+  | { state: 'error'; pending: number; problem: TaskProblem }

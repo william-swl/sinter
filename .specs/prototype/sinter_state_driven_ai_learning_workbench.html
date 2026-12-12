@@ -2,6 +2,7 @@
 <!-- 状态：已确认（深色 + 浅色，2026-12-12）
      1A 补充（已确认，2026-12-12）：首次启动 / 无工作区、工作区菜单「打开文件夹 / 新建工作区」、无效概念文件标记、Provider 异常与熔断态。
      1B 补充（已确认，2026-12-12）：拖放摄入落点、摄入中 / 摄入失败、对话中断与重试、熔断全局提示、无会话空状态。
+     1C 已确认 · #preview=1c-split 进入交互预览，顶栏切换场景、主题与语言。
      预览：命令面板搜索 "Preview"，或在地址后加 #preview=first-run | invalid | provider-error | circuit | drop | ingest | chat-error | no-session -->
 <html lang="zh-CN">
 <head>
@@ -17,9 +18,13 @@
       document.documentElement.dataset.theme = saved === 'light' || saved === 'dark' ? saved : sys;
     })();
   </script>
-  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script>
-    tailwind.config = {
+    const isPreview1C = () => location.hash.startsWith('#preview=1c')
+    if (isPreview1C()) document.documentElement.dataset.c1 = 'true'
+  </script>
+  <script>if (!isPreview1C()) document.write('<script src="https://cdn.tailwindcss.com/3.4.17"><\/script>')</script>
+  <script>
+    if (window.tailwind) tailwind.config = {
       theme: { extend: { colors: {
         fg: 'rgb(var(--c-fg) / <alpha-value>)',
         'fg-body': 'rgb(var(--c-fg-body) / <alpha-value>)',
@@ -40,7 +45,7 @@
       } } }
     };
   </script>
-  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>if (!isPreview1C()) document.write('<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"><\/script>')</script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -597,6 +602,69 @@
       height: 100%;
     }
   </style>
+<style>
+  /* 1C · state previews share the workbench palette and typography. */
+  html[data-c1] body > :not(#c1) { display:none!important }
+  #c1 { --gap:12px; --pad:18px; --radius:8px; --meta:11.5px; --ui:12.5px; --line:1px solid var(--border-default);
+    height:100%;display:grid;grid-template-rows:42px 1fr 31px;background:var(--bg-app);font-size:var(--ui);color:var(--text-body) }
+  #c1 * { box-sizing:border-box;min-width:0 }
+  #c1 :is(button,input,select,textarea) {font:inherit;color:inherit;background:transparent;border:var(--line);border-radius:6px;padding:5px 9px}
+  #c1 button,#c1 select {cursor:pointer;white-space:nowrap}
+  #c1 select,#c1 option,#c1 input,#c1 textarea {background:var(--bg-surface);color:var(--text-primary)}
+  #c1 button:hover {background:var(--bg-active)}
+  #c1 :focus-visible {outline:2px solid var(--text-accent);outline-offset:-2px}
+  #c1 button.primary {background:var(--accent);color:var(--text-on-accent);border-color:transparent}
+  #c1 button.active,#c1 .focus {background:var(--bg-selected);color:rgb(var(--c-accent-soft));border-color:var(--border-accent)}
+  #c1 .row,#c1 header,#c1 footer {display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+  #c1 header,#c1 footer {padding:0 var(--gap);flex-wrap:nowrap;font-size:var(--meta);color:var(--text-secondary)}
+  #c1 header {border-bottom:var(--line)}
+  #c1 footer {border-top:var(--line)}
+  #c1 .grow {flex:1}
+  #c1 .quiet {border-color:transparent}
+  #c1 .stage {display:grid;grid-template-columns:202px 1fr 294px;overflow:hidden}
+  #c1 .rail {background:var(--bg-sidebar);overflow:auto;padding:var(--gap);border-right:var(--line)}
+  #c1 .rail:last-child {border-left:var(--line);border-right:0}
+  #c1 .rail button.item {width:100%;text-align:left;margin:2px 0;white-space:normal}
+  #c1 .panes {display:flex;overflow:hidden;background:var(--bg-canvas)}
+  #c1 .pane {display:flex;flex-direction:column;flex:1;position:relative;overflow:hidden}
+  #c1 .pane + .pane {border-left:var(--line)}
+  #c1 .bar {background:var(--bg-sidebar);padding:6px 10px;min-height:37px;border-bottom:var(--line);font-size:var(--meta)}
+  #c1 .scroll {padding:var(--pad);overflow:auto;flex:1;line-height:1.65;overflow-wrap:anywhere}
+  #c1 .box {padding:var(--gap);background:var(--bg-surface);border:var(--line);border-radius:var(--radius);margin:10px 0;overflow-wrap:anywhere}
+  #c1 .branch {padding-left:12px;border-left:1px solid var(--border-accent);margin-left:10px}
+  #c1 :is(h2,h3,b,strong) {color:var(--text-primary);font-weight:600}
+  #c1 h2 {font-size:16px;line-height:1.35;margin:0 0 12px}
+  #c1 h3 {font-size:13px;margin:6px 0}
+  #c1 p {margin:8px 0 14px}
+  #c1 small,#c1 .muted {color:var(--text-secondary);font-size:var(--meta)}
+  #c1 .mono,#c1 textarea {font:12px/1.7 var(--font-mono);overflow-wrap:anywhere}
+  #c1 textarea {width:100%;min-height:160px;resize:vertical}
+  #c1 .prompt {margin:var(--gap);padding:8px;background:var(--bg-surface);border:var(--line);border-radius:var(--radius);box-shadow:var(--shadow-soft)}
+  #c1 .prompt input {border:none;width:100%;padding:8px 4px}
+  #c1 .note {border-left:3px solid var(--status-exploring);padding:10px 12px;background:var(--bg-hover);margin:10px 0}
+  #c1 .bad {color:var(--status-error)}
+  #c1 .good {color:var(--status-mastered)}
+  #c1 .bubble {margin:12px 0 20px auto;max-width:86%;background:var(--bg-selected);padding:10px 14px;border-radius:14px 14px 3px 14px}
+  #c1 ::placeholder { color:var(--text-secondary);opacity:1 }
+  #c1 .fork {width:50%;margin:auto;height:12px;border:1px solid var(--text-secondary);border-bottom:none;border-radius:6px 6px 0 0}
+  #c1 .parents {display:grid;grid-template-columns:1fr 1fr;justify-items:center}
+  #c1 [draggable=true] {cursor:grab}
+  #c1 .overlay {position:fixed;inset:42px 0 31px;background:var(--backdrop);display:grid;place-items:center;z-index:10}
+  #c1 .sheet {width:min(520px,92vw);max-height:calc(100vh - 92px);overflow:auto;padding:20px;background:var(--bg-elevated);border:var(--line);border-radius:13px;box-shadow:var(--shadow-card)}
+  #c1 .target,#c1 .pane.over:after {position:absolute;inset:38px 5px 6px 44%;display:grid;place-items:center;border:2px dashed var(--text-accent);background:var(--bg-surface);color:var(--text-primary);border-radius:10px;pointer-events:none}
+  #c1 .pane.over:after {content:attr(data-drop)}
+  #c1 .tree {background-color:var(--bg-graph);background-image:radial-gradient(var(--border-strong) 1px,transparent 1px);background-size:14px 14px;padding:18px 8px;border-radius:8px;text-align:center}
+  #c1 .node {background:var(--bg-surface);padding:9px;box-shadow:var(--shadow-soft);white-space:normal;cursor:grab}
+  #c1 .node.hit {outline:2px solid var(--text-accent)}
+  #c1 .node.invalid {outline:2px solid var(--status-error)}
+  #c1 .edge {height:22px;width:1px;background:var(--text-secondary);margin:auto}
+  #c1 .article {max-width:590px;margin:5% auto;line-height:1.85;font-size:14px}
+  #c1 .article h2 {font-size:22px;letter-spacing:-.03em}
+  #c1 mark {background:var(--bg-selected);color:var(--text-primary)}
+  @media(max-width:1100px){#c1 .stage{grid-template-columns:1fr 270px}#c1 .vault{display:none}}
+  @media(max-width:920px){#c1 .stage:not(.inspect){grid-template-columns:1fr}#c1 .stage:not(.inspect) .rail{display:none}#c1 .wide{display:none}#c1{--pad:13px}}
+  @media(max-width:650px){#c1 .stage.inspect{grid-template-columns:1fr}#c1 .inspect .panes{display:none}#c1 .panes{flex-direction:column}#c1 .brand{display:none}#c1 header{gap:3px}#c1 header button{padding:5px}}
+</style>
 </head>
 <body>
   <div id="app" class="flex flex-col h-screen w-screen overflow-hidden select-none">
@@ -685,6 +753,7 @@
           <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
         </button>
 
+        <button class="l-btn px-2" onclick="enter1C()">1C ↗</button>
         <button id="btn-toggle-theme" class="l-btn px-2" title="Switch Theme (Light / Dark)">
           <i data-lucide="sun" class="w-3.5 h-3.5 theme-icon-light"></i>
           <i data-lucide="moon" class="w-3.5 h-3.5 theme-icon-dark"></i>
@@ -2905,6 +2974,7 @@
         { id: 'ingest', icon: 'file-plus', label: state.lang === 'zh' ? '模拟拖入 PDF 触发冷启动 Kickoff' : 'Simulate PDF Ingest & Kickoff', kbd: '', run: () => simulateIngestKickoff('clinical_trial_2026.pdf', 'pdf') },
         { id: 'tokens', icon: 'sliders-horizontal', label: 'Inspect Linear Design Tokens', kbd: '', run: () => openOverlay('tokens') },
         { id: 'lang', icon: 'languages', label: state.lang === 'zh' ? 'Switch UI Language to English' : '切换界面语言为中文', kbd: '', run: () => toggleLanguage() },
+        { id: 'pv_1c', icon: 'eye', label: 'Preview: 1C · Desktop / Browser / Diagnostics · 桌面、浏览器与诊断', kbd: '1C', run: enter1C },
         { id: 'pv_first', icon: 'eye', label: 'Preview: First run (no workspace)', kbd: '1A', run: () => { state.preview.firstRun = !state.preview.firstRun; renderAll(); } },
         { id: 'pv_invalid', icon: 'eye', label: 'Preview: Invalid concept file', kbd: '1A', run: () => { state.preview.invalid = !state.preview.invalid; renderAll(); } },
         { id: 'pv_provider', icon: 'eye', label: 'Preview: Provider unreachable', kbd: '1A', run: () => { state.preview.providerError = !state.preview.providerError; renderAll(); } },
@@ -3375,7 +3445,511 @@
       ta.remove();
     }
 
+    function enter1C() {
+      location.hash = 'preview=1c-split'
+      location.reload()
+    }
+    function preview1C() {
+      const root = document.createElement('div')
+      root.id = 'c1'
+      document.body.append(root)
+      const scenes = {
+        split: 'Parallel sessions|并排会话',
+        drop: 'Split drop zone|分屏落点',
+        close: 'Close session|关闭会话',
+        queue: 'Nested queue|嵌套队列',
+        source: 'Jump to source|跳转来源',
+        edit: 'Concept editor|概念编辑',
+        draft: 'Unsaved draft|未保存草稿',
+        conflict: 'External changes|外部冲突',
+        index: 'Read-only index|只读大纲',
+        graph: 'Reparent node|拖动改父级',
+        cycle: 'Cycle rejected|拒绝成环',
+        remove: 'Deletion impact|删除影响',
+        history: 'Snapshot preview|快照预览',
+        restore: 'Confirm restore|确认回退',
+        page: 'Browser|浏览器',
+        loading: 'Loading|加载中',
+        failed: 'Page unavailable|加载失败',
+        blocked: 'Blocked link|拦截链接',
+        download: 'Failed download|下载失败',
+        empty: 'No selection|无选文',
+        unreadable: 'No article|正文不可读',
+        attach: 'Attach once|本轮关联',
+        logs: 'Trace log|链路日志',
+        pin: 'Feedback pin|体验打点',
+        report: 'Diagnostic report|诊断包',
+        partial: 'Incomplete window|窗口未完整',
+        none: 'No pins|无打点',
+        cancel: 'Export cancelled|取消导出',
+        success: 'Export saved|导出成功',
+        error: 'Export failed|导出失败',
+      }
+      let lang = localStorage.getItem('sinter.lang') === 'zh' ? 'zh' : 'en'
+      const T = (s) => s.split('|')[lang === 'zh' ? 1 : 0] ?? s
+      const esc = escapeHtml
+      let scene,
+        notice = '',
+        linked = -1,
+        auto = true,
+        move = false,
+        active = 0,
+        tag = 0,
+        selected = false
+      const drafts = ['', ''],
+        messages = [[], []],
+        pins = []
+      let body = '',
+        feedback = ''
+      const B = (id, label, cls = '') => `<button type="button" data-act="${id}" class="${cls}">${T(label)}</button>`
+      const title = (i) => T(i ? 'Light-chain pairing|轻链配对' : 'Heavy-chain pairing|重链配对')
+      const label = (s) => `<small>${T(s)}</small>`
+      const row = (...s) => `<div class="row">${s.join('')}</div>`
+      const gap = '<span class="grow"></span>'
+      const note = (s) => `<div class="note">${T(s)}</div>`
+      const box = (s) => `<div class="box">${s}</div>`
+      const bar = (s) => `<div class="bar row">${s}</div>`
+      const is = (...keys) => keys.includes(scene)
+      const pane = (head, content, end = '', drag = false) =>
+        `<section class="pane" data-drop="${T('Split right|向右分屏')}">${bar(head)}<div class="scroll">${content}</div>${end}${drag ? '<div class="target">' + T('Release to split right|松开以向右分屏') + '</div>' : ''}</section>`
+      function chat(i) {
+        const q = i
+          ? 'Does this also solve light-chain pairing?|这样也能解决轻链配对吗？'
+          : 'What does the knob fit into?|凸起结构和什么配对？'
+        const reply = i
+          ? 'That is a separate pairing problem. Compare a common light chain with a domain crossover in the next section.|这是另一个配对问题。下一节可以比较共同轻链与结构域交换。'
+          : 'The two heavy chains have complementary surfaces at the CH3 interface. A protrusion on one fits a cavity on the other.|两条重链在 CH3 界面形成互补表面，一侧的凸起嵌入另一侧的空腔。'
+        const attach = linked === i || (linked === -1 && is('attach') && i === 0)
+        return pane(
+          `<b draggable="true" data-tab="${i}">◫　${title(i)}</b>` + gap + B('close' + i, '× ' + T('Close|关闭'), 'quiet'),
+          row(label('Isolated context|隔离上下文'), label('INDEX.md'), label(i ? '↳ S01' : 'raw/01.pdf')) +
+            `<div class="bubble">${T(q)}</div><b>Sinter</b><p>${T(reply)}</p>` +
+            B('queue', i ? '+ Compare formats|＋ 比较构型' : '+ Light-chain pairing|＋ 轻链配对', 'active') +
+            messages[i].map((m) => '<div class="bubble">' + esc(m) + '</div>').join('') +
+            (attach
+              ? note(
+                  'Next message only · Selected passage from example.org/review. The session prefix stays unchanged.|仅下一条消息附加 example.org/review 选文。会话前缀保持不变。',
+                ) + box(T('Pairing occurs at two distinct interfaces.|配对涉及两个不同的界面。'))
+              : ''),
+          `<div class="prompt"><input data-draft="${i}" value="${esc(drafts[i])}" placeholder="${T('Ask a question or /q|输入问题或 /q 入队')}">${row(B(attach ? 'detach' : 'attach' + i, attach ? '× Selection|× 移除选文' : '+ Link page|＋ 关联页面', attach ? 'active' : 'quiet'), gap, B('send' + i, 'Send ↑|发送 ↑', 'primary'))}</div>`,
+          is('drop'),
+        )
+      }
+      function editor() {
+        let text =
+          body || T('## Chain pairing\n\nCompare heavy-chain and light-chain pairing separately.|## 链配对\n\n分别比较重链与轻链的配对。')
+        return pane(
+          '<b>pairing.md •</b>' + gap + B('draft', '× Close|× 关闭', 'quiet'),
+          (is('conflict')
+            ? note('File changed in another editor. Your draft is preserved.|外部编辑器已修改文件，当前草稿已保留。') +
+              box(
+                label('On disk|磁盘版本') +
+                  '<p>' +
+                  T('See section 2 for the comparison.|比较见第二节。') +
+                  '</p>' +
+                  row(B('reload', 'Load disk version|载入磁盘版本'), B('edit', 'Keep editing|保留草稿')),
+              )
+            : '') +
+            '<h2>' +
+            T('Chain pairing|链配对') +
+            '</h2>' +
+            row(label('Parent|父级'), B('graph', 'Architecture|分子结构'), label('Status|状态'), B('graph', 'Exploring|探索中')) +
+            '<p class="mono">related_raw: [01.pdf]</p><textarea data-body>' +
+            esc(text) +
+            '</textarea>' +
+            row(label('Local draft|本地草稿'), gap, B('history', 'History|历史'), B('save', 'Save|保存', 'primary')),
+        )
+      }
+      function browser() {
+        const url = is('blocked') ? 'file:///notes' : 'https://example.org/review'
+        const states = {
+          loading: 'Loading article…|正在加载文章…',
+          failed: 'Could not connect to example.org. Check your connection and try again.|无法连接 example.org，请检查网络后重试。',
+          blocked: 'Only HTTP and HTTPS links can open here.|浏览器只允许打开 HTTP 和 HTTPS 链接。',
+          unreadable: 'No readable article found. Select a passage or import a PDF.|未能提取正文。请手动选择段落或摄入 PDF。',
+        }
+        return pane(
+          B('page', '←', 'quiet') +
+            '<span class="mono grow">' +
+            url +
+            '</span>' +
+            B('auto', auto ? 'PDF → raw/ ✓|PDF 入库 ✓' : 'PDF → Save as…|PDF 另存为…', auto ? 'active' : ''),
+          (is('download')
+            ? note('01.pdf · Download interrupted. No file was imported.|01.pdf · 下载中断，未写入语料库。') +
+              B('retry', 'Retry download|重试下载')
+            : '') +
+            (is('empty') ? note('Select text before pressing ⌘J.|请先划词，再按 ⌘J。') : '') +
+            (states[scene]
+              ? '<div class="article"><h2>' +
+                T(scenes[scene]) +
+                '</h2><p>' +
+                T(states[scene]) +
+                '</p>' +
+                B('page', is('failed') ? 'Retry|重试' : 'Back to article|返回文章', 'primary') +
+                '</div>'
+              : `<div class="article">${label('REVIEW　 /　 01　 ·　 EXAMPLE.ORG|综述　 /　 01　 ·　 EXAMPLE.ORG')}<h2>${T('Chain pairing in bispecific antibodies|双特异性抗体的链配对')}</h2><p>${T('How do the two arms assemble? Start by separating the two pairing questions.|两条抗体臂如何组装？先把两类配对问题分开讨论。')}</p>
+     <p><${is('source') ? 'mark' : 'span'}>${T('Pairing occurs at two distinct interfaces.|配对涉及两个不同的界面。')}</${is('source') ? 'mark' : 'span'}> ${T('The first concerns the heavy chains. The second concerns the light chain associated with each arm.|第一类是两条重链之间的配对，第二类是每条臂与对应轻链的配对。')}</p>
+     ${row(B('capture', 'Queue selection ⌘J|划词入队 ⌘J'), B('attach', 'Link to chat|关联到对话'), B('download', '↓ PDF'))}</div>`),
+        )
+      }
+      function tree() {
+        return (
+          '<h3>' +
+          T('Concept graph|概念脑图') +
+          '</h3>' +
+          label('Drag Pairing onto a parent.|拖动「链配对」到新父级。') +
+          `<div class="tree"><span class="node" style="display:inline-block">${T('Architecture|分子结构')}</span><div class="edge" style="height:12px"></div><div class="fork"></div>
+     <div class="parents">${['<button class="node" data-parent="old">' + T('Assembly|组装') + '</button>', '<button class="node ' + (is('cycle') || move ? '' : 'hit') + '" data-parent="new">' + T('Design|设计') + '</button>'].join('')}</div>
+     <div style="margin-${move ? 'left' : 'right'}:50%"><div class="edge"></div><button draggable="true" data-node="pair" class="node ${is('cycle') ? 'invalid' : ''}">${T('Pairing|链配对')}</button><div class="edge"></div><button class="node ${is('cycle') ? 'invalid' : ''}" data-parent="child">KiH</button></div></div>` +
+          (is('cycle')
+            ? note('KiH is a descendant of Pairing. Moving here would create a cycle.|KiH 是链配对的子节点，移到此处将成环。')
+            : note('Highlighted node becomes the new parent on drop.|松开后，高亮节点将成为新父级。')) +
+          row(B('remove', 'Delete node|删除节点'), B('history', 'History|历史'))
+        )
+      }
+      function aside() {
+        if (is('graph', 'cycle', 'remove')) return tree()
+        if (is('logs', 'pin', 'report', 'none', 'partial', 'success', 'error', 'cancel'))
+          return (
+            '<h3>' +
+            T('Trace log|链路日志') +
+            '</h3>' +
+            B('logs', 'tr_0241 ×', 'active') +
+            ['context.assembled', 'llm.request', 'llm.response', 'compiler.commit', 'human.feedback']
+              .map((e, i) => box(label('09:12:0' + i) + '<div class="mono">' + e + '</div>'))
+              .join('') +
+            B('report', 'Export report|导出诊断包')
+          )
+        return (
+          row('<b>' + T('Queue|队列') + '</b>', gap, B('graph', 'Graph|脑图', 'quiet'), B('logs', 'Logs|日志', 'quiet')) +
+          '<p>' +
+          label('Architecture　·　2|分子结构　·　2') +
+          '</p>' +
+          box(
+            label('● Exploring　 S01|● 探索中　 S01') + '<h3>' + title(0) + '</h3>' + B('single', 'Open session ↗|打开会话 ↗', 'quiet'),
+          ) +
+          '<div class="branch">' +
+          box(
+            label('↳ Open　·　S01|↳ 待探索　·　S01') +
+              '<h3>' +
+              title(1) +
+              '</h3>' +
+              B('source', 'example.org ↗', 'quiet') +
+              B('split', 'Explore side by side|并排探索', 'active'),
+          ) +
+          '</div>' +
+          (selected ? box(esc(selected) + '<br>' + B('source', 'example.org ↗', 'quiet')) : '')
+        )
+      }
+      const reports = ['report', 'none', 'partial', 'success', 'error', 'cancel']
+      function modal() {
+        const sheet = (title, content, actions) =>
+          `<div class="overlay"><div role="dialog" aria-modal="false" class="sheet"><h2>${T(title)}</h2>${content}${row(gap, ...actions)}</div></div>`
+        const cancel = (id) => B(id, 'Cancel|取消')
+        if (is('close'))
+          return sheet(
+            'Close session?|关闭会话？',
+            box(title(active)) +
+              T(
+                'The transcript stays in sessions/. Closing updates the summary for open child questions.|记录保存在 sessions/。关闭时更新未探索子问题的父级摘要。',
+              ) +
+              '<p>' +
+              T('Unsent text stays in this preview.|未发送内容在本次预览中保留。') +
+              '</p>',
+            [cancel('split'), B('closed', 'Close session|关闭会话', 'primary')],
+          )
+        if (is('draft'))
+          return sheet(
+            'Save changes to pairing.md?|保存 pairing.md 的更改？',
+            box(esc(body || T('Compare heavy-chain and light-chain pairing separately.|分别比较重链与轻链的配对。'))),
+            [cancel('edit'), B('discard', 'Discard|放弃更改', 'bad'), B('save', 'Save and close|保存并关闭', 'primary')],
+          )
+        if (is('remove'))
+          return sheet(
+            'Cannot delete Pairing|无法删除「链配对」',
+            note('1 child · 2 linked questions|1 个子节点 · 2 个关联问题') +
+              T('Move KiH and reassign both questions first. No files have changed.|请先移动 KiH 并重新关联两个问题。文件未改动。'),
+            [B('graph', 'Back to graph|返回脑图'), B('queue', 'View questions|查看问题', 'primary')],
+          )
+        if (is('history', 'restore'))
+          return sheet(
+            is('history') ? 'Snapshot history|快照时间轴' : 'Restore pairing.md?|回退 pairing.md？',
+            label('09:12:04　·　s_042　·　' + T('User edit|手动编辑')) +
+              box(
+                '<b>concepts/pairing.md</b><p class="mono bad">− ' +
+                  T('See section 2.|参见第二节。') +
+                  '</p><div class="mono good">+ ' +
+                  T('Compare both interfaces.|比较两个配对界面。') +
+                  '</div>',
+              ) +
+              (is('restore')
+                ? note(
+                    'Only this file will change. A new snapshot will preserve its current contents.|仅回退此文件，当前内容会先保存到新快照。',
+                  )
+                : label('09:11:10　·　s_041　·　AI ' + T('compilation|编译')) +
+                  '<p>' +
+                  T('Preview shows the current file → before this edit.|预览从当前文件到本次修改前的差异。') +
+                  '</p>'),
+            [
+              cancel(is('history') ? 'edit' : 'history'),
+              B(is('restore') ? 'restored' : 'restore', is('restore') ? 'Confirm restore|确认回退' : 'Restore…|回退…', 'primary'),
+            ],
+          )
+        if (is('pin'))
+          return sheet(
+            'Feedback pin|体验打点',
+            label('tr_0241　·　S01　·　s_042') +
+              box(
+                '<input style="width:100%" data-feedback value="' +
+                  esc(feedback) +
+                  '" placeholder="' +
+                  T('What happened?|记录一句体验') +
+                  '">',
+              ) +
+              row(
+                ...[
+                  'Slow|慢',
+                  'Compilation error|编译错',
+                  'Missed resolution|漏核销',
+                  'Off topic|答非所问',
+                  'Lag|交互卡',
+                  'Helpful|体验好',
+                ].map((x, i) => B('tag' + i, x, i === tag ? 'active' : '')),
+              ) +
+              '<p></p>',
+            [cancel('logs'), B('submit', 'Pin ↵|提交 ↵', 'primary')],
+          )
+        if (is(...reports)) {
+          const statuses = {
+            partial:
+              'Only 4 of 10 seconds after this pin are available. The report marks this window as incomplete.|打点后仅记录了 4 秒，报告将标注窗口未完整。',
+            success: 'Saved · ~/Downloads/Sinter-0241.md|已保存 · ~/Downloads/Sinter-0241.md',
+            error: 'Folder is read-only. Choose another location.|文件夹只读，请选择其他位置。',
+            cancel: 'Export cancelled. No file written.|已取消导出，未写入文件。',
+            none: 'No feedback pins in this workspace. Press ⌘⇧F to add one.|当前项目暂无打点，按 ⌘⇧F 添加。',
+          }
+          return sheet(
+            'Diagnostic report|诊断包',
+            label('Markdown　·　' + T('Sanitized preview|脱敏预览')) +
+              (statuses[scene] ? note(statuses[scene]) : '') +
+              (is('none')
+                ? ''
+                : box(
+                    '<b>01　' +
+                      esc(pins.at(-1) || T('The answer took a while.|回复等了很久。')) +
+                      '</b><p class="mono">tr_0241　·　S01　·　example.org/review<br>09:11:54 → ' +
+                      (is('partial') ? '09:12:08' : '09:12:14') +
+                      '</p>' +
+                      T('INDEX → parent summary → 01.pdf §2|INDEX → 父级摘要 → 01.pdf §2') +
+                      '<p>context.assembled → llm.request → llm.response → compiler.commit</p>' +
+                      T('Cache hit 68%　·　First token 1.2 s　·　Total 4.8 s|缓存命中 68%　·　首字 1.2 秒　·　总计 4.8 秒') +
+                      '<p class="mono">s_042　 pairing.md　 +1　−1</p>',
+                  )),
+            [
+              B('logs', 'Close|关闭'),
+              is('none') ? B('pin', 'Add pin|添加打点', 'primary') : B('cancel', 'Cancel export|取消导出'),
+              ...(!is('none') ? [B('success', is('error') ? 'Retry…|重试…' : 'Save .md…|保存 .md…', 'primary')] : []),
+            ],
+          )
+        }
+        return ''
+      }
+      function draw() {
+        document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'
+        const inspect = is('queue', 'graph', 'cycle', 'remove', 'logs', 'pin', ...reports)
+        const main = is('edit', 'draft', 'conflict', 'graph', 'cycle', 'remove', 'history', 'restore')
+          ? editor()
+          : is('index')
+            ? pane(
+                'INDEX.md　·　' + T('Read only|只读'),
+                '<h2>' + T('Architecture|分子结构') + '</h2>' + B('edit', '↳ pairing.md　→', 'active') + box('↳ KiH'),
+              )
+            : is('source', 'page', 'loading', 'failed', 'blocked', 'download', 'empty', 'unreadable')
+              ? browser()
+              : is('split', 'close')
+                ? chat(0) + chat(1)
+                : chat(is('single', 'attach') ? active : 0)
+        const nav = Object.entries(scenes)
+          .map(([k, v], i) => `<option value="${k}" ${is(k) ? 'selected' : ''}>${String(i + 1).padStart(2, '0')}　${T(v)}</option>`)
+          .join('')
+        root.innerHTML = `<header><b class="brand">Sinter</b>${B('back', '← 1A / 1B', 'quiet')}<b>1C</b><select aria-label="${T('Preview state|预览状态')}">${is('single') ? '<option>' + T('Session|会话') + '</option>' : ''}${nav}</select>${gap}${B('history', '⌘⇧Z', 'quiet wide')}${B('pin', '⌘⇧F', 'quiet wide')}${B('theme', document.documentElement.dataset.theme === 'dark' ? '☀ ' + T('Light|浅色') : '☾ ' + T('Dark|深色'), 'quiet')}${B('lang', lang === 'zh' ? 'EN' : '中文', 'quiet')}</header>
+     <div class="stage ${inspect ? 'inspect' : ''}"><div class="rail vault"><h3>▾　${T('Local Vault|本地资料库')}</h3>${B('index', '▧　INDEX.md', 'quiet item')}<p>${label('concepts/　·　SSOT')}</p>${B('edit', '◐　pairing.md', 'quiet item')}${B('graph', '↳　KiH.md', 'quiet item')}<p>${label('raw/')}</p>${B('page', '◎　example.org', 'quiet item')}${B('download', '↓　01.pdf', 'quiet item')}<p>${label('sessions/')}</p>${B('split', '◫　' + title(0), 'quiet item')}${B('split', '◫　' + title(1), 'quiet item')}</div>
+     <div class="panes">${main}</div><div class="rail">${aside()}</div></div>
+     <footer><span>1C　·　${T('Interactive preview|交互预览')}</span>${gap}<span role="status">${notice ? T(notice) : T('Simulated data · No files written|模拟数据 · 不写入文件')}</span>${gap}${B('prev', '‹', 'quiet')}${B('next', '›', 'quiet')}</footer>${modal()}`
+        const dialog = root.querySelector('.overlay')
+        if (dialog) {
+          root.querySelector('.stage').inert = true
+          dialog.querySelector('input,button')?.focus()
+        }
+      }
+      function go(k, msg = '') {
+        scene = k
+        notice = msg
+        history.replaceState(null, '', '#preview=1c-' + k)
+        draw()
+      }
+      function act(k) {
+        if (k === 'back') {
+          location.hash = ''
+          location.reload()
+          return
+        }
+        if (k === 'theme') {
+          const el = document.documentElement
+          el.dataset.theme = el.dataset.theme === 'dark' ? 'light' : 'dark'
+          localStorage.setItem('sinter.theme', el.dataset.theme)
+          return draw()
+        }
+        if (k === 'lang') {
+          lang = lang === 'en' ? 'zh' : 'en'
+          localStorage.setItem('sinter.lang', lang)
+          return draw()
+        }
+        if (k === 'prev' || k === 'next') {
+          const keys = Object.keys(scenes)
+          return go(keys[(keys.indexOf(scene) + (k === 'next' ? 1 : -1) + keys.length) % keys.length])
+        }
+        if (/^close[01]$/.test(k)) {
+          active = +k.at(-1)
+          return go('close')
+        }
+        if (k === 'closed') {
+          active = 1 - active
+          return go('single', 'Session closed|会话已关闭')
+        }
+        if (k === 'auto') {
+          auto = !auto
+          return draw()
+        }
+        if (k === 'retry') return go('page', auto ? '01.pdf → raw/ · Queued|01.pdf → raw/ · 已入队' : 'Save as…|另存为…')
+        if (k === 'capture') {
+          const selection = window.getSelection()
+          selected = root.querySelector('.article')?.contains(selection.anchorNode) ? selection.toString().trim() : ''
+          return go(selected ? 'queue' : 'empty')
+        }
+        if (k.startsWith('attach')) {
+          active = linked = Number(k.slice(6))
+          return go('attach')
+        }
+        if (k === 'detach') {
+          active = linked === -1 ? 0 : linked
+          linked = -1
+          return go('single')
+        }
+        if (/^send/.test(k)) {
+          const i = +k.at(-1)
+          if (!drafts[i].trim()) return
+          messages[i].push(drafts[i])
+          drafts[i] = ''
+          if (linked === i) linked = -1
+          active = i
+          return go(is('split') ? 'split' : 'single')
+        }
+        if (k === 'reload' || k === 'restored') {
+          body = T(k === 'reload' ? 'See section 2 for the comparison.|比较见第二节。' : 'Compare both interfaces.|比较两个配对界面。')
+          return go('edit', k === 'reload' ? 'Reloaded|已重新加载' : 'Restored · s_043|已回退 · s_043')
+        }
+        if (k === 'discard') {
+          body = ''
+          return go('index')
+        }
+        if (k === 'save' && is('conflict')) return go('conflict', 'Resolve conflict before saving|请先解决版本冲突')
+        if (k === 'save') return go('index', 'Saved · s_043|已保存 · s_043')
+        if (k.startsWith('tag')) {
+          tag = +k.at(-1)
+          return draw()
+        }
+        if (k === 'submit') {
+          if (!feedback.trim()) return root.querySelector('[data-feedback]').focus()
+          pins.push(feedback)
+          feedback = ''
+          return go('partial')
+        }
+        go(k)
+      }
+      root.onchange = (e) => {
+        if (e.target.matches('select')) {
+          linked = -1
+          active = 0
+          go(e.target.value)
+        }
+      }
+      root.oninput = (e) => {
+        const d = e.target.dataset
+        if ('body' in d) body = e.target.value
+        if ('feedback' in d) feedback = e.target.value
+        if ('draft' in d) drafts[d.draft] = e.target.value
+      }
+      root.onmousedown = (e) => {
+        if (e.target.closest('[data-act="capture"]')) e.preventDefault()
+      }
+      root.onclick = (e) => {
+        const parent = e.target.closest('[data-parent]')?.dataset.parent
+        if (parent === 'child') return go('cycle')
+        if (parent) {
+          move = parent === 'new'
+          return go('graph', 'Parent updated · s_043|父级已更新 · s_043')
+        }
+        const b = e.target.closest('[data-act]')
+        if (b) act(b.dataset.act)
+      }
+      let dragged
+      root.ondragstart = (e) => {
+        dragged = e.target.dataset.node ? 'node' : 'tab'
+        e.dataTransfer.setData('text/plain', dragged)
+      }
+      root.ondragover = (e) => {
+        e.preventDefault()
+        const el = e.target.closest(dragged === 'node' ? '[data-parent]' : '.pane')
+        root.querySelectorAll('.over,.node.hit,.node.invalid').forEach((n) => n.classList.remove('over', 'hit', 'invalid'))
+        if (el) el.classList.add(dragged === 'tab' ? 'over' : el.dataset.parent === 'child' ? 'invalid' : 'hit')
+      }
+      root.ondrop = (e) => {
+        e.preventDefault()
+        if (dragged === 'tab') return go('split')
+        const p = e.target.closest('[data-parent]')?.dataset.parent
+        if (!p) return draw()
+        if (p === 'child') return go('cycle')
+        move = p === 'new'
+        go('graph', 'Parent updated · s_043|父级已更新 · s_043')
+      }
+      root.ondragend = () => draw()
+      window.addEventListener('keydown', (e) => {
+        if (e.isComposing) return
+        const d = e.target.dataset || {}
+        if (e.key === 'Escape' && root.querySelector('.overlay'))
+          return go(is('close') ? 'split' : is('draft', 'history', 'restore') ? 'edit' : is('remove') ? 'graph' : 'logs')
+        if (e.key === 'Enter' && 'feedback' in d) {
+          e.preventDefault()
+          return act('submit')
+        }
+        if (e.key === 'Enter' && 'draft' in d) {
+          e.preventDefault()
+          return act('send' + d.draft)
+        }
+        if (e.metaKey && e.shiftKey && ['f', 'z'].includes(e.key.toLowerCase())) {
+          e.preventDefault()
+          go(e.key.toLowerCase() === 'f' ? 'pin' : 'history')
+        }
+        if (e.metaKey && e.key === 'j' && is('page', 'source', 'empty')) {
+          e.preventDefault()
+          act('capture')
+        }
+      })
+      function load() {
+        const k = location.hash.slice('#preview=1c-'.length)
+        go(Object.hasOwn(scenes, k) || k === 'single' ? k : 'split')
+      }
+      window.addEventListener('hashchange', () => (isPreview1C() ? load() : location.reload()))
+      load()
+    }
+
     // Boot
+    if (isPreview1C()) {
+      preview1C()
+    } else {
+    window.lucide ??= {createIcons() {}}
+    window.addEventListener('hashchange', () => { if (isPreview1C()) location.reload() })
     applyPreviewFromHash();
     applyI18n();
     renderAll();
@@ -3383,6 +3957,7 @@
     if (state.preview.ingest) showIngestFailToast();
     if (state.preview.circuit) showCircuitToast();
     lucide.createIcons();
+    }
   </script>
 </body>
 </html>

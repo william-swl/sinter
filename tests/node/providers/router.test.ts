@@ -5,7 +5,7 @@ import type { Logger } from '../../../src/main/observability/logger'
 import { withTrace } from '../../../src/main/observability/trace'
 import { createProviders } from '../../../src/main/providers/factory'
 import { CircuitOpenError, ProviderRouter, RoutingError, type CircuitState } from '../../../src/main/providers/router'
-import { ProviderError, type ModelProvider, type ModelRequest, type ModelResult } from '../../../src/main/providers/types'
+import { cacheHitRate, ProviderError, type ModelProvider, type ModelRequest, type ModelResult } from '../../../src/main/providers/types'
 
 function config(execution: Record<string, unknown> = {}, extraRouting: Record<string, unknown> = {}): Config {
   return ConfigSchema.parse({
@@ -191,5 +191,10 @@ describe('ProviderRouter', () => {
     expect([...providers.values()].map((p) => [p.id, p.type])).toEqual([['c', 'cli'], ['g', 'gateway'], ['k', 'api_key']])
     const health = await new ProviderRouter({ config: cfg, providers: new Map([['k', providers.get('k')!]]) }).healthCheckAll()
     expect(health.get('k')).toEqual({ ok: true, detail: 'key from MY_KEY' })
+  })
+
+  it('[R-PROV-14] cache hit rate is cached tokens over all prompt tokens', () => {
+    expect(cacheHitRate({ inputTokens: 120, cacheReadTokens: 100 })).toBeCloseTo(0.8333, 4)
+    expect(cacheHitRate({ inputTokens: 0, cacheReadTokens: 0 })).toBe(0)
   })
 })

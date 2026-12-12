@@ -1,0 +1,64 @@
+import { basename, join } from 'node:path'
+import { readdir, unlink, rename } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import type { AppServices } from '../services'
+import type { DownloadItem } from 'electron'
+import { uniqueRawName } from '../ingest/pipeline'
+import { VersionConflict } from '../fs/writer'
+import { readFile } from 'node:fs/promises'
+
+export function routeDownload(root: string | undefined, enabled: boolean, name: string) {
+  if (!enabled || !root) return null
+  const safe = basename(name).replace(/^[.]+/, '').replaceAll('..', '_').slice(-150) || 'document'
+  const pending = join(root, '.workbench', 'download-' + randomUUID() + '-' + safe)
+  return { root, pending, temp: pending + '.part' }
+}
+export class Downloads {
+  constructor(private services: AppServices) {}
+  async save(root: string, name: string, content: Buffer) {
+    const ws = this.services.workspace(root)
+    for (;;) {
+      const path = await uniqueRawName(root, basename(name))
+      try {
+        await ws.writer.commit([{ path, content, expected: null }], { actor: 'user', reason: 'browser ingest' })
+        if (ws === this.services.manager.current) this.services.learning().ingest(path)
+        return
+      } catch (e) {
+        if (!(e instanceof VersionConflict)) throw e
+      }
+    }
+  }
+  async resume(root: string) {
+    const dir = join(root, '.workbench')
+    for (const name of await readdir(dir)) {
+      if (!/^download-[a-f0-9-]{36}-/.test(name) || name.endsWith('.part')) continue
+      await this.finish(root, join(dir, name)).catch(() =>
+        this.services.manager.current?.logger.log('error.caught', { where: 'download.resume', name })
+      )
+    }
+  }
+  private async finish(root: string, path: string) {
+    if (this.services.manager.current?.root !== root) return
+    const bytes = await readFile(path)
+    await this.save(root, basename(path).slice(46), bytes)
+    await unlink(path)
+  }
+  accept(item: DownloadItem, root: string, enabled: boolean, notify: (ok: boolean) => void) {
+    const route = routeDownload(root, enabled, item.getFilename())
+    if (!route) return
+    item.setSavePath(route.temp)
+    item.once('done', (_, state) => {
+      if (state !== 'completed') {
+        void unlink(route.temp).catch(() => {})
+        notify(false)
+        return
+      }
+      void rename(route.temp, route.pending)
+        .then(() => this.finish(root, route.pending))
+        .then(
+          () => notify(true),
+          () => notify(false)
+        )
+    })
+  }
+}

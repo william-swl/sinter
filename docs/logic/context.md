@@ -1,0 +1,75 @@
+# 会话与上下文（R-CTX）
+
+每个问题在一个**隔离会话**里探索：模型只看到为它组装的上下文，看不到其他会话的对话。
+
+### R-CTX-01 组装顺序
+
+会话开始时组装一次 System 提示，顺序固定：
+
+1. 基础说明（角色、回答风格、盲区气泡格式 R-CTX-06）
+2. `# Workspace outline`：当前 `INDEX.md` 全文
+3. `# Parent session summary`：父级摘要（R-CTX-04），没有时省略
+4. `# Source excerpts`：语料路由选出的片段（R-CTX-03），没有时省略
+
+组装后记录一条 `context.assembled`：各段字符数、父级摘要来源（`none` / `temp` / `final`）、选中的片段（缓存 id、章节 id、来源文件、标题、字符数）和总字符数。
+
+### R-CTX-02 前缀稳定
+
+System 提示组装后连同 R-CTX-01 的装配信息保存在 `.workbench/session_context/<会话 id>.json`，之后每一轮都原样使用，新的信息只追加在消息里。这样 Prompt Cache 可以持续命中。父会话之后生成了最终摘要，也不会改动已经开始的子会话。
+
+### R-CTX-03 语料路由
+
+调用 `raw_router` 一次：输入问题和候选章节列表（文档标题、章节 id、章节标题、摘要），返回最多 2 个 `{ cache_id, section_id }`。
+
+- 候选最多 200 个；超过时，优先保留问题所属概念 `related_raw` 中的文档。
+- 返回中不存在的 id 被丢弃；没有任何缓存时不调用。
+- 每个片段取该章节正文的前 4000 个字符。
+
+### R-CTX-04 父级摘要
+
+问题带有 `parent_session_id` 时：
+
+1. 问题上已有**最终**摘要 → 直接使用。
+2. 父会话已有最终摘要 → 使用它。
+3. 否则立即根据父会话当前的对话生成**临时**摘要（`session_summarizer`），写到问题上（`parent_summary_finalized: false`）后使用。
+
+没有父会话的问题（如冷启动问题）没有这一段。
+
+### R-CTX-05 最终摘要与回填
+
+会话被切换走（打开另一个会话）或关闭时，如果它自上次摘要（`summary_upto`）以来有新的成功回答，就生成最终摘要：写入会话文件的 `summary`（`summary_final: true`），并回填到所有 `parent_session_id` 为该会话、且仍为 `open` 的问题上（`parent_summary_finalized: true`）。
+
+### R-CTX-06 盲区气泡
+
+System 提示要求每次回答末尾附上 `<blind_spots>["…","…"]</blind_spots>`，列出 2–3 个用户可能还没想到的追问。解析时：
+
+- 该块从显示和保存的正文中去掉。
+- 取 JSON 数组中的非空字符串，最多 3 个；块缺失或格式不对时没有气泡，正文照常显示。
+- 流式输出时，`<blind_spots>` 之后的增量不再推送到界面。
+
+### R-CTX-07 会话文件格式
+
+`sessions/sess_<id>.md`：
+
+```markdown
+---
+id: sess_01J…
+title: 问题原文
+concept_id: c_02
+question_id: q_01j…
+parent_session_id: null
+created_at: 2026-12-12T08:00:00.000Z
+summary: ""
+summary_final: false
+summary_upto: null      # 最终摘要覆盖到的最后一条消息 id
+---
+### user
+<!-- sinter: {"id":"m1","at":"2026-12-12T08:00:00.000Z"} -->
+用户的话
+
+### assistant
+<!-- sinter: {"id":"m2","at":"…","model":"claude-opus-4-6","bubbles":["…"],"cache_hit":0.84} -->
+模型的回答
+```
+
+每条消息由 `### user` 或 `### assistant` 加一行 `<!-- sinter: {…} -->` 元数据开头。失败的回答在元数据中带 `error`（结构化原因），正文保留已收到的部分。

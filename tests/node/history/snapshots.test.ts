@@ -38,6 +38,23 @@ describe('snapshots and the writer', () => {
     expect(await listTimeline(dir)).toEqual([entry])
   })
 
+  it('[R-FS-08] only knowledge files are snapshotted; state and derived files are written without one', async () => {
+    const entry = await writer.commit(
+      [
+        { path: 'concepts/a.md', content: 'A' },
+        { path: '.workbench/graph.json', content: '{}' },
+        { path: '.workbench/queue.json', content: '[]' },
+        { path: 'sessions/sess_1.md', content: 's' },
+        { path: 'INDEX.md', content: '# INDEX' }
+      ],
+      { actor: 'system', reason: 'mixed' }
+    )
+    expect(entry!.absent).toEqual(['.workbench/graph.json', 'concepts/a.md'])
+    const stateOnly = await writer.commit([{ path: '.workbench/queue.json', content: '[1]' }], { actor: 'system', reason: 'queue' })
+    expect(stateOnly).toBeNull()
+    expect(await read('.workbench/queue.json')).toBe('[1]')
+  })
+
   it('[R-FS-08] registers every write and delete, skips snapshots for INDEX.md, then notifies', async () => {
     await writeFiles(dir, { 'concepts/gone.md': 'x' })
     await writer.commit([{ path: 'concepts/a.md', content: 'A' }, { path: 'concepts/gone.md', content: null }], { actor: 'user', reason: 'edit' })

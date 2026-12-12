@@ -16,6 +16,7 @@ export interface ManagerOptions {
   userDataDir: string
   onChange: (view: WorkspaceView | null) => void
   onLog?: (event: LogEvent) => void
+  onExternal?: (paths: string[]) => void
   onOpened?: (ws: Workspace) => void | Promise<void>
   onClosing?: (ws: Workspace) => void | Promise<void>
   now?: () => Date
@@ -76,6 +77,7 @@ export class WorkspaceManager {
         },
         ...(this.opts.lock ? { lock: this.opts.lock } : {}),
         ...(this.opts.onLog ? { onLog: this.opts.onLog } : {}),
+        ...(this.opts.onExternal ? { onExternal: this.opts.onExternal } : {}),
         ...(this.opts.now ? { now: this.opts.now } : {})
       })
       opened = ws

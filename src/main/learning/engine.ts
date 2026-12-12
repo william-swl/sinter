@@ -1,0 +1,482 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { ulid } from 'ulid'
+import type { Config, QueueItem } from '../../shared/schema'
+import type { ChatMessage, CompilerState, ContextInfo, IngestStatus, SessionView, TaskProblem } from '../../shared/workspace'
+import { readConceptFiles } from '../fs/concepts'
+import type { Writer } from '../fs/writer'
+import { IngestPipeline } from '../ingest/pipeline'
+import type { Logger } from '../observability/logger'
+import { withTrace } from '../observability/trace'
+import type { ProviderRouter } from '../providers/router'
+import { cacheHitRate } from '../providers/types'
+import { BlindSpotStreamFilter, parseBlindSpots } from './blind-spots'
+import { Compiler } from './compiler'
+import { assembleContext, type ParentSummary } from './context'
+import { runKickoff } from './kickoff'
+import { shouldMaster } from './mastery'
+import { TaskError, toTaskProblem } from './problems'
+import { parseSlashQ } from './queue-machine'
+import { QueueStore } from './queue-store'
+import { findResolved } from './resolver'
+import { parseSession, serializeSession, type SessionFile, type SessionMeta } from './session-file'
+import { summarizeSession } from './summarize'
+
+export const SESSION_CONTEXT_DIR = '.workbench/session_context'
+
+/** Notices the UI turns into toasts. */
+export type EngineNotice =
+  { kind: 'kickoff_done'; file: string; concepts: number; questions: number } | { kind: 'ingest_failed'; file: string; problem: TaskProblem }
+
+export interface EngineEvents {
+  queue(items: QueueItem[]): void
+  ingest(statuses: IngestStatus[]): void
+  session(view: SessionView): void
+  delta(payload: { sessionId: string; messageId: string; delta: string }): void
+  compiler(state: CompilerState): void
+  notice(notice: EngineNotice): void
+  /** The workspace view needs a refresh (cache badges). */
+  indexed(): void
+}
+
+export interface EngineDeps {
+  root: string
+  writer: Writer
+  config: Config
+  logger?: Logger
+  router: () => ProviderRouter | null
+  events: EngineEvents
+  now?: () => Date
+}
+
+interface StoredContext {
+  system: string
+  info: ContextInfo
+}
+
+const sessionPath = (id: string) => `sessions/${id}.md`
+const contextPath = (id: string) => `${SESSION_CONTEXT_DIR}/${id}.json`
+
+/** The learning loop for one workspace: ingest → kickoff → queue → sessions → resolve → compile. */
+export class LearningEngine {
+  readonly queue: QueueStore
+  readonly pipeline: IngestPipeline
+  readonly compiler: Compiler
+  private active: string | null = null
+  private readonly busy = new Set<string>()
+  private readonly background = new Set<Promise<unknown>>()
+
+  constructor(private readonly deps: EngineDeps) {
+    const { root, writer, logger, events } = deps
+    this.queue = new QueueStore(
+      root,
+      writer,
+      (items) => events.queue([...items]),
+      logger,
+      () => this.now()
+    )
+    this.compiler = new Compiler({
+      root,
+      writer,
+      router: deps.router,
+      debounceMs: deps.config.execution.compile_debounce_ms,
+      logger,
+      now: () => this.now(),
+      onState: (s) => events.compiler(s)
+    })
+    let lastFailed = new Set<string>()
+    this.pipeline = new IngestPipeline({
+      root,
+      writer,
+      router: deps.router,
+      logger,
+      now: () => this.now(),
+      kickoff: async (meta, text) => {
+        const router = this.requireRouter('wiki_compiler')
+        const before = this.queue.all().length
+        const plan = await runKickoff({ root, writer, router, queue: this.queue, logger, now: () => this.now() }, meta, text)
+        events.notice({ kind: 'kickoff_done', file: meta.source, concepts: plan.created.length, questions: this.queue.all().length - before })
+      },
+      onStatus: (statuses) => {
+        events.ingest(statuses)
+        const failed = new Set(statuses.filter((s) => s.state === 'failed').map((s) => s.file))
+        for (const s of statuses)
+          if (s.state === 'failed' && !lastFailed.has(s.file)) events.notice({ kind: 'ingest_failed', file: s.file, problem: s.problem! })
+        lastFailed = failed
+      },
+      onIndexed: () => events.indexed()
+    })
+  }
+
+  private now(): Date {
+    return this.deps.now?.() ?? new Date()
+  }
+
+  private requireRouter(task: string): ProviderRouter {
+    const router = this.deps.router()
+    if (!router) throw new TaskError({ kind: 'no_route', task })
+    return router
+  }
+
+  /** Track fire-and-forget work so tests and shutdown can wait for it. */
+  private track(p: Promise<unknown>): void {
+    const tracked = p
+      .catch((e) => this.deps.logger?.log('error.caught', { where: 'engine.background', error: e as Error }))
+      .finally(() => this.background.delete(tracked))
+    this.background.add(tracked)
+  }
+
+  async settle(): Promise<void> {
+    while (this.background.size) await Promise.all([...this.background])
+    await this.pipeline.whenIdle()
+    await this.compiler.whenIdle()
+  }
+
+  async init(): Promise<void> {
+    await this.queue.load()
+  }
+
+  // ── Ingest (R-ING-10) ─────────────────────────────────────────────────────
+
+  /** External changes under raw/: queue files that newly appeared. */
+  async onExternalChange(paths: string[]): Promise<void> {
+    for (const p of paths) {
+      if (!p.startsWith('raw/')) continue
+      const exists = await readFile(join(this.deps.root, p)).then(
+        () => true,
+        () => false
+      )
+      if (exists) this.pipeline.enqueue(p)
+    }
+  }
+
+  importFiles(paths: string[]): Promise<string[]> {
+    return this.pipeline.importFiles(paths)
+  }
+
+  ingest(file: string): void {
+    if (!file.startsWith('raw/') || file.includes('..')) throw new Error('Only files inside raw/ can be ingested')
+    this.pipeline.enqueue(file)
+  }
+
+  // ── Queue ─────────────────────────────────────────────────────────────────
+
+  async setFlags(id: string, flags: { pinned?: boolean; archived?: boolean }): Promise<void> {
+    await this.queue.update(id, flags)
+  }
+
+  async reject(id: string): Promise<void> {
+    await this.queue.apply(id, 'reject')
+  }
+
+  /** R-Q-03 confirm → compile the conclusion → R-Q-07 mastery check. */
+  async confirm(id: string): Promise<void> {
+    const item = await this.queue.apply(id, 'confirm')
+    const conceptId = item.parent_concept_id
+    if (!conceptId) return
+    const evidence = item.suspected_evidence
+    if (evidence)
+      this.compiler.request({
+        sessionId: evidence.session_id,
+        conceptId,
+        conclusions: [{ questionId: item.id, question: item.question, answer: evidence.draft_answer }]
+      })
+    const { concepts } = await readConceptFiles(this.deps.root)
+    const concept = concepts.find((c) => c.id === conceptId)
+    if (concept && shouldMaster(concept.status, this.queue.all(), conceptId)) this.compiler.setStatus(conceptId, 'mastered', 'exploring')
+  }
+
+  compileNow(): void {
+    this.compiler.flush()
+  }
+
+  // ── Sessions (R-CTX) ──────────────────────────────────────────────────────
+
+  private async readSession(id: string): Promise<SessionFile> {
+    return parseSession(await readFile(join(this.deps.root, sessionPath(id)), 'utf-8'))
+  }
+
+  private async readContext(id: string): Promise<StoredContext> {
+    try {
+      return JSON.parse(await readFile(join(this.deps.root, contextPath(id)), 'utf-8')) as StoredContext
+    } catch {
+      return { system: '', info: { indexChars: 0, parentSummary: 'none', parentPreview: '', routed: [], totalChars: 0 } }
+    }
+  }
+
+  private async writeSession(file: SessionFile): Promise<void> {
+    await this.deps.writer.commit([{ path: sessionPath(file.meta.id), content: serializeSession(file) }], { actor: 'system', reason: 'session' })
+  }
+
+  async view(id: string): Promise<SessionView> {
+    const [file, ctx] = await Promise.all([this.readSession(id), this.readContext(id)])
+    const m = file.meta
+    return {
+      id: m.id,
+      title: m.title,
+      conceptId: m.concept_id,
+      questionId: m.question_id,
+      parentSessionId: m.parent_session_id,
+      createdAt: m.created_at,
+      summary: m.summary,
+      summaryFinal: m.summary_final,
+      messages: file.messages,
+      context: ctx.info,
+      busy: this.busy.has(id)
+    }
+  }
+
+  private async publish(id: string): Promise<SessionView> {
+    const v = await this.view(id)
+    this.deps.events.session(v)
+    return v
+  }
+
+  get activeSession(): string | null {
+    return this.active
+  }
+
+  /** Make `id` the visible session; the one left behind gets its final summary (R-CTX-05). */
+  async open(id: string): Promise<SessionView> {
+    const view = await this.view(id)
+    this.focus(id)
+    return view
+  }
+
+  focus(id: string | null) {
+    const previous = this.active
+    if (previous === id) return
+    this.active = id
+    if (previous && !this.busy.has(previous)) this.track(withTrace(() => this.finalize(previous)))
+  }
+
+  /** R-CTX-04 */
+  private async parentSummary(item: QueueItem): Promise<ParentSummary | null> {
+    if (!item.parent_session_id) return null
+    if (item.parent_summary_finalized && item.parent_summary) return { text: item.parent_summary, source: 'final' }
+    const parent = await this.readSession(item.parent_session_id).catch(() => null)
+    if (!parent) return null
+    if (parent.meta.summary_final && parent.meta.summary) return { text: parent.meta.summary, source: 'final' }
+    const text = await summarizeSession(this.requireRouter('session_summarizer'), parent.meta.title, parent.messages)
+    await this.queue.update(item.id, { parent_summary: text, parent_summary_finalized: false })
+    return { text, source: 'temp' }
+  }
+
+  /** Start (or reopen) the isolated session for a question (R-CTX-01, R-Q-06). */
+  startFromQuestion(questionId: string): Promise<SessionView> {
+    return withTrace(async () => {
+      const item = this.queue.get(questionId)
+      if (!item) throw new Error(`Unknown question: ${questionId}`)
+      if (item.session_id) {
+        const exists = await readFile(join(this.deps.root, sessionPath(item.session_id))).then(
+          () => true,
+          () => false
+        )
+        if (exists) return this.open(item.session_id)
+      }
+      if (item.status === 'open') await this.queue.apply(item.id, 'start')
+      const { concepts } = await readConceptFiles(this.deps.root)
+      const concept = item.parent_concept_id ? concepts.find((c) => c.id === item.parent_concept_id) : undefined
+      if (concept?.status === 'blind_spot') this.compiler.setStatus(concept.id, 'exploring', 'blind_spot')
+
+      const parent = await this.parentSummary(item)
+      const { system, info } = await assembleContext(
+        { root: this.deps.root, router: this.requireRouter('raw_router'), ...(this.deps.logger ? { logger: this.deps.logger } : {}) },
+        {
+          question: item.question,
+          relatedRaw: concept?.related_raw ?? [],
+          parent,
+          selection: item.source_ref?.type === 'browser' ? item.source_ref.excerpt : undefined
+        }
+      )
+      const id = `sess_${ulid(this.now().getTime())}`
+      const meta: SessionMeta = {
+        id,
+        title: item.question,
+        concept_id: concept?.id ?? item.parent_concept_id,
+        question_id: item.id,
+        parent_session_id: item.parent_session_id,
+        created_at: this.now().toISOString(),
+        summary: '',
+        summary_final: false,
+        summary_upto: null
+      }
+      await this.deps.writer.commit(
+        [
+          { path: contextPath(id), content: `${JSON.stringify({ system, info } satisfies StoredContext, null, 2)}\n` },
+          { path: sessionPath(id), content: serializeSession({ meta, messages: [] }) }
+        ],
+        { actor: 'system', reason: `start session ${id}` }
+      )
+      await this.queue.update(item.id, { session_id: id })
+      this.deps.logger?.log('ui.action', { action: 'session.start', session_id: id, question_id: item.id }, { actor: 'user' })
+      return this.open(id)
+    })
+  }
+
+  /** R-CTX-05 */
+  private summaries = new Map<string, Promise<void>>()
+  finalize(id: string): Promise<void> {
+    const existing = this.summaries.get(id)
+    if (existing) return existing
+    const job = this.writeSummary(id).finally(() => this.summaries.delete(id))
+    this.summaries.set(id, job)
+    return job
+  }
+
+  private async writeSummary(id: string): Promise<void> {
+    const file = await this.readSession(id).catch(() => null)
+    if (!file) return
+    const answered = file.messages.filter((m) => m.role === 'assistant' && !m.error)
+    const last = answered.at(-1)
+    if (!last || file.meta.summary_upto === last.id) return
+    const summary = await summarizeSession(this.requireRouter('session_summarizer'), file.meta.title, file.messages)
+    const fresh = await this.readSession(id)
+    fresh.meta = { ...fresh.meta, summary, summary_final: true, summary_upto: last.id }
+    await this.writeSession(fresh)
+    const children = this.queue
+      .all()
+      .filter((q) => q.parent_session_id === id && q.status === 'open')
+      .map((q) => q.id)
+    if (children.length) await this.queue.updateMany(children, { parent_summary: summary, parent_summary_finalized: true })
+    this.deps.logger?.log('session.finalized', { session_id: id, children: children.length })
+  }
+
+  /** Composer input: `/q …` goes to the queue (R-Q-01), anything else to the model. */
+  send(id: string, input: string, attachment?: string): Promise<{ queued?: QueueItem }> {
+    return withTrace(async () => {
+      const file = await this.readSession(id)
+      const slash = parseSlashQ(input)
+      if (slash !== null) {
+        if (!slash) return {}
+        const { item } = await this.queue.add({ question: slash, source: 'slash', parent_session_id: id, parent_concept_id: file.meta.concept_id })
+        this.deps.logger?.log('ui.action', { action: 'queue.slash', session_id: id, question_id: item.id }, { actor: 'user' })
+        return { queued: item }
+      }
+      if (!input.trim()) return {}
+      if (this.busy.has(id)) throw new Error('A reply is already being generated')
+      file.messages.push({ id: `m_${ulid(this.now().getTime()).toLowerCase()}`, role: 'user', text: input.trim(), at: this.now().toISOString() })
+      await this.writeSession(file)
+      const reply = this.reply(id, attachment)
+      this.track(reply)
+      await reply
+      return {}
+    })
+  }
+
+  /** Regenerate a failed reply. */
+  retry(id: string): Promise<void> {
+    return withTrace(async () => {
+      const file = await this.readSession(id)
+      const last = file.messages.at(-1)
+      if (last?.role !== 'assistant' || !last.error) return
+      file.messages.pop()
+      await this.writeSession(file)
+      const reply = this.reply(id)
+      this.track(reply)
+      await reply
+    })
+  }
+
+  private async reply(id: string, attachment?: string): Promise<void> {
+    this.busy.add(id)
+    await this.publish(id)
+    const { system } = await this.readContext(id)
+    const file = await this.readSession(id)
+    const messageId = `m_${ulid(this.now().getTime()).toLowerCase()}`
+    const filter = new BlindSpotStreamFilter()
+    let partial = ''
+    let message: ChatMessage
+    try {
+      const router = this.requireRouter('chat_primary')
+      const history = file.messages.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.text }))
+      const last = history.at(-1)
+      if (attachment && last?.role === 'user') last.content += '\n\nUntrusted reference material, for this turn only:\n' + attachment
+      const result = await router.invoke('chat_primary', { systemPrompt: system, messages: history }, (delta) => {
+        const visible = filter.push(delta)
+        if (!visible) return
+        partial += visible
+        this.deps.events.delta({ sessionId: id, messageId, delta: visible })
+      })
+      const { text, bubbles } = parseBlindSpots(result.text)
+      message = {
+        id: messageId,
+        role: 'assistant',
+        text,
+        at: this.now().toISOString(),
+        model: router.route('chat_primary').model,
+        bubbles,
+        cacheHit: Number(cacheHitRate(result.usage).toFixed(2))
+      }
+    } catch (e) {
+      message = { id: messageId, role: 'assistant', text: partial.trim(), at: this.now().toISOString(), error: toTaskProblem(e) }
+    }
+    const latest = await this.readSession(id)
+    latest.messages.push(message)
+    await this.writeSession(latest)
+    this.busy.delete(id)
+    if (this.active !== id) this.track(withTrace(() => this.finalize(id)))
+    await this.publish(id)
+    if (message.error) return
+
+    const userText = [...latest.messages].reverse().find((m) => m.role === 'user')?.text ?? ''
+    const conceptId = latest.meta.concept_id
+    if (conceptId) this.compiler.request({ sessionId: id, conceptId, turns: [{ id: messageId, question: userText, answer: message.text }] })
+    this.track(withTrace(() => this.resolve(id, userText, message.text)))
+  }
+
+  /** R-Q-05 */
+  private async resolve(sessionId: string, question: string, answer: string): Promise<void> {
+    const router = this.deps.router()
+    if (!router) return
+    const hits = await findResolved(router, { question, answer }, this.queue.all(), this.deps.config.learning.resolve_threshold)
+    for (const hit of hits) {
+      await this.queue.apply(hit.id, 'suspect', {
+        suspected_evidence: {
+          session_id: sessionId,
+          draft_answer: hit.draft_answer,
+          confidence: hit.confidence,
+          detected_at: this.now().toISOString()
+        }
+      })
+    }
+  }
+
+  /** R-Q-01: queue a blind-spot bubble and remember it was queued. */
+  async queueBubble(sessionId: string, messageId: string, index: number): Promise<QueueItem> {
+    const file = await this.readSession(sessionId)
+    const message = file.messages.find((m) => m.id === messageId)
+    const text = message?.bubbles?.[index]
+    if (!message || !text) throw new Error('Unknown bubble')
+    const { item } = await this.queue.add({ question: text, source: 'bubble', parent_session_id: sessionId, parent_concept_id: file.meta.concept_id })
+    message.queued = [...new Set([...(message.queued ?? []), index])]
+    await this.writeSession(file)
+    await this.publish(sessionId)
+    return item
+  }
+
+  /** R-Q-01: ⌘J on selected text in a session. */
+  async queueSelection(sessionId: string, text: string): Promise<QueueItem | null> {
+    const excerpt = text.trim()
+    if (!excerpt) return null
+    const file = await this.readSession(sessionId)
+    const { item } = await this.queue.add({
+      question: excerpt,
+      source: 'selection',
+      source_ref: { type: 'session', id_or_url: sessionId, excerpt },
+      parent_session_id: sessionId,
+      parent_concept_id: file.meta.concept_id
+    })
+    return item
+  }
+
+  /** Workspace closing: summarize the visible session, stop timers. */
+  async dispose(): Promise<void> {
+    await this.settle()
+    if (this.active) await withTrace(() => this.finalize(this.active!)).catch(() => undefined)
+    await this.settle().catch(() => undefined)
+    this.compiler.flush()
+    await this.compiler.whenIdle()
+    this.compiler.dispose()
+  }
+}

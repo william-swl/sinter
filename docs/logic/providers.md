@@ -51,7 +51,7 @@
 以 `claude -p --output-format stream-json --verbose --include-partial-messages --no-session-persistence --model <model> --system-prompt <system>` 启动，提示词从标准输入写入。逐行解析 JSON：
 
 - `{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"…"}}}` → 增量文本；第一段增量到达的时间记为 TTFT。
-- `{"type":"result","subtype":"success","result":"…","usage":{…}}` → 最终文本与用量：`input_tokens`、`output_tokens`、`cache_read_input_tokens`、`cache_creation_input_tokens`。
+- `{"type":"result","subtype":"success","result":"…","usage":{…}}` → 最终文本与用量：`output_tokens`、`cache_read_input_tokens`、`cache_creation_input_tokens`；输入 Token 记为 `input_tokens + cache_read_input_tokens + cache_creation_input_tokens`（见 R-PROV-14）。
 - `result` 中 `is_error: true` 或 `subtype` 不是 `success` → 调用失败。
 - 无法解析的行忽略。
 
@@ -82,6 +82,24 @@ shell 输出中可能夹杂配置文件打印的其他文字，只取标记 `__S
 `gateway` 与 `api_key` 两种类型共用同一套 HTTP 适配，按 `protocol` 选择 SDK：
 
 - `openai_compatible`：流式 Chat Completions，请求末尾附带用量；`prompt_tokens` → 输入，`completion_tokens` → 输出，`prompt_tokens_details.cached_tokens` → 缓存读取。
-- `anthropic`：流式 Messages；`input_tokens`、`output_tokens`、`cache_read_input_tokens`、`cache_creation_input_tokens` 原样对应。
+- `anthropic`：流式 Messages；输出与缓存字段原样对应，输入 Token 同样加上缓存读取与写入（R-PROV-14）。
 
 `gateway` 不要求密钥（本地网关已托管登录态）；`api_key` 从合并后的环境（R-PROV-10）读取 `api_key_env` 指定的变量，缺失时调用失败（不可重试）。
+
+### R-PROV-13 结构化输出
+
+后台任务（语料路由、骨架抽取、疑似核销、编译、摘要）都要求模型返回 JSON，并在使用前用 zod 校验：
+
+- 请求带 JSON Schema。`openai_compatible` 协议使用原生 `response_format`（`json_schema`，非严格模式）；CLI 与 `anthropic` 协议没有原生约束，改为在 System 提示末尾追加「只返回符合以下 JSON Schema 的 JSON 对象」及 Schema 本身。
+- 从回复中取 JSON：去掉 Markdown 代码围栏后，取第一个括号配平的 `{…}`（字符串内的括号不计）。
+- 解析失败或校验失败视为调用失败（可重试一次），错误信息写明是哪一种失败与第一条校验问题。
+
+### R-PROV-14 用量口径统一
+
+各家对「输入 Token」的定义不同：Anthropic 的 `input_tokens` 不含缓存命中部分，OpenAI 的 `prompt_tokens` 含。Sinter 统一为**含缓存的总提示 Token**：
+
+- `inputTokens` = 本次请求的全部提示 Token（包括缓存读取和缓存写入）
+- `cacheReadTokens` = 其中命中缓存的部分
+- 缓存命中率 = `cacheReadTokens ÷ inputTokens`（`inputTokens` 为 0 时记为 0）
+
+示例：Anthropic 返回 `input_tokens: 20, cache_read_input_tokens: 100, cache_creation_input_tokens: 0` → `inputTokens = 120`，命中率 83%。

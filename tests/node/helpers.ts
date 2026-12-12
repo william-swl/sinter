@@ -32,3 +32,34 @@ export async function eventually(check: () => void | Promise<void>, timeoutMs = 
     }
   }
 }
+
+import { ConfigSchema, TASK_TYPES, type TaskType } from '../../src/shared/schema'
+import { ProviderRouter } from '../../src/main/providers/router'
+import type { ModelProvider, ModelRequest, ModelResult } from '../../src/main/providers/types'
+
+export type Script = (req: ModelRequest) => string | Promise<string>
+
+/** A router whose every task is answered by a per-task script; records each request. */
+export function fakeRouter(scripts: Partial<Record<TaskType, Script>>, execution: Record<string, unknown> = {}) {
+  const calls: ModelRequest[] = []
+  const provider: ModelProvider = {
+    id: 'fake',
+    type: 'cli',
+    healthCheck: async () => ({ ok: true, detail: 'fake' }),
+    async invoke(req, onChunk): Promise<ModelResult> {
+      calls.push(req)
+      const script = scripts[req.taskType]
+      if (!script) throw new Error(`No script for ${req.taskType}`)
+      const text = await script(req)
+      onChunk?.(text)
+      return { text, usage: { ttftMs: 1, durationMs: 2, inputTokens: 10, outputTokens: 5, cacheReadTokens: 8, cacheCreationTokens: 0 } }
+    }
+  }
+  const config = ConfigSchema.parse({
+    providers: { fake: { type: 'cli', command: 'fake' } },
+    routing: Object.fromEntries(TASK_TYPES.map((t) => [t, { provider: 'fake', model: `${t}-model` }])),
+    execution: { max_retries: 0, ...execution }
+  })
+  const router = new ProviderRouter({ config, providers: new Map([['fake', provider]]), sleep: async () => {} })
+  return { router, calls, config }
+}

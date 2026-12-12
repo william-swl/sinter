@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readdir, stat, unlink } from 'node:fs/promises'
+import { readFile, appendFile, mkdir, readdir, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { LogEvent } from '../../shared/schema'
 import { sanitize } from './sanitizer'
@@ -93,4 +93,23 @@ export function createLogger(opts: LoggerOptions): Logger {
       await queue
     }
   }
+}
+
+export async function readLogs(root: string, todayOnly = true) {
+  const dir = join(root, LOGS_DIR)
+  const names = todayOnly ? [logFileName(new Date())] : (await readdir(dir)).filter((f) => FILE.test(f)).sort()
+  const events: LogEvent[] = []
+  for (const name of names) {
+    const text = await readFile(join(dir, name), 'utf8').catch(() => '')
+    for (const line of text.split('\n')) {
+      if (!line) continue
+      try {
+        const e = JSON.parse(line)
+        if (typeof e.ts === 'string' && typeof e.event === 'string' && typeof e.trace_id === 'string' && e.payload) events.push(e)
+      } catch {
+        continue
+      }
+    }
+  }
+  return events
 }

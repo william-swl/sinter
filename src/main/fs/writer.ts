@@ -1,13 +1,14 @@
-import { mkdir, unlink } from 'node:fs/promises'
+import { mkdir, unlink, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import writeFileAtomic from 'write-file-atomic'
 import type { TimelineEntry } from '../../shared/schema'
 import { createSnapshot, listTimeline, restoreChanges } from '../history/snapshots'
 import { currentTraceId } from '../observability/trace'
-import { INDEX_FILE } from './index-projection'
 import { DELETED, InternalWrites, sha256 } from './internal-writes'
 
+export class VersionConflict extends Error {}
 export interface FileChange {
+  expected?: string | null
   /** Workspace-relative path. */
   path: string
   /** New content, or null to delete. */
@@ -19,8 +20,12 @@ export interface CommitMeta {
   reason: string
 }
 
-/** Derived files are regenerated from the SSOT and never snapshotted (R-FS-08). */
-const DERIVED = new Set([INDEX_FILE])
+/** R-FS-08: only knowledge files land on the snapshot timeline. */
+export function isSnapshotted(path: string): boolean {
+  return /^concepts\/[^/]+\.md$/.test(path) || path === GRAPH_FILE
+}
+
+export const GRAPH_FILE = '.workbench/graph.json'
 
 /**
  * R-FS-08 / R-SNAP-04: the only way the app writes to a workspace.
@@ -35,9 +40,21 @@ export class Writer {
     private readonly onCommitted: (paths: string[]) => void = () => {}
   ) {}
 
-  commit(changes: FileChange[], meta: CommitMeta, opts: { snapshotDerived?: boolean } = {}): Promise<TimelineEntry | null> {
+  idle() {
+    return this.queue
+  }
+
+  commit(changes: FileChange[], meta: CommitMeta, opts: { forceSnapshot?: boolean } = {}): Promise<TimelineEntry | null> {
     const run = async () => {
-      const tracked = changes.filter((c) => opts.snapshotDerived || !DERIVED.has(c.path)).map((c) => c.path)
+      for (const item of changes) {
+        if (item.expected === undefined) continue
+        const actual = await readFile(join(this.root, item.path)).then(sha256, (e: NodeJS.ErrnoException) => {
+          if (e.code === 'ENOENT') return null
+          throw e
+        })
+        if (actual !== item.expected) throw new VersionConflict(item.path)
+      }
+      const tracked = changes.filter((c) => opts.forceSnapshot || isSnapshotted(c.path)).map((c) => c.path)
       const traceId = currentTraceId()
       const entry = tracked.length > 0 ? await createSnapshot(this.root, tracked, { ...meta, ...(traceId ? { traceId } : {}) }) : null
       for (const change of changes) {

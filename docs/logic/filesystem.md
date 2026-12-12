@@ -92,9 +92,9 @@ Mastered: 1 / 3
 
 ### R-FS-08 写盘只走一个入口
 
-所有程序写盘（概念、会话、队列、配置之外的 `.workbench` 状态文件）都经过 `Writer.commit`，按调用顺序串行执行：
+所有程序写盘（概念、会话、队列、缓存等）都经过 `Writer.commit`，按调用顺序串行执行：
 
-1. 对本次受影响的文件打快照（R-SNAP-01）；派生文件 `INDEX.md` 不打快照。
+1. 对本次受影响的**知识文件**打快照（R-SNAP-01）。知识文件只有 `concepts/*.md` 和 `.workbench/graph.json`；状态文件（`queue.json`、`sessions/`、`raw_cache/`、`raw/` 等）和派生文件 `INDEX.md` 不打快照，避免每轮对话都在时间轴上留一条记录。
 2. 把每个文件即将写入的内容哈希（SHA-256）登记到「内部写入表」；删除登记为特殊标记。
 3. 原子写入（先写临时文件再重命名），或删除文件。
 4. 通知工作区刷新概念树与 `INDEX.md`。
@@ -122,6 +122,7 @@ Mastered: 1 / 3
 | `observability.log_full_prompts` | true |
 | `observability.retention_days` | 7 |
 | `observability.max_log_size_mb` | 200 |
+| `learning.resolve_threshold` | 0.75 |
 
 配置不合法（YAML 语法错误、字段类型不对、`routing` 引用了不存在的 Provider）时，工作区照常打开，但改用完整的默认配置，并把每条错误以 `config.yaml: <路径>: <原因>` 的形式显示在 Provider 状态区。
 

@@ -1,3 +1,5 @@
+import { BrowserOrchestrator } from './browser/orchestrator'
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { IpcEvent, WINDOW_BACKGROUND, type IpcEventName, type IpcEventPayloads } from '../shared/ipc'
@@ -9,6 +11,28 @@ const userDataOverride = process.env['SINTER_USER_DATA_DIR']
 if (userDataOverride) app.setPath('userData', userDataOverride)
 
 let mainWindow: BrowserWindow | null = null
+let dirty = false
+let pendingExit: 'quit' | 'close' | null = null
+function deferExit(event: Electron.Event, action: 'quit' | 'close') {
+  if (!dirty || !mainWindow || mainWindow.webContents.isDestroyed()) return false
+  event.preventDefault()
+  if (!pendingExit) {
+    pendingExit = action
+    mainWindow.webContents.send('desktop:confirm-exit')
+  }
+  return true
+}
+ipcMain.on('desktop:dirty', (e, value: unknown) => {
+  if (e.sender === mainWindow?.webContents && e.senderFrame === e.sender.mainFrame) dirty = value === true
+})
+ipcMain.on('desktop:exit-decision', (e, ok: unknown) => {
+  if (e.sender !== mainWindow?.webContents || e.senderFrame !== e.sender.mainFrame || !pendingExit) return
+  const action = pendingExit
+  pendingExit = null
+  if (ok !== true || dirty) return
+  if (action === 'quit') app.quit()
+  else mainWindow.close()
+})
 
 function send<E extends IpcEventName>(event: E, payload: IpcEventPayloads[E]): void {
   for (const w of BrowserWindow.getAllWindows()) w.webContents.send(event, payload)
@@ -33,11 +57,17 @@ function createWindow(): BrowserWindow {
   })
 
   win.once('ready-to-show', () => win.show())
+  win.on('close', (e) => {
+    deferExit(e, 'close')
+  })
   win.on('closed', () => {
+    dirty = false
+    pendingExit = null
+    browser.closeAll()
     if (mainWindow === win) mainWindow = null
   })
 
-  // External links open in the system browser; the built-in browser arrives in 1C.
+  // Workbench links are separate from navigation inside guest tabs.
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://')) void shell.openExternal(url)
     return { action: 'deny' }
@@ -50,8 +80,24 @@ function createWindow(): BrowserWindow {
   return win
 }
 
+let browser: BrowserOrchestrator
 const services = new AppServices({
+  guestOpen: (ws) => browser.opened(ws),
+  guestClose: () => browser.closeAll(),
+  browser: (input) => browser.handle(input),
   userDataDir: app.getPath('userData'),
+  async config(path) {
+    await shell.openPath(path)
+  },
+  async saveReport(body) {
+    const result = await dialog.showSaveDialog({
+      defaultPath: join(app.getPath('downloads'), 'Sinter-' + Date.now() + '.md'),
+      filters: [{ name: 'Markdown', extensions: ['md'] }]
+    })
+    if (result.canceled || !result.filePath) return null
+    await writeFile(result.filePath, body, 'utf8')
+    return result.filePath
+  },
   async pickFolder(kind) {
     const options: Electron.OpenDialogOptions = {
       title: kind === 'create' ? 'New Workspace' : 'Open Folder',
@@ -64,10 +110,27 @@ const services = new AppServices({
   showError: (title, message) => dialog.showErrorBox(title, message),
   emitWorkspace: (view) => send(IpcEvent.workspaceChanged, view),
   emitProviders: (status) => send(IpcEvent.providersChanged, status),
-  emitTrace: (traceId) => send(IpcEvent.traceChanged, traceId)
+  emitTrace: (traceId) => send(IpcEvent.traceChanged, traceId),
+  emit: (event, payload) => send(event, payload),
+  async pickFiles() {
+    const options: Electron.OpenDialogOptions = {
+      title: 'Ingest into raw/',
+      buttonLabel: 'Ingest',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        {
+          name: 'Documents',
+          extensions: ['pdf', 'html', 'htm', 'md', 'txt', 'py', 'ts', 'js', 'go', 'rs', 'java', 'c', 'cpp', 'sql', 'json', 'yaml', 'yml']
+        }
+      ]
+    }
+    const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+    return result.canceled ? [] : result.filePaths
+  }
 })
 
 void app.whenReady().then(async () => {
+  browser = new BrowserOrchestrator(services, () => mainWindow)
   registerIpcHandlers(
     ipcMain,
     createIpcHandlers({
@@ -76,7 +139,11 @@ void app.whenReady().then(async () => {
       nativeTheme,
       setWindowBackground: (color) => BrowserWindow.getAllWindows().forEach((w) => w.setBackgroundColor(color)),
       services
-    })
+    }),
+    (event) => {
+      const e = event as Electron.IpcMainInvokeEvent
+      return e.sender === mainWindow?.webContents && e.senderFrame === e.sender.mainFrame
+    }
   )
 
   await services.manager.reopenLast()
@@ -88,7 +155,7 @@ void app.whenReady().then(async () => {
 
 let quitting = false
 app.on('before-quit', (event) => {
-  if (quitting) return
+  if (quitting || deferExit(event, 'quit')) return
   // Release the workspace lock and flush logs before exiting.
   event.preventDefault()
   quitting = true

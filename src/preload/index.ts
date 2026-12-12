@@ -1,12 +1,26 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import { IpcChannel, IpcEvent, type IpcEventName, type SinterApi } from '../shared/ipc'
 
 const invoke = (channel: string, ...args: unknown[]) => ipcRenderer.invoke(channel, ...args)
 const EVENTS = new Set<string>(Object.values(IpcEvent))
 
 const api: SinterApi = {
+  dirty: (value) => ipcRenderer.send('desktop:dirty', value),
+  exitDecision: (ok) => ipcRenderer.send('desktop:exit-decision', ok),
   getAppInfo: () => invoke(IpcChannel.getAppInfo),
   setTheme: (source) => invoke(IpcChannel.setTheme, source),
+  layout: (root, model) => invoke(IpcChannel.layout, root, model),
+  readSession: (id) => invoke(IpcChannel.readSession, id),
+  focusSession: (id) => invoke(IpcChannel.focusSession, id),
+  note: (root, id) => invoke(IpcChannel.note, root, id),
+  change: (root, value) => invoke(IpcChannel.change, root, value),
+  preview: (id) => invoke(IpcChannel.preview, id),
+  logs: () => invoke(IpcChannel.logs),
+  feedback: (root, input) => invoke(IpcChannel.feedback, root, input),
+  report: (zh) => invoke(IpcChannel.report, zh),
+  saveReport: () => invoke(IpcChannel.saveReport),
+  config: () => invoke(IpcChannel.config),
+  browser: (input) => invoke(IpcChannel.browser, input),
   workspace: {
     current: () => invoke(IpcChannel.workspaceCurrent),
     recent: () => invoke(IpcChannel.workspaceRecent),
@@ -24,6 +38,31 @@ const api: SinterApi = {
     restore: (id) => invoke(IpcChannel.historyRestore, id)
   },
   logUiAction: (action, detail) => invoke(IpcChannel.logUiAction, action, detail),
+  ingest: {
+    pick: () => invoke(IpcChannel.ingestPick),
+    // Sandboxed renderers no longer see File.path; webUtils resolves the dropped file's path.
+    importFiles: (files) => invoke(IpcChannel.ingestImport, files.map((f) => webUtils.getPathForFile(f)).filter(Boolean)),
+    file: (path) => invoke(IpcChannel.ingestFile, path),
+    status: () => invoke(IpcChannel.ingestStatus)
+  },
+  queue: {
+    list: () => invoke(IpcChannel.queueList),
+    setFlags: (id, flags) => invoke(IpcChannel.queueFlags, id, flags),
+    confirm: (id) => invoke(IpcChannel.queueConfirm, id),
+    reject: (id) => invoke(IpcChannel.queueReject, id),
+    explore: (id) => invoke(IpcChannel.queueExplore, id)
+  },
+  session: {
+    open: (id) => invoke(IpcChannel.sessionOpen, id),
+    send: (id, text, attachment) => invoke(IpcChannel.sessionSend, id, text, attachment),
+    retry: (id) => invoke(IpcChannel.sessionRetry, id),
+    queueBubble: (id, messageId, index) => invoke(IpcChannel.sessionQueueBubble, id, messageId, index),
+    queueSelection: (id, text) => invoke(IpcChannel.sessionQueueSelection, id, text)
+  },
+  compiler: {
+    state: () => invoke(IpcChannel.compilerState),
+    flush: () => invoke(IpcChannel.compilerFlush)
+  },
   on: (event: IpcEventName, listener) => {
     if (!EVENTS.has(event)) throw new Error(`Unknown event: ${event}`)
     const wrapped = (_e: IpcRendererEvent, payload: unknown) => listener(payload as never)

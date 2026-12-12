@@ -1,3 +1,7 @@
+import { GraphView } from '../graph/GraphView'
+import { LogsView } from '../logs/LogsView'
+import { QueueView } from '../queue/QueueView'
+import { useLearning } from '../store/learning'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -13,16 +17,14 @@ const TAB_LABEL_KEY: Record<RightTab, string> = {
 export function RightPane() {
   const { t } = useTranslation()
   const [tab, setTab] = useState<RightTab>('queue')
+  const count = useLearning((s) => s.queue.filter((q) => !q.archived && q.status !== 'resolved').length)
   const index = TABS.indexOf(tab)
 
   return (
     <div className="h-full flex flex-col bg-sidebar">
       <div className="h-9 px-2.5 flex items-center justify-between gap-2 border-b border-line-subtle shrink-0">
         <div className="seg-track flex-1" role="tablist">
-          <div
-            className="seg-indicator"
-            style={{ width: 'calc((100% - 5px) / 3)', transform: `translateX(${index * 100}%)` }}
-          />
+          <div className="seg-indicator" style={{ width: 'calc((100% - 5px) / 3)', transform: `translateX(${index * 100}%)` }} />
           {TABS.map((id) => (
             <button
               key={id}
@@ -35,7 +37,7 @@ export function RightPane() {
               }`}
             >
               <span>{t(TAB_LABEL_KEY[id])}</span>
-              {id === 'queue' && <span className="font-mono-num text-2xs px-1 rounded bg-ink/10 text-fg">0</span>}
+              {id === 'queue' && <span className="font-mono-num text-2xs px-1 rounded bg-ink/10 text-fg">{count}</span>}
             </button>
           ))}
         </div>
@@ -43,7 +45,9 @@ export function RightPane() {
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto" role="tabpanel">
-        {tab === 'queue' && <div className="p-6 text-center text-ui text-fg-3">{t('right.queueEmpty')}</div>}
+        {tab === 'queue' && <QueueView />}
+        {tab === 'graph' && <GraphView />}
+        {tab === 'logs' && <LogsView />}
       </div>
     </div>
   )

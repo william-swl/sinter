@@ -1,0 +1,61 @@
+import { parse, stringify } from 'yaml'
+import type { ChatMessage } from '../../shared/workspace'
+import { splitFrontmatter } from '../fs/frontmatter'
+
+/** R-CTX-07: sessions/sess_<id>.md */
+
+export interface SessionMeta {
+  id: string
+  title: string
+  concept_id: string | null
+  question_id: string | null
+  parent_session_id: string | null
+  created_at: string
+  summary: string
+  summary_final: boolean
+  /** Last message id covered by the final summary (R-CTX-05). */
+  summary_upto: string | null
+}
+
+export interface SessionFile {
+  meta: SessionMeta
+  messages: ChatMessage[]
+}
+
+const HEADER = /^### (user|assistant)\n<!-- sinter: (\{.*\}) -->\n/gm
+
+export function serializeSession({ meta, messages }: SessionFile): string {
+  const body = messages
+    .map((m) => {
+      const { role, text, ...rest } = m
+      return `### ${role}\n<!-- sinter: ${JSON.stringify(rest)} -->\n${text}\n`
+    })
+    .join('\n')
+  return `---\n${stringify(meta)}---\n${body}`
+}
+
+export function parseSession(text: string): SessionFile {
+  const { yaml, body } = splitFrontmatter(text)
+  const fm = (yaml ? parse(yaml) : null) as Partial<SessionMeta> | null
+  if (!fm?.id) throw new Error('Session file has no id')
+  const meta: SessionMeta = {
+    id: fm.id,
+    title: fm.title ?? fm.id,
+    concept_id: fm.concept_id ?? null,
+    question_id: fm.question_id ?? null,
+    parent_session_id: fm.parent_session_id ?? null,
+    created_at: fm.created_at ?? '',
+    summary: fm.summary ?? '',
+    summary_final: fm.summary_final ?? false,
+    summary_upto: fm.summary_upto ?? null
+  }
+  const messages: ChatMessage[] = []
+  const headers = [...body.matchAll(HEADER)]
+  headers.forEach((h, i) => {
+    const start = h.index! + h[0].length
+    const end = i + 1 < headers.length ? headers[i + 1]!.index! : body.length
+    const extra = JSON.parse(h[2]!) as Omit<ChatMessage, 'role' | 'text'>
+    messages.push({ ...extra, role: h[1] as ChatMessage['role'], text: body.slice(start, end).replace(/\n\n?$/, '') })
+  })
+  return { meta, messages }
+}

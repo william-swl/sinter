@@ -2,8 +2,8 @@
  * Typed IPC contract shared by main, preload and renderer.
  * Every channel is listed here once; preload exposes exactly these methods as `window.sinter`.
  */
-import type { TimelineEntry } from './schema'
-import type { ProviderStatus, RecentWorkspace, WorkspaceView } from './workspace'
+import type { QueueItem, TimelineEntry } from './schema'
+import type { CompilerState, IngestStatus, ProviderStatus, RecentWorkspace, SessionView, TaskProblem, WorkspaceView } from './workspace'
 
 export type ThemeSource = 'system' | 'light' | 'dark'
 export type ResolvedTheme = 'light' | 'dark'
@@ -19,6 +19,18 @@ export type OpenResult = { status: 'opened'; view: WorkspaceView } | { status: '
 export const IpcChannel = {
   getAppInfo: 'app:getInfo',
   setTheme: 'theme:set',
+  layout: 'desktop:layout',
+  readSession: 'desktop:readSession',
+  focusSession: 'desktop:focusSession',
+  note: 'desktop:note',
+  change: 'desktop:change',
+  preview: 'desktop:preview',
+  logs: 'desktop:logs',
+  feedback: 'desktop:feedback',
+  report: 'desktop:report',
+  saveReport: 'desktop:saveReport',
+  config: 'desktop:config',
+  browser: 'desktop:browser',
   workspaceCurrent: 'workspace:current',
   workspaceRecent: 'workspace:recent',
   workspaceOpenDialog: 'workspace:openDialog',
@@ -29,27 +41,77 @@ export const IpcChannel = {
   providersResume: 'providers:resume',
   historyList: 'history:list',
   historyRestore: 'history:restore',
-  logUiAction: 'log:uiAction'
+  logUiAction: 'log:uiAction',
+  ingestPick: 'ingest:pick',
+  ingestImport: 'ingest:import',
+  ingestFile: 'ingest:file',
+  ingestStatus: 'ingest:status',
+  queueList: 'queue:list',
+  queueFlags: 'queue:flags',
+  queueConfirm: 'queue:confirm',
+  queueReject: 'queue:reject',
+  queueExplore: 'queue:explore',
+  sessionOpen: 'session:open',
+  sessionSend: 'session:send',
+  sessionRetry: 'session:retry',
+  sessionQueueBubble: 'session:queueBubble',
+  sessionQueueSelection: 'session:queueSelection',
+  compilerState: 'compiler:state',
+  compilerFlush: 'compiler:flush'
 } as const
 
 /** Main → renderer push events. */
 export const IpcEvent = {
   workspaceChanged: 'workspace:changed',
   providersChanged: 'providers:changed',
-  traceChanged: 'trace:changed'
+  traceChanged: 'trace:changed',
+  queueChanged: 'queue:changed',
+  ingestChanged: 'ingest:changed',
+  sessionChanged: 'session:changed',
+  chatDelta: 'chat:delta',
+  compilerChanged: 'compiler:changed',
+  confirmExit: 'desktop:confirm-exit',
+  browserUpdate: 'browser:update',
+  notice: 'notice'
 } as const
 
+/** Notices the renderer shows as toasts. */
+export type Notice =
+  { kind: 'kickoff_done'; file: string; concepts: number; questions: number } | { kind: 'ingest_failed'; file: string; problem: TaskProblem }
+
 export interface IpcEventPayloads {
+  [IpcEvent.confirmExit]: undefined
+  [IpcEvent.browserUpdate]: import('./browser').BrowserUpdate
   [IpcEvent.workspaceChanged]: WorkspaceView | null
   [IpcEvent.providersChanged]: ProviderStatus
   [IpcEvent.traceChanged]: string
+  [IpcEvent.queueChanged]: QueueItem[]
+  [IpcEvent.ingestChanged]: IngestStatus[]
+  [IpcEvent.sessionChanged]: SessionView
+  [IpcEvent.chatDelta]: { sessionId: string; messageId: string; delta: string }
+  [IpcEvent.compilerChanged]: CompilerState
+  [IpcEvent.notice]: Notice
 }
 export type IpcEventName = keyof IpcEventPayloads
 
 export interface SinterApi {
+  dirty(value: boolean): void
+  exitDecision(ok: boolean): void
   getAppInfo(): Promise<AppInfo>
   /** Sync the native window chrome (title bar, background) with the renderer theme. */
   setTheme(source: ThemeSource): Promise<void>
+  layout(root: string, model: unknown): Promise<void>
+  readSession(id: string): Promise<import('./workspace').SessionView>
+  focusSession(id: string | null): Promise<void>
+  note(root: string, id: string): Promise<import('./desktop').Note>
+  change(root: string, value: import('./desktop').Change): Promise<import('./desktop').Outcome>
+  preview(id: string): Promise<{ file: string; before: string; after: string }[]>
+  logs(): Promise<import('./schema').LogEvent[]>
+  feedback(root: string, input: unknown): Promise<void>
+  report(zh: boolean): Promise<string>
+  saveReport(): Promise<string | null>
+  config(): Promise<void>
+  browser(input: import('./browser').Action): Promise<string>
   workspace: {
     current(): Promise<WorkspaceView | null>
     recent(): Promise<RecentWorkspace[]>
@@ -67,6 +129,33 @@ export interface SinterApi {
     restore(snapshotId: string): Promise<void>
   }
   logUiAction(action: string, detail?: Record<string, string | number | boolean>): Promise<void>
+  ingest: {
+    /** Native file picker → copy into raw/ (R-ING-10). Returns the new raw/ paths. */
+    pick(): Promise<string[]>
+    /** Files dropped onto the vault. */
+    importFiles(files: File[]): Promise<string[]>
+    /** Ingest (or retry) a file already in raw/. */
+    file(path: string): Promise<void>
+    status(): Promise<IngestStatus[]>
+  }
+  queue: {
+    list(): Promise<QueueItem[]>
+    setFlags(id: string, flags: { pinned?: boolean; archived?: boolean }): Promise<void>
+    confirm(id: string): Promise<void>
+    reject(id: string): Promise<void>
+    explore(id: string): Promise<SessionView>
+  }
+  session: {
+    open(id: string): Promise<SessionView>
+    send(id: string, text: string, attachment?: string): Promise<{ queued?: QueueItem }>
+    retry(id: string): Promise<void>
+    queueBubble(id: string, messageId: string, index: number): Promise<QueueItem>
+    queueSelection(id: string, text: string): Promise<QueueItem | null>
+  }
+  compiler: {
+    state(): Promise<CompilerState>
+    flush(): Promise<void>
+  }
   on<E extends IpcEventName>(event: E, listener: (payload: IpcEventPayloads[E]) => void): () => void
 }
 

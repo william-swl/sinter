@@ -1,0 +1,86 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { ulid } from 'ulid'
+import { ChangeSchema, GraphSchema, docSchema, type Outcome, type Note, type Graph } from '../../shared/desktop'
+import { loadConceptTree } from '../fs/concepts'
+import { parseConceptFile, stringifyConcept, updateFrontmatter, splitFrontmatter } from '../fs/frontmatter'
+import { sha256 } from '../fs/internal-writes'
+import { GRAPH_FILE, VersionConflict, type Writer } from '../fs/writer'
+import { slugify } from './slug'
+import type { QueueItem } from '../../shared/schema'
+
+export async function readGraph(root: string): Promise<Graph> {
+  try {
+    return GraphSchema.parse(JSON.parse(await readFile(join(root, GRAPH_FILE), 'utf8')))
+  } catch {
+    return { nodes: {}, viewport: { x: 0, y: 0, zoom: 1 } }
+  }
+}
+export async function readNote(root: string, id: string): Promise<Note> {
+  const node = (await loadConceptTree(root)).nodes.find((n) => n.concept.id === id)
+  if (!node) throw new Error('Missing concept')
+  const raw = await readFile(join(root, node.concept.file), 'utf8')
+  const parsed = parseConceptFile(raw)
+  if (!parsed.ok || parsed.frontmatter.id !== id) throw new Error('Invalid concept')
+  return docSchema.parse({ ...parsed.frontmatter, body: parsed.body, hash: sha256(raw) })
+}
+export function wouldCycle(parents: Map<string, string>, id: string, parent: string) {
+  const seen = new Set([id])
+  while (parent !== 'root') {
+    if (seen.has(parent) || !parents.has(parent)) return true
+    seen.add(parent)
+    parent = parents.get(parent)!
+  }
+  return false
+}
+export async function change(root: string, writer: Writer, input: unknown, queue: QueueItem[]): Promise<Outcome> {
+  const parsed = ChangeSchema.safeParse(input)
+  if (!parsed.success) return 'invalid'
+  const c = parsed.data
+  const meta = { actor: 'user' as const, reason: c.kind }
+  const now = new Date().toISOString()
+  const { nodes } = await loadConceptTree(root)
+  const parents = new Map(nodes.map((n) => [n.concept.id, n.concept.parent_id]))
+  try {
+    if (c.kind === 'graph') {
+      const content = JSON.stringify(c.graph)
+      if (content !== JSON.stringify(await readGraph(root))) await writer.commit([{ path: GRAPH_FILE, content }], meta)
+      return 'ok'
+    }
+    if (c.kind === 'add') {
+      if (c.parent !== 'root' && !parents.has(c.parent)) return 'invalid'
+      const content = stringifyConcept(
+        { id: 'c_' + ulid(), title: c.title, status: 'blind_spot', parent_id: c.parent, related_raw: [], updated_at: now },
+        ''
+      )
+      await writer.commit([{ path: 'concepts/' + slugify(c.title) + '.md', content, expected: null }], meta)
+      return 'ok'
+    }
+    const id = c.kind === 'remove' ? c.id : c.note.id
+    const path = nodes.find((n) => n.concept.id === id)?.concept.file
+    if (!path) return 'conflict'
+    if (c.kind === 'remove') {
+      if (nodes.some((n) => n.concept.parent_id === id) || queue.some((q) => q.parent_concept_id === id)) return 'referenced'
+      const graph = await readGraph(root)
+      const tracked = Object.hasOwn(graph.nodes, id)
+      delete graph.nodes[id]
+      await writer.commit(
+        [{ path, content: null, expected: c.hash }, ...(tracked ? [{ path: GRAPH_FILE, content: JSON.stringify(graph) }] : [])],
+        meta
+      )
+      return 'ok'
+    }
+    const { hash, body, ...fields } = c.note
+    fields.related_raw = fields.related_raw.map((value) => value.trim()).filter(Boolean)
+    if (wouldCycle(parents, id, fields.parent_id)) return 'cycle'
+    const current = await readFile(join(root, path), 'utf8')
+    if (sha256(current) !== hash) return 'conflict'
+    const updated = updateFrontmatter(current, { ...fields, updated_at: now })
+    const content = updated.slice(0, updated.length - splitFrontmatter(updated).body.length) + body
+    await writer.commit([{ path, content, expected: hash }], meta)
+    return 'ok'
+  } catch (e) {
+    if (e instanceof VersionConflict) return 'conflict'
+    throw e
+  }
+}

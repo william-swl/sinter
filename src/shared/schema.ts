@@ -64,7 +64,8 @@ export const ConfigSchema = z
         retention_days: z.number().int().positive().default(7),
         max_log_size_mb: z.number().positive().default(200)
       })
-      .prefault({})
+      .prefault({}),
+    learning: z.object({ resolve_threshold: z.number().min(0).max(1).default(0.75) }).prefault({})
   })
   .superRefine((cfg, ctx) => {
     for (const [task, route] of Object.entries(cfg.routing)) {
@@ -98,3 +99,49 @@ export interface LogEvent {
   actor: 'system' | 'user'
   payload: Record<string, unknown>
 }
+
+// ── Raw cache (R-ING-09) ────────────────────────────────────────────────────
+
+export const RawCacheMetaSchema = z.object({
+  id: z.string(),
+  source: z.string(),
+  /** Other raw/ files with identical content (R-ING-02). */
+  aliases: z.array(z.string()).default([]),
+  sha256: z.string(),
+  kind: z.enum(['pdf', 'web', 'text', 'code']),
+  mode: z.enum(['text', 'vision', 'mixed', 'html', 'plain', 'code']),
+  title: z.string(),
+  pages: z.number().int().optional(),
+  vision_pages: z.array(z.number().int()).default([]),
+  sections: z.array(z.object({ id: z.string(), title: z.string(), start: z.number().int(), end: z.number().int(), summary: z.string() })),
+  kickoff_done: z.boolean().default(false),
+  created_at: z.string()
+})
+export type RawCacheMeta = z.infer<typeof RawCacheMetaSchema>
+
+// ── Question queue (R-Q, roadmap §2.3) ──────────────────────────────────────
+
+export const QUESTION_STATUSES = ['open', 'exploring', 'suspected_resolved', 'resolved'] as const
+export type QuestionStatus = (typeof QUESTION_STATUSES)[number]
+
+export const QueueItemSchema = z.object({
+  id: z.string(),
+  question: z.string().min(1),
+  source: z.enum(['slash', 'selection', 'bubble', 'kickoff']),
+  source_ref: z.object({ type: z.enum(['session', 'browser', 'raw']), id_or_url: z.string(), excerpt: z.string() }).nullable().default(null),
+  parent_concept_id: z.string().nullable().default(null),
+  parent_session_id: z.string().nullable().default(null),
+  parent_summary: z.string().default(''),
+  parent_summary_finalized: z.boolean().default(false),
+  pinned: z.boolean().default(false),
+  archived: z.boolean().default(false),
+  status: z.enum(QUESTION_STATUSES),
+  suspected_evidence: z
+    .object({ session_id: z.string(), draft_answer: z.string(), confidence: z.number(), detected_at: z.string() })
+    .nullable()
+    .default(null),
+  /** Session started from this question, if any. */
+  session_id: z.string().nullable().default(null),
+  created_at: z.string()
+})
+export type QueueItem = z.infer<typeof QueueItemSchema>

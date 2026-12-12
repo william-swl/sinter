@@ -6,7 +6,8 @@ import type { WorkspaceView } from '../../../src/shared/workspace'
 import { listTimeline } from '../../../src/main/history/snapshots'
 import { WorkspaceManager } from '../../../src/main/workspace/manager'
 import { FolderNotEmptyError } from '../../../src/main/workspace/skeleton'
-import { displayPath, rawKind, Workspace } from '../../../src/main/workspace/workspace'
+import { rawKind } from '../../../src/main/ingest/detect'
+import { displayPath, Workspace } from '../../../src/main/workspace/workspace'
 import { conceptText, eventually, tempDir, writeFiles } from '../helpers'
 
 describe('Workspace', () => {
@@ -35,7 +36,7 @@ describe('Workspace', () => {
     expect(ws!.view().concepts).toEqual([])
     await writeFiles(dir, { 'concepts/kih.md': conceptText({ id: 'c_01', title: 'KiH', status: 'mastered' }), 'raw/paper.pdf': '%PDF' })
     await eventually(() => expect(ws!.view().concepts.map((c) => c.slug)).toEqual(['kih']))
-    expect(ws!.view()).toMatchObject({ masteredCount: 1, raw: [{ file: 'raw/paper.pdf', name: 'paper.pdf', kind: 'pdf' }] })
+    expect(ws!.view()).toMatchObject({ masteredCount: 1, raw: [{ file: 'raw/paper.pdf', name: 'paper.pdf', kind: 'pdf', indexed: false }] })
     await eventually(async () => expect(await readFile(join(dir, 'INDEX.md'), 'utf-8')).toContain('- **KiH** · mastered · [[kih]]'))
   })
 

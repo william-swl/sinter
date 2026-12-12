@@ -1,7 +1,17 @@
-import type { TimelineEntry } from '../shared/schema'
-import type { OpenResult } from '../shared/ipc'
-import type { ProviderHealth, ProviderStatus, RecentWorkspace, WorkspaceView } from '../shared/workspace'
-import { listTimeline } from './history/snapshots'
+import { diffLines } from 'diff'
+import { feedback } from './observability/feedback'
+import { report } from './observability/diagnostic'
+import { CONFIG_FILE } from './workspace/config'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { readNote, change } from './learning/graph'
+import { readLogs } from './observability/logger'
+import { saveState } from './workspace/state'
+import type { QueueItem, TimelineEntry } from '../shared/schema'
+import type { IpcEventName, IpcEventPayloads, OpenResult } from '../shared/ipc'
+import type { CompilerState, IngestStatus, ProviderHealth, ProviderStatus, RecentWorkspace, SessionView, WorkspaceView } from '../shared/workspace'
+import { LearningEngine } from './learning/engine'
+import { listTimeline, restoreChanges } from './history/snapshots'
 import { createProviders } from './providers/factory'
 import { loginShellEnv } from './providers/login-shell-env'
 import { ProviderRouter } from './providers/router'
@@ -12,11 +22,19 @@ import type { Workspace } from './workspace/workspace'
 
 export interface ServiceHooks {
   userDataDir: string
+  guestOpen?(ws: Workspace): Promise<void>
+  guestClose?(): void
+  browser?(input: unknown): Promise<string>
+  saveReport?(body: string): Promise<string | null>
+  config?(path: string): Promise<void>
   pickFolder(kind: 'open' | 'create'): Promise<string | null>
   showError(title: string, message: string): void
   emitWorkspace(view: WorkspaceView | null): void
   emitProviders(status: ProviderStatus): void
   emitTrace(traceId: string): void
+  /** Push any other main → renderer event. */
+  emit<E extends IpcEventName>(event: E, payload: IpcEventPayloads[E]): void
+  pickFiles?(): Promise<string[]>
   env?: () => Promise<NodeJS.ProcessEnv>
 }
 
@@ -26,6 +44,7 @@ const EMPTY_STATUS: ProviderStatus = { providers: [], circuit: { open: false }, 
 export class AppServices {
   readonly manager: WorkspaceManager
   private router: ProviderRouter | null = null
+  private engine: LearningEngine | null = null
   private status: ProviderStatus = EMPTY_STATUS
 
   constructor(private readonly hooks: ServiceHooks) {
@@ -33,8 +52,19 @@ export class AppServices {
       userDataDir: hooks.userDataDir,
       onChange: (view) => hooks.emitWorkspace(view),
       onLog: (e) => hooks.emitTrace(e.trace_id),
-      onOpened: (ws) => this.attachRouter(ws),
-      onClosing: () => this.detachRouter()
+      onExternal: (paths) => void this.engine?.onExternalChange(paths),
+      onOpened: async (ws) => {
+        this.attachRouter(ws)
+        await this.attachEngine(ws)
+        await hooks.guestOpen?.(ws)
+      },
+      onClosing: async () => {
+        hooks.guestClose?.()
+        await this.engine?.dispose()
+        this.previewText = null
+        this.engine = null
+        this.detachRouter()
+      }
     })
   }
 
@@ -61,6 +91,129 @@ export class AppServices {
     const pending: ProviderHealth[] = [...providers.values()].map((p) => ({ id: p.id, type: p.type, ok: null }))
     this.setStatus({ providers: pending, circuit: { open: false }, configErrors: ws.configErrors, models })
     void this.recheck()
+  }
+
+  private async attachEngine(ws: Workspace): Promise<void> {
+    const emit = this.hooks.emit.bind(this.hooks)
+    const engine = new LearningEngine({
+      root: ws.root,
+      writer: ws.writer,
+      config: ws.config,
+      logger: ws.logger,
+      router: () => this.router,
+      events: {
+        queue: (items) => emit('queue:changed', items),
+        ingest: (statuses) => emit('ingest:changed', statuses),
+        session: (view) => emit('session:changed', view),
+        delta: (d) => emit('chat:delta', d),
+        compiler: (state) => emit('compiler:changed', state),
+        notice: (n) => emit('notice', n),
+        indexed: () => void ws.refresh()
+      }
+    })
+    await engine.init()
+    this.engine = engine
+  }
+
+  /** The engine of the open workspace; IPC calls fail clearly when none is open. */
+  learning(): LearningEngine {
+    if (!this.engine) throw new Error('No workspace is open')
+    return this.engine
+  }
+
+  async pickAndImport(): Promise<string[]> {
+    const paths = (await this.hooks.pickFiles?.()) ?? []
+    return paths.length ? this.learning().importFiles(paths) : []
+  }
+
+  ingestStatus(): IngestStatus[] {
+    return this.engine?.pipeline.list() ?? []
+  }
+
+  queueItems(): QueueItem[] {
+    return this.engine?.queue.all() ?? []
+  }
+
+  compilerState(): CompilerState {
+    return this.engine?.compiler.state() ?? { state: 'idle' }
+  }
+
+  workspace(root?: string) {
+    const ws = this.manager.current
+    if (!ws || (root !== undefined && root !== ws.root)) throw new Error('Workspace changed')
+    return ws
+  }
+  note(root: string, id: string) {
+    return readNote(this.workspace(root).root, id)
+  }
+  async change(root: string, value: unknown) {
+    const ws = this.workspace(root)
+    const outcome = await change(root, ws.writer, value, this.queueItems())
+    if (outcome === 'ok') await ws.refresh()
+    return outcome
+  }
+  async preview(id: string) {
+    const ws = this.workspace()
+    const entry = (await listTimeline(ws.root)).find((x) => x.snapshot_id === id)
+    if (!entry) return []
+    return Promise.all(
+      (await restoreChanges(ws.root, entry)).map(async (c) => ({
+        file: c.path,
+        before: await readFile(join(ws.root, c.path), 'utf8').catch(() => ''),
+        after: c.content?.toString() ?? ''
+      }))
+    )
+  }
+  async logs() {
+    const ws = this.workspace()
+    await ws.logger.flush()
+    return readLogs(ws.root)
+  }
+  private previewText: string | null = null
+  async browser(input: unknown) {
+    return (await this.hooks.browser?.(input)) ?? ''
+  }
+  async config() {
+    await this.hooks.config?.(join(this.workspace().root, CONFIG_FILE))
+  }
+  feedback(root: string, input: unknown) {
+    return feedback(this.workspace(root), input)
+  }
+  async report(zh: boolean) {
+    const ws = this.workspace()
+    await ws.logger.flush()
+    const events = await readLogs(ws.root, false)
+    for (const e of events) {
+      if (e.event !== 'human.feedback' || typeof e.payload.latest_snapshot_id !== 'string') continue
+      if (this.manager.current !== ws) throw new Error('Workspace changed')
+      const files = await this.preview(e.payload.latest_snapshot_id).catch(() => [])
+      e.payload.comparison = 'snapshot → export'
+      e.payload.snapshot_changes = files.length
+        ? files.map((f) => ({
+            file: f.file,
+            lines: diffLines(f.after, f.before)
+              .filter((d) => d.added || d.removed)
+              .map((d) => ({ op: d.added ? '+' : '-', count: d.count }))
+          }))
+        : null
+    }
+    if (this.manager.current !== ws) throw new Error('Workspace changed')
+    return (this.previewText = report(events, Date.now(), zh))
+  }
+  async saveReport() {
+    if (!this.previewText) throw new Error('Preview required')
+    return (await this.hooks.saveReport?.(this.previewText)) ?? null
+  }
+  async layout(root: string, model: unknown) {
+    const ws = this.manager.current
+    if (!ws || ws.root !== root) return
+    if (!model || typeof model !== 'object' || JSON.stringify(model).length > 1000000) throw new Error('Invalid layout')
+    ws.desktop.layout = model
+    await saveState(ws.writer, ws.desktop)
+  }
+
+  openSession(id: string): Promise<SessionView> {
+    return this.learning().open(id)
   }
 
   private detachRouter(): void {
