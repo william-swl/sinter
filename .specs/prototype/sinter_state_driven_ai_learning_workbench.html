@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <!-- 状态：已确认（深色 + 浅色，2026-12-12）
      1A 补充（已确认，2026-12-12）：首次启动 / 无工作区、工作区菜单「打开文件夹 / 新建工作区」、无效概念文件标记、Provider 异常与熔断态。
-     预览：命令面板搜索 "Preview"，或在地址后加 #preview=first-run | invalid | provider-error | circuit -->
+     1B 补充（已确认，2026-12-12）：拖放摄入落点、摄入中 / 摄入失败、对话中断与重试、熔断全局提示、无会话空状态。
+     预览：命令面板搜索 "Preview"，或在地址后加 #preview=first-run | invalid | provider-error | circuit | drop | ingest | chat-error | no-session -->
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
@@ -732,7 +733,7 @@
       </section>
 
       <!-- LEFT SIDEBAR (Cmd+1): Explorer (INDEX.md, concepts/, raw/, sessions/) -->
-      <aside id="pane-left" class="pane-shell w-60 shrink-0 hidden lg:flex flex-col border-r overflow-hidden" style="background: var(--bg-sidebar); border-color: var(--border-subtle);">
+      <aside id="pane-left" class="pane-shell relative w-60 shrink-0 hidden lg:flex flex-col border-r overflow-hidden" style="background: var(--bg-sidebar); border-color: var(--border-subtle);">
         <div class="h-8 px-2.5 flex items-center justify-between border-b shrink-0" style="border-color: var(--border-subtle);">
           <span class="text-[11px] font-medium text-fg-2 flex items-center gap-1.5">
             <span class="kbd">⌘1</span>
@@ -744,6 +745,12 @@
           </button>
         </div>
 
+        <!-- Drop target (1B, pending confirmation) -->
+        <div id="drop-overlay" class="hidden absolute inset-x-2 top-10 bottom-2 z-20 rounded-xl border-2 border-dashed border-accent/60 flex flex-col items-center justify-center text-center px-4 animate-view-in pointer-events-none" style="background: linear-gradient(rgb(var(--c-accent) / 0.1), rgb(var(--c-accent) / 0.1)), var(--bg-sidebar);">
+          <i data-lucide="file-down" class="w-6 h-6 text-accent-fg mb-2"></i>
+          <div class="text-[12.5px] font-medium text-fg" data-i18n="dropTitle">松开以摄入到 raw/</div>
+          <div class="mt-1 text-[11px] text-fg-2 leading-snug" data-i18n="dropHint">支持 PDF、网页 HTML、Markdown 与代码文件，解析后自动生成概念骨架与切入问题。</div>
+        </div>
         <div id="left-tree-container" class="flex-1 overflow-y-auto px-2 py-2 space-y-4">
           <!-- Dynamically rendered: INDEX.md, concepts/, raw/, sessions/ -->
         </div>
@@ -1041,7 +1048,9 @@
         openFolder: '打开文件夹…',
         openFolderHint: '打开已有的工作区或 Obsidian 库，缺失的结构会补齐，已有文件不会被覆盖。',
         recentWorkspaces: '最近打开',
-        noWorkspace: '未打开工作区'
+        noWorkspace: '未打开工作区',
+        dropTitle: '松开以摄入到 raw/',
+        dropHint: '支持 PDF、网页 HTML、Markdown 与代码文件，解析后自动生成概念骨架与切入问题。'
       },
       en: {
         workspaces: 'Workspaces (Local Folders)',
@@ -1087,7 +1096,9 @@
         openFolder: 'Open Folder…',
         openFolderHint: 'Open an existing workspace or Obsidian vault. Missing structure is added; existing files are never overwritten.',
         recentWorkspaces: 'Recent',
-        noWorkspace: 'No workspace'
+        noWorkspace: 'No workspace',
+        dropTitle: 'Drop to ingest into raw/',
+        dropHint: 'PDF, web HTML, Markdown and code files. Parsed files get a concept skeleton and starter questions.'
       }
     };
 
@@ -1410,7 +1421,7 @@
       workspaces: createInitialWorkspaces(),
       focusedPane: 'center', // 'left' | 'center' | 'right'
       // 1A preview toggles (prototype only): see header comment
-      preview: { firstRun: false, invalid: false, providerError: false, circuit: false },
+      preview: { firstRun: false, invalid: false, providerError: false, circuit: false, drop: false, ingest: false, chatError: false, noSession: false },
       rightTab: 'queue', // 'queue' | 'graph' | 'logs'
       queueFilter: 'active', // 'active' | 'archived'
       splitOpen: true,
@@ -1464,7 +1475,7 @@
       if (state.rightTab === 'logs') renderRightPanel();
     }
 
-    function showToast(title, detail = '', tone = 'accent') {
+    function showToast(title, detail = '', tone = 'accent', action = null) {
       const container = document.getElementById('toast-container');
       const toast = document.createElement('div');
       const dotColor = tone === 'success' ? 'rgb(var(--c-mastered))' : tone === 'warn' ? 'rgb(var(--c-exploring))' : 'rgb(var(--c-accent-fg))';
@@ -1478,16 +1489,18 @@
         <div class="min-w-0">
           <div class="text-[12.5px] font-medium text-fg leading-snug">${escapeHtml(title)}</div>
           ${detail ? `<div class="text-[11px] text-fg-2 mt-0.5 leading-snug">${escapeHtml(detail)}</div>` : ''}
+          ${action ? `<button class="toast-action mt-1.5 l-btn l-btn-subtle h-6 px-2 text-[11px]">${escapeHtml(action.label)}</button>` : ''}
         </div>
         <span class="absolute bottom-0 left-0 right-0 h-[1.5px] origin-left opacity-45" style="background:${dotColor}; animation: toastProgress 3.2s linear forwards;"></span>
       `;
       container.appendChild(toast);
+      if (action) toast.querySelector('.toast-action').addEventListener('click', () => { action.run(); toast.remove(); });
       setTimeout(() => {
         toast.style.opacity = '0';
         toast.style.transform = 'translateY(6px)';
         toast.style.transition = 'all 180ms ease-out';
         setTimeout(() => toast.remove(), 200);
-      }, 3200);
+      }, action ? 8000 : 3200);
     }
 
     function escapeHtml(str) {
@@ -1584,6 +1597,11 @@
     const INVALID_REASON = {
       zh: 'Frontmatter 第 4 行：status 必须是 blind_spot | exploring | mastered | needs_review，当前为 "learning"。修正后自动重新载入。',
       en: 'Frontmatter line 4: status must be one of blind_spot | exploring | mastered | needs_review, got "learning". Fix the file and it reloads automatically.'
+    };
+
+    const INGEST_FAIL_REASON = {
+      zh: '摄入失败：扫描版 PDF 需要 pdf_vision 识别，但 local_magpie 返回 HTTP 503（已重试 2 次）。悬停后点「重试」重新排队。',
+      en: 'Ingest failed: this scanned PDF needs pdf_vision, but local_magpie answered HTTP 503 (retried twice). Hover and click Retry to queue it again.'
     };
 
     function invalidConceptRow() {
@@ -1698,10 +1716,22 @@
       });
     }
 
+    function showCircuitToast() {
+      const zh = state.lang === 'zh';
+      showToast(zh ? '后台任务已暂停' : 'Background tasks paused', zh ? '连续 4 次模型调用失败，已触发熔断。主对话不受影响。' : '4 consecutive model calls failed. Chat is unaffected.', 'warn',
+        { label: zh ? '恢复后台任务' : 'Resume', run: () => { state.preview.circuit = false; renderProviderStatus(); } });
+    }
+
+    function showIngestFailToast() {
+      const zh = state.lang === 'zh';
+      showToast(zh ? '摄入失败 · supplement_s1.pdf' : 'Ingest failed · supplement_s1.pdf', zh ? 'pdf_vision 返回 HTTP 503，已重试 2 次' : 'pdf_vision answered HTTP 503 after 2 retries', 'warn',
+        { label: zh ? '重试' : 'Retry', run: () => showToast(zh ? '已重新排队 · supplement_s1.pdf' : 'Queued again · supplement_s1.pdf') });
+    }
+
     function applyPreviewFromHash() {
       const m = location.hash.match(/preview=([\w,-]+)/);
       if (!m) return;
-      const keys = { 'first-run': 'firstRun', invalid: 'invalid', 'provider-error': 'providerError', circuit: 'circuit' };
+      const keys = { 'first-run': 'firstRun', invalid: 'invalid', 'provider-error': 'providerError', circuit: 'circuit', drop: 'drop', ingest: 'ingest', 'chat-error': 'chatError', 'no-session': 'noSession' };
       m[1].split(',').forEach(k => { if (keys[k]) state.preview[keys[k]] = true; });
     }
 
@@ -1723,7 +1753,19 @@
         `;
       }).join('') + (state.preview.invalid ? invalidConceptRow() : '');
 
-      const rawHtml = w.rawFiles.map(f => {
+      const ingestRows = state.preview.ingest ? `
+        <div class="l-row" title="${state.lang === 'zh' ? '正在按页转图并交给 pdf_vision 还原' : 'Rendering pages and sending them to pdf_vision'}">
+          <i data-lucide="loader-circle" class="w-3.5 h-3.5 text-accent-fg shrink-0 animate-spin"></i>
+          <span class="truncate flex-1 text-[12px]">scanned_trial_2026.pdf</span>
+          <span class="font-mono-num text-[9.5px] px-1 rounded bg-accent/15 text-accent-soft shrink-0">${state.lang === 'zh' ? '识别中' : 'vision'} 3/12</span>
+        </div>
+        <div class="l-row group" data-ingest-failed="true" title="${escapeHtml(INGEST_FAIL_REASON[state.lang])}">
+          <i data-lucide="file-x" class="w-3.5 h-3.5 text-danger shrink-0"></i>
+          <span class="truncate flex-1 text-[12px] text-fg-2">supplement_s1.pdf</span>
+          <button class="hidden group-hover:inline-flex l-btn h-5 px-1 text-[10px]" data-retry-ingest="true"><i data-lucide="rotate-cw" class="w-3 h-3"></i>${state.lang === 'zh' ? '重试' : 'Retry'}</button>
+          <span class="text-[9.5px] px-1 rounded bg-danger/10 text-danger shrink-0 group-hover:hidden">${state.lang === 'zh' ? '失败' : 'failed'}</span>
+        </div>` : '';
+      const rawHtml = ingestRows + w.rawFiles.map(f => {
         const icon = f.type === 'pdf' ? 'file-text' : f.type === 'code' ? 'file-code' : 'globe';
         return `
           <div class="l-row" data-open-raw="${escapeHtml(f.name)}">
@@ -1795,6 +1837,10 @@
           const s = w.sessions.find(x => x.id === el.dataset.openSession);
           if (s) openInPrimary({ id: 'tab_chat_' + s.id, type: 'chat', refId: s.id, title: s.title });
         });
+      });
+      container.querySelector('[data-retry-ingest]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showToast(state.lang === 'zh' ? '已重新排队 · supplement_s1.pdf' : 'Queued again · supplement_s1.pdf', state.lang === 'zh' ? '将沿用已缓存的页面图片' : 'Cached page images will be reused');
       });
       container.querySelector('[data-invalid-concept]')?.addEventListener('click', () => {
         showToast(
@@ -1896,7 +1942,54 @@
       lucide.createIcons();
     }
 
+    function renderNoSession(container) {
+      const zh = state.lang === 'zh';
+      container.innerHTML = `
+        <div class="flex-1 flex items-center justify-center px-6 py-10 animate-view-in">
+          <div class="max-w-[380px] text-center">
+            <div class="mx-auto mb-3 w-10 h-10 rounded-xl flex items-center justify-center bg-accent/10 text-accent-fg"><i data-lucide="messages-square" class="w-5 h-5"></i></div>
+            <div class="text-[14px] font-semibold text-fg">${zh ? '还没有打开的会话' : 'No session open'}</div>
+            <div class="mt-1.5 text-[12px] text-fg-2 leading-relaxed">${zh ? '从右侧问题队列挑一个问题，在隔离上下文里探索它；或者先摄入一篇文献，自动生成切入问题。' : 'Pick a question from the queue to explore it in an isolated context, or ingest a document to get starter questions.'}</div>
+            <div class="mt-4 flex items-center justify-center gap-2">
+              <button id="btn-nosession-queue" class="l-btn l-btn-primary h-7 px-3 text-[12px]"><i data-lucide="list-checks" class="w-3.5 h-3.5"></i>${zh ? '打开问题队列' : 'Open the queue'}</button>
+              <button id="btn-nosession-ingest" class="l-btn l-btn-subtle h-7 px-3 text-[12px]"><i data-lucide="file-plus" class="w-3.5 h-3.5"></i>${zh ? '摄入文献' : 'Ingest a document'}</button>
+            </div>
+          </div>
+        </div>`;
+      container.querySelector('#btn-nosession-queue').addEventListener('click', () => { state.rightTab = 'queue'; setFocusedPane('right'); renderRightPanel(); });
+      container.querySelector('#btn-nosession-ingest').addEventListener('click', () => simulateIngestKickoff('new_paper_2026.pdf', 'pdf'));
+    }
+
+    function chatErrorBlock() {
+      const zh = state.lang === 'zh';
+      return `
+        <div class="space-y-2 animate-msg-in" data-chat-error="true">
+          <div class="flex items-center gap-2 text-[11px] text-fg-2">
+            <span class="w-4 h-4 rounded flex items-center justify-center bg-accent/20 text-accent-soft font-semibold text-[10px]">S</span>
+            <span class="font-medium text-fg-body">Sinter · claude-opus-4-6</span>
+          </div>
+          <div class="text-[13px] leading-[1.65] text-fg whitespace-pre-line select-text">CrossMab 在 CH1-CL 互换后，Fab 段的热稳定性通常会</div>
+          <div class="p-2.5 rounded-lg border flex items-start gap-2" style="background: rgb(var(--c-error) / 0.06); border-color: rgb(var(--c-error) / 0.28);">
+            <i data-lucide="circle-alert" class="w-4 h-4 text-danger shrink-0 mt-0.5"></i>
+            <div class="min-w-0 flex-1">
+              <div class="text-[12px] font-medium text-danger">${zh ? '回复中断' : 'Response interrupted'}</div>
+              <div class="mt-0.5 text-[11.5px] text-fg-2 leading-snug">${zh ? 'claude_cli 意外退出（退出码 1）。已保留上面的部分回复，重试会重新生成整条回复。' : 'claude_cli exited unexpectedly (code 1). The partial reply above is kept; retrying regenerates the whole reply.'}</div>
+              <div class="mt-2 flex items-center gap-1.5">
+                <button class="l-btn l-btn-subtle h-6 px-2 text-[11px]" data-chat-retry="true"><i data-lucide="rotate-cw" class="w-3 h-3"></i>${zh ? '重试' : 'Retry'}</button>
+                <span class="font-mono-num text-[10px] text-fg-3">trace_id: tr_01JFXB7Q2M9T</span>
+              </div>
+            </div>
+          </div>
+        </div>`;
+    }
+
     function renderTabBody(container, tab) {
+      if (container.id === 'primary-content' && state.preview.noSession) {
+        container.classList.remove('animate-view-in');
+        renderNoSession(container);
+        lucide.createIcons();
+        return;
+      }
       if (!tab) {
         container.innerHTML = '';
         return;
@@ -1983,6 +2076,7 @@
         <!-- Messages -->
         <div id="chat-scroll-${sess.id}" class="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-6">
           ${messagesHtml}
+          ${state.preview.chatError ? chatErrorBlock() : ''}
         </div>
 
         <!-- Composer -->
@@ -1999,6 +2093,12 @@
           </div>
         </div>
       `;
+
+      container.querySelector('[data-chat-retry]')?.addEventListener('click', () => {
+        state.preview.chatError = false;
+        renderCenterPanes();
+        showToast(state.lang === 'zh' ? '正在重新生成回复' : 'Regenerating the reply', '', 'accent');
+      });
 
       // Bind L1 browser toggle
       container.querySelector(`#btn-toggle-l1-${sess.id}`)?.addEventListener('click', () => {
@@ -2810,8 +2910,15 @@
         { id: 'pv_provider', icon: 'eye', label: 'Preview: Provider unreachable', kbd: '1A', run: () => { state.preview.providerError = !state.preview.providerError; renderAll(); } },
         { id: 'pv_circuit', icon: 'eye', label: 'Preview: Circuit breaker tripped', kbd: '1A', run: () => {
           state.preview.circuit = !state.preview.circuit; renderAll();
-          if (state.preview.circuit) showToast(state.lang === 'zh' ? '后台任务已暂停' : 'Background tasks paused', state.lang === 'zh' ? '连续 4 次模型调用失败' : '4 consecutive model calls failed', 'warn');
-        } }
+          if (state.preview.circuit) showCircuitToast();
+        } },
+        { id: 'pv_drop', icon: 'eye', label: 'Preview: Drop files onto the vault', kbd: '1B', run: () => { state.preview.drop = !state.preview.drop; renderAll(); } },
+        { id: 'pv_ingest', icon: 'eye', label: 'Preview: Ingesting & failed ingest', kbd: '1B', run: () => {
+          state.preview.ingest = !state.preview.ingest; renderAll();
+          if (state.preview.ingest) showIngestFailToast();
+        } },
+        { id: 'pv_chat_err', icon: 'eye', label: 'Preview: Chat response interrupted', kbd: '1B', run: () => { state.preview.chatError = !state.preview.chatError; renderAll(); } },
+        { id: 'pv_nosession', icon: 'eye', label: 'Preview: No session open', kbd: '1B', run: () => { state.preview.noSession = !state.preview.noSession; renderAll(); } }
       ];
       w.concepts.forEach(c => {
         cmds.push({
@@ -3038,6 +3145,7 @@
     }
 
     function renderAll() {
+      document.getElementById('drop-overlay').classList.toggle('hidden', !state.preview.drop);
       renderWorkspaceMenu();
       renderEmptyWorkspace();
       renderProviderStatus();
@@ -3272,6 +3380,8 @@
     applyI18n();
     renderAll();
     initEvents();
+    if (state.preview.ingest) showIngestFailToast();
+    if (state.preview.circuit) showCircuitToast();
     lucide.createIcons();
   </script>
 </body>
