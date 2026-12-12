@@ -71,22 +71,23 @@ export class ProviderRouter {
 
   invoke(task: TaskType, req: RouterRequest, onChunk?: (delta: string) => void): Promise<ModelResult> {
     return withTrace(async () => {
+      const started = this.now()
       const { provider, model } = this.route(task)
       if (isBackground(task) && this.circuit.open) throw new CircuitOpenError(this.circuit.reason ?? 'circuit breaker tripped')
       const full: ModelRequest = { ...req, taskType: task, model, traceId: currentTraceId() ?? newTraceId() }
-      const run = () => this.attempt(provider, full, onChunk)
+      const run = () => this.attempt(provider, full, onChunk, this.now() - started)
       // R-PROV-02: only background calls share the concurrency limit.
       return isBackground(task) ? this.limit(run) : run()
     })
   }
 
-  private async attempt(provider: ModelProvider, req: ModelRequest, onChunk?: (delta: string) => void): Promise<ModelResult> {
+  private async attempt(provider: ModelProvider, req: ModelRequest, onChunk: ((delta: string) => void) | undefined, queueMs: number): Promise<ModelResult> {
     const { max_retries } = this.opts.config.execution
     for (let attempt = 0; ; attempt++) {
       try {
         const result = await provider.invoke(req, onChunk)
         this.failures = 0
-        this.logCall(provider, req, attempt, { result })
+        this.logCall(provider, req, attempt, { result }, queueMs)
         if (isBackground(req.taskType)) this.recordTokens(result)
         return result
       } catch (e) {
@@ -96,7 +97,7 @@ export class ProviderRouter {
           await this.sleep(BACKOFF_BASE_MS * 2 ** attempt)
           continue
         }
-        this.logCall(provider, req, attempt, { error: e as Error })
+        this.logCall(provider, req, attempt, { error: e as Error }, queueMs)
         this.failures++
         const threshold = this.opts.config.execution.circuit_breaker.consecutive_failures
         if (this.failures >= threshold) this.trip(`${this.failures} consecutive model calls failed`, { kind: 'failures', count: this.failures })
@@ -132,10 +133,12 @@ export class ProviderRouter {
     this.opts.onCircuitChange?.(this.circuit)
   }
 
-  /** R-PROV-11 */
-  private logCall(provider: ModelProvider, req: ModelRequest, retries: number, outcome: { result?: ModelResult; error?: Error }): void {
+  /** R-PROV-11 / R-PROV-16 */
+  private logCall(provider: ModelProvider, req: ModelRequest, retries: number, outcome: { result?: ModelResult; error?: Error }, queueMs: number): void {
     const full = this.opts.config.observability.log_full_prompts
     const u = outcome.result?.usage
+    const t = outcome.result?.timings
+    const ms = (value: number | null | undefined) => (typeof value === 'number' ? Math.round(value) : null)
     this.opts.logger?.log('llm.call', {
       task_type: req.taskType,
       provider: provider.id,
@@ -149,6 +152,15 @@ export class ProviderRouter {
             usage: { input_tokens: u.inputTokens, output_tokens: u.outputTokens, cache_read_tokens: u.cacheReadTokens, cache_creation_tokens: u.cacheCreationTokens }
           }
         : {}),
+      // R-PROV-16: every stage is logged; measurements that did not happen are null.
+      timings_ms: {
+        queue: ms(queueMs),
+        spawn: ms(t?.spawnMs),
+        handshake: ms(t?.handshakeMs),
+        first_text: ms(t?.firstTextMs),
+        complete: ms(t?.completeMs),
+        exit: ms(t?.exitMs)
+      },
       ...(outcome.error ? { error: outcome.error.message } : {}),
       ...(full ? { full_prompt: { system: req.systemPrompt, messages: req.messages }, raw_output: outcome.result?.text } : {})
     })

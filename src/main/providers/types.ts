@@ -30,9 +30,19 @@ export interface ModelUsageMetrics {
   cacheCreationTokens: number
 }
 
+/** R-PROV-16: stage timings in milliseconds, measured from the provider request start. Missing values are null. */
+export interface ModelTimings {
+  spawnMs: number | null
+  handshakeMs: number | null
+  firstTextMs: number | null
+  completeMs: number | null
+  exitMs: number | null
+}
+
 export interface ModelResult {
   text: string
   usage: ModelUsageMetrics
+  timings?: Partial<ModelTimings>
   rawResponseMeta?: Record<string, unknown>
 }
 

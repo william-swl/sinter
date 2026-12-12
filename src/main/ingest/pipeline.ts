@@ -12,6 +12,7 @@ import { withTrace } from '../observability/trace'
 import type { ProviderRouter } from '../providers/router'
 import type { ContentBlock } from '../providers/types'
 import { cacheIdFor, cachePath, readMeta } from './cache'
+import { buildChunks, type PageRange } from './chunks'
 import { rawKind } from './detect'
 import { htmlToMarkdown } from './html'
 import { assessPdf, extractPdf, pdfLines, renderPages } from './pdf'
@@ -42,17 +43,26 @@ const VISION_SYSTEM = [
   'Output only the transcription. Start each page with a line `<!-- page N -->` using the page numbers given.'
 ].join(' ')
 
-/** Split a vision reply on `<!-- page N -->` markers; without markers the whole reply belongs to the first page. */
+/**
+ * R-ING-07: a vision reply must contain exactly one non-empty marker per requested page, in request order.
+ * Missing, extra, duplicate, out-of-order or blank pages fail the batch instead of being assigned to page one.
+ */
 export function splitVisionReply(reply: string, pages: number[]): Map<number, string> {
-  const out = new Map<number, string>(pages.map((p) => [p, '']))
-  const parts = reply.split(/<!--\s*page\s+(\d+)\s*-->/i)
-  if (parts.length === 1) {
-    out.set(pages[0]!, reply.trim())
-    return out
-  }
-  for (let i = 1; i < parts.length; i += 2) {
-    const n = Number(parts[i])
-    if (out.has(n)) out.set(n, (parts[i + 1] ?? '').trim())
+  const matches = [...reply.matchAll(/<!--\s*page\s+(\d+)\s*-->/gi)]
+  if (!matches.length) throw new TaskError({ kind: 'invalid_output', message: 'Vision reply has no page markers' })
+  if (reply.slice(0, matches[0]!.index).trim()) throw new TaskError({ kind: 'invalid_output', message: 'Vision reply has text before the first page marker' })
+  if (matches.length !== pages.length)
+    throw new TaskError({ kind: 'invalid_output', message: `Vision reply has ${matches.length} page sections for ${pages.length} requested pages` })
+  const out = new Map<number, string>()
+  for (const [i, page] of pages.entries()) {
+    const marker = matches[i]!
+    const actual = Number(marker[1])
+    if (actual !== page) throw new TaskError({ kind: 'invalid_output', message: `Vision reply page ${actual} arrived where page ${page} was requested` })
+    const start = marker.index! + marker[0].length
+    const end = i + 1 < matches.length ? matches[i + 1]!.index! : reply.length
+    const content = reply.slice(start, end).trim()
+    if (!content) throw new TaskError({ kind: 'invalid_output', message: `Vision reply for page ${page} is empty` })
+    out.set(page, content)
   }
   return out
 }
@@ -70,7 +80,7 @@ export async function uniqueRawName(root: string, name: string): Promise<string>
 /** R-ING-10 / R-ING-11: serial ingest queue for one workspace. */
 export class IngestPipeline {
   private readonly statuses = new Map<string, IngestStatus>()
-  private readonly queue: string[] = []
+  private readonly queue: { file: string; reingest: boolean }[] = []
   private running = false
   private idle: Promise<void> = Promise.resolve()
   private resolveIdle: (() => void) | null = null
@@ -87,10 +97,12 @@ export class IngestPipeline {
     this.deps.onStatus(this.list())
   }
 
-  enqueue(file: string): void {
+  /** R-ING-13: a normal enqueue reuses a valid cache; `reingest` rebuilds it on explicit request. */
+  enqueue(file: string, opts: { reingest?: boolean } = {}): void {
+    const reingest = opts.reingest === true
     const current = this.statuses.get(file)
-    if (current && current.state !== 'failed') return
-    this.queue.push(file)
+    if (current && current.state !== 'failed' && !reingest) return
+    this.queue.push({ file, reingest })
     this.set(file, { state: 'queued' })
     void this.pump()
   }
@@ -118,23 +130,24 @@ export class IngestPipeline {
     this.running = true
     this.idle = new Promise((r) => (this.resolveIdle = r))
     while (this.queue.length) {
-      const file = this.queue.shift()!
-      await withTrace(() => this.process(file))
+      const next = this.queue.shift()!
+      await withTrace(() => this.process(next.file, next.reingest))
     }
     this.running = false
     this.resolveIdle?.()
   }
 
-  private async process(file: string): Promise<void> {
+  private async process(file: string, reingest = false): Promise<void> {
     const { root, logger } = this.deps
     try {
       this.set(file, { state: 'parsing' })
       const bytes = await readFile(join(root, file))
       const sha = sha256(bytes)
       const id = cacheIdFor(sha)
-      let meta = await readMeta(root, id)
+      const existing = await readMeta(root, id)
+      let meta = existing
       let text: string
-      if (meta) {
+      if (meta && !reingest) {
         // R-ING-02: same content already indexed; remember the alias, skip parsing.
         if (meta.source !== file && !meta.aliases.includes(file)) {
           meta = { ...meta, aliases: [...meta.aliases, file] }
@@ -143,16 +156,27 @@ export class IngestPipeline {
         text = await readFile(join(root, cachePath(id, 'text.md')), 'utf-8')
       } else {
         const parsed = await this.parse(file, bytes, id)
-        meta = { id, source: file, aliases: [], sha256: sha, ...parsed.meta, kickoff_done: false, created_at: (this.deps.now?.() ?? new Date()).toISOString() }
+        meta = {
+          id,
+          source: file,
+          aliases: existing?.aliases ?? [],
+          sha256: sha,
+          ...parsed.meta,
+          parser_version: 2,
+          // R-ING-13: a parser refresh keeps the alias list and the completed cold start.
+          kickoff_done: existing?.kickoff_done ?? false,
+          created_at: existing?.created_at ?? (this.deps.now?.() ?? new Date()).toISOString()
+        }
         text = parsed.text
         this.set(file, { state: 'summarizing' })
         meta = { ...meta, sections: await this.summarize(meta, text) }
+        // Parse and summarise first; the old cache stays readable until this commit succeeds.
         await this.deps.writer.commit(
           [
             { path: cachePath(id, 'meta.json'), content: `${JSON.stringify(meta, null, 2)}\n` },
             { path: cachePath(id, 'text.md'), content: text }
           ],
-          { actor: 'system', reason: `ingest ${file}` }
+          { actor: 'system', reason: `${reingest ? 'reingest' : 'ingest'} ${file}` }
         )
       }
       if (!meta.kickoff_done) {
@@ -175,38 +199,66 @@ export class IngestPipeline {
     return this.deps.writer.commit([{ path: cachePath(meta.id, 'meta.json'), content: `${JSON.stringify(meta, null, 2)}\n` }], { actor: 'system', reason: 'update raw cache' })
   }
 
-  private async parse(file: string, bytes: Buffer, id: string): Promise<{ text: string; meta: Pick<RawCacheMeta, 'kind' | 'mode' | 'title' | 'pages' | 'vision_pages' | 'sections'> }> {
+  private async parse(
+    file: string,
+    bytes: Buffer,
+    id: string
+  ): Promise<{ text: string; meta: Pick<RawCacheMeta, 'kind' | 'mode' | 'title' | 'pages' | 'vision_pages' | 'page_routes' | 'chunks' | 'sections'> }> {
     const kind = rawKind(file)
     const name = basename(file)
     if (kind === 'other') throw new TaskError({ kind: 'unsupported', ext: extname(file).toLowerCase() || name })
     if (kind === 'code') {
       const text = bytes.toString('utf-8')
-      return { text, meta: { kind, mode: 'code', title: name, vision_pages: [], sections: [{ id: 's1', title: name, start: 0, end: text.length, summary: '' }] } }
+      const sections = [{ id: 's1', title: name, start: 0, end: text.length, summary: '' }]
+      return {
+        text,
+        meta: { kind, mode: 'code', title: name, vision_pages: [], page_routes: [], chunks: buildChunks(text, sections), sections }
+      }
     }
     if (kind === 'text') {
       const split = markdownSections(bytes.toString('utf-8'), name)
-      return { text: split.text, meta: { kind, mode: 'plain', title: name, vision_pages: [], sections: split.sections } }
+      return {
+        text: split.text,
+        meta: { kind, mode: 'plain', title: name, vision_pages: [], page_routes: [], chunks: buildChunks(split.text, split.sections), sections: split.sections }
+      }
     }
     if (kind === 'web') {
       const { title, markdown } = htmlToMarkdown(bytes.toString('utf-8'), name)
       const split = markdownSections(markdown, title)
-      return { text: split.text, meta: { kind, mode: 'html', title, vision_pages: [], sections: split.sections } }
+      return {
+        text: split.text,
+        meta: { kind, mode: 'html', title, vision_pages: [], page_routes: [], chunks: buildChunks(split.text, split.sections), sections: split.sections }
+      }
     }
 
-    let pages
+    let document
     try {
-      pages = await extractPdf(new Uint8Array(bytes))
+      document = await extractPdf(new Uint8Array(bytes))
     } catch (e) {
       throw new TaskError({ kind: 'unreadable', message: (e as Error).message })
     }
-    const { visionPages } = assessPdf(pages)
+    const { pages, outline } = document
+    const assessment = assessPdf(pages)
+    const { visionPages } = assessment
     const transcripts = visionPages.length ? await this.vision(file, bytes, id, visionPages) : new Map<number, string>()
-    const { lines, pageStarts } = pdfLines(pages, transcripts)
+    const { lines, pageStarts, pageRanges } = pdfLines(pages, transcripts, outline)
     let split: SplitResult = splitByHeadings(lines)
     if (!split.sections.length) split = perPageSections(lines.map((l) => l.text), pageStarts)
     const title = split.sections.find((s) => s.title !== '(front matter)')?.title ?? name
     const mode = visionPages.length === 0 ? 'text' : visionPages.length === pages.length ? 'vision' : 'mixed'
-    return { text: split.text, meta: { kind, mode, title, pages: pages.length, vision_pages: visionPages, sections: split.sections } }
+    return {
+      text: split.text,
+      meta: {
+        kind,
+        mode,
+        title,
+        pages: pages.length,
+        vision_pages: visionPages,
+        page_routes: assessment.pages.map(({ page, route, reasons }) => ({ page, route, reasons })),
+        chunks: buildChunks(split.text, split.sections, pageRanges as PageRange[]),
+        sections: split.sections
+      }
+    }
   }
 
   /** R-ING-07: render (or reuse) page images, transcribe in batches of four. */

@@ -55,17 +55,41 @@
 - `result` 中 `is_error: true` 或 `subtype` 不是 `success` → 调用失败。
 - 无法解析的行忽略。
 
-多轮消息转成文本时，按 `User:` / `Assistant:` 标注逐条拼接，以最后一条用户消息结尾。CLI 不支持图片输入，请求中含图片时直接失败（不可重试）。
+多轮消息转成文本时，按 `User:` / `Assistant:` 标注逐条拼接，以最后一条用户消息结尾。Claude CLI 不支持图片输入，请求中含图片时直接失败（不可重试，错误信息提示改用 Codex 或 HTTP Provider）。
 
 ### R-PROV-09 Codex CLI 输出解析
 
-以 `codex exec --json --skip-git-repo-check --sandbox read-only -m <model> -` 启动，System 提示与对话拼在一起从标准输入写入。逐行解析 JSON：
+以 `codex exec --json --ephemeral --skip-git-repo-check --sandbox read-only -m <model> [--image <路径>…] -` 启动，System 提示与对话拼在一起从标准输入写入。逐行解析 JSON：
 
-- `{"type":"item.completed","item":{"type":"agent_message","text":"…"}}` → 文本（多条依次拼接）。
-- `{"type":"turn.completed","usage":{"input_tokens":…,"cached_input_tokens":…,"output_tokens":…}}` → 用量，`cached_input_tokens` 记为缓存读取。
-- `{"type":"turn.failed"}` 或 `{"type":"error"}` → 调用失败。
+- `{"type":"thread.started"}` 或 `{"type":"turn.started"}` → 握手完成（用于计时，不产生文本）。
+- `{"type":"item.completed","item":{"type":"agent_message","id":"…","text":"…"}}` → 文本（多条之间空一行拼接）。
+- `{"type":"item.updated","item":{"type":"agent_message","id":"…","text":"…"}}` → 若同一 `id` 的 `text` 是累计文本，只把新增后缀作为增量；`item.completed` 用同一 `id` 收尾时不重复输出。当前 `exec --json` 通常只在完成时给整条文本，此规则兼容后续版本。
+- `{"type":"turn.completed","usage":{"input_tokens":…,"cached_input_tokens":…,"output_tokens":…}}` → 用量，`cached_input_tokens` 记为缓存读取；同时视为本轮完成，不再等待进程退出。
+- `{"type":"turn.failed"}` 或 `{"type":"error"}` → 调用失败。错误提到图片/视觉不受支持时标为不可重试。
+- `turn.completed` 后进程仍不退出时，立刻返回结果并终止子进程；1 秒内未退出则发送 `SIGKILL`。
 
 `command` 的文件名包含 `codex` 时使用此规则，否则使用 R-PROV-08。
+
+### R-PROV-15 Codex 图片输入
+
+只接受 `image/png` 内容块，单张须有 PNG 文件头。调用前把内容块按消息和块顺序写入当前用户独占的临时目录（目录权限 `0700`，文件权限 `0600`，文件名 `image-1.png`、`image-2.png`…），以 `--image <绝对路径>` 逐张传入，路径顺序与内容块顺序一致。`text` 块仍写入标准输入。
+
+成功、失败、取消或超时后删除临时目录；日志与诊断包不记录图片 Base64、数据 URL 或临时路径。非 PNG、伪造 PNG、所选模型不接受图片时给出明确错误，不自动重试。
+
+### R-PROV-16 请求阶段计时
+
+CLI 调用分别记录以下阶段（毫秒，从本次 Provider 调用开始算；未发生的阶段记 `null`，不拿其他阶段代替）：
+
+| 字段 | 起点 | 终点 |
+| :--- | :--- | :--- |
+| `queue` | 路由收到请求 | Provider 开始执行（含后台并发排队） |
+| `spawn` | 调用开始 | 子进程 `spawn` 事件 |
+| `handshake` | 调用开始 | 收到 `thread.started` / `turn.started`（Claude 为 `system` 初始化） |
+| `first_text` | 调用开始 | 第一段文本增量到达；没有增量时为 `null`（不能把完整消息当首 token） |
+| `complete` | 调用开始 | 收到 `turn.completed` / `result` |
+| `exit` | 调用开始 | 子进程退出 |
+
+`llm.call` 的 `timings_ms` 写入以上各值。`ttft_ms` 仍是用户可见的第一段文本；`duration_ms` 是从调用开始到返回结果的时长，不等待延迟退出的进程。
 
 ### R-PROV-10 继承 login shell 环境
 

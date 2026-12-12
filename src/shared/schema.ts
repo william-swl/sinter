@@ -102,6 +102,25 @@ export interface LogEvent {
 
 // ── Raw cache (R-ING-09) ────────────────────────────────────────────────────
 
+export const RawChunkSchema = z.object({
+  id: z.string(),
+  section_id: z.string(),
+  page: z.number().int().nullable().default(null),
+  start: z.number().int(),
+  end: z.number().int(),
+  kind: z.enum(['paragraph', 'table', 'formula', 'code']).default('paragraph'),
+  /** First 16 hex characters of SHA-256 of the exact chunk text (R-ING-12). */
+  fingerprint: z.string()
+})
+export type RawChunk = z.infer<typeof RawChunkSchema>
+
+export const PageRouteSchema = z.object({
+  page: z.number().int(),
+  route: z.enum(['text', 'vision', 'skip']),
+  reasons: z.array(z.string()).default([])
+})
+export type PageRouteEntry = z.infer<typeof PageRouteSchema>
+
 export const RawCacheMetaSchema = z.object({
   id: z.string(),
   source: z.string(),
@@ -113,6 +132,11 @@ export const RawCacheMetaSchema = z.object({
   title: z.string(),
   pages: z.number().int().optional(),
   vision_pages: z.array(z.number().int()).default([]),
+  /** R-ING-13: per-page routing decisions; empty on caches written before v0.1.1. */
+  page_routes: z.array(PageRouteSchema).default([]),
+  /** R-ING-12: retrieval chunks; empty on caches written before v0.1.1. */
+  chunks: z.array(RawChunkSchema).default([]),
+  parser_version: z.number().int().default(1),
   sections: z.array(z.object({ id: z.string(), title: z.string(), start: z.number().int(), end: z.number().int(), summary: z.string() })),
   kickoff_done: z.boolean().default(false),
   created_at: z.string()

@@ -30,6 +30,25 @@ describe('sanitizer', () => {
     })
     expect(sanitize('sk-short')).toBe('sk-short')
   })
+
+  it('[R-OBS-04] removes image payloads and temporary image paths from any log value', () => {
+    const base64 = 'A'.repeat(120)
+    expect(
+      sanitize({
+        messages: [
+          { role: 'user', content: [{ type: 'text', text: 'page' }, { type: 'image', mediaType: 'image/png', dataBase64: base64 }] },
+          { role: 'user', content: [{ type: 'image_url', image_url: { url: `data:image/png;base64,${base64}` } }] }
+        ],
+        note: `/var/folders/x/sinter-images-abc/image-1.png and data:image/png;base64,${base64}`
+      })
+    ).toEqual({
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: 'page' }, { type: 'image', mediaType: 'image/png', dataBase64: REDACTED }] },
+        { role: 'user', content: [{ type: 'image_url', image_url: { url: REDACTED } }] }
+      ],
+      note: `${REDACTED} and ${REDACTED}`
+    })
+  })
 })
 
 describe('trace ids', () => {

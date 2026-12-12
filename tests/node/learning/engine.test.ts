@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { RawCacheMeta } from '../../../src/shared/schema'
 import type { SessionView } from '../../../src/shared/workspace'
 import { readConceptFiles } from '../../../src/main/fs/concepts'
-import { InternalWrites } from '../../../src/main/fs/internal-writes'
+import { InternalWrites, sha256 } from '../../../src/main/fs/internal-writes'
 import { Writer } from '../../../src/main/fs/writer'
 import { BlindSpotStreamFilter, parseBlindSpots } from '../../../src/main/learning/blind-spots'
 import { routeCandidates } from '../../../src/main/learning/context'
@@ -23,6 +23,9 @@ const meta = (id: string, source: string, sections: [string, string, number, num
   mode: 'text',
   title: `Doc ${id}`,
   vision_pages: [],
+  page_routes: [],
+  chunks: [],
+  parser_version: 1,
   kickoff_done: true,
   created_at: '2026-12-12T00:00:00Z',
   sections: sections.map(([sid, title, start, end]) => ({ id: sid, title, start, end, summary: `about ${title}` }))
@@ -62,7 +65,17 @@ describe('blind spots and session files', () => {
       },
       messages: [
         { id: 'm1', role: 'user' as const, text: 'Line one\n\nLine two with ### hashes', at: 't1' },
-        { id: 'm2', role: 'assistant' as const, text: 'Reply', at: 't2', model: 'opus', bubbles: ['Next?'], queued: [0], cacheHit: 0.84 },
+        {
+          id: 'm2',
+          role: 'assistant' as const,
+          text: 'Reply',
+          at: 't2',
+          model: 'opus',
+          bubbles: ['Next?'],
+          queued: [0],
+          cacheHit: 0.84,
+          citations: [{ raw: '[^raw/a.pdf#p1_chunk1]', source: 'raw/a.pdf', chunkId: 'p1_chunk1', page: 1, status: 'valid' as const }]
+        },
         { id: 'm3', role: 'assistant' as const, text: 'Partial', at: 't3', error: { kind: 'circuit_open' as const } }
       ]
     }
@@ -191,6 +204,42 @@ describe('learning engine', () => {
       parent_summary: 'none',
       routed: [{ cache_id: 'a', section_id: 's1', source: 'raw/a.pdf', title: 'Heavy chains', chars: 4000 }]
     })
+  })
+
+  it('[R-CTX-03] routes a chunk id, injects only that chunk and keeps its readable anchor', async () => {
+    const chunkBody = 'CHUNK-TEXT-WITH-UNIQUE-MARKER'
+    const base = meta('c', 'raw/c.pdf', [['s1', 'Chunked', 0, chunkBody.length]])
+    await writeFiles(dir, {
+      '.workbench/raw_cache/c/meta.json': JSON.stringify({
+        ...base,
+        chunks: [{ id: 'p1_chunk1', section_id: 's1', page: 1, start: 0, end: chunkBody.length, kind: 'paragraph', fingerprint: sha256(chunkBody).slice(0, 16) }]
+      }),
+      '.workbench/raw_cache/c/text.md': chunkBody
+    })
+    const { e } = await engine({
+      raw_router: () => JSON.stringify({ picks: [{ cache_id: 'c', chunk_id: 'p1_chunk1' }] }),
+      chat_primary: () => `Answer [^raw/c.pdf#p1_chunk1].\n<blind_spots>[]</blind_spots>`
+    })
+    const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })
+    const view = await e.startFromQuestion(item.id)
+    expect(view.context.routed[0]).toMatchObject({
+      cacheId: 'c',
+      sectionId: 's1',
+      chunkId: 'p1_chunk1',
+      page: 1,
+      anchor: '[^raw/c.pdf#p1_chunk1]',
+      chars: chunkBody.length
+    })
+    const system = JSON.parse(await readFile(join(dir, SESSION_CONTEXT_DIR, `${view.id}.json`), 'utf-8')).system as string
+    expect(system).toContain('## Doc c › Chunked (raw/c.pdf) [^raw/c.pdf#p1_chunk1]')
+    expect(system).toContain(chunkBody)
+    expect(logs.find((l) => l.event === 'context.assembled')!.payload).toMatchObject({
+      routed: [{ cache_id: 'c', section_id: 's1', chunk_id: 'p1_chunk1', page: 1, anchor: '[^raw/c.pdf#p1_chunk1]' }]
+    })
+    await e.send(view.id, 'Why?')
+    expect(sessions.at(-1)!.messages.at(-1)!.citations).toEqual([
+      { raw: '[^raw/c.pdf#p1_chunk1]', source: 'raw/c.pdf', chunkId: 'p1_chunk1', page: 1, status: 'valid' }
+    ])
   })
 
   it('[R-CTX-03] keeps at most two known sections and 4000 characters each', async () => {

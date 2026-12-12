@@ -3,7 +3,9 @@
      1A 补充（已确认，2026-12-12）：首次启动 / 无工作区、工作区菜单「打开文件夹 / 新建工作区」、无效概念文件标记、Provider 异常与熔断态。
      1B 补充（已确认，2026-12-12）：拖放摄入落点、摄入中 / 摄入失败、对话中断与重试、熔断全局提示、无会话空状态。
      1C 已确认 · #preview=1c-split 进入交互预览，顶栏切换场景、主题与语言。
-     预览：命令面板搜索 "Preview"，或在地址后加 #preview=first-run | invalid | provider-error | circuit | drop | ingest | chat-error | no-session -->
+     A 补充（待确认，2026-12-12）：引用与原文并排、页码定位与来源失效、逐页读图进度与失败、流式取消。
+     预览：命令面板搜索 "Preview"，或在地址后加 #preview=first-run | invalid | provider-error | circuit | drop | ingest | chat-error | no-session。
+     1C 追加场景：#preview=1c-cite | 1c-cite-stale | 1c-vision | 1c-vision-fail | 1c-stream -->
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
@@ -661,6 +663,15 @@
   #c1 .article {max-width:590px;margin:5% auto;line-height:1.85;font-size:14px}
   #c1 .article h2 {font-size:22px;letter-spacing:-.03em}
   #c1 mark {background:var(--bg-selected);color:var(--text-primary)}
+  #c1 button.cite {border:0;padding:0 2px;color:var(--text-accent);text-decoration:underline;background:transparent;font-family:var(--font-mono);font-size:var(--meta)}
+  #c1 .caret {display:inline-block;width:.5em;animation:blink 1s steps(1) infinite;color:var(--text-accent)}
+  @keyframes blink {50%{opacity:0}}
+  #c1 .progress {height:6px;background:var(--bg-inset);border-radius:999px;overflow:hidden;margin:10px 0}
+  #c1 .progress i {display:block;height:100%;background:var(--status-exploring)}
+  #c1 .srcmeta {display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:10px 0}
+  #c1 .srcmeta small {align-self:center}
+  #c1 .pagelist {display:grid;gap:4px;margin:8px 0}
+  #c1 .pagelist div {display:flex;justify-content:space-between;gap:8px;padding:4px 7px;border:var(--line);border-radius:5px;font-family:var(--font-mono);font-size:var(--meta)}
   @media(max-width:1100px){#c1 .stage{grid-template-columns:1fr 270px}#c1 .vault{display:none}}
   @media(max-width:920px){#c1 .stage:not(.inspect){grid-template-columns:1fr}#c1 .stage:not(.inspect) .rail{display:none}#c1 .wide{display:none}#c1{--pad:13px}}
   @media(max-width:650px){#c1 .stage.inspect{grid-template-columns:1fr}#c1 .inspect .panes{display:none}#c1 .panes{flex-direction:column}#c1 .brand{display:none}#c1 header{gap:3px}#c1 header button{padding:5px}}
@@ -3459,6 +3470,11 @@
         close: 'Close session|关闭会话',
         queue: 'Nested queue|嵌套队列',
         source: 'Jump to source|跳转来源',
+        cite: 'Citation ↔ source|引用与原文',
+        'cite-stale': 'Source changed|来源失效',
+        vision: 'Vision progress|读图进度',
+        'vision-fail': 'Vision failed|读图失败',
+        stream: 'Streaming cancel|流式取消',
         edit: 'Concept editor|概念编辑',
         draft: 'Unsaved draft|未保存草稿',
         conflict: 'External changes|外部冲突',
@@ -3520,11 +3536,18 @@
           ? 'That is a separate pairing problem. Compare a common light chain with a domain crossover in the next section.|这是另一个配对问题。下一节可以比较共同轻链与结构域交换。'
           : 'The two heavy chains have complementary surfaces at the CH3 interface. A protrusion on one fits a cavity on the other.|两条重链在 CH3 界面形成互补表面，一侧的凸起嵌入另一侧的空腔。'
         const attach = linked === i || (linked === -1 && is('attach') && i === 0)
+        const streaming = is('stream') && i === 0
+        const cited = is('cite', 'cite-stale') && i === 0
+        const answer = streaming
+          ? `<b>Sinter</b><p>${T('The two heavy chains have complementary surfaces at the CH3 interface. A protrusion on one fits a cavity on the other, while the light chains still need a separate pairing strategy. The next point|两条重链在 CH3 界面形成互补表面，一侧的凸起嵌入另一侧的空腔；轻链仍需要单独的配对策略。接下来')}<span class="caret">▍</span></p>` +
+            row(B('stop', 'Stop|停止', 'bad'), label('Streaming · first token 0.8 s|输出中 · 首字 0.8 秒'))
+          : `<b>Sinter</b><p>${T(reply)}${cited ? ' ' + B('cite', '[^raw/01.pdf#p3_chunk2]', 'cite') : ''}</p>`
         return pane(
           `<b draggable="true" data-tab="${i}">◫　${title(i)}</b>` + gap + B('close' + i, '× ' + T('Close|关闭'), 'quiet'),
           row(label('Isolated context|隔离上下文'), label('INDEX.md'), label(i ? '↳ S01' : 'raw/01.pdf')) +
-            `<div class="bubble">${T(q)}</div><b>Sinter</b><p>${T(reply)}</p>` +
-            B('queue', i ? '+ Compare formats|＋ 比较构型' : '+ Light-chain pairing|＋ 轻链配对', 'active') +
+            `<div class="bubble">${T(q)}</div>` +
+            answer +
+            (streaming ? '' : B('queue', i ? '+ Compare formats|＋ 比较构型' : '+ Light-chain pairing|＋ 轻链配对', 'active')) +
             messages[i].map((m) => '<div class="bubble">' + esc(m) + '</div>').join('') +
             (attach
               ? note(
@@ -3590,6 +3613,98 @@
               : `<div class="article">${label('REVIEW　 /　 01　 ·　 EXAMPLE.ORG|综述　 /　 01　 ·　 EXAMPLE.ORG')}<h2>${T('Chain pairing in bispecific antibodies|双特异性抗体的链配对')}</h2><p>${T('How do the two arms assemble? Start by separating the two pairing questions.|两条抗体臂如何组装？先把两类配对问题分开讨论。')}</p>
      <p><${is('source') ? 'mark' : 'span'}>${T('Pairing occurs at two distinct interfaces.|配对涉及两个不同的界面。')}</${is('source') ? 'mark' : 'span'}> ${T('The first concerns the heavy chains. The second concerns the light chain associated with each arm.|第一类是两条重链之间的配对，第二类是每条臂与对应轻链的配对。')}</p>
      ${row(B('capture', 'Queue selection ⌘J|划词入队 ⌘J'), B('attach', 'Link to chat|关联到对话'), B('download', '↓ PDF'))}</div>`),
+        )
+      }
+      function sourcePane(stale) {
+        return pane(
+          B('single', '← ' + T('Chat|对话'), 'quiet') + '<span class="mono grow">raw/01.pdf</span>' + label('p.3 / 9'),
+          label(stale ? 'Source bytes changed|来源文件已变更' : 'Text layer · no visual inference|文本层 · 未使用视觉推断') +
+            '<h2>' +
+            T('Chain pairing in bispecific antibodies|双特异性抗体的链配对') +
+            '</h2>' +
+            '<p>' +
+            T(
+              'How do the two arms assemble? Start by separating the two pairing questions. The first concerns the heavy chains; the second concerns the light chain associated with each arm.|两条抗体臂如何组装？先把两类配对问题分开。第一类是重链之间的配对；第二类是每条臂与对应轻链的配对。',
+            ) +
+            '</p>' +
+            (stale
+              ? note(
+                  'raw/01.pdf no longer matches the cached SHA-256. The citation is blocked until you re-ingest or restore the file. No passage is highlighted.|raw/01.pdf 与缓存 SHA-256 不一致。重新摄入或恢复文件前，引用定位已阻止，不显示高亮段落。',
+                ) +
+                row(B('reingest', 'Re-ingest|重新摄入'), B('cite', 'Back to valid copy|返回有效副本', 'quiet'))
+              : '<p><mark>' +
+                T('This protrusion fits the complementary cavity on the other heavy chain, forming the knob-into-hole interface.|这个凸起嵌入另一条重链上的互补空腔，形成杵臼界面。') +
+                '</mark> ' +
+                T('The light chains are not addressed by this mutation.|该突变并不解决轻链配对。') +
+                '</p>' +
+                box(
+                  '<div class="srcmeta">' +
+                    label('Anchor|锚点') +
+                    '<span class="mono">[^raw/01.pdf#p3_chunk2]</span>' +
+                    label('Chunk fingerprint|片段指纹') +
+                    '<span class="mono">4f9c8a2e…a12e</span>' +
+                    label('Extraction|提取方式') +
+                    '<span>' +
+                    T('Text layer · formula preserved|文本层 · 公式保留') +
+                    '</span>' +
+                    label('Risk|风险') +
+                    '<span>' +
+                    T('None detected on this page|本页未发现风险') +
+                    '</span>' +
+                  '</div>',
+                )) +
+            row(gap, B('cite-stale', 'Simulate source change|模拟来源变更', 'quiet')),
+        )
+      }
+      function visionPane() {
+        const failed = is('vision-fail')
+        const pages = [
+          ['p.1', 'text', 'done', 'reliable text|可靠文本层'],
+          ['p.2', 'text', 'done', 'reliable text|可靠文本层'],
+          ['p.3', 'vision', failed ? 'failed' : 'done', 'scanned page PNG|扫描页 PNG'],
+          ['p.4', 'vision', failed ? 'failed' : 'done', 'two-column mixed page|双栏混排页'],
+          ['p.5', 'vision', failed ? 'failed' : 'running', 'formula page|公式页'],
+          ['p.6', 'text', 'done', 'reliable text|可靠文本层'],
+          ['p.7', 'text', 'done', 'reliable text|可靠文本层'],
+          ['p.8', 'vision', failed ? 'failed' : 'queued', 'scanned page PNG|扫描页 PNG'],
+          ['p.9', 'text', 'done', 'reliable text|可靠文本层'],
+        ]
+        const names = {
+          text: 'text layer|文本层',
+          vision: 'vision|视觉',
+          done: 'done|完成',
+          running: 'running|进行中',
+          queued: 'queued|等待',
+          failed: 'failed|失败',
+        }
+        return pane(
+          B('single', '← ' + T('Session|会话'), 'quiet') + '<span class="mono grow">raw/scan.pdf</span>' + label('9 pages|9 页'),
+          '<h2>' +
+            T('Reading complex pages|读取复杂页面') +
+            '</h2>' +
+            label('Only risky pages are sent to pdf_vision, four at a time.|只有风险页送 pdf_vision，每批最多四页。') +
+            (failed
+              ? note(
+                  'Batch 1 failed: page 5 returned no page marker. Nothing from that batch was written; pages 1–2 and 6–7, 9 stay usable. Re-ingest retries only pages 3–5 and 8.|第 1 批失败：第 5 页回包缺少页标记。该批未写入缓存，第 1–2、6–7、9 页仍可用。重新摄入只重试第 3–5、8 页。',
+                )
+              : '') +
+            '<div class="pagelist">' +
+            pages
+              .map(
+                ([page, route, state, reason]) =>
+                  `<div><span>${page} · ${T(names[route])}</span><span>${T(names[state])} · ${T(reason)}</span></div>`,
+              )
+              .join('') +
+            '</div>' +
+            '<div class="progress"><i style="width:' +
+            (failed ? '56%' : '78%') +
+            '"></i></div>' +
+            label(
+              failed
+                ? '5 / 9 pages complete · stopped after batch 1|5 / 9 页完成 · 第 1 批后停止'
+                : '7 / 9 pages complete · 2 risky pages remain|7 / 9 页完成 · 还剩 2 个风险页',
+            ) +
+            row(gap, B('vision-fail', 'Simulate failure|模拟失败', 'quiet'), B(failed ? 'reingest' : 'vision', failed ? 'Retry risky pages|重试风险页' : 'Continue|继续', 'primary')),
         )
       }
       function tree() {
@@ -3766,9 +3881,13 @@
               )
             : is('source', 'page', 'loading', 'failed', 'blocked', 'download', 'empty', 'unreadable')
               ? browser()
-              : is('split', 'close')
-                ? chat(0) + chat(1)
-                : chat(is('single', 'attach') ? active : 0)
+              : is('cite', 'cite-stale')
+                ? chat(0) + sourcePane(is('cite-stale'))
+                : is('vision', 'vision-fail')
+                  ? visionPane()
+                  : is('split', 'close')
+                    ? chat(0) + chat(1)
+                    : chat(is('single', 'attach', 'stream') ? active : 0)
         const nav = Object.entries(scenes)
           .map(([k, v], i) => `<option value="${k}" ${is(k) ? 'selected' : ''}>${String(i + 1).padStart(2, '0')}　${T(v)}</option>`)
           .join('')
@@ -3865,6 +3984,8 @@
           feedback = ''
           return go('partial')
         }
+        if (k === 'stop') return go('single', 'Stopped. The partial answer is kept and the call is not retried.|已停止。保留部分回答，不自动重试。')
+        if (k === 'reingest') return go('vision', 'Re-ingest queued · only risky pages will retry|重新摄入已入队 · 只重试风险页')
         go(k)
       }
       root.onchange = (e) => {

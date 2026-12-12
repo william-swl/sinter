@@ -1,11 +1,14 @@
 // @vitest-environment node
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { access, readFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { cliDialect, createCliProvider, renderTranscript } from '../../../src/main/providers/cli'
 import { loadLoginShellEnv, parseEnvOutput } from '../../../src/main/providers/login-shell-env'
 import { ProviderError, type ModelRequest } from '../../../src/main/providers/types'
-import { tempDir } from '../helpers'
+import { eventually, tempDir } from '../helpers'
+
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nXQAAAAASUVORK5CYII='
 
 const FIX = join(__dirname, '../../fixtures/providers')
 const req = (over: Partial<ModelRequest> = {}): ModelRequest => ({
@@ -86,13 +89,86 @@ describe('CLI providers', () => {
     expect(chunks).toEqual(['First.', '\n\nSecond.'])
     expect(result.usage).toMatchObject({ inputTokens: 50, outputTokens: 7, cacheReadTokens: 30, cacheCreationTokens: 0 })
     const { argv, stdin } = JSON.parse(await readFile(capture, 'utf-8'))
-    expect(argv).toEqual(['exec', '--json', '--skip-git-repo-check', '--sandbox', 'read-only', '-m', 'gpt-5-codex', '-'])
+    expect(argv).toEqual(['exec', '--json', '--ephemeral', '--skip-git-repo-check', '--sandbox', 'read-only', '-m', 'gpt-5-codex', '-'])
     expect(stdin).toBe('<system>\nBe brief.\n</system>\n\nHi')
+    expect(result.timings).toMatchObject({ spawnMs: expect.any(Number), handshakeMs: expect.any(Number), completeMs: expect.any(Number) })
+  })
+
+  it('[R-PROV-09] item.updated streams only the new suffix before the completed message', async () => {
+    mode = 'updated'
+    const chunks: string[] = []
+    const result = await provider('fake-codex.mjs').invoke(req(), (d) => chunks.push(d))
+    expect(result.text).toBe('First.\n\nSecond.')
+    expect(chunks).toEqual(['First.', '\n\nSecond', '.'])
   })
 
   it('[R-PROV-09] turn.failed fails the call', async () => {
     mode = 'fail'
     await expect(provider('fake-codex.mjs').invoke(req())).rejects.toEqual(new ProviderError('rate limited', true))
+  })
+
+  it('[R-PROV-15] Codex receives ordered user-only PNG copies and they are removed afterwards', async () => {
+    const result = await provider('fake-codex.mjs').invoke(
+      req({
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'Pages 1, 2.' },
+              { type: 'image', mediaType: 'image/png', dataBase64: PNG },
+              { type: 'image', mediaType: 'image/png', dataBase64: PNG }
+            ]
+          }
+        ]
+      })
+    )
+    expect(result.text).toBe('First.\n\nSecond.')
+    const saved = JSON.parse(await readFile(capture, 'utf-8'))
+    expect(saved.argv).toEqual([
+      'exec', '--json', '--ephemeral', '--skip-git-repo-check', '--sandbox', 'read-only', '-m', 'claude-opus-4-6',
+      '--image', saved.images[0].path, '--image', saved.images[1].path, '-'
+    ])
+    expect(saved.images.map((i: { path: string }) => i.path.split('/').pop())).toEqual(['image-1.png', 'image-2.png'])
+    expect(saved.images.map((i: { mode: number; dirMode: number }) => [i.mode, i.dirMode])).toEqual([[0o600, 0o700], [0o600, 0o700]])
+    expect(saved.images.map((i: { sha256: string }) => i.sha256)).toEqual([
+      createHash('sha256').update(Buffer.from(PNG, 'base64')).digest('hex'),
+      createHash('sha256').update(Buffer.from(PNG, 'base64')).digest('hex')
+    ])
+    expect(saved.stdin).toBe('<system>\nBe brief.\n</system>\n\nPages 1, 2.')
+    await eventually(async () => {
+      for (const image of saved.images) {
+        await expect(access(image.path)).rejects.toThrow()
+        await expect(access(dirname(image.path))).rejects.toThrow()
+      }
+    })
+  })
+
+  it('[R-PROV-15] rejects non-PNG and malformed image blocks before spawning', async () => {
+    const jpeg = req({ messages: [{ role: 'user', content: [{ type: 'image', mediaType: 'image/jpeg', dataBase64: PNG }] }] })
+    await expect(provider('fake-codex.mjs').invoke(jpeg)).rejects.toEqual(new ProviderError('Codex image 1 is image/jpeg; only image/png is accepted', false))
+    const bad = req({ messages: [{ role: 'user', content: [{ type: 'image', mediaType: 'image/png', dataBase64: Buffer.from('not a png').toString('base64') }] }] })
+    await expect(provider('fake-codex.mjs').invoke(bad)).rejects.toEqual(new ProviderError('Codex image 1 is not a valid PNG', false))
+  })
+
+  it('[R-PROV-15] an image-incapable model fails clearly and is not retried', async () => {
+    mode = 'image-unsupported'
+    const withImage = req({ messages: [{ role: 'user', content: [{ type: 'image', mediaType: 'image/png', dataBase64: PNG }] }] })
+    await expect(provider('fake-codex.mjs').invoke(withImage)).rejects.toMatchObject({
+      message: 'the selected model does not support image input',
+      retryable: false
+    })
+  })
+
+  it('[R-PROV-16] resolves at turn.completed without waiting for a lingering process', async () => {
+    mode = 'late-exit'
+    const started = Date.now()
+    const result = await provider('fake-codex.mjs').invoke(req())
+    expect(Date.now() - started).toBeLessThan(1000)
+    expect(result.text).toBe('First.\n\nSecond.')
+    const saved = JSON.parse(await readFile(capture, 'utf-8'))
+    await eventually(() => {
+      expect(() => process.kill(saved.pid, 0)).toThrow()
+    })
   })
 
   it('[R-PROV-07] CLI health check runs --version', async () => {

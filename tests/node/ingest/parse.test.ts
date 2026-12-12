@@ -2,9 +2,19 @@
 import { describe, expect, it } from 'vitest'
 import { rawKind } from '../../../src/main/ingest/detect'
 import { htmlToMarkdown } from '../../../src/main/ingest/html'
-import { assessPdf, disorderRate, extractPdf, garbledRate, groupLines, pdfLines, renderPages, type PdfPage } from '../../../src/main/ingest/pdf'
-import { markdownSections, sectionText, splitByHeadings } from '../../../src/main/ingest/sections'
-import { makePdf, scrambledPage, textPage, twoColumnPage } from '../../fixtures/make-pdf'
+import {
+  assessPage,
+  assessPdf,
+  disorderRate,
+  extractPdf,
+  garbledRate,
+  groupLines,
+  pdfLines,
+  renderPages,
+  type PdfPage
+} from '../../../src/main/ingest/pdf'
+import { classifyHeading, looksLikeFormula, markdownSections, sectionText, splitByHeadings } from '../../../src/main/ingest/sections'
+import { formulaPage, makePdf, scrambledPage, textPage, twoColumnPage } from '../../fixtures/make-pdf'
 
 describe('routing by type', () => {
   it('[R-ING-01] classifies by extension', () => {
@@ -54,61 +64,111 @@ describe('PDF text layer', () => {
   it('[R-ING-04] groups items on the same baseline (±2 pt) into lines', () => {
     expect(
       groupLines([
-        { x: 72, y: 700, size: 10, text: 'Hello' },
-        { x: 110, y: 701.5, size: 12, text: 'world' },
-        { x: 72, y: 686, size: 10, text: 'next' },
-        { x: 80, y: 686, size: 10, text: '   ' }
+        { x: 72, y: 700, size: 10, font: 'F1', bold: false, text: 'Hello' },
+        { x: 110, y: 701.5, size: 12, font: 'F1', bold: false, text: 'world' },
+        { x: 72, y: 686, size: 10, font: 'F1', bold: false, text: 'next' },
+        { x: 80, y: 686, size: 10, font: 'F1', bold: false, text: '   ' }
       ])
     ).toEqual([
-      { text: 'Hello world', size: 12 },
-      { text: 'next', size: 10 }
+      { text: 'Hello world', size: 12, x: 72, endX: 137, y: 701.5, font: 'F1', bold: false },
+      { text: 'next', size: 10, x: 72, endX: 90, y: 686, font: 'F1', bold: false }
     ])
   })
 
-  it('[R-ING-04] reads pages, lines and font sizes from a real PDF', async () => {
-    const pages = await extractPdf(makePdf([textPage('Introduction', 3), textPage('Methods', 3)]))
-    expect(pages).toHaveLength(2)
-    expect(pages[0]!.lines[0]).toEqual({ text: 'Introduction', size: 18 })
-    expect(pages[0]!.lines[1]!.text).toMatch(/^Bispecific antibodies .* line 1\.$/)
-    expect(pages[1]!.lines[0]!.text).toBe('Methods')
+  it('[R-ING-04] reads pages, lines, font sizes and the outline from a real PDF', async () => {
+    const doc = await extractPdf(makePdf([textPage('Introduction', 3), textPage('Methods', 3)], [{ title: 'Methods', page: 2 }]))
+    expect(doc.pages).toHaveLength(2)
+    expect(doc.pages[0]!.lines[0]).toMatchObject({ text: 'Introduction', size: 18 })
+    expect(doc.pages[0]!.lines[1]!.text).toMatch(/^Bispecific antibodies .* line 1\.$/)
+    expect(doc.pages[1]!.lines[0]!.text).toBe('Methods')
+    expect(doc.outline).toEqual([{ title: 'Methods', page: 2 }])
   })
 
-  it('[R-ING-05] PDF headings come from font size; without headings each page is a section', async () => {
-    const pages = await extractPdf(makePdf([textPage('Introduction', 3), textPage('Methods', 3)]))
-    const split = splitByHeadings(pdfLines(pages).lines)
+  it('[R-ING-04] reads a two-column page in column order', async () => {
+    const doc = await extractPdf(makePdf([twoColumnPage()]))
+    expect(doc.pages[0]!.columns).toBe(2)
+    const lines = doc.pages[0]!.lines
+    expect(lines[0]!.x).toBe(72)
+    expect(lines.at(-1)!.x).toBe(330)
+    expect(lines[9]!.x).toBe(72)
+    expect(lines[10]!.x).toBe(330)
+  })
+
+  it('[R-ING-05] PDF headings come from typography; without headings each page is a section', async () => {
+    const doc = await extractPdf(makePdf([textPage('Introduction', 3), textPage('Methods', 3)]))
+    const split = splitByHeadings(pdfLines(doc.pages).lines)
     expect(split.sections.map((s) => s.title)).toEqual(['Introduction', 'Methods'])
     expect(sectionText(split.text, split.sections[1]!)).toMatch(/^Methods\nBispecific/)
+    const plain = await extractPdf(makePdf([[textPage('body only', 18)[1]!], [textPage('body only', 18)[1]!]]))
+    expect(pdfLines(plain.pages).lines.some((l) => l.heading)).toBe(false)
+  })
+
+  it('[R-ING-05] an outline title marks a body-size line as a heading', async () => {
+    const body = Array.from({ length: 12 }, (_, i) => ({ x: 72, y: 700 - i * 14, size: 10, text: `body line ${i}` }))
+    const doc = await extractPdf(makePdf([[{ x: 72, y: 740, size: 10, text: 'Methods' }, ...body]], [{ title: 'Methods', page: 1 }]))
+    const lines = pdfLines(doc.pages, new Map(), doc.outline).lines
+    expect(lines.find((l) => l.text === 'Methods')!.heading).toBe(true)
+  })
+
+  it('[R-ING-05] large formulas and list lines are not headings', async () => {
+    expect(looksLikeFormula('E = m c^2 + ∑ n_i')).toBe(true)
+    expect(looksLikeFormula('\\frac{a}{b} = c')).toBe(true)
+    expect(looksLikeFormula('Methods and materials')).toBe(false)
+    expect(classifyHeading({ text: 'E = m c^2 + ∑ n_i', heading: false, size: 22, bold: false }, { bodySize: 10 })).toBe(false)
+    expect(classifyHeading({ text: '• first item', heading: false, size: 11, bold: false }, { bodySize: 10 })).toBe(false)
+    expect(classifyHeading({ text: 'Methods', heading: false, size: 18, bold: false }, { bodySize: 10 })).toBe(true)
+    const doc = await extractPdf(makePdf([formulaPage()]))
+    const titles = splitByHeadings(pdfLines(doc.pages).lines).sections.map((s) => s.title)
+    expect(titles).toEqual(['Introduction'])
   })
 })
 
-const page = (n: number, chars: number, items: PdfPage['items'] = []): PdfPage => ({ number: n, width: 612, items, lines: [{ text: 'x'.repeat(chars), size: 10 }], chars })
+const page = (n: number, chars: number, items: PdfPage['items'] = [], columns = 1): PdfPage => ({
+  number: n,
+  width: 612,
+  height: 792,
+  items,
+  lines: [{ text: 'x'.repeat(chars), size: 10, x: 72, endX: 72 + chars, y: 700, font: 'F1', bold: false }],
+  chars,
+  columns,
+  imageOps: 0,
+  vectorOps: 0
+})
 
 describe('complex PDF detection', () => {
-  it('[R-ING-06] a single page under 200 characters goes to vision alone', () => {
-    const pages = Array.from({ length: 10 }, (_, i) => page(i + 1, i === 2 ? 40 : 900))
-    expect(assessPdf(pages)).toMatchObject({ visionPages: [3], reason: 'missing_text' })
+  it('[R-ING-06] routes each page independently: a single scan does not send the whole document', async () => {
+    const pdf = await extractPdf(makePdf(Array.from({ length: 10 }, (_, i) => (i === 2 ? textPage('Scan', 1) : textPage(`Page ${i + 1}`, 18)))))
+    const assessment = assessPdf(pdf.pages)
+    expect(assessment.visionPages).toEqual([3])
+    expect(assessment.pages.map((p) => p.route)).toEqual(['text', 'text', 'vision', 'text', 'text', 'text', 'text', 'text', 'text', 'text'])
+    expect(assessment.pages[2]).toMatchObject({ route: 'vision', reasons: ['missing_text'] })
   })
 
-  it('[R-ING-06] 30% or more pages without text sends the whole document', () => {
-    const pages = Array.from({ length: 10 }, (_, i) => page(i + 1, i < 3 ? 10 : 900))
-    expect(assessPdf(pages)).toMatchObject({ visionPages: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], reason: 'mostly_scanned' })
-    expect(assessPdf(Array.from({ length: 10 }, (_, i) => page(i + 1, i < 2 ? 10 : 900))).reason).toBe('missing_text')
+  it('[R-ING-06] blank pages are skipped instead of sent to vision', () => {
+    expect(assessPage(page(1, 0))).toMatchObject({ route: 'skip', reasons: ['blank'] })
   })
 
-  it('[R-ING-06] disorder rate counts upward jumps but not column changes', async () => {
-    const clean = await extractPdf(makePdf([twoColumnPage()]))
-    expect(disorderRate(clean)).toBe(0)
+  it('[R-ING-06] disorder and garbled text send only the affected page', async () => {
+    const clean = await extractPdf(makePdf([textPage('Introduction', 18)]))
     const scrambled = await extractPdf(makePdf([scrambledPage()]))
-    expect(disorderRate(scrambled)).toBeGreaterThan(0.1)
-    expect(assessPdf(scrambled.map((p) => ({ ...p, chars: 900 }))).reason).toBe('disorder')
+    expect(disorderRate(scrambled.pages)).toBeGreaterThan(0.1)
+    expect(assessPage(scrambled.pages[0]!)).toMatchObject({ route: 'vision', reasons: expect.arrayContaining(['disorder']) })
+    const mixed = assessPdf([clean.pages[0]!, { ...scrambled.pages[0]!, number: 2 }])
+    expect(mixed.visionPages).toEqual([2])
+    const garbled = { ...page(3, 900), lines: [{ ...page(3, 900).lines[0]!, text: 'x'.repeat(190) + '\uFFFD'.repeat(12) }] }
+    expect(assessPage(garbled)).toMatchObject({ route: 'vision', reasons: expect.arrayContaining(['garbled']) })
+  })
+
+  it('[R-ING-06] records columns, images, vectors and math instead of hiding them', () => {
+    const p = { ...page(1, 900), columns: 2, imageOps: 1, vectorOps: 25, lines: [{ ...page(1, 900).lines[0]!, text: 'E = m c^2 + ∑ n_i' }] }
+    expect(assessPage(p).reasons).toEqual(expect.arrayContaining(['columns', 'images', 'vectors', 'math']))
   })
 
   it('[R-ING-06] garbled rate counts replacement, private-use and math-alphanumeric characters', () => {
-    const p = (text: string): PdfPage => ({ number: 1, width: 612, items: [], lines: [{ text, size: 10 }], chars: 900 })
+    const p = (text: string): PdfPage => ({ ...page(1, 900), lines: [{ ...page(1, 900).lines[0]!, text }] })
     expect(garbledRate([p('abcdefghij')])).toBe(0)
     expect(garbledRate([p('abcdefghi\uFFFD')])).toBeCloseTo(0.1, 5)
     expect(garbledRate([p('a\uE001 b \u{1D431}\u{1D432}')])).toBeCloseTo(3 / 5, 5)
-    expect(assessPdf([p('x'.repeat(190) + '\uFFFD'.repeat(12))]).reason).toBe('garbled')
   })
 
   it('[R-ING-07] renders requested pages to PNG', async () => {

@@ -1,0 +1,76 @@
+// @vitest-environment node
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { RawCacheMeta } from '../../../src/shared/schema'
+import { sha256 } from '../../../src/main/fs/internal-writes'
+import { parseCitations, resolveCitations } from '../../../src/main/ingest/citations'
+import { tempDir, writeFiles } from '../helpers'
+
+describe('citations', () => {
+  let dir: string
+  let cleanup: () => Promise<void>
+  beforeEach(async () => ({ dir, cleanup } = await tempDir()))
+  afterEach(() => cleanup())
+
+  const body = 'The CH3 interface forms a knob into hole.'
+  const meta = (source: string, bytes: string, over: Partial<RawCacheMeta> = {}): RawCacheMeta => ({
+    id: sha256(bytes).slice(0, 16),
+    source,
+    aliases: [],
+    sha256: sha256(bytes),
+    kind: 'pdf',
+    mode: 'text',
+    title: 'Paper',
+    pages: 12,
+    vision_pages: [],
+    page_routes: [],
+    chunks: [{ id: 'p12_chunk3', section_id: 's1', page: 12, start: 0, end: body.length, kind: 'paragraph', fingerprint: sha256(body).slice(0, 16) }],
+    parser_version: 2,
+    sections: [{ id: 's1', title: 'Interface', start: 0, end: body.length, summary: '' }],
+    kickoff_done: true,
+    created_at: '2026-12-12T00:00:00Z',
+    ...over
+  })
+
+  async function cache(source: string, bytes: string, over: Partial<RawCacheMeta> = {}, text = body) {
+    const m = meta(source, bytes, over)
+    await writeFiles(dir, {
+      [source]: bytes,
+      [`.workbench/raw_cache/${m.id}/meta.json`]: JSON.stringify(m),
+      [`.workbench/raw_cache/${m.id}/text.md`]: text
+    })
+    return m
+  }
+
+  it('[R-ING-14] parses readable anchors and ignores malformed or duplicate ones', () => {
+    expect(parseCitations('A [^raw/paper.pdf#p12_chunk3], B [^raw/paper.pdf#p12_chunk3], C [^raw/my paper.pdf#s1_chunk1], D [^broken]')).toEqual([
+      { raw: '[^raw/paper.pdf#p12_chunk3]', source: 'raw/paper.pdf', chunkId: 'p12_chunk3' },
+      { raw: '[^raw/my paper.pdf#s1_chunk1]', source: 'raw/my paper.pdf', chunkId: 's1_chunk1' }
+    ])
+  })
+
+  it('[R-ING-14] resolves a valid chunk with its page and accepts aliases', async () => {
+    const m = await cache('raw/paper.pdf', 'PDF', { aliases: ['raw/copy.pdf'] })
+    expect(await resolveCitations(dir, 'Use [^raw/paper.pdf#p12_chunk3] and [^raw/copy.pdf#p12_chunk3].')).toEqual([
+      { raw: '[^raw/paper.pdf#p12_chunk3]', source: 'raw/paper.pdf', chunkId: 'p12_chunk3', page: 12, status: 'valid' },
+      { raw: '[^raw/copy.pdf#p12_chunk3]', source: 'raw/copy.pdf', chunkId: 'p12_chunk3', page: 12, status: 'valid' }
+    ])
+    expect(m.page_routes).toEqual([])
+  })
+
+  it('[R-ING-14] reports missing source, missing chunk, changed cache text and changed source bytes', async () => {
+    const m = await cache('raw/paper.pdf', 'PDF')
+    expect(await resolveCitations(dir, '[^raw/other.pdf#p12_chunk3]')).toEqual([
+      { raw: '[^raw/other.pdf#p12_chunk3]', source: 'raw/other.pdf', chunkId: 'p12_chunk3', page: null, status: 'source_missing' }
+    ])
+    expect(await resolveCitations(dir, '[^raw/paper.pdf#p1_chunk1]')).toEqual([
+      { raw: '[^raw/paper.pdf#p1_chunk1]', source: 'raw/paper.pdf', chunkId: 'p1_chunk1', page: null, status: 'chunk_missing' }
+    ])
+    await writeFile(join(dir, '.workbench/raw_cache', m.id, 'text.md'), 'different text')
+    expect((await resolveCitations(dir, '[^raw/paper.pdf#p12_chunk3]'))[0]).toMatchObject({ page: 12, status: 'fingerprint_changed' })
+    await writeFile(join(dir, '.workbench/raw_cache', m.id, 'text.md'), body)
+    await writeFile(join(dir, 'raw/paper.pdf'), 'PDF-CHANGED')
+    expect((await resolveCitations(dir, '[^raw/paper.pdf#p12_chunk3]'))[0]).toMatchObject({ page: 12, status: 'source_changed' })
+  })
+})

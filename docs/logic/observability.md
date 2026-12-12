@@ -37,6 +37,10 @@
 | Bearer 令牌 | `Bearer\s+[A-Za-z0-9._~+/=-]{16,}` |
 | GitHub 令牌 | `gh[pousr]_[A-Za-z0-9]{20,}` |
 | AWS Access Key | `AKIA[0-9A-Z]{16}` |
+| 内联图片 | `data:image/<类型>;base64,<至少 64 个 Base64 字符>` |
+| Codex 临时图片路径 | 任何包含 `sinter-images-` 的绝对路径 |
+
+图片内容块（`{ type: "image", dataBase64 }`）与 `image_url` 数据 URL 在对象层直接替换为 `[REDACTED]`，即使开启完整 Prompt 落盘也不写图片字节。
 
 示例：`"curl -H 'x-api-key: sk-ant-abcdefghijklmnopqrstu'"` → `"curl -H 'x-api-key: [REDACTED]'"`。
 

@@ -6,7 +6,7 @@ import type { RawCacheMeta } from '../../../src/shared/schema'
 import type { IngestStatus } from '../../../src/shared/workspace'
 import { InternalWrites } from '../../../src/main/fs/internal-writes'
 import { Writer } from '../../../src/main/fs/writer'
-import { listMetas, RAW_CACHE_DIR } from '../../../src/main/ingest/cache'
+import { listMetas, RAW_CACHE_DIR, readMeta } from '../../../src/main/ingest/cache'
 import { IngestPipeline, splitVisionReply, uniqueRawName } from '../../../src/main/ingest/pipeline'
 import { makePdf, textPage } from '../../fixtures/make-pdf'
 import { fakeRouter, tempDir, writeFiles, type Script } from '../helpers'
@@ -62,6 +62,8 @@ describe('ingest pipeline', () => {
       kind: 'text',
       mode: 'plain',
       title: 'notes.md',
+      parser_version: 2,
+      page_routes: [],
       kickoff_done: true,
       created_at: '2026-12-12T08:00:00.000Z',
       sections: [
@@ -74,6 +76,47 @@ describe('ingest pipeline', () => {
     expect(kickoffs).toHaveLength(1)
     expect(statuses.map((s) => s[0]?.state ?? 'done')).toEqual(['queued', 'parsing', 'summarizing', 'kickoff', 'done'])
     expect(indexed).toBe(1)
+  })
+
+  it('[R-ING-13] old cache metadata gets safe defaults and is not rewritten on read', async () => {
+    await writeFiles(dir, {
+      '.workbench/raw_cache/old/meta.json': JSON.stringify({
+        id: 'old',
+        source: 'raw/old.md',
+        aliases: [],
+        sha256: 'x',
+        kind: 'text',
+        mode: 'plain',
+        title: 'old',
+        sections: [],
+        kickoff_done: false,
+        created_at: ''
+      })
+    })
+    expect(await readMeta(dir, 'old')).toMatchObject({ parser_version: 1, page_routes: [], chunks: [] })
+  })
+
+  it('[R-ING-13] explicit reingest rebuilds chunks and keeps aliases and a completed kickoff', async () => {
+    await writeFiles(dir, { 'raw/notes.md': '# One\nalpha\n\nbeta\n' })
+    const { p, calls } = pipeline({ raw_router: summaries })
+    p.enqueue('raw/notes.md')
+    await p.whenIdle()
+    const [first] = await listMetas(dir)
+    await writeFile(
+      join(dir, RAW_CACHE_DIR, first!.id, 'meta.json'),
+      JSON.stringify({ ...first, aliases: ['raw/alias.md'], parser_version: 1, chunks: [], kickoff_done: true })
+    )
+    const before = calls.length
+    p.enqueue('raw/notes.md')
+    await p.whenIdle()
+    expect((await listMetas(dir))[0]!.parser_version).toBe(1)
+    expect(calls.length).toBe(before)
+    p.enqueue('raw/notes.md', { reingest: true })
+    await p.whenIdle()
+    const [rebuilt] = await listMetas(dir)
+    expect(rebuilt).toMatchObject({ parser_version: 2, aliases: ['raw/alias.md'], kickoff_done: true })
+    expect(rebuilt!.chunks.length).toBeGreaterThan(0)
+    expect(kickoffs).toHaveLength(1)
   })
 
   it('[R-ING-02] identical content under a new name reuses the cache and does not kick off again', async () => {
@@ -99,7 +142,18 @@ describe('ingest pipeline', () => {
   })
 
   it('[R-ING-07] renders scanned pages, transcribes them four at a time and reuses images on retry', async () => {
-    const pdf = makePdf([textPage('Introduction', 18), [], [], [], [], [], textPage('Methods', 18), textPage('Results', 18), textPage('Discussion', 18), textPage('Refs', 18)])
+    const pdf = makePdf([
+      textPage('Introduction', 18),
+      textPage('Scan 2', 1),
+      textPage('Scan 3', 1),
+      textPage('Scan 4', 1),
+      textPage('Scan 5', 1),
+      textPage('Scan 6', 1),
+      textPage('Methods', 18),
+      textPage('Results', 18),
+      textPage('Discussion', 18),
+      textPage('Refs', 18)
+    ])
     await writeFiles(dir, {})
     await writeFile(join(dir, 'scan.pdf'), pdf)
     await import('node:fs/promises').then((fs) => fs.mkdir(join(dir, 'raw'), { recursive: true }))
@@ -118,26 +172,76 @@ describe('ingest pipeline', () => {
     expect(kickoffs).toEqual([])
     const [cacheId] = await readdir(join(dir, RAW_CACHE_DIR))
     const pagesDir = join(dir, RAW_CACHE_DIR, cacheId!, 'pages')
-    expect((await readdir(pagesDir)).sort()).toEqual(['p-1.png', 'p-10.png', 'p-2.png', 'p-3.png', 'p-4.png', 'p-5.png', 'p-6.png', 'p-7.png', 'p-8.png', 'p-9.png'])
+    expect((await readdir(pagesDir)).sort()).toEqual(['p-2.png', 'p-3.png', 'p-4.png', 'p-5.png', 'p-6.png'])
     const firstRender = (await stat(join(pagesDir, 'p-2.png'))).mtimeMs
 
-    // 5 of 10 pages lack text → whole document goes to vision (R-ING-06), in batches of 4.
+    // Five low-text pages go to vision independently (R-ING-06), in batches of 4 + 1.
     fail = false
     calls.length = 0
     p.enqueue('raw/scan.pdf')
     await p.whenIdle()
     const visionCalls = calls.filter((c) => c.taskType === 'pdf_vision')
-    expect(visionCalls.map((c) => (c.messages[0]!.content as unknown[]).length - 1)).toEqual([4, 4, 2])
+    expect(visionCalls.map((c) => (c.messages[0]!.content as unknown[]).length - 1)).toEqual([4, 1])
     expect((await stat(join(pagesDir, 'p-2.png'))).mtimeMs).toBe(firstRender)
     const [meta] = await listMetas(dir)
-    expect(meta).toMatchObject({ mode: 'vision', pages: 10, vision_pages: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] })
-    expect(meta!.sections.map((s) => s.title).slice(0, 3)).toEqual(['Figure page 1', 'Figure page 2', 'Figure page 3'])
-    expect(statuses.flat().some((s) => s.state === 'vision' && s.progress?.done === 8 && s.progress.total === 10)).toBe(true)
+    expect(meta).toMatchObject({ mode: 'mixed', pages: 10, vision_pages: [2, 3, 4, 5, 6] })
+    expect(meta!.page_routes.map((r) => r.route)).toEqual(['text', 'vision', 'vision', 'vision', 'vision', 'vision', 'text', 'text', 'text', 'text'])
+    expect(meta!.page_routes[1]).toMatchObject({ page: 2, route: 'vision', reasons: ['missing_text'] })
+    expect(meta!.sections.map((s) => s.title).slice(0, 3)).toEqual(['Introduction', 'Figure page 2', 'Figure page 3'])
+    expect(statuses.flat().some((s) => s.state === 'vision' && s.progress?.done === 4 && s.progress.total === 5)).toBe(true)
   })
 
-  it('[R-ING-07] vision replies without page markers belong to the first page of the batch', () => {
-    expect(splitVisionReply('just text', [5, 6])).toEqual(new Map([[5, 'just text'], [6, '']]))
-    expect(splitVisionReply('<!-- page 6 -->b\n<!-- page 5 -->a\n<!-- page 9 -->x', [5, 6])).toEqual(new Map([[5, 'a'], [6, 'b']]))
+  it('[R-ING-07] handles spaces in names, non-contiguous risky pages and a short final batch', async () => {
+    const pages = Array.from({ length: 11 }, (_, i) => (i % 2 === 0 ? textPage(`Scan ${i + 1}`, 1) : textPage(`Body ${i + 1}`, 18)))
+    await writeFiles(dir, {})
+    await import('node:fs/promises').then((fs) => fs.mkdir(join(dir, 'raw'), { recursive: true }))
+    await writeFile(join(dir, 'raw/my scan.pdf'), makePdf(pages))
+    const seen: number[][] = []
+    const vision: Script = (req) => {
+      const batch = String((req.messages[0]!.content as { type: string; text?: string }[])[0]!.text).match(/\d+/g)!.map(Number)
+      seen.push(batch)
+      return batch.map((n) => `<!-- page ${n} -->\n# Figure page ${n}\ntranscribed ${n}`).join('\n')
+    }
+    const { p } = pipeline({ pdf_vision: vision, raw_router: summaries })
+    p.enqueue('raw/my scan.pdf')
+    await p.whenIdle()
+    expect(seen).toEqual([[1, 3, 5, 7], [9, 11]])
+    const [meta] = await listMetas(dir)
+    expect(meta).toMatchObject({ source: 'raw/my scan.pdf', vision_pages: [1, 3, 5, 7, 9, 11] })
+    expect(meta!.chunks.find((c) => c.page === 9)).toMatchObject({ id: 'p9_chunk1' })
+  })
+
+  it('[R-ING-07] a failed reingest keeps the previous cache readable', async () => {
+    const pdf = makePdf([textPage('Body', 18), textPage('Scan', 1)])
+    await writeFiles(dir, {})
+    await import('node:fs/promises').then((fs) => fs.mkdir(join(dir, 'raw'), { recursive: true }))
+    await writeFile(join(dir, 'raw/scan.pdf'), pdf)
+    let fail = false
+    const vision: Script = (req) => {
+      if (fail) throw new Error('vision down')
+      const batch = String((req.messages[0]!.content as { type: string; text?: string }[])[0]!.text).match(/\d+/g)!.map(Number)
+      return batch.map((n) => `<!-- page ${n} -->\n# Figure page ${n}\ntranscribed ${n}`).join('\n')
+    }
+    const { p } = pipeline({ pdf_vision: vision, raw_router: summaries })
+    p.enqueue('raw/scan.pdf')
+    await p.whenIdle()
+    const [before] = await listMetas(dir)
+    fail = true
+    p.enqueue('raw/scan.pdf', { reingest: true })
+    await p.whenIdle()
+    expect(p.list()[0]).toMatchObject({ state: 'failed', problem: { kind: 'unreadable', message: 'vision down' } })
+    const [after] = await listMetas(dir)
+    expect(after).toEqual(before)
+  })
+
+  it('[R-ING-07] a vision reply must match requested pages one-to-one and in order', () => {
+    expect(splitVisionReply('<!-- page 5 -->a\n<!-- page 6 -->b', [5, 6])).toEqual(new Map([[5, 'a'], [6, 'b']]))
+    expect(() => splitVisionReply('just text', [5, 6])).toThrow('Vision reply has no page markers')
+    expect(() => splitVisionReply('prefix <!-- page 5 -->a', [5])).toThrow('Vision reply has text before the first page marker')
+    expect(() => splitVisionReply('<!-- page 6 -->b\n<!-- page 5 -->a', [5, 6])).toThrow('Vision reply page 6 arrived where page 5 was requested')
+    expect(() => splitVisionReply('<!-- page 5 -->a', [5, 6])).toThrow('Vision reply has 1 page sections for 2 requested pages')
+    expect(() => splitVisionReply('<!-- page 5 -->a\n<!-- page 5 -->b', [5, 6])).toThrow('Vision reply page 5 arrived where page 6 was requested')
+    expect(() => splitVisionReply('<!-- page 5 --> \n<!-- page 6 -->b', [5, 6])).toThrow('Vision reply for page 5 is empty')
   })
 
   it('[R-ING-11] unsupported files and kickoff failures are marked failed without a cache entry; retry works', async () => {

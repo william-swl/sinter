@@ -5,6 +5,7 @@ import type { Config, QueueItem } from '../../shared/schema'
 import type { ChatMessage, CompilerState, ContextInfo, IngestStatus, SessionView, TaskProblem } from '../../shared/workspace'
 import { readConceptFiles } from '../fs/concepts'
 import type { Writer } from '../fs/writer'
+import { resolveCitations } from '../ingest/citations'
 import { IngestPipeline } from '../ingest/pipeline'
 import type { Logger } from '../observability/logger'
 import { withTrace } from '../observability/trace'
@@ -399,6 +400,7 @@ export class LearningEngine {
         this.deps.events.delta({ sessionId: id, messageId, delta: visible })
       })
       const { text, bubbles } = parseBlindSpots(result.text)
+      const citations = await resolveCitations(this.deps.root, text)
       message = {
         id: messageId,
         role: 'assistant',
@@ -406,7 +408,8 @@ export class LearningEngine {
         at: this.now().toISOString(),
         model: router.route('chat_primary').model,
         bubbles,
-        cacheHit: Number(cacheHitRate(result.usage).toFixed(2))
+        cacheHit: Number(cacheHitRate(result.usage).toFixed(2)),
+        ...(citations.length ? { citations } : {})
       }
     } catch (e) {
       message = { id: messageId, role: 'assistant', text: partial.trim(), at: this.now().toISOString(), error: toTaskProblem(e) }

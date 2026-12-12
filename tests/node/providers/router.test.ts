@@ -169,6 +169,7 @@ describe('ProviderRouter', () => {
       ttft_ms: 5,
       duration_ms: 9,
       usage: { input_tokens: 5, output_tokens: 5, cache_read_tokens: 0, cache_creation_tokens: 0 },
+      timings_ms: { queue: 0, spawn: null, handshake: null, first_text: null, complete: null, exit: null },
       full_prompt: { system: 's', messages: ask.messages },
       raw_output: 'ok'
     })

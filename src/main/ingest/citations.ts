@@ -1,0 +1,79 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { Citation } from '../../shared/workspace'
+import { sha256 } from '../fs/internal-writes'
+import { listMetas, readCacheText } from './cache'
+
+/** R-ING-14: readable anchors emitted by the model, e.g. `[^raw/paper.pdf#p12_chunk3]`. */
+const ANCHOR = /\[\^([^\]]+?)#([^\]\s]+)\]/g
+
+export interface ParsedAnchor {
+  raw: string
+  source: string
+  chunkId: string
+}
+
+export function parseCitations(text: string): ParsedAnchor[] {
+  const out: ParsedAnchor[] = []
+  const seen = new Set<string>()
+  for (const match of text.matchAll(ANCHOR)) {
+    const raw = match[0]!
+    const source = match[1]!.trim()
+    const chunkId = match[2]!.trim()
+    if (!source || !chunkId || seen.has(raw)) continue
+    seen.add(raw)
+    out.push({ raw, source, chunkId })
+  }
+  return out
+}
+
+/**
+ * R-ING-14: resolve anchors against the current cache and source bytes. A changed cache text,
+ * missing chunk or changed source is reported as stale instead of silently pointing at new text.
+ */
+export async function resolveCitations(root: string, text: string): Promise<Citation[]> {
+  const anchors = parseCitations(text)
+  if (!anchors.length) return []
+  const metas = await listMetas(root)
+  const sourceHashes = new Map<string, string | null>()
+  const out: Citation[] = []
+  for (const anchor of anchors) {
+    const meta = metas.find((m) => m.source === anchor.source || m.aliases.includes(anchor.source))
+    if (!meta) {
+      out.push({ ...anchor, page: null, status: 'source_missing' })
+      continue
+    }
+    const chunk = meta.chunks.find((c) => c.id === anchor.chunkId)
+    if (!chunk) {
+      out.push({ ...anchor, page: null, status: 'chunk_missing' })
+      continue
+    }
+    let cacheText: string
+    try {
+      cacheText = await readCacheText(root, meta.id)
+    } catch {
+      out.push({ ...anchor, page: chunk.page, status: 'chunk_missing' })
+      continue
+    }
+    const current = sha256(cacheText.slice(chunk.start, chunk.end)).slice(0, 16)
+    if (current !== chunk.fingerprint) {
+      out.push({ ...anchor, page: chunk.page, status: 'fingerprint_changed' })
+      continue
+    }
+    if (!sourceHashes.has(meta.source)) {
+      sourceHashes.set(
+        meta.source,
+        await readFile(join(root, meta.source))
+          .then((bytes) => sha256(bytes))
+          .catch(() => null)
+      )
+    }
+    const sourceHash = sourceHashes.get(meta.source)
+    if (sourceHash !== null && sourceHash !== meta.sha256) {
+      out.push({ ...anchor, page: chunk.page, status: 'source_changed' })
+      continue
+    }
+    out.push({ ...anchor, page: chunk.page, status: 'valid' })
+  }
+  return out
+}

@@ -1,9 +1,14 @@
 import { execFile, spawn } from 'node:child_process'
-import { basename } from 'node:path'
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
 import { schemaInstruction } from '../learning/structured'
-import { hasImages, ProviderError, systemClock, textOf, type Clock, type ModelProvider, type ModelRequest, type ModelResult } from './types'
+import { hasImages, ProviderError, systemClock, textOf, type Clock, type ModelProvider, type ModelRequest, type ModelResult, type ModelTimings } from './types'
 
 export type CliDialect = 'claude' | 'codex'
+
+export const IMAGE_TEMP_PREFIX = 'sinter-images-'
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
 export interface CliProviderOptions {
   id: string
@@ -28,8 +33,20 @@ export function effectiveSystemPrompt(req: ModelRequest): string {
   return req.jsonSchema ? `${req.systemPrompt}${schemaInstruction(req.jsonSchema)}` : req.systemPrompt
 }
 
-export function cliArgs(dialect: CliDialect, req: ModelRequest): string[] {
-  if (dialect === 'codex') return ['exec', '--json', '--skip-git-repo-check', '--sandbox', 'read-only', '-m', req.model, '-']
+export function cliArgs(dialect: CliDialect, req: ModelRequest, imagePaths: string[] = []): string[] {
+  if (dialect === 'codex')
+    return [
+      'exec',
+      '--json',
+      '--ephemeral',
+      '--skip-git-repo-check',
+      '--sandbox',
+      'read-only',
+      '-m',
+      req.model,
+      ...imagePaths.flatMap((path) => ['--image', path]),
+      '-'
+    ]
   return [
     '-p',
     '--output-format', 'stream-json',
@@ -41,17 +58,28 @@ export function cliArgs(dialect: CliDialect, req: ModelRequest): string[] {
   ]
 }
 
-function cliStdin(dialect: CliDialect, req: ModelRequest): string {
+function cliStdin(dialect: CliDialect, req: ModelRequest, imageCount = 0): string {
   const transcript = renderTranscript(req.messages)
   const system = effectiveSystemPrompt(req)
-  return dialect === 'codex' && system ? `<system>\n${system}\n</system>\n\n${transcript}` : transcript
+  if (dialect === 'codex') {
+    const prompt = transcript || (imageCount ? `Analyze the ${imageCount} attached image(s).` : '')
+    return system ? `<system>\n${system}\n</system>\n\n${prompt}` : prompt
+  }
+  return transcript
 }
 
-interface ParseState {
+export interface ParseState {
   text: string
   sawDelta: boolean
   error: string | null
   usage: { input: number; output: number; cacheRead: number; cacheCreation: number }
+  /** R-PROV-16: a protocol handshake was observed. */
+  handshake: boolean
+  /** R-PROV-16: the terminal protocol event was observed, so the response is complete. */
+  terminal: boolean
+  /** Codex item currently streaming, if the build emits item.updated. */
+  agentItemId: string | null
+  agentItemText: string
 }
 
 /** The subset of CLI stream-json fields Sinter reads. */
@@ -62,7 +90,7 @@ interface CliLine {
   result?: unknown
   usage?: Partial<Record<'input_tokens' | 'output_tokens' | 'cache_read_input_tokens' | 'cache_creation_input_tokens' | 'cached_input_tokens', number>>
   event?: { type?: string; delta?: { type?: string; text?: string } }
-  item?: { type?: string; text?: string }
+  item?: { id?: string; type?: string; text?: string }
   error?: { message?: string }
   message?: string
 }
@@ -76,6 +104,7 @@ export function parseCliLine(dialect: CliDialect, line: string, state: ParseStat
     return null
   }
   if (dialect === 'claude') {
+    if (msg.type === 'system') state.handshake = true
     if (msg.type === 'stream_event' && msg.event?.type === 'content_block_delta' && msg.event.delta?.type === 'text_delta') {
       const delta = String(msg.event.delta.text ?? '')
       state.text += delta
@@ -83,6 +112,7 @@ export function parseCliLine(dialect: CliDialect, line: string, state: ParseStat
       return delta
     }
     if (msg.type === 'result') {
+      state.terminal = true
       if (msg.is_error || msg.subtype !== 'success') state.error = String(msg.result ?? msg.subtype ?? 'CLI reported an error')
       else if (typeof msg.result === 'string') state.text = msg.result
       const u = msg.usage ?? {}
@@ -96,25 +126,94 @@ export function parseCliLine(dialect: CliDialect, line: string, state: ParseStat
     }
     return null
   }
-  if (msg.type === 'item.completed' && msg.item?.type === 'agent_message') {
+  if (msg.type === 'thread.started' || msg.type === 'turn.started') state.handshake = true
+  // R-PROV-09: exec --json emits agent text only when complete; newer builds may also update an item.
+  if ((msg.type === 'item.completed' || msg.type === 'item.updated' || msg.type === 'item.started') && msg.item?.type === 'agent_message') {
     const piece = String(msg.item.text ?? '')
-    const delta = state.text ? `\n\n${piece}` : piece
+    if (!piece) return null
+    const id = msg.item.id ?? null
+    let delta: string | null = null
+    if (id && id === state.agentItemId) {
+      if (piece.startsWith(state.agentItemText)) delta = piece.slice(state.agentItemText.length)
+      else if (!state.agentItemText.endsWith(piece)) delta = piece
+      state.agentItemText = piece
+    } else {
+      delta = state.text ? `\n\n${piece}` : piece
+      state.agentItemId = id
+      state.agentItemText = piece
+    }
+    if (msg.type === 'item.completed') {
+      state.agentItemId = null
+      state.agentItemText = ''
+    }
+    if (!delta) return null
     state.text += delta
+    state.sawDelta = true
     return delta
   }
   if (msg.type === 'turn.completed') {
+    state.terminal = true
     const u = msg.usage ?? {}
     state.usage = { input: u.input_tokens ?? 0, output: u.output_tokens ?? 0, cacheRead: u.cached_input_tokens ?? 0, cacheCreation: 0 }
   }
   if (msg.type === 'turn.failed' || msg.type === 'error') {
+    state.terminal = true
     state.error = String(msg.error?.message ?? msg.message ?? 'CLI reported an error')
   }
   return null
 }
 
+/** R-PROV-15: only PNG blocks can be handed to Codex. */
+function imageBlocks(req: ModelRequest): { mediaType: string; dataBase64: string }[] {
+  const blocks: { mediaType: string; dataBase64: string }[] = []
+  for (const message of req.messages) {
+    if (typeof message.content === 'string') continue
+    for (const block of message.content) if (block.type === 'image') blocks.push(block)
+  }
+  return blocks
+}
+
+function pngBuffer(block: { mediaType: string; dataBase64: string }, index: number): Buffer {
+  if (block.mediaType !== 'image/png') throw new ProviderError(`Codex image ${index + 1} is ${block.mediaType}; only image/png is accepted`, false)
+  const bytes = Buffer.from(block.dataBase64, 'base64')
+  if (bytes.length < PNG_SIGNATURE.length || !bytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE))
+    throw new ProviderError(`Codex image ${index + 1} is not a valid PNG`, false)
+  return bytes
+}
+
+interface PreparedImages {
+  paths: string[]
+  cleanup: () => Promise<void>
+}
+
+/** R-PROV-15: materialize PNG blocks as user-only temporary files, preserving block order. */
+async function prepareImages(req: ModelRequest): Promise<PreparedImages> {
+  const blocks = imageBlocks(req)
+  if (!blocks.length) return { paths: [], cleanup: async () => {} }
+  const dir = await mkdtemp(join(tmpdir(), IMAGE_TEMP_PREFIX))
+  try {
+    await chmod(dir, 0o700)
+    const paths: string[] = []
+    for (const [i, block] of blocks.entries()) {
+      const path = join(dir, `image-${i + 1}.png`)
+      await writeFile(path, pngBuffer(block, i), { mode: 0o600 })
+      await chmod(path, 0o600)
+      paths.push(path)
+    }
+    return { paths, cleanup: () => rm(dir, { recursive: true, force: true }) }
+  } catch (e) {
+    await rm(dir, { recursive: true, force: true })
+    throw e
+  }
+}
+
+function isUnsupportedImage(message: string): boolean {
+  return /image|vision|multimodal/i.test(message) && /not support|unsupported|unable to|invalid|does not accept/i.test(message)
+}
+
 export function createCliProvider(opts: CliProviderOptions): ModelProvider {
   const dialect = cliDialect(opts.command)
-  const clock = opts.clock ?? systemClock
+  const clock: Clock = opts.clock ?? systemClock
 
   return {
     id: opts.id,
@@ -139,28 +238,99 @@ export function createCliProvider(opts: CliProviderOptions): ModelProvider {
     },
 
     async invoke(req, onChunk) {
-      if (hasImages(req.messages)) throw new ProviderError('CLI providers do not accept image input', false)
+      if (dialect === 'claude' && hasImages(req.messages)) throw new ProviderError('Claude CLI providers do not accept image input; route image tasks to Codex or an HTTP provider', false)
+      const prepared = await prepareImages(req)
       const env = await opts.env()
       const started = clock.now()
       let ttft = 0
-      const state: ParseState = { text: '', sawDelta: false, error: null, usage: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 } }
+      const timings: ModelTimings = { spawnMs: null, handshakeMs: null, firstTextMs: null, completeMs: null, exitMs: null }
+      const state: ParseState = {
+        text: '',
+        sawDelta: false,
+        error: null,
+        usage: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 },
+        handshake: false,
+        terminal: false,
+        agentItemId: null,
+        agentItemText: ''
+      }
 
       return new Promise<ModelResult>((resolve, reject) => {
-        const child = spawn(opts.command, cliArgs(dialect, req), { env, stdio: ['pipe', 'pipe', 'pipe'] })
+        let child: ReturnType<typeof spawn>
+        try {
+          child = spawn(opts.command, cliArgs(dialect, req, prepared.paths), { env, stdio: ['pipe', 'pipe', 'pipe'] })
+        } catch (e) {
+          void prepared.cleanup()
+          reject(e)
+          return
+        }
         let buffer = ''
         let stderr = ''
+        let settled = false
+        let killTimer: NodeJS.Timeout | null = null
+
+        const cleanup = () => {
+          if (killTimer) clearTimeout(killTimer)
+          void prepared.cleanup()
+        }
+        const result = (): ModelResult => ({
+          text: state.text,
+          usage: {
+            ttftMs: ttft,
+            durationMs: clock.now() - started,
+            inputTokens: state.usage.input,
+            outputTokens: state.usage.output,
+            cacheReadTokens: state.usage.cacheRead,
+            cacheCreationTokens: state.usage.cacheCreation
+          },
+          timings
+        })
+        const settle = (outcome: { result: ModelResult } | { error: Error }) => {
+          if (settled) return
+          settled = true
+          req.signal?.removeEventListener('abort', onAbort)
+          if ('error' in outcome) reject(outcome.error)
+          else resolve(outcome.result)
+          // R-PROV-16: the terminal event means the response is complete; do not wait for a slow process exit.
+          if (child.exitCode === null && child.signalCode === null) {
+            child.kill('SIGTERM')
+            killTimer = setTimeout(() => child.kill('SIGKILL'), 1000)
+            killTimer.unref()
+          }
+        }
+        const terminal = () => {
+          if (state.error) {
+            const retryable = !isUnsupportedImage(state.error)
+            settle({ error: new ProviderError(state.error, retryable) })
+          } else {
+            settle({ result: result() })
+          }
+        }
         const onAbort = () => child.kill('SIGTERM')
         req.signal?.addEventListener('abort', onAbort, { once: true })
 
         const handleLine = (line: string) => {
-          if (!line.trim()) return
+          if (!line.trim() || settled) return
+          const wasHandshake = state.handshake
+          const wasTerminal = state.terminal
           const delta = parseCliLine(dialect, line, state)
+          if (!wasHandshake && state.handshake) timings.handshakeMs = clock.now() - started
           if (delta) {
-            if (!ttft) ttft = clock.now() - started
+            if (!ttft) {
+              ttft = clock.now() - started
+              timings.firstTextMs = ttft
+            }
             onChunk?.(delta)
           }
+          if (!wasTerminal && state.terminal) {
+            timings.completeMs = clock.now() - started
+            terminal()
+          }
         }
-        child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+        child.on('spawn', () => {
+          timings.spawnMs = clock.now() - started
+        })
+        child.stdout!.setEncoding('utf8').on('data', (chunk: string) => {
           buffer += chunk
           let nl: number
           while ((nl = buffer.indexOf('\n')) >= 0) {
@@ -168,32 +338,36 @@ export function createCliProvider(opts: CliProviderOptions): ModelProvider {
             buffer = buffer.slice(nl + 1)
           }
         })
-        child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+        child.stderr!.setEncoding('utf8').on('data', (chunk: string) => {
           stderr = (stderr + chunk).slice(-2000)
         })
         child.on('error', (e: NodeJS.ErrnoException) => {
-          req.signal?.removeEventListener('abort', onAbort)
-          reject(new ProviderError(e.code === 'ENOENT' ? `Command "${opts.command}" not found on PATH` : e.message, false))
+          timings.exitMs = clock.now() - started
+          cleanup()
+          settle({ error: new ProviderError(e.code === 'ENOENT' ? `Command "${opts.command}" not found on PATH` : e.message, false) })
         })
         child.on('close', (code) => {
-          req.signal?.removeEventListener('abort', onAbort)
+          timings.exitMs = clock.now() - started
+          cleanup()
+          if (settled) return
           handleLine(buffer)
-          if (req.signal?.aborted) return reject(new ProviderError('Request aborted', false))
-          if (state.error) return reject(new ProviderError(state.error, true))
-          if (code !== 0) return reject(new ProviderError(`${basename(opts.command)} exited with code ${code}: ${stderr.trim().split('\n').pop() ?? ''}`, true))
-          resolve({
-            text: state.text,
-            usage: {
-              ttftMs: ttft,
-              durationMs: clock.now() - started,
-              inputTokens: state.usage.input,
-              outputTokens: state.usage.output,
-              cacheReadTokens: state.usage.cacheRead,
-              cacheCreationTokens: state.usage.cacheCreation
-            }
-          })
+          if (settled) return
+          req.signal?.removeEventListener('abort', onAbort)
+          if (req.signal?.aborted) return settle({ error: new ProviderError('Request aborted', false) })
+          if (state.error) return settle({ error: new ProviderError(state.error, !isUnsupportedImage(state.error)) })
+          if (code !== 0) {
+            const detail = stderr.trim().split('\n').pop() ?? ''
+            const capability = isUnsupportedImage(detail)
+            const message = capability ? detail : `${basename(opts.command)} exited with code ${code}: ${detail}`
+            return settle({ error: new ProviderError(message, !capability) })
+          }
+          if (!state.text && !state.terminal) return settle({ error: new ProviderError(`${basename(opts.command)} produced no terminal event`, true) })
+          settle({ result: result() })
         })
-        child.stdin.end(cliStdin(dialect, req))
+        child.stdin!.on('error', () => {
+          // The child may close stdin early (abort or immediate failure); the close/error handlers report it.
+        })
+        child.stdin!.end(cliStdin(dialect, req, prepared.paths.length))
       })
     }
   }

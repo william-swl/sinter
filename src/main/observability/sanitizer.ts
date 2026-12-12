@@ -9,7 +9,9 @@ const SECRET_PATTERNS = [
   /sk-[A-Za-z0-9_-]{16,}/g,
   /Bearer\s+[A-Za-z0-9._~+/=-]{16,}/g,
   /gh[pousr]_[A-Za-z0-9]{20,}/g,
-  /AKIA[0-9A-Z]{16}/g
+  /AKIA[0-9A-Z]{16}/g,
+  /data:image\/[A-Za-z0-9.+-]+;base64,[A-Za-z0-9+/=]{64,}/g,
+  /\/[^\s"']*sinter-images-[^\s"']*/g
 ]
 
 function isSensitiveKey(key: string): boolean {
@@ -26,8 +28,20 @@ export function sanitize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sanitize)
   if (value && typeof value === 'object') {
     if (value instanceof Error) return { name: value.name, message: redactString(value.message), stack: value.stack && redactString(value.stack) }
+    const record = value as Record<string, unknown>
+    // R-OBS-04: image payloads never reach disk, even when full prompts are logged.
+    if (record.type === 'image' && (typeof record.dataBase64 === 'string' || typeof record.data === 'string')) {
+      return {
+        ...record,
+        ...(typeof record.dataBase64 === 'string' ? { dataBase64: REDACTED } : {}),
+        ...(typeof record.data === 'string' ? { data: REDACTED } : {})
+      }
+    }
+    if (record.type === 'image_url' && record.image_url && typeof record.image_url === 'object') {
+      return { ...record, image_url: { ...(record.image_url as Record<string, unknown>), url: REDACTED } }
+    }
     return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k, typeof v === 'string' && isSensitiveKey(k) ? REDACTED : sanitize(v)])
+      Object.entries(record).map(([k, v]) => [k, typeof v === 'string' && isSensitiveKey(k) ? REDACTED : sanitize(v)])
     )
   }
   return value

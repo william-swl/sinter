@@ -97,6 +97,15 @@ export interface IngestStatus {
   problem?: TaskProblem
 }
 
+/** A readable source anchor (`[^raw/paper.pdf#p12_chunk3]`) resolved against the current cache (R-ING-14). */
+export interface Citation {
+  raw: string
+  source: string
+  chunkId: string
+  page: number | null
+  status: 'valid' | 'source_missing' | 'chunk_missing' | 'fingerprint_changed' | 'source_changed'
+}
+
 /** One chat message as shown in the UI (R-CTX-07). */
 export interface ChatMessage {
   id: string
@@ -108,6 +117,7 @@ export interface ChatMessage {
   /** Indexes of bubbles already queued. */
   queued?: number[]
   cacheHit?: number
+  citations?: Citation[]
   error?: TaskProblem
 }
 
@@ -116,7 +126,17 @@ export interface ContextInfo {
   indexChars: number
   parentSummary: 'none' | 'temp' | 'final'
   parentPreview: string
-  routed: { cacheId: string; sectionId: string; source: string; title: string; chars: number }[]
+  routed: {
+    cacheId: string
+    sectionId: string
+    chunkId: string
+    page: number | null
+    /** Readable anchor such as `[^raw/paper.pdf#p12_chunk3]`. */
+    anchor: string
+    source: string
+    title: string
+    chars: number
+  }[]
   totalChars: number
 }
 

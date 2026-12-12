@@ -31,7 +31,8 @@ export async function fetchDocument(guest: WebContents, url: string) {
   return { bytes, pdf }
 }
 export async function pdfText(bytes: Buffer) {
-  return pdfLines(await extractPdf(new Uint8Array(bytes)))
+  const document = await extractPdf(new Uint8Array(bytes))
+  return pdfLines(document.pages, undefined, document.outline)
     .lines.map((l) => l.text)
     .join('\n')
 }

@@ -66,6 +66,7 @@ describe('runKickoff', () => {
 
   const meta: RawCacheMeta = {
     id: 'abc', source: 'raw/paper.pdf', aliases: [], sha256: 'x', kind: 'pdf', mode: 'text', title: 'Engineering BsAbs', vision_pages: [],
+    page_routes: [], chunks: [], parser_version: 1,
     sections: [{ id: 's1', title: 'Intro', start: 0, end: 10, summary: 'Why bispecifics.' }], kickoff_done: false, created_at: ''
   }
 
