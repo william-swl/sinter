@@ -396,8 +396,18 @@ export class LearningEngine {
     })
   }
 
+  /** R-CTX-08: whatever fails while a reply is produced or stored, the session is released. */
   private async reply(id: string, attachment?: string): Promise<void> {
     this.busy.add(id)
+    try {
+      await this.replyTurn(id, attachment)
+    } finally {
+      this.busy.delete(id)
+      this.controllers.delete(id)
+    }
+  }
+
+  private async replyTurn(id: string, attachment?: string): Promise<void> {
     const controller = new AbortController()
     this.controllers.set(id, controller)
     await this.publish(id)

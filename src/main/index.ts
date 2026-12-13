@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { IpcEvent, WINDOW_BACKGROUND, type IpcEventName, type IpcEventPayloads } from '../shared/ipc'
 import { createIpcHandlers, registerIpcHandlers } from './ipc'
+import { isAppNavigation, rendererFileUrl } from './navigation'
 import { AppServices } from './services'
 
 // Tests and e2e runs point userData at a throwaway folder so they never touch the real recent list.
@@ -74,8 +75,13 @@ function createWindow(): BrowserWindow {
   })
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']
+  const indexFile = join(__dirname, '../renderer/index.html')
+  const appUrl = !app.isPackaged && devUrl ? devUrl : rendererFileUrl(indexFile)
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!isAppNavigation(url, appUrl)) event.preventDefault()
+  })
   if (!app.isPackaged && devUrl) void win.loadURL(devUrl)
-  else void win.loadFile(join(__dirname, '../renderer/index.html'))
+  else void win.loadFile(indexFile)
 
   return win
 }

@@ -21,7 +21,7 @@ describe('config.yaml', () => {
     expect(config.execution.max_retries).toBe(5)
     expect(config.execution.max_concurrency).toBe(3)
     expect(config.execution.circuit_breaker.consecutive_failures).toBe(4)
-    expect(config.observability).toEqual({ log_full_prompts: true, retention_days: 7, max_log_size_mb: 200 })
+    expect(config.observability).toEqual({ log_full_prompts: false, retention_days: 7, max_log_size_mb: 200 })
   })
 
   it('[R-FS-10] reports every problem and falls back to the full default config', () => {

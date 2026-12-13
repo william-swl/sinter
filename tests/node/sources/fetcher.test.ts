@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { isPrivateAddress, LinkFetcher, type FetchDeps } from '../../../src/main/sources/fetcher'
+import { createServer } from 'node:http'
+import { isPrivateAddress, isPrivateLookup, LinkFetcher, pinnedFetch, type FetchDeps } from '../../../src/main/sources/fetcher'
 import { makePdf, textPage } from '../../fixtures/make-pdf'
 
 type Handler = (url: string, signal: AbortSignal) => Response | Promise<Response>
@@ -88,6 +89,28 @@ describe('batch link fetch', () => {
     expect(isPrivateAddress('::ffff:10.0.0.1')).toBe(true)
     expect(isPrivateAddress('fd00::1')).toBe(true)
     expect(isPrivateAddress('93.184.216.34')).toBe(false)
+    // WHATWG URL rewrites [::ffff:127.0.0.1] to hex groups; every spelling must stay blocked.
+    for (const a of ['::ffff:7f00:1', '::ffff:a9fe:a9fe', '0:0:0:0:0:ffff:7f00:1', '0:0:0:0:0:0:0:1', '64:ff9b::7f00:1', '::127.0.0.1', '2002:7f00:1::', 'fec0::1', 'fe80::1%en0']) {
+      expect(isPrivateAddress(a), a).toBe(true)
+    }
+    expect(isPrivateAddress('::ffff:5db8:d822')).toBe(false)
+    expect(isPrivateAddress('2606:4700::1111')).toBe(false)
+    const mapped = await harness(() => html()).fetcher.fetch(['http://[::ffff:127.0.0.1]/a', 'http://[::ffff:169.254.169.254]/a'])
+    expect(mapped.every((r) => r.state === 'failed' && r.detail === 'private_address')).toBe(true)
+  })
+
+  it('[R-SRC-05] the real connection refuses a name that resolves to a private address, so rebinding cannot slip past the check', async () => {
+    let hit = false
+    const server = createServer((_, res) => ((hit = true), res.end('secret')))
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    const port = (server.address() as { port: number }).port
+    try {
+      const err = await pinnedFetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(2000), redirect: 'manual', headers: {} }).catch((e: unknown) => e)
+      expect(isPrivateLookup(err)).toBe(true)
+      expect(hit).toBe(false)
+    } finally {
+      server.close()
+    }
   })
 
   it('[R-SRC-05] a redirect to localhost is never followed, and a same-site hop that now resolves privately is refused', async () => {

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { it, expect, describe } from 'vitest'
 import { bounds, webUrl } from '../../src/shared/browser'
+import { fetchDocument, readLimited } from '../../src/main/browser/l1'
 import { routeDownload } from '../../src/main/browser/session'
 import { clean, eventRefs, report } from '../../src/main/observability/diagnostic'
 import { htmlToMarkdown } from '../../src/main/ingest/html'
@@ -34,6 +35,20 @@ describe('guest', () => {
     expect(await documentExtension(Buffer.from(makePdf([textPage('Hello')])))).toBe('.pdf')
     expect(await documentExtension(Buffer.from('<html><body>hi</body></html>'))).toBe('.html')
     expect(await documentExtension(Buffer.from('PK\u0003\u0004 not really a zip'))).toBe('.html')
+  })
+  it('[R-BRW-02] a document over the size limit is abandoned mid-stream instead of being read into memory', async () => {
+    let pulled = 0
+    const body = new ReadableStream<Uint8Array>({
+      pull(c) {
+        pulled++
+        c.enqueue(new Uint8Array(1024))
+      }
+    })
+    await expect(readLimited(new Response(body), 4096)).rejects.toThrow('too large')
+    expect(pulled).toBeLessThan(10)
+    await expect(readLimited(new Response('x', { headers: { 'content-length': '999999' } }), 4096)).rejects.toThrow('too large')
+    const guest = { session: { fetch: async () => new Response('<html>hi</html>') } } as never
+    expect((await fetchDocument(guest, 'https://a.example/', 4096)).extension).toBe('.html')
   })
   it('[R-BRW-03] extracts readable text from a local document', () => {
     const d = htmlToMarkdown('<html><head><title>Light</title></head><body><article><p>Visible light</p></article></body></html>', 'doc')

@@ -431,6 +431,26 @@ describe('learning engine', () => {
     expect((await e.view(view.id)).busy).toBe(false)
   })
 
+  it('[R-CTX-08] a storage failure while finishing a reply never leaves the session stuck busy', async () => {
+    const path = () => join(dir, 'sessions', `${id}.md`)
+    let id = ''
+    let saved = ''
+    const { e } = await engine({
+      chat_primary: async () => {
+        if (!saved) {
+          saved = await readFile(path(), 'utf-8')
+          await rm(path())
+        }
+        return 'ok'
+      }
+    })
+    const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })
+    id = (await e.startFromQuestion(item.id)).id
+    await expect(e.send(id, 'first')).rejects.toThrow()
+    await writeFiles(dir, { [`sessions/${id}.md`]: saved })
+    await expect(e.send(id, 'second')).resolves.not.toThrow()
+  })
+
   it('[R-CTX-06] streams the reply without the blind-spot block and stores the bubbles', async () => {
     const { e } = await engine()
     const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })

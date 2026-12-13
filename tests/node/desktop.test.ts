@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { isAppNavigation, rendererFileUrl } from '../../src/main/navigation'
 import { it, expect, afterEach, beforeEach } from 'vitest'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -15,6 +16,16 @@ beforeEach(async () => {
   await writeFiles(dir, { 'concepts/a.md': conceptText({ id: 'a' }, 'old'), 'concepts/b.md': conceptText({ id: 'b', parent_id: 'a' }) })
 })
 afterEach(async () => cleanup())
+it('[R-DESK-05] the main window only stays on the app page', () => {
+  const app = rendererFileUrl('/Applications/Sinter.app/out/renderer/index.html')
+  expect(isAppNavigation(app + '#/x', app)).toBe(true)
+  expect(isAppNavigation('https://evil.example/', app)).toBe(false)
+  expect(isAppNavigation('file:///etc/passwd', app)).toBe(false)
+  expect(isAppNavigation('not a url', app)).toBe(false)
+  expect(isAppNavigation('http://localhost:5173/#a', 'http://localhost:5173/')).toBe(true)
+  expect(isAppNavigation('http://localhost:5174/', 'http://localhost:5173/')).toBe(false)
+})
+
 it('[R-DESK-01] persists layout per folder outside history and recovers malformed files', async () => {
   await writeFiles(dir, { '.workbench/workspace_state.json': '{' })
   expect(await loadState(dir)).toEqual({})

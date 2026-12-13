@@ -83,7 +83,7 @@ export const ConfigSchema = z
       .prefault({}),
     observability: z
       .object({
-        log_full_prompts: z.boolean().default(true),
+        log_full_prompts: z.boolean().default(false),
         retention_days: z.number().int().positive().default(7),
         max_log_size_mb: z.number().positive().default(200)
       })

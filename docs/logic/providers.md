@@ -99,7 +99,7 @@ shell 输出中可能夹杂配置文件打印的其他文字，只取标记 `__S
 
 ### R-PROV-11 每次调用记录 llm.call
 
-每次调用（成功或最终失败）记录一条 `llm.call`：任务类型、Provider、模型、TTFT、总耗时、Token 与缓存统计、重试次数、结果；`log_full_prompts` 为 true 时附带完整输入与输出（经 R-OBS-03/04 脱敏）。
+每次调用（成功或最终失败）记录一条 `llm.call`：任务类型、Provider、模型、TTFT、总耗时、Token 与缓存统计、重试次数、结果；`log_full_prompts` 默认关闭；为 true 时附带完整输入与输出（经 R-OBS-03/04 脱敏）。
 
 ### R-PROV-12 OpenAI 兼容与 Anthropic 协议的 HTTP 适配
 

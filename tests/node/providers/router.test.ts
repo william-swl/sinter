@@ -172,7 +172,7 @@ describe('ProviderRouter', () => {
   })
 
   it('[R-PROV-11] logs every call with routing, usage, retries and the full prompt', async () => {
-    const { router, logger } = setup(async () => ok(10))
+    const { router, logger } = setup(async () => ok(10), ConfigSchema.parse({ ...config(), observability: { log_full_prompts: true } }))
     await withTrace(() => router.invoke('queue_resolver', ask), 'tr_fixed')
     const call = logger.events.find((e) => e.event === 'llm.call')!
     expect(call.payload).toEqual({

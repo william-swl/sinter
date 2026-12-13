@@ -55,7 +55,7 @@ importers:
         version: 4.1.5
       openai:
         specifier: 7.72.0
-        version: 7.72.0(undici@8.14.1)(zod@4.6.7)
+        version: 7.72.0(undici@8.9.0)(zod@4.6.7)
       p-limit:
         specifier: 7.3.3
         version: 7.3.3
@@ -80,6 +80,9 @@ importers:
       ulid:
         specifier: 3.0.2
         version: 3.0.2
+      undici:
+        specifier: 8.9.0
+        version: 8.9.0
       write-file-atomic:
         specifier: 8.0.0
         version: 8.0.0
@@ -2015,6 +2018,10 @@ packages:
     resolution: {integrity: sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==}
     engines: {node: '>=22.19.0'}
 
+  undici@8.9.0:
+    resolution: {integrity: sha512-aWZpUj7XoGonMClx4gdDRfgBjqeA+F473aDmROQQbM9n6PRfK/u1q/a0X4wMTgcHfT8H6fpbt98PFuDUwFg2YA==}
+    engines: {node: '>=22.19.0'}
+
   update-browserslist-db@1.4.0:
     resolution: {integrity: sha512-WPJuOnjI9FWDct4fB+ej4Mz8opLaw5CDcZ2t44tFZ0vIQVYWzBhWR3mkixuUj/A7+vY4V9+ApOZ2YYLwdgq46w==}
     hasBin: true
@@ -3576,9 +3583,9 @@ snapshots:
 
   obug@3.0.0: {}
 
-  openai@7.72.0(undici@8.14.1)(zod@4.6.7):
+  openai@7.72.0(undici@8.9.0)(zod@4.6.7):
     optionalDependencies:
-      undici: 8.14.1
+      undici: 8.9.0
       zod: 4.6.7
 
   option@0.2.4: {}
@@ -3869,6 +3876,8 @@ snapshots:
     optional: true
 
   undici@8.14.1: {}
+
+  undici@8.9.0: {}
 
   update-browserslist-db@1.4.0(browserslist@4.29.6):
     dependencies:

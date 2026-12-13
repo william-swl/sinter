@@ -10,6 +10,9 @@ const SECRET_PATTERNS = [
   /Bearer\s+[A-Za-z0-9._~+/=-]{16,}/g,
   /gh[pousr]_[A-Za-z0-9]{20,}/g,
   /AKIA[0-9A-Z]{16}/g,
+  /AIza[0-9A-Za-z_-]{35}/g,
+  /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
+  /(?<=\/\/)[^\s/:@]+:[^\s/@]+(?=@)/g,
   /data:image\/[A-Za-z0-9.+-]+;base64,[A-Za-z0-9+/=]{64,}/g,
   /\/[^\s"']*sinter-images-[^\s"']*/g
 ]
@@ -23,9 +26,17 @@ export function redactString(value: string): string {
   return SECRET_PATTERNS.reduce((s, re) => s.replace(re, REDACTED), value)
 }
 
-export function sanitize(value: unknown): unknown {
+export const CIRCULAR = '[Circular]'
+
+export function sanitize(value: unknown, ancestors: WeakSet<object> = new WeakSet()): unknown {
   if (typeof value === 'string') return redactString(value)
-  if (Array.isArray(value)) return value.map(sanitize)
+  if (value && typeof value === 'object' && ancestors.has(value)) return CIRCULAR
+  if (Array.isArray(value)) {
+    ancestors.add(value)
+    const out = value.map((v) => sanitize(v, ancestors))
+    ancestors.delete(value)
+    return out
+  }
   if (value && typeof value === 'object') {
     if (value instanceof Error) return { name: value.name, message: redactString(value.message), stack: value.stack && redactString(value.stack) }
     const record = value as Record<string, unknown>
@@ -40,9 +51,12 @@ export function sanitize(value: unknown): unknown {
     if (record.type === 'image_url' && record.image_url && typeof record.image_url === 'object') {
       return { ...record, image_url: { ...(record.image_url as Record<string, unknown>), url: REDACTED } }
     }
-    return Object.fromEntries(
-      Object.entries(record).map(([k, v]) => [k, typeof v === 'string' && isSensitiveKey(k) ? REDACTED : sanitize(v)])
+    ancestors.add(value)
+    const out = Object.fromEntries(
+      Object.entries(record).map(([k, v]) => [k, typeof v === 'string' && isSensitiveKey(k) ? REDACTED : sanitize(v, ancestors)])
     )
+    ancestors.delete(value)
+    return out
   }
   return value
 }

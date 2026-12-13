@@ -31,6 +31,18 @@ describe('sanitizer', () => {
     expect(sanitize('sk-short')).toBe('sk-short')
   })
 
+  it('[R-OBS-04] redacts Gemini keys, JWTs and credentials embedded in URLs, and survives circular objects', () => {
+    const gemini = 'AIza' + 'A'.repeat(35)
+    const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.c2lnbmF0dXJlMTIz'
+    expect(sanitize(`key=${gemini} jwt=${jwt} url=https://bob:hunter2@host.example/a`)).toBe(`key=${REDACTED} jwt=${REDACTED} url=https://${REDACTED}@host.example/a`)
+    const loop: Record<string, unknown> = { name: 'x', list: [] }
+    loop.self = loop
+    ;(loop.list as unknown[]).push(loop)
+    const shared = { n: 1 }
+    expect(sanitize(loop)).toEqual({ name: 'x', list: ['[Circular]'], self: '[Circular]' })
+    expect(sanitize({ a: shared, b: shared })).toEqual({ a: { n: 1 }, b: { n: 1 } })
+  })
+
   it('[R-OBS-04] removes image payloads and temporary image paths from any log value', () => {
     const base64 = 'A'.repeat(120)
     expect(

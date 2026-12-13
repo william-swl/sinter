@@ -43,7 +43,7 @@ execution:
     max_tokens_per_10min: 300000  # background token budget per 10-minute window
 
 observability:
-  log_full_prompts: true
+  log_full_prompts: false
   retention_days: 7
   max_log_size_mb: 200
 `

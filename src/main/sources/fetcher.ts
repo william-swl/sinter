@@ -1,5 +1,7 @@
+import { lookup as lookupCallback } from 'node:dns'
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
+import { Agent, fetch as undiciFetch } from 'undici'
 import type { LinkResult } from '../../shared/sources'
 import { documentExtension } from '../ingest/detect'
 import { normalizeUrl } from './links'
@@ -21,6 +23,21 @@ export interface FetchDeps {
   concurrency?: number
 }
 
+/** Expand any IPv6 text form (compressed, dotted tail) into its eight 16-bit groups. */
+function ipv6Groups(a: string): number[] {
+  let text = a.split('%')[0]!
+  const dotted = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(text)
+  if (dotted) {
+    const [, w, x, y, z] = dotted.map(Number) as [number, number, number, number, number, number]
+    text = text.slice(0, dotted.index) + ((w << 8) | x).toString(16) + ':' + ((y << 8) | z).toString(16)
+  }
+  const [head = '', tail] = text.split('::')
+  const left = head ? head.split(':') : []
+  const right = tail ? tail.split(':') : []
+  const fill = tail === undefined ? [] : Array<string>(8 - left.length - right.length).fill('0')
+  return [...left, ...fill, ...right].map((g) => parseInt(g, 16))
+}
+
 /** True for addresses a public page can never legitimately live at. */
 export function isPrivateAddress(address: string): boolean {
   const a = address.toLowerCase().replace(/^\[|\]$/g, '')
@@ -29,13 +46,44 @@ export function isPrivateAddress(address: string): boolean {
     return p === 0 || p === 10 || p === 127 || (p === 169 && q === 254) || (p === 172 && q >= 16 && q <= 31) || (p === 192 && q === 168) || (p === 100 && q >= 64 && q <= 127) || p >= 224
   }
   if (isIP(a) === 6) {
-    if (a === '::' || a === '::1') return true
-    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(a)
-    if (mapped) return isPrivateAddress(mapped[1]!)
-    return /^f[cd]/.test(a) || /^fe[89ab]/.test(a) || a.startsWith('ff')
+    const g = ipv6Groups(a)
+    const v4 = (hi: number, lo: number) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`
+    // ::/96 (unspecified, loopback, IPv4-compatible) and ::ffff:0:0/96 (IPv4-mapped) carry an IPv4 address.
+    if (g.slice(0, 5).every((x) => x === 0) && (g[5] === 0 || g[5] === 0xffff)) return g[5] === 0 ? true : isPrivateAddress(v4(g[6]!, g[7]!))
+    // 64:ff9b::/96 (NAT64) and 2002::/16 (6to4) embed one too.
+    if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) return isPrivateAddress(v4(g[6]!, g[7]!))
+    if (g[0] === 0x2002) return isPrivateAddress(v4(g[1]!, g[2]!))
+    return (g[0]! & 0xfe00) === 0xfc00 || (g[0]! & 0xffc0) === 0xfe80 || (g[0]! & 0xffc0) === 0xfec0 || (g[0]! & 0xff00) === 0xff00
   }
   return false
 }
+/**
+ * R-SRC-05: the address that was checked is the address that is connected to. The socket's own
+ * name lookup refuses private results, so a name that changes its answer between the check and
+ * the request (DNS rebinding) cannot reach the local network.
+ */
+const PRIVATE_LOOKUP = 'SINTER_PRIVATE_ADDRESS'
+const pinnedAgent = new Agent({
+  connect: {
+    lookup: (host, options, callback) => {
+      lookupCallback(host, { ...options, all: true }, (err, addresses) => {
+        const list = addresses as unknown as { address: string; family: number }[] | undefined
+        if (err || !list) return (callback as (e: Error | null) => void)(err)
+        if (!list.length || list.some((x) => isPrivateAddress(x.address))) {
+          return (callback as (e: Error) => void)(Object.assign(new Error('private_address'), { code: PRIVATE_LOOKUP }))
+        }
+        if (options.all) (callback as (e: null, a: typeof list) => void)(null, list)
+        else (callback as (e: null, a: string, f: number) => void)(null, list[0]!.address, list[0]!.family)
+      })
+    }
+  }
+})
+export const pinnedFetch = ((url, init) => undiciFetch(url, { ...init, dispatcher: pinnedAgent }) as unknown as Promise<Response>) as NonNullable<FetchDeps['fetch']>
+export const isPrivateLookup = (e: unknown): boolean => {
+  for (let c = e as { code?: string; cause?: unknown } | undefined, i = 0; c && i < 4; c = c.cause as typeof c, i++) if (c.code === PRIVATE_LOOKUP) return true
+  return false
+}
+
 const BLOCKED_NAME = /(^|\.)(localhost|local|internal|lan|home|corp|intranet)$/i
 
 const sameSite = (a: URL, b: URL) => a.hostname.replace(/^www\./, '') === b.hostname.replace(/^www\./, '')
@@ -133,7 +181,7 @@ export class LinkFetcher {
   }
 
   private async run(start: string): Promise<string> {
-    const doFetch = this.deps.fetch ?? ((u, init) => fetch(u, init))
+    const doFetch = this.deps.fetch ?? pinnedFetch
     let current = new URL(start)
     for (let hop = 0; hop <= MAX_HOPS; hop++) {
       await this.checkTarget(current)
@@ -145,6 +193,7 @@ export class LinkFetcher {
       } catch (e) {
         if (this.controller.signal.aborted) throw new Stop('cancelled')
         if (timeout.aborted) throw new Stop('failed', 'timeout')
+        if (isPrivateLookup(e)) throw new Stop('failed', 'private_address')
         throw e
       }
       if (response.status >= 300 && response.status < 400 && response.headers.get('location')) {

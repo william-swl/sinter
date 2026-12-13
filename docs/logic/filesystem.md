@@ -122,7 +122,7 @@ Mastered: 1 / 3
 | `execution.max_retries` | 2 |
 | `execution.circuit_breaker.consecutive_failures` | 4 |
 | `execution.circuit_breaker.max_tokens_per_10min` | 300000 |
-| `observability.log_full_prompts` | true |
+| `observability.log_full_prompts` | false |
 | `observability.retention_days` | 7 |
 | `observability.max_log_size_mb` | 200 |
 | `learning.resolve_threshold` | 0.75 |

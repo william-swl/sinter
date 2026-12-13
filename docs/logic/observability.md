@@ -37,10 +37,15 @@
 | Bearer 令牌 | `Bearer\s+[A-Za-z0-9._~+/=-]{16,}` |
 | GitHub 令牌 | `gh[pousr]_[A-Za-z0-9]{20,}` |
 | AWS Access Key | `AKIA[0-9A-Z]{16}` |
+| Google / Gemini 密钥 | `AIza[0-9A-Za-z_-]{35}` |
+| JWT | `eyJ…` 三段 Base64URL，每段至少 8 个字符 |
+| 网址中的账号密码 | `//user:pass@` 中的 `user:pass`（保留协议和主机） |
 | 内联图片 | `data:image/<类型>;base64,<至少 64 个 Base64 字符>` |
 | Codex 临时图片路径 | 任何包含 `sinter-images-` 的绝对路径 |
 
 图片内容块（`{ type: "image", dataBase64 }`）与 `image_url` 数据 URL 在对象层直接替换为 `[REDACTED]`，即使开启完整 Prompt 落盘也不写图片字节。
+
+对象含循环引用时，回到祖先对象的那一处写成 `[Circular]`，不会栈溢出。
 
 示例：`"curl -H 'x-api-key: sk-ant-abcdefghijklmnopqrstu'"` → `"curl -H 'x-api-key: [REDACTED]'"`。
 

@@ -1,5 +1,6 @@
 import { documentExtension } from '../ingest/detect'
 import { htmlToMarkdown } from '../ingest/html'
+import { MAX_BYTES } from '../sources/fetcher'
 import { extractPdf, pdfLines } from '../ingest/pdf'
 import type { WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
@@ -24,10 +25,33 @@ export async function pageContent(guest: WebContents) {
   if (guest.getURL() !== url) throw new Error('Page changed')
   return { url, title, selected, markdown_content: htmlToMarkdown(html, title).markdown, extracted_at: new Date().toISOString() }
 }
-export async function fetchDocument(guest: WebContents, url: string) {
-  const response = await guest.session.fetch(url, { cache: 'force-cache' })
+export const DOCUMENT_TIMEOUT_MS = 30_000
+
+/** R-BRW-02: a document is read as a stream and abandoned as soon as it exceeds the size limit. */
+export async function readLimited(response: Response, maxBytes: number): Promise<Buffer> {
+  if (Number(response.headers.get('content-length') ?? 0) > maxBytes) throw new Error('Document too large')
+  const reader = response.body?.getReader()
+  if (!reader) return Buffer.alloc(0)
+  const chunks: Buffer[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > maxBytes) {
+      await reader.cancel()
+      throw new Error('Document too large')
+    }
+    chunks.push(Buffer.from(value))
+  }
+  return Buffer.concat(chunks)
+}
+
+export async function fetchDocument(guest: WebContents, url: string, maxBytes = MAX_BYTES) {
+  const signal = AbortSignal.timeout(DOCUMENT_TIMEOUT_MS)
+  const response = await guest.session.fetch(url, { cache: 'force-cache', signal })
   if (!response.ok) throw new Error('Read failed')
-  const bytes = Buffer.from(await response.arrayBuffer())
+  const bytes = await readLimited(response, maxBytes)
   return { bytes, extension: await documentExtension(bytes) }
 }
 export async function pdfText(bytes: Buffer) {
