@@ -12,7 +12,7 @@ export interface WorkspaceView {
   concepts: ConceptRow[]
   invalid: { file: string; reason: string; problem: FileProblem }[]
   /** `indexed`: a raw_cache entry exists for this file's content (R-ING-02). */
-  raw: { file: string; name: string; kind: RawKind; indexed: boolean; /** R-ING-21 */ render?: RenderProblem | null }[]
+  raw: { file: string; name: string; kind: RawKind; indexed: boolean; /** Number of sections in the cache entry (R-ING-24). */ sections?: number; /** R-ING-21 */ render?: RenderProblem | null }[]
   sessions: { file: string; id: string; title: string }[]
   /** R-CLM-01: empty until the first claim exists; the claims section stays hidden then. */
   claims: ClaimRow[]

@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useLearning } from '../store/learning'
-import { taskProblemText } from '../workspace/problems'
-import { BookMarked, BookOpen, File, Link2, FileCode, FileSpreadsheet, FileText, Globe, MessageSquare, Presentation, Scale, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { BookMarked, BookOpen, File, FileCode, FileSpreadsheet, FileText, Globe, MessageSquare, Presentation, Scale, TriangleAlert, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { RawKind } from '../../shared/workspace'
-import { LEDGER_TAB_ID, linksTabId } from '../source/tab'
+import { LEDGER_TAB_ID } from '../source/tab'
+import { RawRow } from './RawRow'
 import { useWorkspace } from '../store/workspace'
 import { fileProblemText } from '../workspace/problems'
 import { ProviderPanel } from '../workspace/ProviderPanel'
@@ -30,6 +30,8 @@ export function LeftPane() {
   const [drag, setDrag] = useState(false)
   const ingest = useLearning((s) => s.ingest)
   const view = useWorkspace((s) => s.view)
+  // Files that are neither ingested nor being worked on.
+  const pending = (view?.raw ?? []).filter((f) => !f.indexed && !ingest.some((i) => i.file === f.file))
 
   return (
     <div
@@ -114,6 +116,12 @@ export function LeftPane() {
               label="raw/"
               count={view.raw.length}
               extra={
+                <>
+                  {pending.length > 1 && (
+                    <button className="normal-case text-accent-soft hover:text-fg" onClick={() => pending.forEach((f) => void window.sinter.ingest.file(f.file))}>
+                      {t('ingest.all', { count: pending.length })}
+                    </button>
+                  )}
                 <button
                   className="text-fg-3 hover:text-fg"
                   title={t('sources.open.ledger')}
@@ -122,48 +130,13 @@ export function LeftPane() {
                 >
                   <BookMarked className="w-3 h-3" />
                 </button>
+                </>
               }
             />
             <div className="space-y-0.5">
-              {view.raw.map((f) => {
-                const Icon = RAW_ICON[f.kind]
-                const status = ingest.find((i) => i.file === f.file)
-                return (
-                  <div key={f.file} className="l-row" title={f.file}>
-                    <Icon className="w-3.5 h-3.5 text-fg-3 shrink-0" />
-                    <span className="truncate flex-1 text-ui">{f.name}</span>
-                    {f.indexed && (
-                      <button
-                        className="text-fg-3 hover:text-fg shrink-0"
-                        title={t('sources.open.links')}
-                        aria-label={`${t('sources.open.links')} · ${f.name}`}
-                        onClick={() => useLearning.getState().show({ id: linksTabId(f.file), title: f.name, data: 'links' })}
-                      >
-                        <Link2 className="w-3 h-3" />
-                      </button>
-                    )}
-                    {f.render && !status && (
-                      <span
-                        className="text-meta text-exploring shrink-0"
-                        data-testid="render-problem"
-                        title={`${t('render.summary', { pages: f.render.pages.join(', ') })} ${t(`render.cause.${f.render.cause}`, { pdf_pages: f.render.pdf_pages, slides: f.render.slides })}`}
-                      >
-                        ⚠ {t('render.chip', { count: f.render.pages.length })}
-                      </span>
-                    )}
-                    {status && (
-                      <button
-                        className="text-meta text-accent-soft"
-                        disabled={status.state !== 'failed'}
-                        title={status.problem && taskProblemText(t, status.problem)}
-                        onClick={() => void window.sinter.ingest.file(f.file)}
-                      >
-                        {t('ingest.' + status.state)} {status.progress && `${status.progress.done}/${status.progress.total}`}
-                      </button>
-                    )}
-                  </div>
-                )
-              })}
+              {view.raw.map((f) => (
+                <RawRow key={f.file} file={f} status={ingest.find((i) => i.file === f.file)} Icon={RAW_ICON[f.kind]} />
+              ))}
             </div>
           </div>
 

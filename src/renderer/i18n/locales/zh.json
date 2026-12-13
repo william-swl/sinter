@@ -142,6 +142,12 @@
     }
   },
   "ingest": {
+    "go": "摄入",
+    "all": "全部摄入（{{count}}）",
+    "ingested": "已摄入",
+    "doneTip": "{{sections}} 个章节",
+    "seconds": "{{count}} 秒",
+    "step": "第 {{step}}/3 步",
     "queued": "排队中",
     "parsing": "解析中",
     "vision": "识别页面中",

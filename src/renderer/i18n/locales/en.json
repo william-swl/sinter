@@ -142,6 +142,12 @@
     }
   },
   "ingest": {
+    "go": "Ingest",
+    "all": "Ingest all ({{count}})",
+    "ingested": "Ingested",
+    "doneTip": "{{sections}} sections",
+    "seconds": "{{count}}s",
+    "step": "Step {{step}} of 3",
     "queued": "Queued",
     "parsing": "Parsing",
     "vision": "Reading pages",

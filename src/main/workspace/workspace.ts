@@ -175,6 +175,7 @@ export class Workspace {
     )
     const metas = await listMetas(this.root)
     const indexed = new Set(metas.flatMap((m) => [m.source, ...m.aliases]))
+    const sectionCounts = new Map(metas.flatMap((m) => [m.source, ...m.aliases].map((f) => [f, m.sections.length] as const)))
     const renderProblems = new Map(metas.flatMap((m) => (m.render_problem ? [m.source, ...m.aliases].map((f) => [f, m.render_problem!] as const) : [])))
     return {
       root: this.root,
@@ -193,7 +194,7 @@ export class Workspace {
         depth
       })),
       invalid: this.tree.invalid,
-      raw: (await listFiles(this.root, 'raw')).map((file) => ({ file, name: file.slice(4), kind: rawKind(file), indexed: indexed.has(file), render: renderProblems.get(file) ?? null })),
+      raw: (await listFiles(this.root, 'raw')).map((file) => ({ file, name: file.slice(4), kind: rawKind(file), indexed: indexed.has(file), ...(sectionCounts.has(file) ? { sections: sectionCounts.get(file)! } : {}), render: renderProblems.get(file) ?? null })),
       sessions,
       claims: this.claims.map((c) => ({
         id: c.id,
