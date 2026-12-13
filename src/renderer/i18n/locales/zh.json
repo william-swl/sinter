@@ -162,6 +162,11 @@
     "rendering": "渲染幻灯片"
   },
   "chat": {
+    "jumpToLatest": "↓ 回到最新",
+    "copy": "复制",
+    "copied": "已复制",
+    "copyFailed": "复制失败",
+    "sendFailed": "发送失败，已恢复你输入的文字。",
     "typing": "正在生成回复",
     "noSessionTitle": "从一个问题开始",
     "noSessionBody": "从队列选择问题进行探索，或摄入文档生成切入问题。",
@@ -179,7 +184,7 @@
     "parent": "父级 · {{preview}}",
     "question": "探索问题",
     "slashPill": "仅入队",
-    "placeholder": "输入问题或用 /q 入队",
+    "placeholder": "输入问题或用 /q 入队 · Shift+Enter 换行",
     "send": "发送"
   },
   "source": {

@@ -162,6 +162,11 @@
     "rendering": "Rendering slides"
   },
   "chat": {
+    "jumpToLatest": "↓ Jump to latest",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyFailed": "Could not copy",
+    "sendFailed": "Could not send. Your text was put back.",
     "typing": "Generating reply",
     "noSessionTitle": "Start with a question",
     "noSessionBody": "Explore a question from the queue or ingest a document to generate starting questions.",
@@ -179,7 +184,7 @@
     "parent": "Parent · {{preview}}",
     "question": "Question",
     "slashPill": "Queue only",
-    "placeholder": "Ask a question or type /q to queue it",
+    "placeholder": "Ask a question or type /q to queue it · Shift+Enter for a new line",
     "send": "Send"
   },
   "source": {
