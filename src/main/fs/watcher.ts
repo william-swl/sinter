@@ -3,7 +3,7 @@ import { join, relative, sep } from 'node:path'
 import { watch, type FSWatcher } from 'chokidar'
 import { DELETED, InternalWrites, sha256 } from './internal-writes'
 
-export const WATCHED_DIRS = ['concepts', 'raw', 'sessions']
+export const WATCHED_DIRS = ['concepts', 'claims', 'raw', 'sessions']
 export const DEBOUNCE_MS = 150
 
 export interface WatcherOptions {

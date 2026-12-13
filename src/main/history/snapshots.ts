@@ -76,7 +76,7 @@ export async function listTimeline(root: string): Promise<TimelineEntry[]> {
 export async function restoreChanges(root: string, entry: TimelineEntry): Promise<{ path: string; content: Buffer | null }[]> {
   if (
     !/^snap_[0-9A-HJKMNP-TV-Z]{26}$/.test(entry.snapshot_id) ||
-    [...entry.affected_files, ...entry.absent].some((p) => !/^concepts\/[^/]+\.md$/.test(p) && p !== '.workbench/graph.json' && p !== 'INDEX.md')
+    [...entry.affected_files, ...entry.absent].some((p) => !/^(concepts|claims)\/[^/]+\.md$/.test(p) && p !== '.workbench/graph.json' && p !== 'INDEX.md')
   )
     throw new Error('Invalid snapshot path')
   const restored = await Promise.all(

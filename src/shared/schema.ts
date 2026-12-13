@@ -17,6 +17,28 @@ export const ConceptFrontmatterSchema = z.looseObject({
 })
 export type ConceptFrontmatter = z.infer<typeof ConceptFrontmatterSchema>
 
+/** R-CLM-01: only a person moves a claim between these (never a light, an alert or a suggestion). */
+export const CLAIM_STATUSES = ['hypothesis', 'contested', 'supported_conditional', 'falsified'] as const
+export type ClaimStatus = (typeof CLAIM_STATUSES)[number]
+export const EVIDENCE_LIGHTS = ['pending', 'green', 'yellow', 'red'] as const
+export type EvidenceLight = (typeof EVIDENCE_LIGHTS)[number]
+/** `untested` = never run, `challenged` = challenges await you, `verified` = you finished handling them. */
+export const RIGOR_LIGHTS = ['untested', 'challenged', 'verified'] as const
+export type RigorLight = (typeof RIGOR_LIGHTS)[number]
+
+export const ClaimFrontmatterSchema = z.looseObject({
+  id: z.string().regex(/^cl_[0-9A-Za-z]+$/, 'must look like cl_<id>'),
+  title: z.string().min(1, 'must be a non-empty string'),
+  status: z.enum(CLAIM_STATUSES, { error: (issue) => `must be one of ${CLAIM_STATUSES.join(' | ')}, got ${JSON.stringify(issue.input)}` }),
+  related_concepts: z.array(z.string()).default([]),
+  related_raw: z.array(z.string()).default([]),
+  evidence_light: z.enum(EVIDENCE_LIGHTS).default('pending'),
+  rigor_light: z.enum(RIGOR_LIGHTS).default('untested'),
+  impact_alert: z.boolean().default(false),
+  updated_at: z.string('must be an ISO 8601 string')
+})
+export type ClaimFrontmatter = z.infer<typeof ClaimFrontmatterSchema>
+
 export const ROOT_PARENT = 'root'
 
 // ── Config (R-FS-10) ────────────────────────────────────────────────────────

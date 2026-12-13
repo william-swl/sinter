@@ -8,7 +8,7 @@ import { WorkspaceManager } from '../../../src/main/workspace/manager'
 import { FolderNotEmptyError } from '../../../src/main/workspace/skeleton'
 import { rawKind } from '../../../src/main/ingest/detect'
 import { displayPath, Workspace } from '../../../src/main/workspace/workspace'
-import { conceptText, eventually, tempDir, writeFiles } from '../helpers'
+import { claimText, conceptText, eventually, tempDir, writeFiles } from '../helpers'
 
 describe('Workspace', () => {
   let dir: string
@@ -38,6 +38,28 @@ describe('Workspace', () => {
     await eventually(() => expect(ws!.view().concepts.map((c) => c.slug)).toEqual(['kih']))
     expect(ws!.view()).toMatchObject({ masteredCount: 1, raw: [{ file: 'raw/paper.pdf', name: 'paper.pdf', kind: 'pdf', indexed: false }] })
     await eventually(async () => expect(await readFile(join(dir, 'INDEX.md'), 'utf-8')).toContain('- **KiH** · mastered · [[kih]]'))
+  })
+
+  it('[R-CLM-01][R-CLM-02] a claim added from outside appears in the view and INDEX even though claims/ did not exist, and a bad one is listed as needing attention', async () => {
+    await open(true)
+    expect(ws!.view().claims).toEqual([])
+    await writeFiles(dir, { 'claims/knobs.md': claimText({ id: 'cl_k', title: 'Knobs drive pairing' }), 'claims/bad.md': claimText({ status: 'maybe' }) })
+    await eventually(() => expect(ws!.view().claims.map((c) => c.slug)).toEqual(['knobs']))
+    expect(ws!.view().claims[0]).toMatchObject({ id: 'cl_k', status: 'hypothesis', evidence_light: 'pending', rigor_light: 'untested', impact_alert: false })
+    expect(ws!.view().invalid.map((i) => i.file)).toEqual(['claims/bad.md'])
+    await eventually(async () => expect(await readFile(join(dir, 'INDEX.md'), 'utf-8')).toContain('## Active claims\n\n- [[knobs]] · Knobs drive pairing · hypothesis'))
+    expect(await readFile(join(dir, 'INDEX.md'), 'utf-8')).toContain('claims/bad.md —')
+  })
+
+  it('[R-CLM-03] an edit to a claim is snapshotted and can be rolled back', async () => {
+    await open(true)
+    const path = 'claims/knobs.md'
+    await ws!.writer.commit([{ path, content: claimText({ id: 'cl_k' }) }], { actor: 'user', reason: 'create claim' })
+    await ws!.writer.commit([{ path, content: claimText({ id: 'cl_k', status: 'contested' }) }], { actor: 'user', reason: 'edit claim' })
+    const timeline = await listTimeline(dir)
+    expect(timeline.filter((e) => [...e.affected_files, ...e.absent].includes(path))).toHaveLength(2)
+    await ws!.writer.restore(timeline[0]!.snapshot_id)
+    expect(await readFile(join(dir, path), 'utf-8')).toContain('status: "hypothesis"')
   })
 
   it('[R-FS-08] app commits refresh the view without waiting for the watcher', async () => {

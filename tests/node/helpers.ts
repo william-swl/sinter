@@ -71,3 +71,20 @@ export function fakeRouter(scripts: Partial<Record<TaskType, Script>>, execution
   const router = new ProviderRouter({ config, providers: new Map([['fake', provider]]), sleep: async () => {} })
   return { router, calls, config }
 }
+
+/** A minimal valid claim file. */
+export function claimText(fm: Partial<Record<string, unknown>> = {}, body = '## Claim\n\nKnobs drive pairing.\n'): string {
+  const all: Record<string, unknown> = {
+    id: 'cl_01',
+    title: 'Knobs drive pairing',
+    status: 'hypothesis',
+    related_concepts: [],
+    related_raw: [],
+    updated_at: '2026-12-13T00:00:00Z',
+    ...fm
+  }
+  const yaml = Object.entries(all)
+    .map(([k, v]) => `${k}: ${JSON.stringify(v)}`)
+    .join('\n')
+  return `---\n${yaml}\n---\n${body}`
+}

@@ -22,7 +22,7 @@ export interface CommitMeta {
 
 /** R-FS-08: only knowledge files land on the snapshot timeline. */
 export function isSnapshotted(path: string): boolean {
-  return /^concepts\/[^/]+\.md$/.test(path) || path === GRAPH_FILE
+  return /^(concepts|claims)\/[^/]+\.md$/.test(path) || path === GRAPH_FILE
 }
 
 export const GRAPH_FILE = '.workbench/graph.json'

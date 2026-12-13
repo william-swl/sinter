@@ -12,6 +12,7 @@ export const SKELETON: ReadonlyArray<[string, string | null]> = [
   [LOGS_DIR, null],
   ['raw', null],
   ['concepts', null],
+  ['claims', null],
   ['sessions', null],
   [CONFIG_FILE, DEFAULT_CONFIG_YAML],
   ['.workbench/workspace_state.json', '{}\n'],

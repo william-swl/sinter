@@ -9,6 +9,7 @@ import { loadConceptTree, type ConceptTree } from '../fs/concepts'
 import { listMetas } from '../ingest/cache'
 import { rawKind } from '../ingest/detect'
 import { splitFrontmatter } from '../fs/frontmatter'
+import { readClaimFiles, type Claim } from '../fs/claims'
 import { INDEX_FILE, renderIndex } from '../fs/index-projection'
 import { InternalWrites } from '../fs/internal-writes'
 import { WorkspaceWatcher } from '../fs/watcher'
@@ -55,6 +56,7 @@ export class Workspace {
   readonly logger: Logger
   private readonly watcher: WorkspaceWatcher
   private tree: ConceptTree = { nodes: [], invalid: [] }
+  private claims: Claim[] = []
   private current: WorkspaceView | null = null
   private refreshing: Promise<void> = Promise.resolve()
 
@@ -123,8 +125,11 @@ export class Workspace {
   }
 
   private async doRefresh(): Promise<void> {
-    this.tree = await loadConceptTree(this.root)
-    const index = renderIndex(this.tree)
+    const tree = await loadConceptTree(this.root)
+    const { claims, invalid } = await readClaimFiles(this.root)
+    this.claims = claims
+    this.tree = { ...tree, invalid: [...tree.invalid, ...invalid].sort((a, b) => a.file.localeCompare(b.file)) }
+    const index = renderIndex(this.tree, this.claims)
     const existing = await readFile(join(this.root, INDEX_FILE), 'utf-8').catch(() => null)
     if (existing !== index) {
       if (existing !== null && !existing.startsWith(INDEX_MARKER)) {
@@ -166,7 +171,7 @@ export class Workspace {
       root: this.root,
       graph: await readGraph(this.root),
       layout: this.desktop.layout,
-      indexText: renderIndex(this.tree),
+      indexText: renderIndex(this.tree, this.claims),
       name: this.name,
       displayPath: displayPath(this.root),
       concepts: this.tree.nodes.map(({ concept: c, depth }) => ({
@@ -181,6 +186,16 @@ export class Workspace {
       invalid: this.tree.invalid,
       raw: (await listFiles(this.root, 'raw')).map((file) => ({ file, name: file.slice(4), kind: rawKind(file), indexed: indexed.has(file), render: renderProblems.get(file) ?? null })),
       sessions,
+      claims: this.claims.map((c) => ({
+        id: c.id,
+        title: c.title,
+        status: c.status,
+        slug: c.slug,
+        file: c.file,
+        evidence_light: c.evidence_light,
+        rigor_light: c.rigor_light,
+        impact_alert: c.impact_alert
+      })),
       masteredCount: this.tree.nodes.filter((n) => n.concept.status === 'mastered').length
     }
   }

@@ -1,4 +1,4 @@
-import type { ConceptStatus, RenderProblem } from './schema'
+import type { ClaimStatus, ConceptStatus, EvidenceLight, RenderProblem, RigorLight } from './schema'
 
 /** Read-only view of an open workspace, pushed to the renderer. */
 export interface WorkspaceView {
@@ -14,7 +14,20 @@ export interface WorkspaceView {
   /** `indexed`: a raw_cache entry exists for this file's content (R-ING-02). */
   raw: { file: string; name: string; kind: RawKind; indexed: boolean; /** R-ING-21 */ render?: RenderProblem | null }[]
   sessions: { file: string; id: string; title: string }[]
+  /** R-CLM-01: empty until the first claim exists; the claims section stays hidden then. */
+  claims: ClaimRow[]
   masteredCount: number
+}
+
+export interface ClaimRow {
+  id: string
+  title: string
+  status: ClaimStatus
+  slug: string
+  file: string
+  evidence_light: EvidenceLight
+  rigor_light: RigorLight
+  impact_alert: boolean
 }
 
 export interface ConceptRow {

@@ -90,6 +90,7 @@ export function sampleView(over: Partial<WorkspaceView> = {}): WorkspaceView {
       }
     ],
     raw: [{ file: 'raw/paper_2025.pdf', name: 'paper_2025.pdf', kind: 'pdf', indexed: true }],
+    claims: [],
     sessions: [{ file: 'sessions/sess_1.md', id: 'sess_1', title: 'Explore: chain pairing' }],
     masteredCount: 1,
     ...over

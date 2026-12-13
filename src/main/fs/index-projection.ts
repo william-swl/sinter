@@ -1,9 +1,17 @@
+import type { Claim } from './claims'
 import type { ConceptTree } from './concepts'
 
 export const INDEX_FILE = 'INDEX.md'
 
-/** R-FS-07: deterministic INDEX.md projection of the concept tree. */
-export function renderIndex(tree: ConceptTree): string {
+/** A claim still in play: anything not yet disproved. */
+export const isActiveClaim = (c: Pick<Claim, 'status'>) => c.status !== 'falsified'
+
+/**
+ * R-FS-07 / R-CLM-02: deterministic INDEX.md projection of the concept tree.
+ * With claims present it also lists mastered concepts, exploring and blind spots, and active claims;
+ * claims never count toward the mastered tally.
+ */
+export function renderIndex(tree: ConceptTree, claims: readonly Claim[] = []): string {
   const mastered = tree.nodes.filter((n) => n.concept.status === 'mastered').length
   const lines = [
     '# INDEX',
@@ -16,6 +24,20 @@ export function renderIndex(tree: ConceptTree): string {
   if (tree.nodes.length === 0) lines.push('_No concepts yet._')
   for (const { concept, depth } of tree.nodes) {
     lines.push(`${'  '.repeat(depth)}- **${concept.title}** · ${concept.status} · [[${concept.slug}]]`)
+  }
+  if (claims.length > 0) {
+    const list = (title: string, items: string[]) => {
+      lines.push('', `## ${title}`, '')
+      if (items.length === 0) lines.push('_None._')
+      else lines.push(...items)
+    }
+    const concept = (c: ConceptTree['nodes'][number]['concept']) => `- [[${c.slug}]] · ${c.title}`
+    list('Mastered', tree.nodes.filter((n) => n.concept.status === 'mastered').map((n) => concept(n.concept)))
+    list('Exploring and blind spots', tree.nodes.filter((n) => n.concept.status !== 'mastered').map((n) => concept(n.concept)))
+    list(
+      'Active claims',
+      claims.filter(isActiveClaim).map((c) => `- [[${c.slug}]] · ${c.title} · ${c.status}`)
+    )
   }
   if (tree.invalid.length > 0) {
     lines.push('', '## Needs attention', '')
