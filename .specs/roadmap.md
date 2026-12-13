@@ -1,6 +1,6 @@
 # Sinter 项目路线图
 
-> 2026-12-12 · v0.1 已验收。下一阶段为 v0.1.1，尚未开始开发。本文记录架构、产品边界和验收标准，文件级任务见 [v0.1.x 开发计划](plans/0.1.x-document-ingest-and-research.md)。
+> 2026-12-13 · v0.1 已验收。v0.1.1（A）进行中，性能目标未达标；v0.1.2（B）离线验收完成，真实 Office 文件与真实视觉转录未验证。本文记录架构、产品边界和验收标准，文件级任务见 [v0.1.x 开发计划](plans/0.1.x-document-ingest-and-research.md)。
 
 ## Goal
 
@@ -12,7 +12,7 @@
 |---|---|---|
 | v0.1 · 已验收 | 导入材料、独立探索、核销问题、编译概念、回退快照、导出诊断 | 当次真实验收覆盖文本型 PDF，复杂页读图与 Office 尚未验收 |
 | A · v0.1.1 | 从 PDF 回答定位到原文，按页处理复杂内容，缩短首次学习与对话等待 | 首先验证 Codex 图片与响应速度。运行时替换取决于实测 |
-| B · v0.1.2 | 从 DOCX、XLSX、PPTX 查找段落、表格、图表和备注 | 优先保留原生数据。无法还原的视觉内容逐页提示 |
+| B · v0.1.2 · 离线已验收 | 从 DOCX、XLSX、PPTX 查找段落、表格、图表和备注 | 优先保留原生数据。无法还原的视觉内容逐页提示；PPTX 有本机 LibreOffice 时渲染风险页并读图 |
 | C · v0.1.3 | 核验信源、创建论断、查看双灯、处理质询、导出 Research Brief | Deep Research 默认只列原链，用户勾选后批量抓取公开页。论断由人裁决 |
 | v0.2 | 用户发起 L1.5 只读共驾，管理休眠标签、合并重复问题、比较快照 | 在独立标签组运行，登录与验证码交由用户处理 |
 
@@ -27,7 +27,7 @@ v0.1.x 不引入 Python Sidecar、浏览器插件、独立文档解析服务或�
 - 工具链：pnpm（`pnpm-lock.yaml` 入库）、Node 26 LTS（`.nvmrc`）、electron-vite、TypeScript 6（strict）、Tailwind CSS v4、Vitest + Testing Library、ESLint + typescript-eslint、GitHub Actions（macOS）
 - 界面库：i18next / react-i18next、react-resizable-panels（三栏布局）、lucide-react、@fontsource（Inter、JetBrains Mono 本地打包）
 - 图谱、存储与解析使用 React Flow、chokidar、Zod、YAML、pdfjs-dist、@napi-rs/canvas、Readability 和 Turndown。
-- B 计划使用 mammoth 解析 DOCX、exceljs 解析 XLSX、ZIP/XML 库读取 PPTX。复杂幻灯片可用本机 LibreOffice 辅助渲染，安装包不内置办公套件。选库前验证许可、维护状态、兼容性和体积。
+- Office 解析：mammoth（DOCX）、jszip + fast-xml-parser（XLSX、PPTX 的 OOXML）、numfmt（XLSX 显示值）。不用 exceljs（2024-12 起无更新，解包 21.8 MB）。复杂幻灯片可用本机 LibreOffice 辅助渲染，安装包不内置办公套件。四个依赖含传递依赖共 7.75 MiB，均为宽松许可。
 
 ## 工程约定
 
@@ -48,6 +48,7 @@ v0.1.x 不引入 Python Sidecar、浏览器插件、独立文档解析服务或�
 - **模块位置**：`src/main/fs`（Frontmatter、概念树、INDEX 投影、内部写入表、唯一写盘入口 `Writer`、chokidar 监听）、`src/main/history`（快照）、`src/main/observability`（日志、脱敏、trace）、`src/main/providers`（CLI / HTTP 适配器、路由、login shell 环境）、`src/main/workspace`（配置、锁、骨架、`Workspace`、`WorkspaceManager`）、`src/main/services.ts`（IPC 背后的应用服务）。渲染层状态用 zustand（`src/renderer/store`）。
 - **写盘与刷新**：所有写盘经 `Writer.commit`（快照 → 登记哈希 → 原子写 → 通知刷新）。监听器只负责外部编辑；内部写入由 `Writer` 主动触发刷新，不依赖监听器。原子写入的临时文件路径登记为内部临时路径，监听器忽略它的事件（R-FS-09）。`INDEX.md` 不进快照，但用户自己写的 `INDEX.md` 首次被覆盖前会进快照（R-FS-11）。
 - **双语与结构化错误**：无效文件、Provider 异常、熔断原因由主进程以结构化对象（`FileProblem` / `HealthProblem` / `CircuitCause`）传给界面翻译；`INDEX.md` 与日志保留英文原文。
+- **Office 摄入**：`src/main/ingest/{docx,xlsx,pptx,ooxml,office-render}.ts`。`ooxml.ts` 做包结构与解压大小检查；`office-render.ts` 查找并隔离运行 `soffice`（90 秒超时，临时目录必清）。缓存元数据 `render_problem` 记录 PPTX 视觉降级的原因与页码，文件列表与来源页据此提示。规则见 `docs/logic/ingest.md` 的 R-ING-15 ~ R-ING-22。
 - **Provider**：`gateway` 与 `api_key` 共用一个 HTTP 适配器（`http.ts`）；CLI 与 API Key 都使用 login shell 完整环境（R-PROV-10）。CLI 协议有离线回放测试，Codex 文本调用已通过 v0.1 真实验收。API Key 的 `safeStorage` 持久化推迟到出现密钥输入界面时。
 - **熔断**：失败计数包含前台与后台调用，但熔断只拦截后台任务；Token 预算只统计后台调用。
 - **测试隔离**：环境变量 `SINTER_USER_DATA_DIR` 把 userData 指向临时目录，真实应用验证与后续 e2e 不会改动用户的最近工作区列表。
@@ -71,7 +72,12 @@ v0.1.x 不引入 Python Sidecar、浏览器插件、独立文档解析服务或�
   - 隐藏 OCR 分流已验收。JPL 原件第 78 页自动判为视觉，单页从常规摄入口生成的 PNG 与此前送测图逐字节一致。回放已核验响应后，表格缓存和引用均保留正确数值。BERT 16 页仍全部本地提取。
   - A3 用 BERT PDF 运行当前版本三轮及 v0.1 对照一轮。导入到问题可选中位数为 34.33 秒（n=2），对照单次为 58.19 秒。空项目本地选题中位数为 81.1 毫秒（n=2）且无模型调用。首段可见、疑似核销和同类后台输入均未达到本阶段目标。第三轮的回答与核销界面计时缺测，报告按已有记录定稿。
   - 2026-12-13 A3 学习链路批次：同一问题并发开始只建一个会话、只路由一次（真实并发回归轮验证）；正文 ≤ 12,000 字符的文档用一次 `wiki_compiler` 调用产出摘要、概念和切入问题，长文档保持两段调用；恰好一个候选命中问题词且片段 ≤ 4,000 字符时本地选取。BERT 同口径复测 4 轮、28 次调用：导入 29.46 秒（目标 ≤20 秒，未达标）、首段可见 10.38 秒、疑似核销 8.56 秒、后台同类输入 −4%～−6%，均未达标。短文档 ≤20 秒只做了离线验证。记录见 `Sinter-Acceptance/2026-12-13-a3-latency/report.md`。
-- [ ] B · v0.1.2 完成三种 Office 格式摄入和视觉缺失提示，按 §7.3 验收。
+- [x] B · v0.1.2 完成三种 Office 格式摄入和视觉缺失提示，按 §7.3 验收（离线）。
+  - 2026-12-13 `pnpm check` 覆盖 lint、类型检查和 326 项测试，pnpm build 与离线 Electron e2e 通过。记录见 `Sinter-Acceptance/2026-12-13-b-office/report.md`。
+  - DOCX：H1–H6 章节、脚注、表格行，无页码引用。XLSX：每个工作表一个章节，显示值、原值、公式、错误、空值与零分开，≤50 行整表一个范围、更大的表按 ≤20 行分块，锚点如 `sheet1_A41-C60`。PPTX：按演示顺序读取标题、文本、组合形状、原生表格、图表缓存与备注，每个对象一个片段，`page` 为幻灯片号。三者共用 OOXML 包检查（非 ZIP、缺主部件、越界路径、200 MiB 解压上限）。
+  - PPTX 的 SmartArt、连线、图片所在页：有本机 LibreOffice 时隔离转换为 PDF、按「第 k 页对应第 k 张可见幻灯片」映射并走 `pdf_vision`，转录作为 `Visual:` 对象并入；未找到、超时、页数不符或失败时保留原生文本，文件列表与来源页提示受影响页并可补导 PDF。本机 LibreOffice 26.8.3.1 实测 4 张幻灯片（1 张隐藏）渲染为 3 页，1.9 秒。
+  - 浏览器链接摄入按字节命名，Office 文件不再存成 HTML。同名 `study` 的三种格式已知答案夹具逐项比对通过。
+  - 已知限制：夹具由代码生成，另用 exceljs、pptxgenjs 抽查，未用 Word、Excel、PowerPoint 保存的真实文件；真实视觉转录与真实 SmartArt、连线的渲染完整度未验证；DOCX 脚注位于文末章节；XLSX 大表没有样本摘要；摄入没有取消入口；不支持 `.xls`、`.ppt`。
 - [ ] C · v0.1.3 完成信源、原链、论断、双灯和简报，按 §7.3 验收。
 - [ ] v0.2 实现 L1.5 共驾、标签休眠、问题去重与聚类、快照可视化 Diff，范围见 §7.4。
 
