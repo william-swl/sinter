@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { setLanguage } from '../../src/renderer/i18n'
 import { LedgerView } from '../../src/renderer/source/LedgerView'
 import { LinksView } from '../../src/renderer/source/LinksView'
+import { useToasts } from '../../src/renderer/store/toasts'
 import { SourcePanel } from '../../src/renderer/source/SourcePanel'
 import type { LedgerState, SourceInfo } from '../../src/shared/sources'
 import { fake } from './fake-sinter'
@@ -39,6 +40,7 @@ it('[R-SRC-01] the ledger lists entries, adds one and shows an error with the la
   act(() => fake().emit('sources:ledgerChanged', ledger({ problem: { line: 14, message: 'tier must be one of primary' } })))
   expect(await screen.findByTestId('ledger-problem')).toHaveTextContent('Line 14: tier must be one of primary. The last valid ledger (1 sources) stays active until the file is fixed.')
   fireEvent.click(within(screen.getAllByTestId('ledger-row')[0]!).getByRole('button', { name: 'Delete' }))
+  fireEvent.click(within(screen.getAllByTestId('ledger-row')[0]!).getByRole('button', { name: 'Delete' }))
   await waitFor(() => expect(fake().sources.saveLedger).toHaveBeenLastCalledWith([]))
 })
 
@@ -47,6 +49,9 @@ it('[R-SRC-02] the source panel shows where the tier comes from and saves a manu
   vi.mocked(fake().sources.setJudgement).mockResolvedValue(info({ tier: 'secondary', tier_by: 'manual', needs_verification: false }))
   render(<SourcePanel file="raw/report.md" />)
   expect(await screen.findByTestId('source-tier-state')).toHaveTextContent('Primary · ledger: nature.com')
+  // The panel is one line until "Edit judgement" opens the controls.
+  expect(screen.queryByLabelText('Tier')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Edit judgement' }))
   fireEvent.change(screen.getByLabelText('Tier'), { target: { value: 'secondary' } })
   await waitFor(() => expect(fake().sources.setJudgement).toHaveBeenCalledWith('raw/report.md', { tier: 'secondary' }))
   await waitFor(() => expect(screen.getByTestId('source-tier-state')).toHaveTextContent('Secondary · set by you'))
@@ -165,4 +170,20 @@ it('[R-SRC-05] after a fetch the fetched links are no longer selected, so the ne
   await waitFor(() => expect(screen.getByLabelText(urls[0]!)).not.toBeChecked())
   expect(screen.getByLabelText(urls[1]!)).toBeChecked()
   expect(screen.getByRole('button', { name: 'Fetch 1 selected' })).toBeEnabled()
+})
+
+it('[R-DESK-12] the source panel starts as a single summary line with the grade, field and doubt count; a failed save says so and shows what is really stored', async () => {
+  vi.mocked(fake().sources.info).mockResolvedValue(info({ tier: 'secondary', tier_by: 'manual', needs_verification: false, doubts: ['data_missing', 'hint_only'], judgement: { tier: 'secondary', domain: 'immunology', updated_at: 't' } as never }))
+  vi.mocked(fake().sources.setJudgement).mockRejectedValue(new Error('disk full'))
+  render(<SourcePanel file="raw/report.md" />)
+  expect(await screen.findByTestId('source-tier-state')).toHaveTextContent('Secondary')
+  expect(screen.getByTestId('source-panel')).toHaveTextContent('immunology')
+  expect(screen.getByTestId('source-doubts')).toHaveTextContent('2 doubts')
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Edit judgement' }))
+  fireEvent.click(screen.getByLabelText('Data missing'))
+  await waitFor(() => expect(useToasts.getState().toasts[0]).toMatchObject({ title: 'The judgement could not be saved' }))
+  await waitFor(() => expect(fake().sources.info).toHaveBeenCalledTimes(2))
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
 })

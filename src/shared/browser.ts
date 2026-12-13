@@ -3,7 +3,7 @@ export const Bounds = z.object({ x: z.number(), y: z.number(), width: z.number()
 export const BrowserAction = z.object({
   id: z.string().regex(/^web_[a-z0-9-]+$/i),
   root: z.string(),
-  op: z.enum(['mount', 'bounds', 'close', 'go', 'back', 'forward', 'reload', 'auto', 'ingest', 'read', 'select']),
+  op: z.enum(['mount', 'bounds', 'close', 'go', 'back', 'forward', 'reload', 'auto', 'ingest', 'read', 'select', 'external']),
   url: z.string().max(8192).optional(),
   rect: Bounds.optional(),
   enabled: z.boolean().optional(),
@@ -19,6 +19,9 @@ export interface BrowserUpdate {
   open?: string
   shortcut?: string
   auto?: boolean
+  /** R-BRW-04: whether the page has an earlier / later entry to go to. */
+  canGoBack?: boolean
+  canGoForward?: boolean
 }
 export function webUrl(input: string) {
   try {

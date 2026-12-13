@@ -19,6 +19,7 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
   const slot = useRef<HTMLDivElement>(null)
   const [address, edit] = useState(pending.get(id) ?? '')
   const [info, set] = useState<BrowserUpdate>({ id, auto: true })
+  const [ingesting, setIngesting] = useState(false)
   const updateTitle = useRef(rename)
   useEffect(() => {
     updateTitle.current = rename
@@ -37,6 +38,7 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
         return
       }
       if (e.notice) {
+        if (e.notice !== 'queued') setIngesting(false)
         toast({
           tone: ['download', 'queued'].includes(e.notice) ? 'success' : 'warn',
           title: i18n.t('desk.' + (e.notice === 'empty' ? 'emptySelection' : e.notice))
@@ -106,23 +108,38 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
             key={op}
             type="button"
             className="l-btn"
+            disabled={op === 'back' ? !info.canGoBack : op === 'forward' ? !info.canGoForward : false}
             aria-label={t(op === 'reload' ? 'desk.reloadPage' : 'desk.' + op)}
+            title={t(op === 'reload' ? 'desk.reloadPage' : 'desk.' + op)}
             onClick={() => void send(op)}
           >
             {['←', '→', '↻'][i]}
           </button>
         ))}
-        <input
-          aria-label={t('desk.address')}
-          className="px-2 py-1 bg-surface rounded border border-line flex-1 min-w-28"
-          value={address}
-          placeholder={t('desk.address')}
-          onChange={(e) => edit(e.target.value)}
-        />
+        <input aria-label={t('desk.address')} className="l-input !mt-0 flex-1 min-w-28" value={address} placeholder={t('desk.address')} onChange={(e) => edit(e.target.value)} />
         <button className="l-btn px-2">{t('desk.go')}</button>
+        <button
+          type="button"
+          className="l-btn l-btn-sm"
+          disabled={!info.url}
+          title={t('desk.copyLink')}
+          aria-label={t('desk.copyLink')}
+          onClick={() =>
+            void navigator.clipboard.writeText(info.url ?? '').then(
+              () => toast({ tone: 'success', title: t('desk.linkCopied') }),
+              () => toast({ tone: 'warn', title: t('chat.copyFailed') })
+            )
+          }
+        >
+          ⧉
+        </button>
+        <button type="button" className="l-btn l-btn-sm" disabled={!info.url} title={t('desk.openExternal')} aria-label={t('desk.openExternal')} onClick={() => void send('external')}>
+          ↗
+        </button>
         <label className="flex items-center gap-1 text-meta">
           <input
             type="checkbox"
+            className="l-check"
             checked={info.auto ?? true}
             onChange={(e) => {
               const enabled = e.target.checked
@@ -132,8 +149,19 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
           />
           {t('desk.auto')}
         </label>
-        <button type="button" className="l-btn px-2 text-accent-soft" disabled={!info.url} onClick={() => void send('ingest')}>
-          {t('desk.ingest')}
+        <button
+          type="button"
+          className="l-btn px-2 text-accent-soft"
+          disabled={!info.url || ingesting}
+          aria-busy={ingesting}
+          onClick={() => {
+            // One ingest at a time: the button waits for the answer (a notice) or, failing that, half a minute.
+            setIngesting(true)
+            setTimeout(() => setIngesting(false), 30_000)
+            void send('ingest')
+          }}
+        >
+          {t(ingesting ? 'desk.ingesting' : 'desk.ingest')}
         </button>
         {info.state === 'loading' && <span role="status">{t('desk.loading')}</span>}
       </form>

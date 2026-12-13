@@ -4,6 +4,21 @@ import { useWorkspace } from '../store/workspace'
 
 type Preview = { title: string; markdown: string; hash: string; flagged: number }
 
+/** "All" / "None" for one group of checkboxes. */
+function Bulk({ ids, chosen, apply }: { ids: string[]; chosen: Set<string>; apply: (next: Set<string>) => void }) {
+  const { t } = useTranslation()
+  return (
+    <span className="ml-auto flex gap-1">
+      <button type="button" className="l-btn l-btn-sm" disabled={ids.every((id) => chosen.has(id))} onClick={() => apply(new Set(ids))}>
+        {t('brief.selectAll')}
+      </button>
+      <button type="button" className="l-btn l-btn-sm" disabled={chosen.size === 0} onClick={() => apply(new Set())}>
+        {t('brief.clear')}
+      </button>
+    </span>
+  )
+}
+
 /** R-BRIEF-02: choose what goes in, read the Markdown that would be saved, and save exactly that. */
 export function BriefDialog() {
   const { t, i18n } = useTranslation()
@@ -12,6 +27,8 @@ export function BriefDialog() {
   const [claims, setClaims] = useState<Set<string>>(new Set())
   const [preview, setPreview] = useState<Preview | null>(null)
   const [message, setMessage] = useState('')
+  const [exporting, setExporting] = useState(false)
+  const [copied, setCopied] = useState(false)
   const zh = i18n.language === 'zh'
   const request = { concepts: [...concepts].sort(), claims: [...claims].sort(), zh }
 
@@ -33,8 +50,10 @@ export function BriefDialog() {
     apply(next)
   }
   const exportBrief = async () => {
-    if (!preview) return
+    if (!preview || exporting) return
+    setExporting(true)
     const out = await window.sinter.brief.export(request, preview.hash).catch(() => null)
+    setExporting(false)
     if (!out) return setMessage(t('brief.failed'))
     setMessage(out.status === 'saved' ? t('brief.saved', { path: out.path }) : t(`brief.${out.status}`))
   }
@@ -45,24 +64,34 @@ export function BriefDialog() {
       {empty && <p className="text-fg-2">{t('brief.none')}</p>}
       {view.claims.length > 0 && (
         <fieldset className="space-y-1">
-          <legend className="text-meta text-fg-3">{t('brief.claims')}</legend>
-          {view.claims.map((c) => (
-            <label key={c.id} className="flex items-center gap-2">
-              <input type="checkbox" className="l-check" checked={claims.has(c.id)} onChange={() => toggle(claims, c.id, setClaims)} />
-              {c.title}
-            </label>
-          ))}
+          <legend className="flex w-full items-center gap-2 text-meta text-fg-3">
+            {t('brief.claims')}
+            <Bulk ids={view.claims.map((c) => c.id)} chosen={claims} apply={setClaims} />
+          </legend>
+          <div className="max-h-[24vh] overflow-y-auto space-y-1" data-testid="brief-claims">
+            {view.claims.map((c) => (
+              <label key={c.id} className="flex items-center gap-2">
+                <input type="checkbox" className="l-check" checked={claims.has(c.id)} onChange={() => toggle(claims, c.id, setClaims)} />
+                {c.title}
+              </label>
+            ))}
+          </div>
         </fieldset>
       )}
       {view.concepts.length > 0 && (
         <fieldset className="space-y-1">
-          <legend className="text-meta text-fg-3">{t('brief.concepts')}</legend>
-          {view.concepts.map((c) => (
-            <label key={c.id} className="flex items-center gap-2">
-              <input type="checkbox" className="l-check" checked={concepts.has(c.id)} onChange={() => toggle(concepts, c.id, setConcepts)} />
-              {c.title}
-            </label>
-          ))}
+          <legend className="flex w-full items-center gap-2 text-meta text-fg-3">
+            {t('brief.concepts')}
+            <Bulk ids={view.concepts.map((c) => c.id)} chosen={concepts} apply={setConcepts} />
+          </legend>
+          <div className="max-h-[24vh] overflow-y-auto space-y-1" data-testid="brief-concepts">
+            {view.concepts.map((c) => (
+              <label key={c.id} className="flex items-center gap-2">
+                <input type="checkbox" className="l-check" checked={concepts.has(c.id)} onChange={() => toggle(concepts, c.id, setConcepts)} />
+                {c.title}
+              </label>
+            ))}
+          </div>
         </fieldset>
       )}
       <div className="text-meta text-fg-3">{t('brief.preview')}</div>
@@ -72,8 +101,20 @@ export function BriefDialog() {
       <div className="flex items-center gap-3">
         {preview && preview.flagged > 0 && <span className="text-meta text-review">{t('brief.flagged', { count: preview.flagged })}</span>}
         <span className="flex-1" />
-        <button className="l-btn l-btn-primary px-3" disabled={!preview} onClick={() => void exportBrief()}>
-          {t('brief.export')}
+        <button
+          className="l-btn px-3"
+          disabled={!preview?.markdown}
+          onClick={() => {
+            void navigator.clipboard.writeText(preview?.markdown ?? '').then(() => {
+              setCopied(true)
+              setTimeout(() => setCopied(false), 1500)
+            })
+          }}
+        >
+          {copied ? t('chat.copied') : t('brief.copy')}
+        </button>
+        <button className="l-btn l-btn-primary px-3" disabled={!preview || exporting} aria-busy={exporting} onClick={() => void exportBrief()}>
+          {t(exporting ? 'brief.exporting' : 'brief.export')}
         </button>
       </div>
       {message && (

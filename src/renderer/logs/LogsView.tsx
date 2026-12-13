@@ -1,10 +1,69 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { LogEvent } from '../../shared/schema'
+
+/** R-DESK-12: `key=value key=value …` of a payload on one line, cut to `max` characters. */
+export function summarize(payload: Record<string, unknown>, max = 90): string {
+  const text = Object.entries(payload)
+    .map(([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text
+}
+
+/** R-DESK-12: the event time in the reader's own clock. */
+export const localTime = (iso: string): string => {
+  const at = new Date(iso)
+  if (Number.isNaN(at.getTime())) return iso
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`
+}
+
+function LogRow({ event, onTrace }: { event: LogEvent; onTrace: (id: string) => void }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const json = JSON.stringify(event.payload, null, 2)
+  return (
+    <div className="rounded border border-line p-2 break-all" data-testid="log-row">
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <small title={event.ts}>{localTime(event.ts)}</small>
+        <b>{event.event}</b>
+        <button className="text-accent-soft" onClick={() => onTrace(event.trace_id)}>
+          {event.trace_id}
+        </button>
+      </div>
+      <button type="button" className="mt-0.5 block w-full text-left text-fg-2 hover:text-fg" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span className="mr-1">{open ? '▾' : '▸'}</span>
+        {summarize(event.payload) || t('desk.noPayload')}
+      </button>
+      {open && (
+        <div className="mt-1">
+          <pre className="whitespace-pre-wrap" data-testid="log-json">
+            {json}
+          </pre>
+          <button
+            className="l-btn l-btn-sm"
+            onClick={() => {
+              void navigator.clipboard.writeText(json).then(() => {
+                setCopied(true)
+                setTimeout(() => setCopied(false), 1500)
+              })
+            }}
+          >
+            {copied ? t('chat.copied') : t('desk.copy')}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function LogsView() {
   const [events, set] = useState<LogEvent[]>([])
   const [filter, type] = useState('')
   const [trace, choose] = useState('')
+  const [query, setQuery] = useState('')
   const { t } = useTranslation()
   useEffect(() => {
     let active = true,
@@ -24,36 +83,37 @@ export function LogsView() {
       clearInterval(timer)
     }
   }, [])
+  const q = query.trim().toLowerCase()
+  const shown = events.filter(
+    (e) => (!trace || e.trace_id === trace) && (!filter || e.event === filter) && (!q || `${e.event} ${e.trace_id} ${JSON.stringify(e.payload)}`.toLowerCase().includes(q))
+  )
   return (
     <div className="p-2 text-meta space-y-2 select-text">
-      <select className="l-select !mt-0 !w-auto" value={filter} onChange={(e) => type(e.target.value)}>
-        <option value="">{t('desk.all')}</option>
-        {Array.from(new Set(events.map((e) => e.event))).map((e) => (
-          <option key={e}>{e}</option>
-        ))}
-      </select>
+      <div className="flex flex-wrap items-center gap-2">
+        <input className="l-input !mt-0 flex-1 min-w-24" aria-label={t('desk.searchLogs')} placeholder={t('desk.searchLogs')} value={query} onChange={(e) => setQuery(e.target.value)} />
+        <select className="l-select !mt-0 !w-auto" aria-label={t('desk.eventType')} value={filter} onChange={(e) => type(e.target.value)}>
+          <option value="">{t('desk.all')}</option>
+          {Array.from(new Set(events.map((e) => e.event))).map((e) => (
+            <option key={e}>{e}</option>
+          ))}
+        </select>
+      </div>
       {trace && (
         <button className="l-btn" onClick={() => choose('')}>
           {trace} ×
         </button>
       )}
-      {events
-        .filter((e) => (!trace || e.trace_id === trace) && (!filter || e.event === filter))
-        .map((e, i) => (
-          <div className="rounded border border-line p-2 break-all" key={i}>
-            <small>{e.ts.slice(11, 23)} UTC</small> <b>{e.event}</b>
-            <button
-              className="text-accent-soft"
-              onClick={() => {
-                choose(e.trace_id)
-                type('')
-              }}
-            >
-              {e.trace_id}
-            </button>
-            <pre className="whitespace-pre-wrap">{JSON.stringify(e.payload, null, 2)}</pre>
-          </div>
-        ))}
+      {shown.length === 0 && <p className="text-fg-3">{t('desk.noLogs')}</p>}
+      {shown.map((e, i) => (
+        <LogRow
+          key={`${e.ts}-${i}`}
+          event={e}
+          onTrace={(id) => {
+            choose(id)
+            type('')
+          }}
+        />
+      ))}
     </div>
   )
 }

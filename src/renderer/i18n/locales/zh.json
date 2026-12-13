@@ -353,6 +353,14 @@
     "compileNow": "立即编译"
   },
   "desk": {
+    "searchLogs": "搜索日志…",
+    "eventType": "事件类型",
+    "noPayload": "（无详情）",
+    "noLogs": "没有符合的日志。",
+    "copyLink": "复制链接",
+    "linkCopied": "链接已复制",
+    "openExternal": "在系统浏览器打开",
+    "ingesting": "摄入中…",
     "searchTip": "搜索与命令",
     "searchPlaceholder": "搜索概念、论断、文件、会话，或输入命令…",
     "noResults": "没有匹配项。",
@@ -500,6 +508,10 @@
       "hint_only": "仅作启发"
     },
     "panel": {
+      "edit": "编辑判断",
+      "done": "完成",
+      "doubtCount": "{{count}} 个疑点",
+      "saveFailed": "判断没有保存成功",
       "title": "信源判定",
       "tier": "层级",
       "auto": "自动",
@@ -511,6 +523,7 @@
       "note": "存疑原因（可选）"
     },
     "ledger": {
+      "deleteAsk": "删除这一条？",
       "title": "信源名录",
       "help": "所有项目共用，只保存身份、授权领域和默认层级。",
       "problemLine": "第 {{line}} 行：{{message}}。",
@@ -716,6 +729,10 @@
     }
   },
   "brief": {
+    "selectAll": "全选",
+    "clear": "清空",
+    "copy": "复制 Markdown",
+    "exporting": "保存中…",
     "title": "研究简报",
     "help": "选择概念与论断。简报只用本项目已有的内容生成；无法定位的引用会被标出，绝不补齐。它与诊断包分开保存。",
     "concepts": "概念",

@@ -94,3 +94,23 @@ it('[R-ING-25] a queued or running file has a cancel button; one that is not bei
   rerender(<RawRow file={file} status={undefined} Icon={FileText} />)
   expect(screen.queryByTestId('raw-cancel')).not.toBeInTheDocument()
 })
+
+it('[R-ING-26] each fragment opens at its top, and ← / → turn the page unless a text box is in use', async () => {
+  const scrollTo = vi.fn()
+  Element.prototype.scrollTo = scrollTo as never
+  render(<SourceView id={sourceTabId('raw/paper.pdf', 'p2_chunk1')} />)
+  expect(await screen.findByText('text of p2_chunk1')).toBeInTheDocument()
+  expect(document.activeElement).toBe(screen.getByTestId('source-view'))
+  scrollTo.mockClear()
+  fireEvent.keyDown(screen.getByTestId('source-view'), { key: 'ArrowRight' })
+  expect(await screen.findByText('text of p3_chunk1')).toBeInTheDocument()
+  await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 0 }))
+  fireEvent.keyDown(screen.getByTestId('source-view'), { key: 'ArrowRight' })
+  expect(screen.getByText('text of p3_chunk1')).toBeInTheDocument()
+  fireEvent.keyDown(screen.getByLabelText('Section'), { key: 'ArrowLeft' })
+  expect(screen.getByText('text of p3_chunk1')).toBeInTheDocument()
+  fireEvent.keyDown(screen.getByTestId('source-view'), { key: 'ArrowLeft', metaKey: true })
+  expect(screen.getByText('text of p3_chunk1')).toBeInTheDocument()
+  fireEvent.keyDown(screen.getByTestId('source-view'), { key: 'ArrowLeft' })
+  expect(await screen.findByText('text of p2_chunk1')).toBeInTheDocument()
+})

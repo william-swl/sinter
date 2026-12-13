@@ -1,5 +1,5 @@
 import { CircleAlert, FileSearch, RotateCw, ShieldCheck } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SourceOutline, SourcePassage } from '../../shared/workspace'
 import { toast } from '../store/toasts'
@@ -145,6 +145,16 @@ export function SourceView({ id }: { id: string }) {
   const [chunkId, setChunkId] = useState(parsed?.chunkId ?? '')
   const [outline, setOutline] = useState<SourceOutline | null>(null)
   const source = parsed?.source
+  const root = useRef<HTMLDivElement>(null)
+  const reader = useRef<HTMLDivElement>(null)
+  // R-ING-26: each fragment starts at its top, and the keyboard can turn the page.
+  useEffect(() => {
+    reader.current?.scrollTo?.({ top: 0 })
+  }, [chunkId, source])
+  const ready = !!passage
+  useEffect(() => {
+    if (ready) root.current?.focus({ preventScroll: true })
+  }, [source, ready])
 
   useEffect(() => {
     if (!source) return
@@ -197,7 +207,22 @@ export function SourceView({ id }: { id: string }) {
   }
 
   return (
-    <div className="h-full flex flex-col bg-canvas" data-testid="source-view">
+    <div
+      ref={root}
+      tabIndex={-1}
+      className="h-full flex flex-col bg-canvas outline-none"
+      data-testid="source-view"
+      onKeyDown={(e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
+        // Arrow keys inside a text box or a list keep their own meaning.
+        if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return
+        const at = outline?.chunks.findIndex((c) => c.id === chunkId) ?? -1
+        const next = outline?.chunks[at + (e.key === 'ArrowRight' ? 1 : -1)]
+        if (!next) return
+        e.preventDefault()
+        setChunkId(next.id)
+      }}
+    >
       <div className="px-3.5 py-2 border-b border-line-subtle flex flex-wrap items-center gap-2 text-meta shrink-0 bg-ink/[0.015]">
         <FileSearch className="w-3.5 h-3.5 text-accent-fg" />
         <span className="font-mono-num text-fg-body truncate" title={passage.source}>
@@ -217,7 +242,7 @@ export function SourceView({ id }: { id: string }) {
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
+      <div ref={reader} className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
         <div className="max-w-[760px] mx-auto">
           <div className="text-meta text-fg-2">{passage.sectionTitle || t('source.untitledSection')}</div>
           <h1 className="mt-1 text-display leading-tight font-semibold text-fg">{passage.title}</h1>

@@ -1,5 +1,5 @@
 import { decodeHtml, webPageToRaw, withProvenance } from '../ingest/html'
-import { WebContentsView, session, Menu, type BrowserWindow } from 'electron'
+import { WebContentsView, session, Menu, shell, type BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { bounds, BrowserAction, webUrl, type BrowserUpdate } from '../../shared/browser'
@@ -101,7 +101,7 @@ export class BrowserOrchestrator {
         .map((e) => e.url)
         .filter((s) => webUrl(s))
       this.pages[id] = { url, title, history, index: wc.navigationHistory.getActiveIndex() }
-      this.emit(g, { url, title })
+      this.emit(g, { url, title, canGoBack: wc.navigationHistory.canGoBack(), canGoForward: wc.navigationHistory.canGoForward() })
       this.persist(ws)
     }
     wc.on('did-start-navigation', (_e, _url, _inPlace, main) => {
@@ -209,6 +209,12 @@ export class BrowserOrchestrator {
       case 'reload':
         wc.reload()
         break
+      case 'external': {
+        // R-BRW-04: hand the page's own address (never one sent by the page) to the system browser.
+        const url = webUrl(wc.getURL())
+        if (url) void shell.openExternal(url)
+        break
+      }
       case 'back':
         wc.navigationHistory.goBack()
         break

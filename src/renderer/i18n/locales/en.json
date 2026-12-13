@@ -353,6 +353,14 @@
     "compileNow": "Compile now"
   },
   "desk": {
+    "searchLogs": "Search the log…",
+    "eventType": "Event type",
+    "noPayload": "(no details)",
+    "noLogs": "Nothing logged that matches.",
+    "copyLink": "Copy link",
+    "linkCopied": "Link copied",
+    "openExternal": "Open in the system browser",
+    "ingesting": "Ingesting…",
     "searchTip": "Search and commands",
     "searchPlaceholder": "Search concepts, claims, files, sessions — or type a command…",
     "noResults": "Nothing matches.",
@@ -500,6 +508,10 @@
       "hint_only": "Use as a hint only"
     },
     "panel": {
+      "edit": "Edit judgement",
+      "done": "Done",
+      "doubtCount": "{{count}} doubts",
+      "saveFailed": "The judgement could not be saved",
       "title": "Source judgement",
       "tier": "Tier",
       "auto": "Automatic",
@@ -511,6 +523,7 @@
       "note": "Why you doubt it (optional)"
     },
     "ledger": {
+      "deleteAsk": "Delete this entry?",
       "title": "Source ledger",
       "help": "Shared by all projects. Stores identity, authorized domains and a default tier only.",
       "problemLine": "Line {{line}}: {{message}}.",
@@ -716,6 +729,10 @@
     }
   },
   "brief": {
+    "selectAll": "Select all",
+    "clear": "Clear",
+    "copy": "Copy Markdown",
+    "exporting": "Saving…",
     "title": "Research Brief",
     "help": "Choose concepts and claims. The brief is built only from what this project holds; a citation that cannot be located is marked, never filled in. It is saved apart from the diagnostic report.",
     "concepts": "Concepts",

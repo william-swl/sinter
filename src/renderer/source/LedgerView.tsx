@@ -4,6 +4,65 @@ import { useTranslation } from 'react-i18next'
 import { TIERS, type LedgerEntry, type LedgerState, type Tier } from '../../shared/sources'
 import { toast } from '../store/toasts'
 
+/**
+ * One ledger line. The domains text is what the file says until the person types; Enter or leaving the box saves it, Escape
+ * puts the saved text back. Deleting asks in the row first (R-SRC-01).
+ */
+function LedgerRow({ entry, onChange, onDelete, split }: { entry: LedgerEntry; onChange: (patch: Partial<LedgerEntry>) => void; onDelete: () => void; split: (text: string) => string[] }) {
+  const { t } = useTranslation()
+  const [draft, setDraft] = useState<string | null>(null)
+  const [asking, setAsking] = useState(false)
+  const saved = entry.domains.join(', ')
+  const commit = () => {
+    if (draft !== null && split(draft).join(',') !== entry.domains.join(',')) onChange({ domains: split(draft) })
+    setDraft(null)
+  }
+  return (
+    <tr data-testid="ledger-row">
+      <td className="px-2 py-1 border border-line-subtle font-mono-num">{entry.match}</td>
+      <td className="px-2 py-1 border border-line-subtle">
+        <select aria-label={t('sources.ledger.col.tier')} className="l-select !mt-0 !w-auto" value={entry.tier} onChange={(ev) => onChange({ tier: ev.target.value as Tier })}>
+          {TIERS.map((x) => (
+            <option key={x} value={x}>
+              {t(`sources.tier.${x}`)}
+            </option>
+          ))}
+        </select>
+      </td>
+      <td className="px-2 py-1 border border-line-subtle">
+        <input
+          aria-label={t('sources.ledger.col.domains')}
+          className="l-input !mt-0"
+          value={draft ?? saved}
+          onChange={(ev) => setDraft(ev.target.value)}
+          onBlur={commit}
+          onKeyDown={(ev) => {
+            if (ev.key === 'Enter' && !ev.nativeEvent.isComposing) commit()
+            if (ev.key === 'Escape') setDraft(null)
+          }}
+        />
+      </td>
+      <td className="px-2 py-1 border border-line-subtle whitespace-nowrap">
+        {asking ? (
+          <span className="inline-flex items-center gap-1.5" role="alert">
+            <span className="text-meta text-danger">{t('sources.ledger.deleteAsk')}</span>
+            <button className="l-btn l-btn-danger l-btn-sm" onClick={onDelete}>
+              {t('sources.ledger.delete')}
+            </button>
+            <button className="l-btn l-btn-subtle l-btn-sm" onClick={() => setAsking(false)}>
+              {t('settings.cancel')}
+            </button>
+          </span>
+        ) : (
+          <button className="l-btn l-btn-subtle l-btn-sm" onClick={() => setAsking(true)}>
+            {t('sources.ledger.delete')}
+          </button>
+        )}
+      </td>
+    </tr>
+  )
+}
+
 /** R-SRC-01: edit the global ledger. A broken file keeps the last valid entries and says why. */
 export function LedgerView() {
   const { t } = useTranslation()
@@ -55,31 +114,7 @@ export function LedgerView() {
         </thead>
         <tbody>
           {state.entries.map((e, i) => (
-            <tr key={`${e.match}-${i}`} data-testid="ledger-row">
-              <td className="px-2 py-1 border border-line-subtle font-mono-num">{e.match}</td>
-              <td className="px-2 py-1 border border-line-subtle">
-                <select aria-label={t('sources.ledger.col.tier')} className="h-6 bg-canvas" value={e.tier} onChange={(ev) => update(i, { tier: ev.target.value as Tier })}>
-                  {TIERS.map((x) => (
-                    <option key={x} value={x}>
-                      {t(`sources.tier.${x}`)}
-                    </option>
-                  ))}
-                </select>
-              </td>
-              <td className="px-2 py-1 border border-line-subtle">
-                <input
-                  aria-label={t('sources.ledger.col.domains')}
-                  className="h-6 w-full bg-canvas"
-                  defaultValue={e.domains.join(', ')}
-                  onBlur={(ev) => split(ev.target.value).join(',') !== e.domains.join(',') && update(i, { domains: split(ev.target.value) })}
-                />
-              </td>
-              <td className="px-2 py-1 border border-line-subtle">
-                <button className="l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => void persist(state.entries.filter((_, k) => k !== i))}>
-                  {t('sources.ledger.delete')}
-                </button>
-              </td>
-            </tr>
+            <LedgerRow key={`${e.match}-${i}`} entry={e} onChange={(patch) => update(i, patch)} onDelete={() => void persist(state.entries.filter((_, k) => k !== i))} split={split} />
           ))}
         </tbody>
       </table>
@@ -94,16 +129,16 @@ export function LedgerView() {
           })
         }}
       >
-        <input aria-label={t('sources.ledger.col.match')} placeholder="example.org" className="h-7 flex-1 min-w-32 rounded border border-line-subtle bg-canvas px-2" value={match} onChange={(e) => setMatch(e.target.value)} />
-        <select aria-label={t('sources.ledger.col.tier')} className="h-7 rounded border border-line-subtle bg-canvas px-1" value={tier} onChange={(e) => setTier(e.target.value as Tier)}>
+        <input aria-label={t('sources.ledger.col.match')} placeholder="example.org" className="l-input !mt-0 flex-1 min-w-32" value={match} onChange={(e) => setMatch(e.target.value)} />
+        <select aria-label={t('sources.ledger.col.tier')} className="l-select !mt-0 !w-auto" value={tier} onChange={(e) => setTier(e.target.value as Tier)}>
           {TIERS.map((x) => (
             <option key={x} value={x}>
               {t(`sources.tier.${x}`)}
             </option>
           ))}
         </select>
-        <input aria-label={t('sources.ledger.col.domains')} placeholder={t('sources.ledger.col.domains')} className="h-7 flex-1 min-w-32 rounded border border-line-subtle bg-canvas px-2" value={domains} onChange={(e) => setDomains(e.target.value)} />
-        <button type="submit" className="l-btn h-7 px-3">
+        <input aria-label={t('sources.ledger.col.domains')} placeholder={t('sources.ledger.col.domains')} className="l-input !mt-0 flex-1 min-w-32" value={domains} onChange={(e) => setDomains(e.target.value)} />
+        <button type="submit" className="l-btn px-3">
           {t('sources.ledger.add')}
         </button>
       </form>
