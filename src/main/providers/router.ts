@@ -56,6 +56,21 @@ export class ProviderRouter {
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
   }
 
+  /** Whether a route is configured for the task (the optional auditors may not be). */
+  hasRoute(task: TaskType): boolean {
+    return Boolean(this.opts.config.routing[task])
+  }
+
+  /** The model family declared for a route, or undefined when none was declared. */
+  family(task: TaskType): string | undefined {
+    return this.opts.config.routing[task]?.family
+  }
+
+  /** The model the task routes to, for recording which model produced a result. */
+  modelOf(task: TaskType): string | undefined {
+    return this.opts.config.routing[task]?.model
+  }
+
   get circuitState(): CircuitState {
     return this.circuit
   }

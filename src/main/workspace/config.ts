@@ -29,6 +29,10 @@ routing:
   session_summarizer: { provider: "local_magpie", model: "gemini-2.5-flash" }
   raw_router:         { provider: "local_magpie", model: "gemini-2.5-flash" }
   pdf_vision:         { provider: "local_magpie", model: "gemini-2.5-pro" }
+  # Optional auditors for claims (v0.1.3). Declare each model's family explicitly; the rigor check
+  # refuses to run when its family is missing or equals wiki_compiler's.
+  # evidence_auditor:    { provider: "local_magpie", model: "gemini-2.5-pro",   family: "gemini" }
+  # adversarial_auditor: { provider: "local_magpie", model: "gemini-2.5-pro",   family: "gemini" }
 
 execution:
   compile_debounce_ms: 20000      # merge window for consecutive turns of one session

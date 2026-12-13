@@ -43,7 +43,7 @@ export const ROOT_PARENT = 'root'
 
 // ── Config (R-FS-10) ────────────────────────────────────────────────────────
 
-export const TASK_TYPES = ['chat_primary', 'queue_resolver', 'wiki_compiler', 'session_summarizer', 'raw_router', 'pdf_vision'] as const
+export const TASK_TYPES = ['chat_primary', 'queue_resolver', 'wiki_compiler', 'session_summarizer', 'raw_router', 'pdf_vision', 'evidence_auditor', 'adversarial_auditor'] as const
 export type TaskType = (typeof TASK_TYPES)[number]
 
 const CliProviderSchema = z.object({ type: z.literal('cli'), command: z.string().min(1) })
@@ -61,7 +61,8 @@ const ApiKeyProviderSchema = z.object({
 export const ProviderConfigSchema = z.discriminatedUnion('type', [CliProviderSchema, GatewayProviderSchema, ApiKeyProviderSchema])
 export type ProviderConfig = z.infer<typeof ProviderConfigSchema>
 
-const RouteSchema = z.object({ provider: z.string().min(1), model: z.string().min(1) })
+/** `family` names the model family when it matters (R-AUD-05); it is never inferred from the provider or model name. */
+const RouteSchema = z.object({ provider: z.string().min(1), model: z.string().min(1), family: z.string().min(1).optional() })
 
 export const ConfigSchema = z
   .object({

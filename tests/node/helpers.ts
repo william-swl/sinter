@@ -88,3 +88,34 @@ export function claimText(fm: Partial<Record<string, unknown>> = {}, body = '## 
     .join('\n')
   return `---\n${yaml}\n---\n${body}`
 }
+
+/** Index one raw file by hand: the file, its cache and a single citable chunk. Returns the anchor. */
+export async function indexRawFile(dir: string, file: string, passage: string, options: { title?: string; chunkId?: string } = {}): Promise<string> {
+  const { mkdir, writeFile } = await import('node:fs/promises')
+  const { sha256 } = await import('../../src/main/fs/internal-writes')
+  const { cacheIdFor, cachePath } = await import('../../src/main/ingest/cache')
+  const raw = Buffer.from(`# T\n\n${passage}\n`)
+  const id = cacheIdFor(sha256(raw))
+  const start = raw.toString().indexOf(passage)
+  const chunkId = options.chunkId ?? 's1_chunk2'
+  await mkdir(join(dir, 'raw'), { recursive: true })
+  await writeFile(join(dir, file), raw)
+  await mkdir(join(dir, cachePath(id)), { recursive: true })
+  await writeFile(join(dir, cachePath(id, 'text.md')), raw.toString())
+  await writeFile(
+    join(dir, cachePath(id, 'meta.json')),
+    JSON.stringify({
+      id,
+      source: file,
+      aliases: [],
+      sha256: sha256(raw),
+      kind: 'text',
+      mode: 'plain',
+      title: options.title ?? 'T',
+      sections: [],
+      chunks: [{ id: chunkId, section_id: 's1', page: null, start, end: start + passage.length, kind: 'paragraph', fingerprint: sha256(passage).slice(0, 16) }],
+      created_at: 't'
+    })
+  )
+  return `[^${file}#${chunkId}]`
+}
