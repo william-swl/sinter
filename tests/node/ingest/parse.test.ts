@@ -2,7 +2,8 @@
 import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { describe, expect, it } from 'vitest'
 import { rawKind } from '../../../src/main/ingest/detect'
-import { htmlToMarkdown } from '../../../src/main/ingest/html'
+import { splitFrontmatter } from '../../../src/main/fs/frontmatter'
+import { decodeHtml, htmlToMarkdown, webPageToRaw, withProvenance } from '../../../src/main/ingest/html'
 import {
   assessPage,
   assessPdf,
@@ -48,6 +49,25 @@ describe('web pages', () => {
     const html = '<html><head><style>.a{color:red}</style></head><body><script>var secret = 1</script><noscript>enable js</noscript><template><b>tpl</b></template><p>visible</p></body></html>'
     const out = htmlToMarkdown(html, 'x.html').markdown
     expect(out).toBe('visible')
+  })
+})
+
+describe('web page capture', () => {
+  it('[R-ING-23] decodes the declared charset and prefixes the source, title and time as front matter', () => {
+    const latin1 = Buffer.from('<html><head><meta charset="iso-8859-1"><title>Caf\u00e9</title></head><body><p>caf\u00e9 au lait</p></body></html>', 'latin1')
+    expect(decodeHtml(latin1)).toContain('café au lait')
+    expect(decodeHtml(Buffer.from('<p>\u00e9</p>', 'latin1'), 'text/html; charset=iso-8859-1')).toBe('<p>é</p>')
+    expect(decodeHtml(Buffer.from('<p>x</p>'), 'text/html; charset=nonsense')).toBe('<p>x</p>')
+    const page = webPageToRaw('<html><head><title>T: with colon</title></head><body><p>just a line</p></body></html>', { url: 'https://a.example/p?q=1', fallbackTitle: 'x', retrievedAt: '2026-12-13T09:00:00.000Z' })
+    expect(page.markdown).toBe('---\nsource_url: https://a.example/p?q=1\ntitle: "T: with colon"\nretrieved_at: 2026-12-13T09:00:00.000Z\n---\n\njust a line\n')
+    const split = splitFrontmatter(page.markdown)
+    expect(split.body.trim()).toBe('just a line')
+  })
+
+  it('[R-ING-23] a captured page still splits into sections, with the provenance as the front-matter section', () => {
+    const text = withProvenance('# One\nalpha\n## Two\nbeta', { source_url: 'https://a.example/', title: 'T', retrieved_at: '2026-12-13T09:00:00.000Z' })
+    const { sections } = markdownSections(text, 'Doc')
+    expect(sections.map((s) => s.title)).toEqual(['(front matter)', 'One', 'Two'])
   })
 })
 

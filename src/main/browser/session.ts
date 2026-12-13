@@ -1,3 +1,6 @@
+import { sha256 } from '../fs/internal-writes'
+import { cacheIdFor } from '../ingest/cache'
+import { patchJudgement } from '../sources/judgements'
 import { basename, join } from 'node:path'
 import { readdir, unlink, rename } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
@@ -20,13 +23,15 @@ export const pendingName = (file: string): string => file.replace(/^download-[a-
 
 export class Downloads {
   constructor(private services: AppServices) {}
-  async save(root: string, name: string, content: Buffer) {
+  async save(root: string, name: string, content: Buffer, origin?: string) {
     const ws = this.services.workspace(root)
     // Another writer may take the chosen name first; try the next free one a few times, then give up.
     for (let attempt = 1; ; attempt++) {
       const path = await uniqueRawName(root, basename(name))
       try {
         await ws.writer.commit([{ path, content, expected: null }], { actor: 'user', reason: 'browser ingest' })
+        // R-ING-23: where the page came from, for the source ledger (same record the link fetch makes).
+        if (origin) await patchJudgement(ws.writer, root, cacheIdFor(sha256(content)), { origin_url: origin })
         if (ws === this.services.manager.current) this.services.learning().ingest(path)
         return
       } catch (e) {

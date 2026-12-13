@@ -1,4 +1,13 @@
 // @vitest-environment node
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { InternalWrites, sha256 } from '../../src/main/fs/internal-writes'
+import { Writer } from '../../src/main/fs/writer'
+import { cacheIdFor } from '../../src/main/ingest/cache'
+import { readJudgements } from '../../src/main/sources/judgements'
+import { Downloads } from '../../src/main/browser/session'
+import { withProvenance } from '../../src/main/ingest/html'
+import { tempDir } from './helpers'
 import { it, expect, describe } from 'vitest'
 import { bounds, webUrl } from '../../src/shared/browser'
 import { fetchDocument, readLimited } from '../../src/main/browser/l1'
@@ -27,6 +36,22 @@ describe('guest', () => {
       expect(download.temp.endsWith('test.pdf.part')).toBe(true)
     }
     expect(routeDownload(undefined, true, 'a.pdf')).toBeNull()
+  })
+  it('[R-ING-23] a page captured in the browser is saved with its origin recorded for the source ledger, then queued once', async () => {
+    const { dir, cleanup } = await tempDir()
+    try {
+      const writer = new Writer(dir, new InternalWrites())
+      const ingested: string[] = []
+      const ws = { writer }
+      const downloads = new Downloads({ workspace: () => ws, manager: { current: ws }, learning: () => ({ ingest: (p: string) => ingested.push(p) }) } as never)
+      const bytes = Buffer.from(withProvenance('hello', { source_url: 'https://a.example/p', title: 'P', retrieved_at: '2026-12-13T09:00:00.000Z' }))
+      await downloads.save(dir, 'p.md', bytes, 'https://a.example/p')
+      expect(ingested).toEqual(['raw/p.md'])
+      expect((await readFile(join(dir, 'raw/p.md'), 'utf-8')).startsWith('---\nsource_url: https://a.example/p')).toBe(true)
+      expect((await readJudgements(dir)).items[cacheIdFor(sha256(bytes))]).toMatchObject({ origin_url: 'https://a.example/p' })
+    } finally {
+      await cleanup()
+    }
   })
   it('[R-BRW-02] a finished download gets its own name back from the pending file name', () => {
     const route = routeDownload('/ws', true, 'paper.pdf')!

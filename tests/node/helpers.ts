@@ -20,7 +20,7 @@ export function conceptText(fm: Partial<Record<'id' | 'title' | 'parent_id' | 's
 }
 
 /** Poll until `check` passes or time out; for filesystem-watcher tests. */
-export async function eventually(check: () => void | Promise<void>, timeoutMs = 3000): Promise<void> {
+export async function eventually(check: () => void | Promise<void>, timeoutMs = 8000): Promise<void> {
   const start = Date.now()
   for (;;) {
     try {

@@ -103,11 +103,11 @@ describe('sources service', () => {
   it('[R-SRC-05] a fetched page is saved, remembers its origin and report, and is judged by the ledger entry for its site', async () => {
     await ledger.save([{ match: 'blog.example', tier: 'tertiary', domains: [] }])
     await service.fetchLinks('raw/report.md', ['https://blog.example/knobs'])
-    expect(saved.map((s) => s.name)).toEqual(['blog-example-knobs.html'])
+    expect(saved.map((s) => s.name)).toEqual(['blog-example-knobs.md'])
     const id = cacheIdFor(sha256(saved[0]!.bytes))
     expect((await readJudgements(dir)).items[id]).toMatchObject({ origin_url: 'https://blog.example/knobs', via_report: 'raw/report.md' })
-    await index('raw/blog-example-knobs.html', '<html>ok</html>')
-    expect((await service.info('raw/blog-example-knobs.html')).resolved).toMatchObject({ tier: 'tertiary', tier_by: 'ledger', ledger_match: 'blog.example' })
+    await index('raw/blog-example-knobs.md', saved[0]!.bytes.toString('utf-8'))
+    expect((await service.info('raw/blog-example-knobs.md')).resolved).toMatchObject({ tier: 'tertiary', tier_by: 'ledger', ledger_match: 'blog.example' })
   })
 
   it('[R-SRC-05] a cross-site redirect becomes a new, unselected candidate that may then be fetched on request', async () => {

@@ -152,7 +152,7 @@ describe('stage C acceptance (offline)', () => {
     expect(brief.markdown).toContain('Status (set by you): supported (conditions apply)')
     expect(brief.markdown).toContain(`${anchor} (`)
     expect(brief.markdown).toContain('Unacknowledged impact alerts')
-    expect(brief.markdown).toContain('raw/journal-example-pairing.html · primary · https://journal.example/pairing')
+    expect(brief.markdown).toContain('raw/journal-example-pairing.md · primary · https://journal.example/pairing')
     expect(brief.markdown).not.toContain('invented.pdf')
     expect(brief.flagged).toBeGreaterThanOrEqual(1)
     expect((await buildBrief({ root: dir, ledger: ledger.state().entries }, { concepts: [], claims: [made.id], zh: false })).hash).toBe(brief.hash)

@@ -1,3 +1,4 @@
+import { splitFrontmatter } from '../fs/frontmatter'
 import type { LinkCandidate, LinkPlace } from '../../shared/sources'
 
 const REFERENCE_HEADING = /^#{1,6}\s*(references?|sources?|bibliography|citations?|works cited|参考文献|参考资料|引用|来源)\s*:?\s*$/i
@@ -49,7 +50,9 @@ function urlsIn(line: string): string[] {
  * R-SRC-04: every http(s) link in an imported report, with each place it appears.
  * Pure text work: nothing is requested, resolved or looked up.
  */
-export function extractLinks(text: string): LinkCandidate[] {
+export function extractLinks(rawText: string): LinkCandidate[] {
+  // The page's own address in its front matter is not one of the links it cites.
+  const text = splitFrontmatter(rawText).body
   const byUrl = new Map<string, LinkCandidate>()
   const add = (raw: string, place: LinkPlace) => {
     const url = normalizeUrl(raw)

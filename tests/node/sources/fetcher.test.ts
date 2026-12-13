@@ -1,5 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
+import { parse } from 'yaml'
+import { splitFrontmatter } from '../../../src/main/fs/frontmatter'
+import { extractLinks } from '../../../src/main/sources/links'
 import { createServer } from 'node:http'
 import { USER_AGENT, isPrivateAddress, isPrivateLookup, LinkFetcher, pinnedFetch, type FetchDeps } from '../../../src/main/sources/fetcher'
 import { makePdf, textPage } from '../../fixtures/make-pdf'
@@ -37,9 +40,28 @@ describe('batch link fetch', () => {
     const out = await h.fetcher.fetch(['https://a.example/1', 'https://a.example/1#again', 'https://b.example/2'])
     expect(h.requests.sort()).toEqual(['https://a.example/1', 'https://b.example/2'])
     expect(out.map((r) => [r.url, r.state, r.saved])).toEqual([
-      ['https://a.example/1', 'done', 'raw/a-example-1.html'],
-      ['https://b.example/2', 'done', 'raw/b-example-2.html']
+      ['https://a.example/1', 'done', 'raw/a-example-1.md'],
+      ['https://b.example/2', 'done', 'raw/b-example-2.md']
     ])
+  })
+
+  it('[R-SRC-05] a fetched web page is stored as Markdown that starts with where it came from; the page’s own address is not one of its links', async () => {
+    const stored: { name: string; text: string }[] = []
+    const h = harness(
+      () =>
+        new Response('<html><head><title>Knobs paper</title></head><body><article><h1>Knobs</h1><p>Knobs drive pairing. See <a href="https://ref.example/x">ref</a>.</p><p>' + 'More text. '.repeat(40) + '</p></article></body></html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' }
+        }),
+      { save: async (name, bytes) => (stored.push({ name, text: bytes.toString('utf-8') }), `raw/${name}`), now: () => new Date('2026-12-13T09:00:00Z') }
+    )
+    await h.fetcher.fetch(['https://blog.example/knobs'])
+    expect(stored.map((s) => s.name)).toEqual(['blog-example-knobs.md'])
+    const { yaml, body } = splitFrontmatter(stored[0]!.text)
+    expect(parse(yaml!)).toEqual({ source_url: 'https://blog.example/knobs', title: 'Knobs paper', retrieved_at: '2026-12-13T09:00:00.000Z' })
+    expect(body).toContain('Knobs drive pairing')
+    expect(body).not.toContain('<article>')
+    expect(extractLinks(stored[0]!.text).map((l) => l.url)).toEqual(['https://ref.example/x'])
   })
 
   it('[R-SRC-05] stores a PDF as .pdf by its bytes and sends no cookies or credentials', async () => {

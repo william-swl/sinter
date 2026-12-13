@@ -1,3 +1,4 @@
+import { decodeHtml, webPageToRaw, withProvenance } from '../ingest/html'
 import { WebContentsView, session, Menu, type BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -169,11 +170,16 @@ export class BrowserOrchestrator {
     const name = slugify(link ? new URL(url).pathname : wc.getTitle())
     if (link || g.pdf || /\.(pdf|docx|xlsx|pptx)($|[?#])/i.test(url)) {
       const { extension, bytes } = await fetchDocument(wc, url)
-      await this.downloads.save(g.ws.root, name + extension, bytes)
+      // R-ING-23: a web page is stored as Markdown with its source; documents keep their own format.
+      if (extension === '.html') {
+        const page = webPageToRaw(decodeHtml(bytes), { url, fallbackTitle: name, retrievedAt: new Date().toISOString() })
+        await this.downloads.save(g.ws.root, name + '.md', Buffer.from(page.markdown), url)
+      } else await this.downloads.save(g.ws.root, name + extension, bytes, url)
     } else {
       const doc = await pageContent(wc)
       if (!doc.markdown_content.trim()) throw new Error('Empty page')
-      await this.downloads.save(g.ws.root, name + '.md', Buffer.from(doc.markdown_content))
+      const markdown = withProvenance(doc.markdown_content, { source_url: doc.url, title: doc.title, retrieved_at: doc.extracted_at })
+      await this.downloads.save(g.ws.root, name + '.md', Buffer.from(markdown), doc.url)
     }
     this.emit(g, { notice: 'download' })
   }

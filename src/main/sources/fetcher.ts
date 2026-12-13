@@ -4,6 +4,7 @@ import { isIP } from 'node:net'
 import { Agent, fetch as undiciFetch } from 'undici'
 import type { LinkResult } from '../../shared/sources'
 import { documentExtension } from '../ingest/detect'
+import { decodeHtml, webPageToRaw } from '../ingest/html'
 import { normalizeUrl } from './links'
 
 export const MAX_BYTES = 5 * 1024 * 1024
@@ -23,6 +24,7 @@ export interface FetchDeps {
   maxBytes?: number
   timeoutMs?: number
   concurrency?: number
+  now?: () => Date
 }
 
 /** Expand any IPv6 text form (compressed, dotted tail) into its eight 16-bit groups. */
@@ -225,6 +227,11 @@ export class LinkFetcher {
       const extension = await documentExtension(bytes)
       if (extension === '.html' && PASSWORD_FORM.test(bytes.toString('utf-8', 0, 200_000))) throw new Stop('login_required', 'password_form')
       if (this.disposed) throw new Stop('cancelled')
+      // R-SRC-05: a web page is stored as Markdown with its source (R-ING-23); documents keep their own format.
+      if (extension === '.html') {
+        const page = webPageToRaw(decodeHtml(bytes, response.headers.get('content-type')), { url: current.toString(), fallbackTitle: fileName(current), retrievedAt: (this.deps.now?.() ?? new Date()).toISOString() })
+        return this.deps.save(`${fileName(current)}.md`, Buffer.from(page.markdown), start)
+      }
       return this.deps.save(`${fileName(current)}${extension}`, bytes, start)
     }
     throw new Stop('failed', 'too_many_redirects')
