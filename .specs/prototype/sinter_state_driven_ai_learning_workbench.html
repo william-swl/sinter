@@ -1,10 +1,11 @@
 <!DOCTYPE html>
-<!-- 状态：已确认（深色 + 浅色，2026-12-12）；B 补充场景 1c-cite-docx 已确认（2026-12-13）
+<!-- 状态：已确认（深色 + 浅色，2026-12-12）；B 补充场景 1c-cite-docx 已确认（2026-12-13）；1c-cite-xlsx / 1c-cite-xlsx-large 待确认
      1A 补充（已确认，2026-12-12）：首次启动 / 无工作区、工作区菜单「打开文件夹 / 新建工作区」、无效概念文件标记、Provider 异常与熔断态。
      1B 补充（已确认，2026-12-12）：拖放摄入落点、摄入中 / 摄入失败、对话中断与重试、熔断全局提示、无会话空状态。
      1C 已确认 · #preview=1c-split 进入交互预览，顶栏切换场景、主题与语言。
      A 补充（已确认，2026-12-13）：引用与原文并排、页码定位与来源失效、逐页读图进度与失败、流式取消。
      B 补充（已确认，2026-12-13）：DOCX 段落 / 脚注引用，定位到章节与段落，不显示页码；#preview=1c-cite-docx。
+     B 补充（待确认，2026-12-13）：XLSX 工作表范围引用，原值 / 显示值 / 公式分列，≤50 行完整表，超出时只列样本并按 A1 范围取证；#preview=1c-cite-xlsx | 1c-cite-xlsx-large。
      预览：命令面板搜索 "Preview"，或在地址后加 #preview=first-run | invalid | provider-error | circuit | drop | ingest | chat-error | no-session。
      1C 追加场景：#preview=1c-cite | 1c-cite-stale | 1c-vision | 1c-vision-fail | 1c-stream -->
 <html lang="zh-CN">
@@ -3474,6 +3475,8 @@
         cite: 'Citation ↔ source|引用与原文',
         'cite-stale': 'Source changed|来源失效',
         'cite-docx': 'DOCX citation|DOCX 引用',
+        'cite-xlsx': 'XLSX citation|XLSX 引用',
+        'cite-xlsx-large': 'XLSX large sheet|XLSX 大表',
         vision: 'Vision progress|读图进度',
         'vision-fail': 'Vision failed|读图失败',
         stream: 'Streaming cancel|流式取消',
@@ -3539,11 +3542,11 @@
           : 'The two heavy chains have complementary surfaces at the CH3 interface. A protrusion on one fits a cavity on the other.|两条重链在 CH3 界面形成互补表面，一侧的凸起嵌入另一侧的空腔。'
         const attach = linked === i || (linked === -1 && is('attach') && i === 0)
         const streaming = is('stream') && i === 0
-        const cited = is('cite', 'cite-stale', 'cite-docx') && i === 0
+        const cited = is('cite', 'cite-stale', 'cite-docx', 'cite-xlsx', 'cite-xlsx-large') && i === 0
         const answer = streaming
           ? `<b>Sinter</b><p>${T('The two heavy chains have complementary surfaces at the CH3 interface. A protrusion on one fits a cavity on the other, while the light chains still need a separate pairing strategy. The next point|两条重链在 CH3 界面形成互补表面，一侧的凸起嵌入另一侧的空腔；轻链仍需要单独的配对策略。接下来')}<span class="caret">▍</span></p>` +
             row(B('stop', 'Stop|停止', 'bad'), label('Streaming · first token 0.8 s|输出中 · 首字 0.8 秒'))
-          : `<b>Sinter</b><p>${T(reply)}${cited ? ' ' + B('cite', is('cite-docx') ? '[^raw/01.docx#s2_chunk1]' : '[^raw/01.pdf#p3_chunk2]', 'cite') : ''}</p>`
+          : `<b>Sinter</b><p>${T(reply)}${cited ? ' ' + B('cite', is('cite-docx') ? '[^raw/01.docx#s2_chunk1]' : is('cite-xlsx') ? '[^raw/kd.xlsx#sheet1_A1-C4]' : is('cite-xlsx-large') ? '[^raw/kd.xlsx#sheet1_A41-C60]' : '[^raw/01.pdf#p3_chunk2]', 'cite') : ''}</p>`
         return pane(
           `<b draggable="true" data-tab="${i}">◫　${title(i)}</b>` + gap + B('close' + i, '× ' + T('Close|关闭'), 'quiet'),
           row(label('Isolated context|隔离上下文'), label('INDEX.md'), label(i ? '↳ S01' : 'raw/01.pdf')) +
@@ -3615,6 +3618,36 @@
               : `<div class="article">${label('REVIEW　 /　 01　 ·　 EXAMPLE.ORG|综述　 /　 01　 ·　 EXAMPLE.ORG')}<h2>${T('Chain pairing in bispecific antibodies|双特异性抗体的链配对')}</h2><p>${T('How do the two arms assemble? Start by separating the two pairing questions.|两条抗体臂如何组装？先把两类配对问题分开讨论。')}</p>
      <p><${is('source') ? 'mark' : 'span'}>${T('Pairing occurs at two distinct interfaces.|配对涉及两个不同的界面。')}</${is('source') ? 'mark' : 'span'}> ${T('The first concerns the heavy chains. The second concerns the light chain associated with each arm.|第一类是两条重链之间的配对，第二类是每条臂与对应轻链的配对。')}</p>
      ${row(B('capture', 'Queue selection ⌘J|划词入队 ⌘J'), B('attach', 'Link to chat|关联到对话'), B('download', '↓ PDF'))}</div>`),
+        )
+      }
+      function xlsxPane(large) {
+        const cell = 'padding:4px 8px;border:1px solid var(--border-subtle);text-align:left'
+        const rows = large
+          ? [['A41', 'KiH-41', '12.5%', '0.125', '=B41/100'], ['A42', 'KiH-42', '9.8%', '0.098', '=B42/100'], ['A43', 'CrossMab-43', '—', '(empty)', '(no formula)'], ['A44', 'CrossMab-44', '0', '0', '=B44/100'], ['A60', 'Common LC-60', '#DIV/0!', '(error)', '=B60/C60']]
+          : [['A2', 'KiH', '12.5%', '0.125', '=B2/100'], ['A3', 'CrossMab', '3.0%', '0.03', '=B3/100'], ['A4', 'Common LC', '(empty)', '(empty)', '(no formula)']]
+        const head = ['Cell|单元格', 'Variant|变体', 'Displayed|显示值', 'Stored value|原值', 'Formula|公式']
+        const table =
+          '<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:12.5px"><thead><tr>' +
+          head.map((h) => `<th style="${cell};background:var(--bg-sidebar)">${T(h)}</th>`).join('') +
+          '</tr></thead><tbody>' +
+          rows.map((r, i) => `<tr>${r.map((c, j) => `<td style="${cell}${i === 0 ? ';background:var(--bg-selected)' : ''}" class="${j ? 'mono' : 'mono'}">${esc(c)}</td>`).join('')}</tr>`).join('') +
+          '</tbody></table></div>'
+        return pane(
+          B('single', '← ' + T('Chat|对话'), 'quiet') + '<span class="mono grow">raw/kd.xlsx</span>' + label(large ? 'Sheet1!A41:C60' : 'Sheet1!A1:C4'),
+          label('Native cell values · formulas not recalculated|原生单元格值 · 公式未重算') +
+            row(label('Sheet|工作表'), '<span>Sheet1</span>', label('Size|规模'), '<span>' + (large ? T('120 rows × 3 cols · chunk 4 of 6|120 行 × 3 列 · 第 4 / 6 块') : T('4 rows × 3 cols · complete table|4 行 × 3 列 · 完整表')) + '</span>') +
+            (large
+              ? note('This sheet has more than 50 rows. Sinter stores column names, types, dimensions and the first 20 rows as a sample; the cited rows come from the full chunk below.|该表超过 50 行。Sinter 保存列名、类型、维度和前 20 行样本；被引用的行取自下方完整分块。')
+              : '') +
+            table +
+            box(
+              '<div class="srcmeta">' +
+                label('Anchor|锚点') + '<span class="mono">' + (large ? '[^raw/kd.xlsx#sheet1_A41-C60]' : '[^raw/kd.xlsx#sheet1_A1-C4]') + '</span>' +
+                label('Chunk fingerprint|片段指纹') + '<span class="mono">' + (large ? 'c20a7e19…5b83' : '91d4f6a0…e2c7') + '</span>' +
+                label('Extraction|提取方式') + '<span>' + T('Native XLSX cells · empty, zero and error kept apart|XLSX 原生单元格 · 空值、零与错误分开') + '</span>' +
+                label('Risk|风险') + '<span>' + (large ? T('Cached formula results may be stale; charts and images not interpreted|公式缓存结果可能过期；图表与图片未解读') : T('Charts and images not interpreted|图表与图片未解读')) + '</span>' +
+              '</div>',
+            ),
         )
       }
       function docxPane() {
@@ -3904,8 +3937,8 @@
               )
             : is('source', 'page', 'loading', 'failed', 'blocked', 'download', 'empty', 'unreadable')
               ? browser()
-              : is('cite', 'cite-stale', 'cite-docx')
-                ? chat(0) + (is('cite-docx') ? docxPane() : sourcePane(is('cite-stale')))
+              : is('cite', 'cite-stale', 'cite-docx', 'cite-xlsx', 'cite-xlsx-large')
+                ? chat(0) + (is('cite-docx') ? docxPane() : is('cite-xlsx', 'cite-xlsx-large') ? xlsxPane(is('cite-xlsx-large')) : sourcePane(is('cite-stale')))
                 : is('vision', 'vision-fail')
                   ? visionPane()
                   : is('split', 'close')
