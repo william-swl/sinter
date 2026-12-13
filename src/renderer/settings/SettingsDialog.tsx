@@ -5,6 +5,7 @@ import type { Protocol, ProviderEntry, RouteEntry, SettingsView, TestResult } fr
 import type { TaskType } from '../../shared/schema'
 import { useSettingsDialog } from '../store/settings'
 import { useWorkspace } from '../store/workspace'
+import { Modal } from '../ui/Modal'
 import { healthProblemText } from '../workspace/problems'
 
 /** R-PROV-17 / R-PROV-18: providers, API keys and routing (prototype `settings-providers`). */
@@ -37,11 +38,6 @@ function Dialog() {
   useEffect(() => {
     void load()
   }, [load])
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && void close()
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [close])
 
   const run = async (job: () => Promise<unknown>) => {
     setError('')
@@ -54,19 +50,8 @@ function Dialog() {
   }
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-[var(--backdrop)]" onMouseDown={(e) => e.target === e.currentTarget && void close()}>
-      <section role="dialog" aria-label={t('settings.title')} className="w-[680px] max-w-[94vw] max-h-[88vh] overflow-auto rounded-xl border border-line soft-modal p-4 text-ui">
-        <div className="flex justify-between items-start">
-          <div>
-            <h2 className="m-0 text-[15px] font-semibold text-fg">{t('settings.title')}</h2>
-            <p className="m-0 text-meta text-fg-3">
-              {t('settings.tab')} · {t('settings.keysNote')}
-            </p>
-          </div>
-          <button className="l-btn" aria-label={t('desk.close')} onClick={() => void close()}>
-            ×
-          </button>
-        </div>
+    <Modal title={t('settings.title')} subtitle={`${t('settings.tab')} · ${t('settings.keysNote')}`} onClose={() => void close()} width="w-[680px]">
+      <div>
         {error && (
           <p role="alert" className="mt-2 text-danger text-meta">
             {error}
@@ -158,8 +143,8 @@ function Dialog() {
         )}
 
         {view && <Routing view={view} run={run} register={(fn) => (flush.current = fn)} />}
-      </section>
-    </div>
+      </div>
+    </Modal>
   )
 }
 
@@ -248,11 +233,11 @@ function ProviderForm({
       <div className="grid grid-cols-2 gap-2.5">
         <label className="block mt-2 text-xs text-fg-2">
           {t('settings.name')}
-          <input className="settings-input" value={id} disabled={!!entry} onChange={(e) => setId(e.target.value)} />
+          <input className="l-input" value={id} disabled={!!entry} onChange={(e) => setId(e.target.value)} />
         </label>
         <label className="block mt-2 text-xs text-fg-2">
           {t('settings.type')}
-          <select className="settings-input" value={type} disabled={!!entry} onChange={(e) => setType(e.target.value as typeof type)}>
+          <select className="l-select" value={type} disabled={!!entry} onChange={(e) => setType(e.target.value as typeof type)}>
             <option value="api_key">{t('settings.typeApi')}</option>
             <option value="gateway">{t('settings.typeGateway')}</option>
             <option value="cli">{t('settings.typeCli')}</option>
@@ -263,7 +248,7 @@ function ProviderForm({
       {hasProject && !entry && (
         <label className="block mt-2 text-xs text-fg-2">
           {t('settings.scope')}
-          <select className="settings-input" value={scope} onChange={(e) => setScope(e.target.value as typeof scope)}>
+          <select className="l-select" value={scope} onChange={(e) => setScope(e.target.value as typeof scope)}>
             <option value="global">{t('settings.scopeShared')}</option>
             <option value="project">{t('settings.scopeProject')}</option>
           </select>
@@ -273,7 +258,7 @@ function ProviderForm({
         <>
           <label className="block mt-2 text-xs text-fg-2">
             {t('settings.command')}
-            <input className="settings-input" value={command} placeholder="claude" spellCheck={false} onChange={(e) => setCommand(e.target.value)} />
+            <input className="l-input" value={command} placeholder="claude" spellCheck={false} onChange={(e) => setCommand(e.target.value)} />
           </label>
           <p className="m-0 mt-1 text-xs text-fg-3">{t('settings.commandHint')}</p>
         </>
@@ -282,7 +267,7 @@ function ProviderForm({
           <label className="block mt-2 text-xs text-fg-2">
             {t('settings.format')}
             <select
-              className="settings-input"
+              className="l-select"
               value={protocol}
               onChange={(e) => {
                 setTouched(true)
@@ -296,7 +281,7 @@ function ProviderForm({
           <label className="block mt-2 text-xs text-fg-2">
             {t('settings.url')}
             <input
-              className="settings-input"
+              className="l-input"
               value={url}
               placeholder={type === 'gateway' ? 'http://127.0.0.1:8080/v1' : protocol === 'anthropic' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'}
               onChange={(e) => setUrl(e.target.value)}
@@ -311,7 +296,7 @@ function ProviderForm({
             {t('settings.key')}
             <span className="flex gap-1.5">
               <input
-                className="settings-input flex-1"
+                className="l-input flex-1"
                 type={shown ? 'text' : 'password'}
                 autoComplete="off"
                 spellCheck={false}
@@ -341,7 +326,7 @@ function ProviderForm({
             {testing ? t('settings.testing') : t('settings.test')}
           </button>
         )}
-        <button className="l-btn px-3 bg-accent text-on-accent" disabled={blocked || saving || testing} aria-busy={saving} onClick={() => void save()}>
+        <button className="l-btn l-btn-primary px-3" disabled={blocked || saving || testing} aria-busy={saving} onClick={() => void save()}>
           {saving ? t('settings.saving') : t('settings.save')}
         </button>
       </div>
@@ -452,7 +437,7 @@ function RouteTable({
               </td>
               <td className="py-1 pr-2">
                 <select
-                  className="settings-input !mt-0"
+                  className="l-select !mt-0"
                   aria-label={`${task} ${t('settings.prov')}`}
                   value={route?.provider ?? ''}
                   onChange={(e) => {
@@ -473,7 +458,7 @@ function RouteTable({
                 {route ? (
                   <input
                     key={`${task}:${route.model}:${route.family ?? ''}:m`}
-                    className="settings-input !mt-0"
+                    className="l-input !mt-0"
                     data-model-of={task}
                     aria-label={`${task} ${t('settings.model')}`}
                     defaultValue={route.model}
@@ -489,7 +474,7 @@ function RouteTable({
                 {route ? (
                   <input
                     key={`${task}:${route.model}:${route.family ?? ''}:f`}
-                    className="settings-input !mt-0"
+                    className="l-input !mt-0"
                     list="settings-families"
                     data-family-of={task}
                     aria-label={`${task} ${t('settings.family')}`}

@@ -223,6 +223,9 @@
     "yesterday": "昨天 {{time}}"
   },
   "chat": {
+    "routed": "已引入 {{count}} 段资料",
+    "routedNone": "未引入资料",
+    "routedTitle": "这个会话拿到的资料片段",
     "jumpToLatest": "↓ 回到最新",
     "copy": "复制",
     "copied": "已复制",
@@ -341,6 +344,8 @@
     "compileNow": "立即编译"
   },
   "desk": {
+    "closeBusyTitle": "还在生成，仍要关闭？",
+    "closeBusy": "这个会话还在生成回复。关闭会中止生成并保留已收到的部分，会话记录仍在 sessions/。",
     "changedOnly": "只看改动的行",
     "fullDiff": "显示全文",
     "unchangedLines": "…… 中间 {{count}} 行未改动",
@@ -368,7 +373,6 @@
     "relatedMissing": "这个文件已不在 raw/ 中",
     "close": "关闭",
     "loading": "加载中…",
-    "closeSession": "关闭会话？会话记录将保留在 sessions/。",
     "cancel": "取消",
     "parent": "父会话",
     "save": "保存",
@@ -545,6 +549,7 @@
     "label": "论断",
     "evidence": "证据",
     "rigor": {
+      "running": "检查中…",
       "title": "抗压检查",
       "run": "运行抗压检查",
       "help": "手动运行。它寻找隐藏变量、替代解释、失败案例和临界值，并追加在下面。它不裁决论断是否为真。",
@@ -612,6 +617,9 @@
       "open": "打开论断"
     },
     "draft": {
+      "addCondition": "添加一条失败条件…",
+      "addConditionButton": "添加",
+      "readSource": "打开被引用的原文",
       "title": "新建论断",
       "help": "AI 只负责起草。确认措辞与下方条件之前不会保存任何内容。",
       "loading": "起草中…",

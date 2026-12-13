@@ -11,10 +11,10 @@ export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
         <div className="mx-auto mb-3 w-10 h-10 rounded-xl flex items-center justify-center bg-accent/10 text-accent-fg">
           <MessagesSquare className="w-5 h-5" />
         </div>
-        <h2 className="text-[14px] font-semibold text-fg">{t('chat.noSessionTitle')}</h2>
+        <h2 className="text-body font-semibold text-fg">{t('chat.noSessionTitle')}</h2>
         <p className="mt-1.5 text-ui text-fg-2 leading-relaxed">{t('chat.noSessionBody')}</p>
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-          <button type="button" className="l-btn bg-accent text-on-accent hover:bg-[var(--accent-hover)] hover:text-on-accent h-7 px-3 text-ui" onClick={onOpenQueue}>
+          <button type="button" className="l-btn l-btn-primary h-7 px-3 text-ui" onClick={onOpenQueue}>
             <ListChecks className="w-3.5 h-3.5" />
             {t('chat.openQueue')}
           </button>

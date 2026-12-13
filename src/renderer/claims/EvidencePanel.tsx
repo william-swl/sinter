@@ -2,7 +2,17 @@ import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { EvidenceAudit, AuditOutcome } from '../../shared/audit'
 import { Lamp } from './Lamp'
+import { sourceTabId, sourceTabTitle } from '../source/tab'
+import { useLearning } from '../store/learning'
+import { useSettingsDialog } from '../store/settings'
 import { useWorkspace } from '../store/workspace'
+import { parseAnchor } from './ClaimDraftDialog'
+
+/** Opens the passage an anchor points at, in the source tab. */
+function readAnchor(anchor: string) {
+  const a = parseAnchor(anchor)
+  if (a) useLearning.getState().show({ id: sourceTabId(a.source, a.chunkId), title: sourceTabTitle(a.source, null), data: 'source' })
+}
 
 type Status = { audit: EvidenceAudit | null; current: boolean; configured: boolean }
 const pct = (n: number | null) => (n === null ? '—' : `${Math.round(n * 100)}%`)
@@ -37,13 +47,16 @@ export function EvidencePanel({ id }: { id: string }) {
         <b className="text-ui">{t('audit.title')}</b>
         {audit && <Lamp kind="evidence" value={status.current ? audit.light : 'pending'} />}
         <span className="flex-1" />
-        <button className="l-btn h-6 px-2 text-meta" disabled={!status.configured || running} onClick={() => void run()}>
+        <button className="l-btn l-btn-sm" disabled={!status.configured || running} aria-busy={running} onClick={() => void run()}>
           {t(running ? 'audit.running' : 'audit.run')}
         </button>
       </div>
       {!status.configured && (
         <p className="text-meta text-fg-2" data-testid="audit-unconfigured">
-          {t('audit.unconfigured')}
+          {t('audit.unconfigured')}{' '}
+          <button className="l-btn l-btn-sm" onClick={() => useSettingsDialog.getState().show()}>
+            {t('settings.open')}
+          </button>
         </p>
       )}
       {outcome && outcome !== 'done' && <p className="text-meta text-fg-2">{t(`audit.outcome.${outcome}`)}</p>}
@@ -82,7 +95,10 @@ export function EvidencePanel({ id }: { id: string }) {
                 {s.reason && <div className="text-meta text-fg-2">{s.reason}</div>}
                 {s.pairs.map((p) => (
                   <div key={p.anchor} className="font-mono-num text-meta text-fg-2 break-all">
-                    {p.anchor} · {p.status === 'valid' ? t(p.supports ? 'audit.pair.supports' : 'audit.pair.doesNot') : t('audit.pair.invalid', { status: p.status })}
+                    <button type="button" className="text-left underline decoration-dotted underline-offset-2 text-accent-fg hover:text-accent-soft" title={t('claims.draft.readSource')} onClick={() => readAnchor(p.anchor)}>
+                      {p.anchor}
+                    </button>{' '}
+                    · {p.status === 'valid' ? t(p.supports ? 'audit.pair.supports' : 'audit.pair.doesNot') : t('audit.pair.invalid', { status: p.status })}
                   </div>
                 ))}
               </li>

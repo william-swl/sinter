@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Workspace, useWorkspaceRef, type TabNode } from 'react-resizable-panels'
 import { useTranslation } from 'react-i18next'
 import { ChatView } from '../chat/ChatView'
+import { RichText } from '../chat/RichText'
+import { Modal } from '../ui/Modal'
 import { NoSession } from '../chat/NoSession'
 import { ClaimEditor } from '../claims/ClaimEditor'
 import { LedgerView } from '../source/LedgerView'
@@ -62,6 +64,17 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
     } else dock.addTab(target, { select: true })
     select(target)
   }, [ref, target, select])
+  const isBusy = (id: string) => !!useLearning.getState().sessions[id]?.busy
+  /** R-DESK-08: a chat tab asks before closing only while its reply is still being written; a saved, idle one just closes. */
+  function requestClose(tab: { id: string; data?: Kind }) {
+    if (tab.data === 'chat') {
+      if (isBusy(tab.id)) setClosing(tab.id)
+      else closeTab(tab.id)
+    } else
+      void guard([tab.id]).then((ok) => {
+        if (ok) closeTab(tab.id)
+      })
+  }
   function closeTab(id: string) {
     approved.current = id
     ref.current?.closeTab(id)
@@ -80,7 +93,12 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
           <ConceptEditor id={tab.id} />
         </div>
       )
-    if (tab.data === 'index') return <pre className="h-full p-4 whitespace-pre-wrap overflow-auto select-text">{view.indexText}</pre>
+    if (tab.data === 'index')
+      return (
+        <div className="h-full p-4 overflow-auto select-text text-body leading-[1.7] text-fg-body" data-testid="index-view">
+          <RichText text={view.indexText ?? ''} />
+        </div>
+      )
     if (tab.data === 'ledger') return <LedgerView />
     if (tab.data === 'claim')
       return (
@@ -129,13 +147,9 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
         }}
         onBeforeModelChange={({ removedTabs, reason }) => {
           if (reason !== 'close') return
-          const tab = removedTabs.find((t) => t.id !== approved.current && (t.data === 'chat' || dirty[t.id]))
+          const tab = removedTabs.find((t) => t.id !== approved.current && (t.data === 'chat' ? isBusy(t.id) : dirty[t.id]))
           if (!tab) return
-          if (tab.data === 'chat') setClosing(tab.id)
-          else
-            void guard([tab.id]).then((ok) => {
-              if (ok) closeTab(tab.id)
-            })
+          requestClose(tab)
           return false
         }}
         renderTab={(tab, props) => (
@@ -150,11 +164,7 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation()
-                if (tab.data === 'chat') setClosing(tab.id)
-                else
-                  void guard([tab.id]).then((ok) => {
-                    if (ok) closeTab(tab.id)
-                  })
+                requestClose(tab)
               }}
             >
               ×
@@ -175,25 +185,25 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
         }}
       />
       {closing && (
-        <div role="dialog" className="fixed inset-0 z-50 grid place-items-center bg-[var(--backdrop)]">
-          <div className="rounded-xl p-5 bg-surface border border-line">
-            {t('desk.closeSession')}
-            <div className="flex gap-3 mt-4 justify-end">
-              <button className="l-btn" onClick={() => setClosing(undefined)}>
-                {t('desk.cancel')}
-              </button>
-              <button
-                className="l-btn text-accent-soft"
-                onClick={() => {
-                  closeTab(closing)
-                  setClosing(undefined)
-                }}
-              >
-                {t('desk.close')}
-              </button>
-            </div>
+        <Modal
+          title={t('desk.closeBusyTitle')}
+          width="w-[420px]"
+          onClose={() => setClosing(undefined)}
+          onConfirm={() => {
+            closeTab(closing)
+            setClosing(undefined)
+          }}
+        >
+          <p className="m-0 text-fg-body">{t('desk.closeBusy')}</p>
+          <div className="flex gap-2 mt-4 justify-end">
+            <button className="l-btn l-btn-subtle px-3" onClick={() => setClosing(undefined)}>
+              {t('desk.cancel')}
+            </button>
+            <button className="l-btn l-btn-primary px-3" autoFocus onClick={() => (closeTab(closing), setClosing(undefined))}>
+              {t('desk.close')}
+            </button>
           </div>
-        </div>
+        </Modal>
       )}
     </>
   )

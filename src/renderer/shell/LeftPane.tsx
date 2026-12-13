@@ -65,7 +65,7 @@ export function LeftPane() {
         <div className="flex-1 overflow-y-auto px-2 py-2 space-y-4" data-testid="left-tree">
           <button className="l-row w-full text-left" onClick={() => useLearning.getState().show({ id: 'index', title: 'INDEX.md', data: 'index' })}>
             <BookOpen className="w-3.5 h-3.5 text-accent-fg shrink-0" />
-            <span className="font-medium text-[12.5px] flex-1">INDEX.md</span>
+            <span className="font-medium text-ui flex-1">INDEX.md</span>
             <span className="font-mono-num text-2xs text-mastered">
               {view.masteredCount}/{view.concepts.length}
             </span>
@@ -97,15 +97,15 @@ export function LeftPane() {
                   title={c.file}
                 >
                   <StatusIcon status={c.status} />
-                  <span className="truncate flex-1 text-[12.5px]">{c.title}</span>
+                  <span className="truncate flex-1 text-ui">{c.title}</span>
                   <span className="font-mono-num text-2xs text-fg-3">{c.id}</span>
                 </button>
               ))}
               {view.invalid.map((f) => (
                 <div key={f.file} className="l-row" style={{ paddingLeft: 8 }} title={fileProblemText(t, f.problem)} data-testid="invalid-file">
                   <TriangleAlert className="w-3.5 h-3.5 text-danger shrink-0" />
-                  <span className="truncate flex-1 text-[12.5px] text-fg-2">{f.file.replace(/^concepts\//, '')}</span>
-                  <span className="text-[9.5px] px-1 rounded bg-danger/10 text-danger shrink-0">{t('left.invalid')}</span>
+                  <span className="truncate flex-1 text-ui text-fg-2">{f.file.replace(/^concepts\//, '')}</span>
+                  <span className="text-meta px-1 rounded bg-danger/10 text-danger shrink-0">{t('left.invalid')}</span>
                 </div>
               ))}
             </div>

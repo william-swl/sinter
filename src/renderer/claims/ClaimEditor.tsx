@@ -125,7 +125,7 @@ export function ClaimEditor({ id }: { id: string }) {
       {conflict && <ConflictBar testId="claim-conflict" disk={disk.body} mine={shown.body} onOverwrite={() => void overwrite()} onDiscard={() => discard([id])} />}
       {mode === 'read' ? (
         <article className="select-text" data-testid="claim-read">
-          <h1 className="text-[20px] font-semibold text-fg mb-2">{shown.title}</h1>
+          <h1 className="text-display font-semibold text-fg mb-2">{shown.title}</h1>
           <div className="text-body leading-[1.7] text-fg-body">
             <RichText text={shown.body} citations={citations} onCitation={openCitation} />
           </div>
@@ -141,7 +141,7 @@ export function ClaimEditor({ id }: { id: string }) {
             value={shown.body}
             onChange={(e) => patch({ body: e.target.value })}
           />
-          <button className="l-btn bg-accent text-on-accent self-end px-3" disabled={!draft || conflict} onClick={() => void save()}>
+          <button className="l-btn l-btn-primary self-end px-3" disabled={!draft || conflict} onClick={() => void save()}>
             {t('desk.save')} ⌘S
           </button>
         </>

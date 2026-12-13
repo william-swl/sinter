@@ -22,14 +22,14 @@ export function EmptyWorkspace() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-6">
             <button type="button" onClick={() => void newWorkspace()} className="soft-card border border-line-subtle bg-surface p-3.5 text-left flex flex-col justify-start">
-              <span className="flex items-center gap-2 text-[12.5px] font-medium text-fg">
+              <span className="flex items-center gap-2 text-ui font-medium text-fg">
                 <FolderPlus className="w-4 h-4 text-accent-fg" />
                 {t('workspace.newWorkspace')}
               </span>
               <span className="block mt-1 text-dense text-fg-2 leading-snug">{t('empty.newHint')}</span>
             </button>
             <button type="button" onClick={() => void openFolder()} className="soft-card border border-line-subtle bg-surface p-3.5 text-left flex flex-col justify-start">
-              <span className="flex items-center justify-between text-[12.5px] font-medium text-fg">
+              <span className="flex items-center justify-between text-ui font-medium text-fg">
                 <span className="flex items-center gap-2">
                   <FolderOpen className="w-4 h-4 text-accent-fg" />
                   {t('workspace.openFolder')}
@@ -50,7 +50,7 @@ export function EmptyWorkspace() {
                       <span className="flex items-center gap-2 min-w-0">
                         <Folder className="w-3.5 h-3.5 text-fg-3 shrink-0" />
                         <span className="min-w-0">
-                          <span className="block truncate text-[12.5px] text-fg">{r.name}</span>
+                          <span className="block truncate text-ui text-fg">{r.name}</span>
                           <span className="block truncate font-mono-num text-xs text-fg-3">{r.displayPath}</span>
                         </span>
                       </span>
@@ -61,7 +61,7 @@ export function EmptyWorkspace() {
                       <span className="flex items-center gap-2 min-w-0">
                         <FolderX className="w-3.5 h-3.5 text-fg-3 shrink-0" />
                         <span className="min-w-0">
-                          <span className="block truncate text-[12.5px] text-fg-3 line-through">{r.name}</span>
+                          <span className="block truncate text-ui text-fg-3 line-through">{r.name}</span>
                           <span className="block truncate font-mono-num text-xs text-fg-3">{r.displayPath}</span>
                         </span>
                       </span>

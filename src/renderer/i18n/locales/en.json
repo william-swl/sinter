@@ -223,6 +223,9 @@
     "yesterday": "Yesterday {{time}}"
   },
   "chat": {
+    "routed": "{{count}} source passages included",
+    "routedNone": "No source passages included",
+    "routedTitle": "Passages from your files that this session was given",
     "jumpToLatest": "↓ Jump to latest",
     "copy": "Copy",
     "copied": "Copied",
@@ -341,6 +344,8 @@
     "compileNow": "Compile now"
   },
   "desk": {
+    "closeBusyTitle": "Close while it is still writing?",
+    "closeBusy": "This session is still writing a reply. Closing it stops the reply and keeps what has arrived; the transcript stays in sessions/.",
     "changedOnly": "Changed lines only",
     "fullDiff": "Show the whole file",
     "unchangedLines": "… {{count}} unchanged lines",
@@ -368,7 +373,6 @@
     "relatedMissing": "This file is no longer in raw/",
     "close": "Close",
     "loading": "Loading…",
-    "closeSession": "Close this session? Its transcript will remain in sessions/.",
     "cancel": "Cancel",
     "parent": "Parent session",
     "save": "Save",
@@ -545,6 +549,7 @@
     "label": "Claim",
     "evidence": "Evidence",
     "rigor": {
+      "running": "Checking…",
       "title": "Rigor check",
       "run": "Run rigor check",
       "help": "Run by hand. It looks for hidden variables, rival explanations, counterexamples and critical values, and appends them below. It does not rule on whether the claim is true.",
@@ -612,6 +617,9 @@
       "open": "Open claim"
     },
     "draft": {
+      "addCondition": "Add a failure condition…",
+      "addConditionButton": "Add",
+      "readSource": "Open the cited passage",
       "title": "New claim",
       "help": "AI only drafts. Nothing is saved until you confirm the wording and the conditions below.",
       "loading": "Drafting…",

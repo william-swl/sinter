@@ -11,7 +11,7 @@
   --c-fg: 245 246 249;          /* primary text */
   --c-fg-body: 209 213 219;     /* long-form body text */
   --c-fg-2: 149 153 166;        /* secondary text */
-  --c-fg-3: 94 98 110;          /* tertiary / meta labels */
+  --c-fg-3: 130 135 150;        /* tertiary / meta labels; AA on every dark surface */
   --c-accent: 94 106 210;       /* accent fills & borders */
   --c-accent-fg: 129 140 248;   /* accent text & icons */
   --c-accent-soft: 165 180 252; /* accent text on accent tint */
@@ -73,10 +73,9 @@
   /* Tactile Motion Curves */
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-snappy: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --ease-spring: cubic-bezier(0.22, 1.24, 0.36, 1);
-  --dur-fast: 150ms;
-  --dur-med: 240ms;
-  --dur-slow: 360ms;
+  --dur-fast: 120ms;
+  --dur-med: 160ms;
+  --dur-slow: 240ms;
 
   /* Typography Families */
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', sans-serif;

@@ -14,7 +14,7 @@ function ToastCard({ toast }: { toast: Toast }) {
     <div role="status" className="pointer-events-auto relative overflow-hidden flex items-start gap-2.5 px-3.5 py-3 rounded-xl border border-line max-w-[330px] animate-modal bg-[var(--bg-toast)] shadow-[var(--shadow-toast)] backdrop-blur-md">
       <span className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${DOT[toast.tone]}`} />
       <div className="min-w-0">
-        <div className="text-[12.5px] font-medium text-fg leading-snug">{toast.title}</div>
+        <div className="text-ui font-medium text-fg leading-snug">{toast.title}</div>
         {toast.detail && <div className="text-meta text-fg-2 mt-0.5 leading-snug">{toast.detail}</div>}
         {toast.action && (
           <button

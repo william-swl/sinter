@@ -72,7 +72,7 @@ export function BriefDialog() {
       <div className="flex items-center gap-3">
         {preview && preview.flagged > 0 && <span className="text-meta text-review">{t('brief.flagged', { count: preview.flagged })}</span>}
         <span className="flex-1" />
-        <button className="l-btn px-3 bg-accent text-on-accent" disabled={!preview} onClick={() => void exportBrief()}>
+        <button className="l-btn l-btn-primary px-3" disabled={!preview} onClick={() => void exportBrief()}>
           {t('brief.export')}
         </button>
       </div>

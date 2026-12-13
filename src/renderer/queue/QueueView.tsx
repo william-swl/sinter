@@ -59,7 +59,7 @@ function NewQuestion() {
         <button className="l-btn l-btn-subtle px-2" onClick={() => setOpen(false)}>
           {t('settings.cancel')}
         </button>
-        <button className="l-btn bg-accent text-on-accent px-3" disabled={!text.trim() || busy} onClick={() => void submit()}>
+        <button className="l-btn l-btn-primary px-3" disabled={!text.trim() || busy} onClick={() => void submit()}>
           {t('queue.addQuestion')}
         </button>
       </div>

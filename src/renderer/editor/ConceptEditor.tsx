@@ -5,6 +5,7 @@ import { CONCEPT_STATUSES } from '../../shared/schema'
 import { EvidencePanel } from '../claims/EvidencePanel'
 import { RichText } from '../chat/RichText'
 import { sourceTabId, sourceTabTitle } from '../source/tab'
+import { Modal } from '../ui/Modal'
 import { useLearning } from '../store/learning'
 import { toast } from '../store/toasts'
 import { useWorkspace } from '../store/workspace'
@@ -39,21 +40,20 @@ export function DraftPrompt() {
     prompt.done(true)
   }
   return (
-    <div className="fixed inset-0 bg-[var(--backdrop)] z-50 grid place-items-center" role="dialog">
-      <div className="p-5 rounded-xl bg-surface space-y-4">
-        <b>{t('desk.dirty')}</b>
-        <p>{prompt.ids.map((id) => draftTitle(id)).join(', ')}</p>
-        <div className="flex gap-4 justify-end">
-          <button onClick={() => prompt.done(false)}>{t('desk.cancel')}</button>
-          <button className="text-danger" onClick={() => prompt.done(true)}>
-            {t('desk.discard')}
-          </button>
-          <button className="text-accent-soft" onClick={() => void save()}>
-            {t('desk.save')}
-          </button>
-        </div>
+    <Modal title={t('desk.dirty')} width="w-[440px]" onClose={() => prompt.done(false)} onConfirm={() => void save()}>
+      <p className="m-0 text-fg-body">{prompt.ids.map((id) => draftTitle(id)).join(', ')}</p>
+      <div className="flex gap-2 mt-4 justify-end">
+        <button className="l-btn l-btn-subtle px-3" onClick={() => prompt.done(false)}>
+          {t('desk.cancel')}
+        </button>
+        <button className="l-btn l-btn-danger px-3" onClick={() => prompt.done(true)}>
+          {t('desk.discard')}
+        </button>
+        <button className="l-btn l-btn-primary px-3" autoFocus onClick={() => void save()}>
+          {t('desk.save')}
+        </button>
       </div>
-    </div>
+    </Modal>
   )
 }
 export function ConceptEditor({ id }: { id: string }) {
@@ -119,7 +119,7 @@ export function ConceptEditor({ id }: { id: string }) {
       <EvidencePanel id={id} />
       {mode === 'read' ? (
         <article className="select-text" data-testid="concept-read">
-          <h1 className="text-[20px] font-semibold text-fg mb-2">{note.title}</h1>
+          <h1 className="text-display font-semibold text-fg mb-2">{note.title}</h1>
           <div className="text-body leading-[1.7] text-fg-body">
             <RichText text={note.body} citations={citations} onCitation={openCitation} />
           </div>
@@ -153,7 +153,7 @@ export function ConceptEditor({ id }: { id: string }) {
             value={note.body}
             onChange={(e) => patch({ body: e.target.value })}
           />
-          <button className="l-btn bg-accent text-on-accent self-end px-3" disabled={!draft || !!conflict} onClick={() => void save()}>
+          <button className="l-btn l-btn-primary self-end px-3" disabled={!draft || !!conflict} onClick={() => void save()}>
             {t('desk.save')} ⌘S
           </button>
         </>

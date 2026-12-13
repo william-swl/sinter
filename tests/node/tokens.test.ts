@@ -47,8 +47,8 @@ export function contrast(a: RGB, b: RGB): number {
   return (hi + 0.05) / (lo + 0.05)
 }
 
-// Text tokens used for readable content. --c-fg-3 is reserved for non-body meta labels
-// (timestamps, ids, kbd hints) and is exempt in dark mode, as recorded in the roadmap.
+// Text tokens used for readable content. --c-fg-3 is for meta labels (timestamps, ids, kbd hints) and is
+// checked separately below.
 const TEXT_TOKENS = ['--c-fg', '--c-fg-body', '--c-fg-2', '--c-accent-fg', '--c-mastered', '--c-exploring', '--c-review', '--c-error']
 const SURFACES = ['--bg-app', '--bg-sidebar', '--bg-canvas', '--bg-surface', '--bg-elevated']
 
@@ -69,9 +69,25 @@ describe('design tokens', () => {
     }
   })
 
-  it('light theme: tertiary labels also reach AA', () => {
+  it.each([
+    ['dark', dark],
+    ['light', light]
+  ] as const)('%s theme: tertiary labels also reach AA on every surface (v0.1.6 lifted the dark one)', (_name, tokens) => {
     for (const surface of SURFACES) {
-      expect(contrast(parseColor(light['--c-fg-3']!), parseColor(light[surface]!)), surface).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(parseColor(tokens['--c-fg-3']!), parseColor(tokens[surface]!)), surface).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it('motion never overshoots: no easing curve goes past 1, and every duration is 120–240 ms', () => {
+    for (const [name, value] of Object.entries(dark).filter(([k]) => k.startsWith('--ease-'))) {
+      const [, , y2] = /cubic-bezier\(([^,]+),([^,]+),([^,]+),([^)]+)\)/.exec(value)!.slice(1).map(Number) as [number, number, number]
+      const y1 = Number(/cubic-bezier\([^,]+,([^,]+),/.exec(value)![1])
+      expect(Math.max(y1, y2), name).toBeLessThanOrEqual(1)
+    }
+    for (const [name, value] of Object.entries(dark).filter(([k]) => k.startsWith('--dur-'))) {
+      const ms = Number(value.replace('ms', ''))
+      expect(ms, name).toBeGreaterThanOrEqual(120)
+      expect(ms, name).toBeLessThanOrEqual(240)
     }
   })
 

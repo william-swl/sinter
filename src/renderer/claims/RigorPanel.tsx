@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { claimSections } from '../../shared/claim-text'
 import { parseChallenges } from '../../shared/challenges'
 import type { ClaimDoc } from '../../shared/claims'
+import { useSettingsDialog } from '../store/settings'
 import { toast } from '../store/toasts'
 import { Lamp } from './Lamp'
 
@@ -14,6 +15,9 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
   const [block, setBlock] = useState<Block | null>(null)
   const [warn, setWarn] = useState(false)
   const [busy, setBusy] = useState(false)
+  // The challenge being archived, and the rebuttal typed so far (R-AUD-06: archiving needs one).
+  const [archiving, setArchiving] = useState<string | null>(null)
+  const [rebuttal, setRebuttal] = useState('')
   const challenges = parseChallenges(claimSections(doc.body)['Pending challenges'])
   const open = challenges.filter((c) => c.state === 'open')
 
@@ -46,20 +50,23 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
         <b className="text-ui">{t('claims.rigor.title')}</b>
         <Lamp kind="rigor" value={doc.rigor_light} />
         <span className="flex-1" />
-        <button className="l-btn h-6 px-2 text-meta" disabled={busy} onClick={() => void run()}>
-          {t('claims.rigor.run')}
+        <button className="l-btn l-btn-sm" disabled={busy} aria-busy={busy} onClick={() => void run()}>
+          {t(busy ? 'claims.rigor.running' : 'claims.rigor.run')}
         </button>
       </div>
       <p className="text-meta text-fg-2">{t('claims.rigor.help')}</p>
       {block && (
         <div role="alert" className="p-2 rounded border-l-[3px] border-exploring bg-ink/[0.04] text-dense" data-testid="rigor-blocked">
           {t(`claims.rigor.block.${block}`)}
+          <button className="l-btn l-btn-sm ml-2" onClick={() => useSettingsDialog.getState().show()}>
+            {t('settings.open')}
+          </button>
         </div>
       )}
       {warn && (
         <div role="alert" className="p-2 rounded border-l-[3px] border-exploring bg-ink/[0.04] text-dense space-y-1" data-testid="rigor-warning">
           <div>{t('claims.rigor.evidenceWarning')}</div>
-          <button className="l-btn h-6 px-2 text-meta" onClick={() => void run(true)}>
+          <button className="l-btn l-btn-sm" onClick={() => void run(true)}>
             {t('claims.rigor.runAnyway')}
           </button>
         </div>
@@ -73,21 +80,46 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
             </div>
             <div className="my-1">{c.text}</div>
             {c.note && <div className="text-meta text-fg-2">{t('claims.rigor.rebuttal')}: {c.note}</div>}
+            {c.state === 'open' && archiving === c.id && (
+              <div className="mb-2 space-y-1.5" data-testid="rebuttal">
+                <textarea
+                  autoFocus
+                  className="l-input min-h-14"
+                  aria-label={t('claims.rigor.rebuttalPrompt')}
+                  placeholder={t('claims.rigor.rebuttalPrompt')}
+                  value={rebuttal}
+                  onChange={(e) => setRebuttal(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.stopPropagation()
+                      setArchiving(null)
+                    }
+                    // Enter sends; Shift+Enter keeps writing.
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && rebuttal.trim()) {
+                      e.preventDefault()
+                      void act(c.id, 'archive', rebuttal.trim()).then(() => setArchiving(null))
+                    }
+                  }}
+                />
+                <div className="flex justify-end gap-1.5">
+                  <button className="l-btn l-btn-subtle l-btn-sm" onClick={() => setArchiving(null)}>
+                    {t('settings.cancel')}
+                  </button>
+                  <button className="l-btn l-btn-primary l-btn-sm" disabled={!rebuttal.trim()} onClick={() => void act(c.id, 'archive', rebuttal.trim()).then(() => setArchiving(null))}>
+                    {t('claims.rigor.archive')}
+                  </button>
+                </div>
+              </div>
+            )}
             {c.state === 'open' && (
               <div className="flex gap-2">
-                <button className="l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => void act(c.id, 'question')}>
+                <button className="l-btn l-btn-subtle l-btn-sm" onClick={() => void act(c.id, 'question')}>
                   {t('claims.rigor.toQuestion')}
                 </button>
-                <button
-                  className="l-btn l-btn-subtle h-6 px-2 text-meta"
-                  onClick={() => {
-                    const note = window.prompt(t('claims.rigor.rebuttalPrompt')) ?? ''
-                    if (note.trim()) void act(c.id, 'archive', note)
-                  }}
-                >
+                <button className="l-btn l-btn-subtle l-btn-sm" aria-pressed={archiving === c.id} onClick={() => (setArchiving(archiving === c.id ? null : c.id), setRebuttal(''))}>
                   {t('claims.rigor.archive')}
                 </button>
-                <button className="l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => void act(c.id, 'ignore')}>
+                <button className="l-btn l-btn-subtle l-btn-sm" onClick={() => void act(c.id, 'ignore')}>
                   {t('claims.rigor.ignore')}
                 </button>
               </div>
@@ -99,7 +131,7 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
         <div className="flex items-center gap-3 text-meta text-fg-2">
           <span>{t('claims.rigor.verifyHint')}</span>
           <span className="flex-1" />
-          <button className="l-btn h-6 px-2" disabled={open.length > 0 || doc.rigor_light === 'verified'} onClick={() => void verify()}>
+          <button className="l-btn l-btn-sm" disabled={open.length > 0 || doc.rigor_light === 'verified'} onClick={() => void verify()}>
             {t('claims.rigor.verify')}
           </button>
         </div>

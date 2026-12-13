@@ -101,7 +101,7 @@ export function HistoryModal({ close }: { close: () => void }) {
       {!!files.length && (
         <div className="flex items-center gap-2">
           <button
-            className="l-btn px-3 bg-accent text-on-accent"
+            className="l-btn l-btn-primary px-3"
             onClick={async () => {
               if (!confirm) return ask(true)
               if (await guard())

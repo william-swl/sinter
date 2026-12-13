@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<!-- 状态：已确认（用户按建议，2026-12-13）。范围：v0.1.6 WP2 设计系统收口的前后对比——
+     面板聚焦（内发光 → 顶部细条）、分隔线热区、按钮语义与禁用态、统一输入框、暗色三级字、动效。
+     左列「现在」，右列「之后」；顶部可切换深浅主题与中英文。实现以 src/renderer/styles 为准。 -->
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sinter · v0.1.6 design system before/after (prototype)</title>
+<style>
+    :root {
+      /* ── Color channels (R G B) — used as rgb(var(--c-x) / alpha) ── */
+      --c-fg: 245 246 249;          /* primary text */
+      --c-fg-body: 209 213 219;     /* long-form body text */
+      --c-fg-2: 149 153 166;        /* secondary text */
+      --c-fg-3: 94 98 110;          /* tertiary / meta labels */
+      --c-accent: 94 106 210;       /* accent fills & borders */
+      --c-accent-fg: 129 140 248;   /* accent text & icons */
+      --c-accent-soft: 165 180 252; /* accent text on accent tint */
+      --c-mastered: 52 211 153;
+      --c-exploring: 245 158 11;
+      --c-review: 167 139 250;
+      --c-blind: 107 114 128;
+      --c-error: 248 113 113;
+      --c-ink: 255 255 255;         /* overlay ink: hover / borders / tints */
+
+      /* ── Surfaces ── */
+      --bg-app: #0C0D10;
+      --bg-sidebar: #101116;
+      --bg-canvas: #131419;
+      --bg-surface: #181A21;
+      --bg-elevated: #1E2028;
+      --bg-sunken: #0E0F12;
+      --bg-inset: rgba(0, 0, 0, 0.2);
+      --bg-hover: rgba(255, 255, 255, 0.055);
+      --bg-active: rgba(255, 255, 255, 0.09);
+      --bg-selected: rgba(108, 120, 232, 0.16);
+      --bg-modal-top: #21232C;
+      --bg-modal-bottom: #1A1C23;
+      --bg-toast: rgba(28, 30, 38, 0.88);
+      --bg-graph: #0F1015;
+      --backdrop: rgba(0, 0, 0, 0.58);
+      --mask-frozen: rgba(12, 13, 16, 0.50);
+
+      --border-subtle: rgba(255, 255, 255, 0.065);
+      --border-default: rgba(255, 255, 255, 0.105);
+      --border-strong: rgba(255, 255, 255, 0.17);
+      --border-accent: rgba(114, 126, 240, 0.48);
+
+      /* Soft Layered Shadows & Specular Highlights */
+      --shadow-soft: 0 2px 10px -2px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      --shadow-card: 0 4px 16px -4px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+      --shadow-card-hover: 0 10px 26px -6px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+      --shadow-modal: 0 24px 64px -12px rgba(0, 0, 0, 0.68), 0 8px 24px -6px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      --shadow-toast: 0 14px 36px -8px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      --shadow-accent: 0 1px 2px rgba(0, 0, 0, 0.18);
+
+      /* Typography Tokens (derived from channels) */
+      --text-primary: rgb(var(--c-fg));
+      --text-body: rgb(var(--c-fg-body));
+      --text-secondary: rgb(var(--c-fg-2));
+      --text-tertiary: rgb(var(--c-fg-3));
+      --text-accent: rgb(var(--c-accent-fg));
+      --text-on-accent: #FFFFFF;
+
+      /* Accent & Semantic Status */
+      --accent: rgb(var(--c-accent));
+      --accent-hover: #7480EE;
+      --status-mastered: rgb(var(--c-mastered));
+      --status-exploring: rgb(var(--c-exploring));
+      --status-blind: rgb(var(--c-blind));
+      --status-review: rgb(var(--c-review));
+      --status-error: rgb(var(--c-error));
+
+      /* Tactile Motion Curves */
+      --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+      --ease-snappy: cubic-bezier(0.2, 0.8, 0.2, 1);
+      --ease-spring: cubic-bezier(0.22, 1.24, 0.36, 1);
+      --dur-fast: 150ms;
+      --dur-med: 240ms;
+      --dur-slow: 360ms;
+
+      /* Typography Families */
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', sans-serif;
+      --font-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      color-scheme: dark;
+    }
+    :root[data-theme="light"] {
+      --c-fg: 23 25 33;
+      --c-fg-body: 52 56 70;
+      --c-fg-2: 82 86 100;
+      --c-fg-3: 104 108 122;
+      --c-accent: 79 91 213;
+      --c-accent-fg: 67 78 200;
+      --c-accent-soft: 66 74 184;
+      --c-mastered: 4 120 87;
+      --c-exploring: 160 72 8;
+      --c-review: 124 58 237;
+      --c-blind: 107 112 126;
+      --c-error: 196 30 30;
+      --c-ink: 17 20 34;
+
+      --bg-app: #F3F4F7;
+      --bg-sidebar: #EDEEF2;
+      --bg-canvas: #F8F9FB;
+      --bg-surface: #FFFFFF;
+      --bg-elevated: #FFFFFF;
+      --bg-sunken: #E8EAEF;
+      --bg-inset: rgba(17, 20, 34, 0.035);
+      --bg-hover: rgba(17, 20, 34, 0.05);
+      --bg-active: rgba(17, 20, 34, 0.08);
+      --bg-selected: rgba(79, 91, 213, 0.12);
+      --bg-modal-top: #FFFFFF;
+      --bg-modal-bottom: #F7F8FA;
+      --bg-toast: rgba(255, 255, 255, 0.94);
+      --bg-graph: #F6F7F9;
+      --backdrop: rgba(20, 22, 32, 0.28);
+      --mask-frozen: rgba(243, 244, 247, 0.55);
+
+      --border-subtle: rgba(17, 20, 34, 0.08);
+      --border-default: rgba(17, 20, 34, 0.12);
+      --border-strong: rgba(17, 20, 34, 0.2);
+      --border-accent: rgba(79, 91, 213, 0.5);
+
+      --shadow-soft: 0 1px 3px rgba(17, 20, 34, 0.06), 0 1px 2px rgba(17, 20, 34, 0.04);
+      --shadow-card: 0 2px 8px -2px rgba(17, 20, 34, 0.08), 0 1px 2px rgba(17, 20, 34, 0.05);
+      --shadow-card-hover: 0 8px 20px -6px rgba(17, 20, 34, 0.14), 0 2px 4px rgba(17, 20, 34, 0.06);
+      --shadow-modal: 0 24px 56px -12px rgba(17, 20, 34, 0.22), 0 6px 18px -6px rgba(17, 20, 34, 0.1);
+      --shadow-toast: 0 12px 30px -8px rgba(17, 20, 34, 0.18);
+      --shadow-accent: 0 1px 2px rgba(17, 20, 34, 0.08);
+
+      --accent-hover: #4350C8;
+      color-scheme: light;
+    }
+
+body{margin:0;background:var(--bg-app);color:rgb(var(--c-fg));font:13px/1.48 Inter,system-ui,sans-serif}
+.bar{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--border-subtle)}
+.btn0{background:var(--bg-surface);border:1px solid var(--border-default);border-radius:6px;padding:3px 10px;cursor:pointer;color:inherit;font:inherit}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:14px}.col h2{margin:0 0 8px;font-size:13px;color:rgb(var(--c-fg-2))}
+.row{margin:0 0 14px}.row>b{display:block;font-size:11px;color:rgb(var(--c-fg-3));margin-bottom:5px;font-weight:500}
+.pane{position:relative;height:70px;background:var(--bg-canvas);border:1px solid var(--border-subtle);padding:8px;font-size:12px}
+.old .pane.on::after{content:'';position:absolute;inset:0;box-shadow:inset 0 0 0 1px rgb(var(--c-accent)/.34),inset 0 0 24px -12px rgb(var(--c-accent)/.18)}
+.new .pane.on::after{content:'';position:absolute;left:0;right:0;top:0;height:2px;background:rgb(var(--c-accent)/.75)}
+.split{display:flex;height:36px}.split i{flex:1;background:var(--bg-canvas)}.split u{width:1px;background:var(--border-subtle);position:relative}
+.new .split u::before{content:'';position:absolute;inset:0 -3px;background:rgb(var(--c-accent)/.12);outline:1px dashed var(--border-accent)}
+.b{display:inline-flex;align-items:center;height:27px;padding:0 9px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--text-secondary);font:500 12px Inter;margin-right:6px}
+.new .b{height:28px}.b.pri{background:rgb(var(--c-accent));color:var(--text-on-accent)}.b.dng{border-color:rgb(var(--c-error));color:rgb(var(--c-error))}
+.old .b.dis{opacity:1;cursor:pointer}.new .b.dis{opacity:.45}.old .b:hover:not(.dis){background:var(--bg-hover)}
+.in{display:block;width:100%;box-sizing:border-box;padding:5px 8px;border-radius:6px;border:1px solid var(--border-default);background:var(--bg-sunken);color:inherit;font:inherit}
+.old .in.alt{border-radius:2px;border-color:rgb(var(--c-ink)/.3);background:transparent}
+.t3{font-size:11px;margin:2px 0}.old .t3{color:rgb(94 98 110)}.new .t3{color:rgb(130 135 150)}
+.modal{border-radius:16px;box-shadow:var(--shadow-modal);background:linear-gradient(180deg,var(--bg-modal-top),var(--bg-modal-bottom));padding:10px 12px;border:1px solid var(--border-default)}
+.old .modal{animation:oldIn 280ms cubic-bezier(.22,1.24,.36,1) both infinite alternate 1.2s}.new .modal{animation:newIn 160ms cubic-bezier(.16,1,.3,1) both infinite alternate 1.2s}
+@keyframes oldIn{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}@keyframes newIn{from{opacity:0;transform:translateY(6px) scale(.985)}to{opacity:1;transform:none}}
+</style></head><body>
+<div class="bar"><button class="btn0" id="th">Theme</button><button class="btn0" id="lg">EN / 中文</button></div>
+<div class="cols" id="app"></div>
+<script>
+const L={en:{now:'Now',after:'After',focus:'Focused pane',hot:'Divider (hover shows the 7px hit area)',btn:'Buttons: normal, primary, danger, disabled',inp:'Inputs',t3:'Tertiary text on the sidebar',dlg:'Dialog entrance (no overshoot)',a:'Pane A (focused)',b:'Pane B',ph:'Name',sec:'Saved 12 min ago · trace tr_01JFX9',lbl:['Save','Primary','Remove','Disabled']},zh:{now:'现在',after:'之后',focus:'聚焦的面板',hot:'分隔线（悬停可见 7px 命中区）',btn:'按钮：普通、主要、危险、禁用',inp:'输入框',t3:'侧栏上的三级文字',dlg:'弹窗进场（无回弹）',a:'面板 A（已聚焦）',b:'面板 B',ph:'名称',sec:'12 分钟前保存 · trace tr_01JFX9',lbl:['保存','主要','移除','禁用']}};
+let lang='en';const t=k=>L[lang][k];
+function col(cls,title){return '<div class="col '+cls+'"><h2>'+title+'</h2>'
+ +'<div class="row"><b>'+t('focus')+'</b><div class="pane on">'+t('a')+'</div></div>'
+ +'<div class="row"><b>'+t('hot')+'</b><div class="split"><i></i><u></u><i></i></div></div>'
+ +'<div class="row"><b>'+t('btn')+'</b><span class="b">'+t('lbl')[0]+'</span><span class="b pri">'+t('lbl')[1]+'</span><span class="b dng">'+t('lbl')[2]+'</span><span class="b dis">'+t('lbl')[3]+'</span></div>'
+ +'<div class="row"><b>'+t('inp')+'</b><input class="in" placeholder="'+t('ph')+'"><input class="in alt" style="margin-top:6px" placeholder="'+t('ph')+'"></div>'
+ +'<div class="row"><b>'+t('t3')+'</b><div style="background:var(--bg-sidebar);padding:6px"><div class="t3">'+t('sec')+'</div></div></div>'
+ +'<div class="row"><b>'+t('dlg')+'</b><div class="modal">'+t('lbl')[0]+'…</div></div></div>'}
+function render(){document.getElementById('app').innerHTML=col('old',t('now'))+col('new',t('after'));document.documentElement.lang=lang}
+document.getElementById('th').onclick=()=>{const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'};document.getElementById('lg').onclick=()=>{lang=lang==='en'?'zh':'en';render()};render();
+</script></body></html>

@@ -1,0 +1,203 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { ChatView } from '../../src/renderer/chat/ChatView'
+import { ClaimDraftDialog, parseAnchor } from '../../src/renderer/claims/ClaimDraftDialog'
+import { useClaimDraft } from '../../src/renderer/claims/draft'
+import { EvidencePanel } from '../../src/renderer/claims/EvidencePanel'
+import { RigorPanel } from '../../src/renderer/claims/RigorPanel'
+import { setLanguage } from '../../src/renderer/i18n'
+import { sourceTabId } from '../../src/renderer/source/tab'
+import { useLearning } from '../../src/renderer/store/learning'
+import { useSettingsDialog } from '../../src/renderer/store/settings'
+import { useWorkspace } from '../../src/renderer/store/workspace'
+import { Modal } from '../../src/renderer/ui/Modal'
+import type { ClaimDoc, ClaimDraft } from '../../src/shared/claims'
+import type { SessionView } from '../../src/shared/workspace'
+import { fake, sampleView } from './fake-sinter'
+
+const claim = (over: Partial<ClaimDoc> = {}): ClaimDoc => ({
+  id: 'cl_1',
+  title: 'Knobs',
+  status: 'hypothesis',
+  related_concepts: [],
+  related_raw: [],
+  evidence_light: 'green',
+  rigor_light: 'challenged',
+  impact_alert: false,
+  updated_at: 't',
+  hash: 'h1',
+  body: '## Claim\n\nA.\n\n## Pending challenges\n\n- [ ] ch_aaaaaaaa · counterexample · A design without knobs.\n',
+  ...over
+})
+
+beforeEach(async () => {
+  await setLanguage('en')
+  useSettingsDialog.setState({ open: false })
+  useLearning.setState({ target: null })
+  useClaimDraft.setState({ request: null })
+  useWorkspace.setState({ view: sampleView() })
+})
+
+it('[R-AUD-06] archiving a challenge asks for the rebuttal in place — never through window.prompt — and Enter sends, Esc cancels, blank is refused', async () => {
+  const user = userEvent.setup()
+  const prompt = vi.spyOn(window, 'prompt')
+  vi.mocked(fake().claims.handleChallenge).mockResolvedValue('ok')
+  const reload = vi.fn(async () => undefined)
+  render(<RigorPanel doc={claim()} reload={reload} />)
+  await user.click(screen.getByRole('button', { name: 'Archive rebuttal' }))
+  const box = within(screen.getByTestId('rebuttal')).getByRole('textbox')
+  expect(within(screen.getByTestId('rebuttal')).getByRole('button', { name: 'Archive rebuttal' })).toBeDisabled()
+  await user.type(box, '   {Enter}')
+  expect(fake().claims.handleChallenge).not.toHaveBeenCalled()
+  await user.keyboard('{Escape}')
+  expect(screen.queryByTestId('rebuttal')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Archive rebuttal' }))
+  await user.type(screen.getByRole('textbox'), 'Different isotype.{Enter}')
+  await waitFor(() => expect(fake().claims.handleChallenge).toHaveBeenCalledWith({ id: 'cl_1', hash: 'h1', challenge_id: 'ch_aaaaaaaa', action: 'archive', note: 'Different isotype.' }))
+  await waitFor(() => expect(screen.queryByTestId('rebuttal')).not.toBeInTheDocument())
+  expect(prompt).not.toHaveBeenCalled()
+})
+
+it('[R-AUD-06] while the check runs the button says so, and a blocked run offers the settings', async () => {
+  const user = userEvent.setup()
+  let finish!: (r: { outcome: 'blocked'; block: 'no_route' }) => void
+  vi.mocked(fake().claims.runRigor).mockImplementation(() => new Promise((r) => (finish = r as never)))
+  render(<RigorPanel doc={claim({ body: '', rigor_light: 'untested' })} reload={async () => undefined} />)
+  await user.click(screen.getByRole('button', { name: 'Run rigor check' }))
+  expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled()
+  await act(async () => finish({ outcome: 'blocked', block: 'no_route' }))
+  const blocked = await screen.findByTestId('rigor-blocked')
+  await user.click(within(blocked).getByRole('button', { name: 'Settings' }))
+  expect(useSettingsDialog.getState().open).toBe(true)
+})
+
+it('[R-AUD-02] an unconfigured evidence check offers the settings, and each anchor opens the passage it cites', async () => {
+  const user = userEvent.setup()
+  vi.mocked(fake().audit.status).mockResolvedValue({ audit: null, current: false, configured: false })
+  const { unmount } = render(<EvidencePanel id="cl_1" />)
+  await user.click(await screen.findByRole('button', { name: 'Settings' }))
+  expect(useSettingsDialog.getState().open).toBe(true)
+  unmount()
+  vi.mocked(fake().audit.status).mockResolvedValue({
+    audit: { version: 1, target_id: 'cl_1', target_kind: 'claim', key: 'k', llm_key: 'l', audited_at: 't', model: 'm', coverage: 1, accuracy: 1, risks: [], light: 'green', statements: [{ text: 'S', verdict: 'supported', reason: '', pairs: [{ anchor: '[^raw/a.md#s1_chunk2]', status: 'valid', supports: true }] }] },
+    current: true,
+    configured: true
+  })
+  render(<EvidencePanel id="cl_1" />)
+  await user.click(await screen.findByRole('button', { name: '[^raw/a.md#s1_chunk2]' }))
+  expect(useLearning.getState().target).toMatchObject({ id: sourceTabId('raw/a.md', 's1_chunk2'), data: 'source' })
+  expect(parseAnchor('[^raw/a b.md#p1_chunk3]')).toEqual({ source: 'raw/a b.md', chunkId: 'p1_chunk3' })
+  expect(parseAnchor('[[kih]]')).toBeNull()
+})
+
+const draft = (over: Partial<ClaimDraft> = {}): ClaimDraft => ({ title: 'Knob and cavity', claim: 'Knobs fit.', scope: '', failure_conditions: ['Homodimer above 30%.'], evidence: ['[^raw/a.md#s1_chunk2]'], related_raw: [], unresolved: [], ...over })
+
+it('[R-CLM-05] the draft dialog closes with Escape or a click on the backdrop', async () => {
+  const user = userEvent.setup()
+  vi.mocked(fake().claims.draft).mockResolvedValue(draft())
+  render(<ClaimDraftDialog />)
+  act(() => useClaimDraft.getState().open({ origin: 'reply', text: 'x' }))
+  await screen.findByDisplayValue('Knob and cavity')
+  await user.keyboard('{Escape}')
+  expect(useClaimDraft.getState().request).toBeNull()
+  act(() => useClaimDraft.getState().open({ origin: 'reply', text: 'y' }))
+  await screen.findByDisplayValue('Knob and cavity')
+  fireEvent.mouseDown(screen.getByRole('dialog').parentElement!)
+  expect(useClaimDraft.getState().request).toBeNull()
+})
+
+it('[R-CLM-05] a failed draft can be retried; the person can add failure conditions of their own and open the cited passages', async () => {
+  const user = userEvent.setup()
+  vi.mocked(fake().claims.draft).mockRejectedValueOnce(new Error('down')).mockResolvedValue(draft())
+  vi.mocked(fake().claims.create).mockResolvedValue({ id: 'cl_new', file: 'claims/k.md' })
+  render(<ClaimDraftDialog />)
+  act(() => useClaimDraft.getState().open({ origin: 'reply', text: 'answer' }))
+  const alert = await screen.findByRole('alert')
+  await user.click(within(alert).getByRole('button', { name: 'Retry' }))
+  await screen.findByDisplayValue('Knob and cavity')
+  expect(fake().claims.draft).toHaveBeenCalledTimes(2)
+  await user.type(screen.getByLabelText('Add a failure condition…'), 'No knob variant pairs{Enter}')
+  expect(screen.getByTestId('custom-condition')).toHaveTextContent('No knob variant pairs')
+  await user.click(screen.getByLabelText('Homodimer above 30%.'))
+  await user.click(screen.getByRole('button', { name: '[^raw/a.md#s1_chunk2]' }))
+  expect(useLearning.getState().target).toMatchObject({ id: sourceTabId('raw/a.md', 's1_chunk2') })
+  await user.click(screen.getByRole('button', { name: 'Create claim (hypothesis)' }))
+  await waitFor(() => expect(fake().claims.create).toHaveBeenCalledWith(expect.objectContaining({ failure_conditions: ['Homodimer above 30%.', 'No knob variant pairs'] })))
+})
+
+const session = (over: Partial<SessionView> = {}): SessionView => ({
+  id: 'sess_1',
+  title: 'Q',
+  conceptId: null,
+  questionId: null,
+  parentSessionId: null,
+  createdAt: 't',
+  summary: '',
+  summaryFinal: false,
+  busy: false,
+  messages: [{ id: 'm1', role: 'user', text: 'line one\nline two', at: 't' }],
+  context: {
+    indexChars: 0,
+    parentSummary: 'none',
+    parentPreview: '',
+    routed: [{ cacheId: 'a', sectionId: 's1', chunkId: 'p3_chunk2', page: 3, anchor: '[^raw/paper.pdf#p3_chunk2]', source: 'raw/paper.pdf', title: 'Chain pairing', chars: 100 }],
+    totalChars: 100
+  },
+  ...over
+})
+
+it('[R-CTX-10] a message you wrote keeps its line breaks, and the context chip says what was included and opens each passage', async () => {
+  const user = userEvent.setup()
+  render(<ChatView session={session()} />)
+  expect(screen.getByText(/line one/).className).toContain('whitespace-pre-wrap')
+  const chip = screen.getByTestId('routed-chip')
+  expect(chip).toHaveTextContent('1 source passages included')
+  await user.click(chip)
+  const list = screen.getByTestId('routed-list')
+  expect(list).toHaveTextContent('Chain pairing')
+  await user.click(within(list).getByRole('button'))
+  expect(useLearning.getState().target).toMatchObject({ id: sourceTabId('raw/paper.pdf', 'p3_chunk2') })
+  expect(screen.queryByTestId('routed-list')).not.toBeInTheDocument()
+})
+
+it('[R-CTX-10] a session with no routed passages says so and has nothing to open', () => {
+  render(<ChatView session={session({ context: { indexChars: 0, parentSummary: 'none', parentPreview: '', routed: [], totalChars: 0 } })} />)
+  expect(screen.getByTestId('routed-chip')).toHaveTextContent('No source passages included')
+  expect(screen.getByTestId('routed-chip')).toBeDisabled()
+})
+
+it('[R-CTX-10] re-rendering the chat does not unbind and rebind the global key listeners', () => {
+  const add = vi.spyOn(window, 'addEventListener')
+  const { rerender } = render(<ChatView session={session()} />)
+  const keydowns = () => add.mock.calls.filter((c) => c[0] === 'keydown').length
+  const before = keydowns()
+  rerender(<ChatView session={session({ title: 'Q2' })} />)
+  rerender(<ChatView session={session({ title: 'Q3', busy: true })} />)
+  expect(keydowns()).toBe(before)
+})
+
+it('[R-DESK-08] the dialog shell closes on Escape and the backdrop, confirms on Enter outside text boxes only, and inputs keep their own Enter', async () => {
+  const user = userEvent.setup()
+  const onClose = vi.fn()
+  const onConfirm = vi.fn()
+  render(
+    <Modal title="Sure?" onClose={onClose} onConfirm={onConfirm}>
+      <input aria-label="note" />
+      <button>Other</button>
+    </Modal>
+  )
+  expect(screen.getByRole('dialog', { name: 'Sure?' })).toHaveClass('soft-modal')
+  await user.click(screen.getByLabelText('note'))
+  await user.keyboard('{Enter}')
+  expect(onConfirm).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('heading', { name: 'Sure?' }))
+  await user.keyboard('{Enter}')
+  expect(onConfirm).toHaveBeenCalledTimes(1)
+  await user.keyboard('{Escape}')
+  expect(onClose).toHaveBeenCalledTimes(1)
+  fireEvent.mouseDown(screen.getByRole('dialog').parentElement!)
+  expect(onClose).toHaveBeenCalledTimes(2)
+  await user.click(screen.getByRole('button', { name: 'Close' }))
+  expect(onClose).toHaveBeenCalledTimes(3)
+})

@@ -184,7 +184,7 @@ export function Actions() {
                     </button>
                   ))}
                 </div>
-                <button className="l-btn px-3 bg-accent text-on-accent">{t('desk.save')} ↵</button>
+                <button className="l-btn l-btn-primary px-3">{t('desk.save')} ↵</button>
               </form>
             )}
             {mode === 'report' && (

@@ -106,7 +106,7 @@ export function Stepper({ outline, chunkId, go }: { outline: SourceOutline; chun
   return (
     <span className="ml-auto flex items-center gap-1.5" data-testid="source-stepper">
       <select
-        className="settings-input !mt-0 !w-auto max-w-[200px] !py-0.5"
+        className="l-select !mt-0 !w-auto max-w-[200px] !py-0.5"
         aria-label={t('source.section')}
         value={current?.sectionId ?? ''}
         onChange={(e) => {
@@ -220,7 +220,7 @@ export function SourceView({ id }: { id: string }) {
       <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
         <div className="max-w-[760px] mx-auto">
           <div className="text-meta text-fg-2">{passage.sectionTitle || t('source.untitledSection')}</div>
-          <h1 className="mt-1 text-[22px] leading-tight font-semibold text-fg">{passage.title}</h1>
+          <h1 className="mt-1 text-display leading-tight font-semibold text-fg">{passage.title}</h1>
           <div className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-meta">
             <span className="text-fg-3">{t('source.anchor')}</span>
             <span className="font-mono-num text-fg-2 break-all">{passage.anchor}</span>

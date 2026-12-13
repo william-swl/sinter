@@ -36,7 +36,7 @@ v0.1.x 不引入 Python Sidecar、浏览器插件、独立文档解析服务或�
 - **IPC**：所有通道集中在 `src/shared/ipc.ts`。主进程 handler 由 `createIpcHandlers` 构造，可以脱离 Electron 单测；渲染进程传来的参数一律先校验。
 - **Design tokens**：`src/renderer/styles/tokens.css` 是颜色、阴影、动效、字体的唯一取值来源，从原型原样复制。`global.css` 的 `@theme` 把 tokens 映射为 Tailwind 工具类（`text-fg`、`bg-sidebar`、`border-line-subtle`、`bg-accent/20` 等）。测试会阻止渲染层出现裸色值。
 - **主题**：深浅两色主题共用同一组 token 名。未手动选择时跟随 macOS 外观并实时响应；点击切换后保存为显式选择（`localStorage: sinter.theme`），同时通过 IPC 同步 `nativeTheme` 和窗口底色。窗口底色常量 `WINDOW_BACKGROUND` 由测试保证与 `--bg-app` 一致。
-- **对比度**：正文、二级文字、强调文字和状态色在两种主题、所有表面上都 ≥ 4.5:1，由测试校验。三级文字 `--c-fg-3` 在浅色下达标；深色下约 3.2:1（原型既定），只用于时间戳、ID、快捷键提示等非正文信息。
+- **对比度**：正文、二级文字、强调文字和状态色在两种主题、所有表面上都 ≥ 4.5:1，由测试校验。三级文字 `--c-fg-3` 在深浅两套主题的所有表面上也都达到 4.5:1（v0.1.6 把深色的 `94 98 110` 提亮到 `130 135 150`），仍只用于时间戳、ID、快捷键提示等非正文信息。
 - **双语**：默认英文，可切换中文并持久化（`localStorage: sinter.lang`），同时更新 `<html lang>`。文案在 `src/renderer/i18n/locales/{en,zh}.json`，测试保证两份 key 完全一致且没有空值。
 - **布局**：左 / 右栏可拖拽、可折叠，宽度与折叠状态持久化。窗口宽度 < 1024px 时两侧栏自动折叠，顶栏出现展开按钮。`⌘1 / ⌘2 / ⌘3` 把焦点切到左 / 中 / 右栏。
 - **依赖安装**：pnpm 11 默认拦截发布未满 1 天的版本，选版本时取已过等待期的版本，不加豁免。Electron 45 在首次运行时才下载二进制（无安装脚本）；本机走代理时需设置 `ELECTRON_GET_USE_PROXY=1`。

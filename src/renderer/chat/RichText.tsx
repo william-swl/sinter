@@ -108,10 +108,10 @@ function Anchor({ href, children }: ComponentProps<'a'>) {
 // answer every time, losing the reader's text selection.
 const components: Components = {
   a: Anchor,
-  h1: ({ children }) => <h3 className="mt-3 mb-1 text-[17px] font-semibold text-fg">{children}</h3>,
-  h2: ({ children }) => <h4 className="mt-3 mb-1 text-[15px] font-semibold text-fg">{children}</h4>,
-  h3: ({ children }) => <h5 className="mt-2 mb-1 text-[14px] font-semibold text-fg">{children}</h5>,
-  h4: ({ children }) => <h6 className="mt-2 mb-1 text-[13px] font-semibold text-fg">{children}</h6>,
+  h1: ({ children }) => <h3 className="mt-3 mb-1 text-title font-semibold text-fg">{children}</h3>,
+  h2: ({ children }) => <h4 className="mt-3 mb-1 text-title font-semibold text-fg">{children}</h4>,
+  h3: ({ children }) => <h5 className="mt-2 mb-1 text-body font-semibold text-fg">{children}</h5>,
+  h4: ({ children }) => <h6 className="mt-2 mb-1 text-body font-semibold text-fg">{children}</h6>,
   p: ({ children }) => <p className="my-1.5">{children}</p>,
   ul: ({ children }) => <ul className="my-1.5 pl-5 list-disc space-y-0.5">{children}</ul>,
   ol: ({ children }) => <ol className="my-1.5 pl-5 list-decimal space-y-0.5">{children}</ol>,

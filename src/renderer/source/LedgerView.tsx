@@ -30,7 +30,7 @@ export function LedgerView() {
   return (
     <div className="h-full overflow-y-auto p-4 space-y-3" data-testid="ledger-view">
       <div className="flex items-baseline gap-3">
-        <h2 className="text-[16px] font-semibold text-fg">{t('sources.ledger.title')}</h2>
+        <h2 className="text-title font-semibold text-fg">{t('sources.ledger.title')}</h2>
         <span className="font-mono-num text-meta text-fg-2">{state.path}</span>
       </div>
       <p className="text-meta text-fg-2">{t('sources.ledger.help')}</p>

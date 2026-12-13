@@ -152,6 +152,11 @@ function SelectionPill({ sessionId, scrollRef }: { sessionId: string; scrollRef:
     if (item) toast({ tone: 'success', title: t('queue.added'), detail: item.question })
   }
 
+  // The listeners are attached once. They reach the current `queue` through a ref, so a re-render never unbinds and rebinds them.
+  const queueRef = useRef(queue)
+  useEffect(() => {
+    queueRef.current = queue
+  })
   useEffect(() => {
     const selectedText = () => {
       const sel = window.getSelection()
@@ -174,7 +179,7 @@ function SelectionPill({ sessionId, scrollRef }: { sessionId: string; scrollRef:
       const hit = selectedText()
       if (!hit) return
       e.preventDefault()
-      void queue(hit.text)
+      void queueRef.current(hit.text)
     }
     // Scrolling moves the text away from the pill, so the pill goes away with it.
     const onScroll = () => setPos(null)
@@ -187,7 +192,7 @@ function SelectionPill({ sessionId, scrollRef }: { sessionId: string; scrollRef:
       window.removeEventListener('keydown', onKey)
       scroller?.removeEventListener('scroll', onScroll)
     }
-  })
+  }, [scrollRef])
 
   if (!pos) return null
   return (
@@ -219,6 +224,61 @@ function SelectionPill({ sessionId, scrollRef }: { sessionId: string; scrollRef:
         {t('claims.draft.action')}
       </button>
     </div>
+  )
+}
+
+/** R-CTX-10: how much of the sources this session was given, and which — each one opens at the passage that was used. */
+function RoutedSources({ routed }: { routed: SessionView['context']['routed'] }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', away)
+    document.addEventListener('keydown', away)
+    return () => {
+      document.removeEventListener('mousedown', away)
+      document.removeEventListener('keydown', away)
+    }
+  }, [open])
+  return (
+    <span ref={box} className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        disabled={routed.length === 0}
+        className="px-1.5 py-0.5 rounded bg-accent/15 border border-accent/30 text-accent-soft text-xs disabled:opacity-60"
+        onClick={() => setOpen((o) => !o)}
+        data-testid="routed-chip"
+      >
+        {routed.length ? t('chat.routed', { count: routed.length }) : t('chat.routedNone')}
+      </button>
+      {open && (
+        <div role="dialog" aria-label={t('chat.routedTitle')} className="absolute left-0 top-7 z-30 w-[320px] max-w-[80vw] p-2 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]" data-testid="routed-list">
+          <div className="px-1 pb-1 text-xs text-fg-3">{t('chat.routedTitle')}</div>
+          {routed.map((r) => (
+            <button
+              key={r.anchor}
+              type="button"
+              className="block w-full text-left px-1.5 py-1 rounded hover:bg-hover"
+              onClick={() => {
+                useLearning.getState().show({ id: sourceTabId(r.source, r.chunkId), title: sourceTabTitle(r.source, r.page), data: 'source' })
+                setOpen(false)
+              }}
+            >
+              <div className="truncate text-dense text-fg">{r.title}</div>
+              <div className="truncate font-mono-num text-xs text-fg-3">
+                {r.source}
+                {r.page ? ` · p.${r.page}` : ''}
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
   )
 }
 
@@ -292,12 +352,7 @@ export function ChatView({ session }: { session: SessionView }) {
             {t('chat.parent', { preview: ctx.parentPreview.slice(0, 14) })}
           </span>
         )}
-        <span
-          className="px-1.5 py-0.5 rounded bg-accent/15 border border-accent/30 text-accent-soft font-mono-num text-xs"
-          title={ctx.routed.map((r) => `${r.source} › ${r.title}`).join('\n')}
-        >
-          raw_router ({ctx.routed.length})
-        </span>
+        <RoutedSources routed={ctx.routed} />
       </div>
 
       <div
@@ -316,7 +371,7 @@ export function ChatView({ session }: { session: SessionView }) {
             <div key={m.id} className="flex justify-end animate-view-in">
               <div
                 data-source="session"
-                className="max-w-[85%] px-4 py-2.5 rounded-2xl rounded-tr-md text-body leading-relaxed select-text border border-accent/30 bg-accent/15 text-fg shadow-[var(--shadow-soft)]"
+                className="max-w-[85%] px-4 py-2.5 rounded-2xl rounded-tr-md text-body leading-relaxed select-text whitespace-pre-wrap break-words border border-accent/30 bg-accent/15 text-fg shadow-[var(--shadow-soft)]"
               >
                 {m.text}
               </div>
@@ -387,7 +442,7 @@ export function ChatView({ session }: { session: SessionView }) {
             <button
               type="button"
               aria-label={t('chat.send')}
-              className="l-btn bg-accent text-on-accent hover:bg-[var(--accent-hover)] hover:text-on-accent h-7 px-2.5"
+              className="l-btn l-btn-primary h-7 px-2.5"
               onClick={() => void submit()}
               disabled={session.busy && !isSlash}
             >

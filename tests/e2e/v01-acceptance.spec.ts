@@ -251,8 +251,9 @@ test('offline desktop learning loop', async ({ baseURL }, info) => {
     await expect(inputs.first()).toHaveValue('Left')
     await expect(inputs.last()).toHaveValue('Right')
     await reopened.screenshot({ path: info.outputPath('split.png') })
+    // R-DESK-08: an idle, saved session closes without a question.
     await secondTab.locator('button').click()
-    await reopened.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(reopened.getByRole('dialog')).toHaveCount(0)
     await expect(inputs).toHaveCount(1)
     await expect(inputs.first()).toHaveValue('Left')
     await inputs.first().fill('')

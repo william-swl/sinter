@@ -131,7 +131,7 @@ export function ConflictBar({ disk, mine, testId, onOverwrite, onDiscard }: { di
           <button className="l-btn px-2" aria-pressed={comparing} onClick={() => setComparing((c) => !c)}>
             {t('desk.compare')}
           </button>
-          <button className="l-btn bg-accent text-on-accent px-2" onClick={onOverwrite}>
+          <button className="l-btn l-btn-primary px-2" onClick={onOverwrite}>
             {t('desk.overwrite')}
           </button>
           <button className="l-btn l-btn-subtle px-2" onClick={onDiscard}>
