@@ -47,6 +47,8 @@ describe('workspace watcher', () => {
     const seen: string[][] = []
     const w = new WorkspaceWatcher({ root: hidden, internal: new InternalWrites(), debounceMs: 100, onExternalChange: (p) => seen.push(p) })
     await w.start()
+    // fsevents can drop events for files created the instant 'ready' fires.
+    await new Promise((r) => setTimeout(r, 300))
     try {
       await writeFile(join(hidden, 'concepts/.obsidian/state.json'), '{}')
       await writeFile(join(hidden, 'concepts/a.md'), 'a')

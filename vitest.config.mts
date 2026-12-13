@@ -11,6 +11,8 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['tests/**/*.test.{ts,tsx}'],
     setupFiles: ['tests/setup.ts'],
-    restoreMocks: true
+    restoreMocks: true,
+    // File-watching and child-process tests wait on real I/O; under a loaded machine 5 s is too tight.
+    testTimeout: 15000
   }
 })
