@@ -79,7 +79,10 @@ export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
   async function key(): Promise<string> {
     if (opts.type === 'gateway') return (await opts.apiKey?.()) ?? 'sk-local-gateway'
     const value = await opts.apiKey?.()
-    if (!value) throw new ProviderError(`Environment variable ${opts.apiKeyEnv ?? '(unset)'} is missing`, false, undefined, { kind: 'key_missing', env: opts.apiKeyEnv ?? '' })
+    if (!value) {
+      const message = opts.apiKeyEnv ? `Environment variable ${opts.apiKeyEnv} is missing` : 'No API key is saved for this provider (add one in Settings)'
+      throw new ProviderError(message, false, undefined, { kind: 'key_missing', env: opts.apiKeyEnv ?? '' })
+    }
     return value
   }
 
@@ -107,7 +110,7 @@ export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
       try {
         if (opts.type === 'api_key') {
           await key()
-          return { ok: true, detail: `key from ${opts.apiKeyEnv}` }
+          return { ok: true, detail: opts.apiKeyEnv ? `key from ${opts.apiKeyEnv}` : 'saved key' }
         }
         const page = opts.protocol === 'openai_compatible' ? await (await openai()).models.list() : await (await anthropic()).models.list()
         const count = page.data.length

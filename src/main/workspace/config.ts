@@ -1,12 +1,12 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse } from 'yaml'
-import { ConfigSchema, type Config } from '../../shared/schema'
+import { ConfigSchema, GlobalConfigSchema, type Config, type GlobalConfig } from '../../shared/schema'
 
 export const CONFIG_FILE = '.workbench/config.yaml'
 
-/** Default config written into new workspaces (roadmap §2.3). */
-export const DEFAULT_CONFIG_YAML = `providers:
+/** R-PROV-17: written to `~/.workbench/providers.yaml` the first time the app runs; edited in Settings. */
+export const DEFAULT_PROVIDERS_YAML = `providers:
   claude_cli:
     type: "cli"
     command: "claude"
@@ -35,6 +35,13 @@ routing:
   # refuses to run when its family is missing or equals wiki_compiler's.
   # evidence_auditor:    { provider: "codex_cli", model: "gpt-5-codex", family: "gpt" }
   # adversarial_auditor: { provider: "codex_cli", model: "gpt-5-codex", family: "gpt" }
+`
+
+/** Default config written into new workspaces (roadmap §2.3). Providers and routing live in the global file; a project only overrides. */
+export const DEFAULT_CONFIG_YAML = `# Providers and the default routing are shared by all projects (Settings → AI providers).
+# To use another provider for one task in this project only, override it here:
+# routing:
+#   chat_primary: { provider: "direct_api", model: "claude-opus-4-6" }
 
 execution:
   compile_debounce_ms: 90000      # merge window for consecutive turns of one session
@@ -55,28 +62,37 @@ export interface LoadedConfig {
   errors: string[]
 }
 
-const DEFAULT_CONFIG = ConfigSchema.parse(parse(DEFAULT_CONFIG_YAML))
+export const DEFAULT_GLOBAL: GlobalConfig = GlobalConfigSchema.parse(parse(DEFAULT_PROVIDERS_YAML))
 
-/** R-FS-10: parse config.yaml; any problem falls back to the full default config and is reported. */
-export function parseConfig(text: string): LoadedConfig {
+const defaultConfig = (global: GlobalConfig): Config => mergeConfig(parse(DEFAULT_CONFIG_YAML), global)
+
+/** R-PROV-17: the project file overrides the global one entry by entry; both are validated together. */
+function mergeConfig(project: unknown, global: GlobalConfig): Config {
+  const p = (project ?? {}) as { providers?: object; routing?: object }
+  return ConfigSchema.parse({ ...p, providers: { ...global.providers, ...p.providers }, routing: { ...global.routing, ...p.routing } })
+}
+
+/** R-FS-10: parse config.yaml on top of the global providers; any problem falls back to the default config and is reported. */
+export function parseConfig(text: string, global: GlobalConfig = DEFAULT_GLOBAL): LoadedConfig {
   let raw: unknown
   try {
     raw = parse(text) ?? {}
   } catch (e) {
-    return { config: DEFAULT_CONFIG, errors: [`config.yaml: invalid YAML (${(e as Error).message.split('\n')[0]})`] }
+    return { config: defaultConfig(global), errors: [`config.yaml: invalid YAML (${(e as Error).message.split('\n')[0]})`] }
   }
-  const result = ConfigSchema.safeParse(raw)
+  const p = (raw ?? {}) as { providers?: object; routing?: object }
+  const result = ConfigSchema.safeParse({ ...(raw as object), providers: { ...global.providers, ...p.providers }, routing: { ...global.routing, ...p.routing } })
   if (result.success) return { config: result.data, errors: [] }
   return {
-    config: DEFAULT_CONFIG,
+    config: defaultConfig(global),
     errors: result.error.issues.map((i) => `config.yaml: ${i.path.join('.') || '(root)'}: ${i.message}`)
   }
 }
 
-export async function loadConfig(root: string): Promise<LoadedConfig> {
+export async function loadConfig(root: string, global: GlobalConfig = DEFAULT_GLOBAL): Promise<LoadedConfig> {
   try {
-    return parseConfig(await readFile(join(root, CONFIG_FILE), 'utf-8'))
+    return parseConfig(await readFile(join(root, CONFIG_FILE), 'utf-8'), global)
   } catch {
-    return { config: DEFAULT_CONFIG, errors: ['config.yaml: file is missing, using defaults'] }
+    return { config: defaultConfig(global), errors: ['config.yaml: file is missing, using defaults'] }
   }
 }

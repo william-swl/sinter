@@ -115,7 +115,7 @@ Mastered: 1 / 3
 
 ### R-FS-10 配置文件校验与默认值
 
-`.workbench/config.yaml` 结构见 roadmap §2.3。`execution` 与 `observability` 中缺省的字段取默认值：
+`.workbench/config.yaml` 结构见 roadmap §2.3；Provider 与默认路由在全局文件，见 R-PROV-17，项目文件只覆盖需要不同的部分。`execution` 与 `observability` 中缺省的字段取默认值：
 
 | 字段 | 默认值 |
 | :--- | :--- |

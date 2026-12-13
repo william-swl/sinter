@@ -1,3 +1,5 @@
+import { SettingsDialog } from './settings/SettingsDialog'
+import { useSettingsDialog } from './store/settings'
 import { guard, useDrafts } from './editor/drafts'
 import { Actions } from './overlays/Actions'
 import { ClaimDraftDialog } from './claims/ClaimDraftDialog'
@@ -52,6 +54,10 @@ export function App() {
   // ⌘O opens a folder from anywhere (prototype shortcut).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey && !e.shiftKey && !e.altKey && e.key === ',') {
+        e.preventDefault()
+        useSettingsDialog.getState().show()
+      }
       if (e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'o') {
         e.preventDefault()
         void useWorkspace.getState().openFolder()
@@ -93,6 +99,7 @@ export function App() {
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden select-none">
       <Toasts />
+      <SettingsDialog />
       <DraftPrompt />
       <ClaimDraftDialog />
       <TopBar

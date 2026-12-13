@@ -22,6 +22,11 @@ export const IpcChannel = {
   layout: 'desktop:layout',
   readSession: 'desktop:readSession',
   cacheStats: 'desktop:cacheStats',
+  settingsGet: 'settings:get',
+  settingsSaveProvider: 'settings:saveProvider',
+  settingsRemoveProvider: 'settings:removeProvider',
+  settingsSetRoute: 'settings:setRoute',
+  settingsTest: 'settings:test',
   focusSession: 'desktop:focusSession',
   note: 'desktop:note',
   change: 'desktop:change',
@@ -227,6 +232,14 @@ export interface SinterApi {
     confirm(id: string): Promise<void>
     reject(id: string): Promise<void>
     explore(id: string): Promise<SessionView>
+  }
+  /** R-PROV-17 / R-PROV-18: providers, routing and API keys. Keys can be written and tested, never read back. */
+  settings: {
+    get(): Promise<import('./settings').SettingsView>
+    saveProvider(input: import('./settings').SaveProviderInput): Promise<void>
+    removeProvider(id: string): Promise<void>
+    setRoute(input: import('./settings').SetRouteInput): Promise<void>
+    test(input: import('./settings').TestProviderInput): Promise<import('./settings').TestResult>
   }
   session: {
     open(id: string): Promise<SessionView>

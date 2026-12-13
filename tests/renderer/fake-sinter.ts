@@ -22,6 +22,7 @@ export function createFakeSinter(): FakeSinter {
     setTheme: vi.fn().mockResolvedValue(undefined),
     layout: vi.fn(),
     readSession: vi.fn(),
+    settings: { get: vi.fn(), saveProvider: vi.fn(async () => {}), removeProvider: vi.fn(async () => {}), setRoute: vi.fn(async () => {}), test: vi.fn() },
     cacheStats: vi.fn(async () => ({ sessions: [], background: [] })),
     focusSession: vi.fn(),
     note: vi.fn(),

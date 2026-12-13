@@ -133,3 +133,19 @@ shell 输出中可能夹杂配置文件打印的其他文字，只取标记 `__S
 **提示词顺序**：各家的前缀缓存都要求严格前缀匹配，所以所有后台任务的用户消息都按「相对稳定的大段内容在前，每次必变的问题、对话或条件在后」排列：`raw_router` 先候选片段后问题，`queue_resolver` 先未决问题后最新一轮问答，影响扫描先原文片段后失败条件。
 
 示例：Anthropic 返回 `input_tokens: 20, cache_read_input_tokens: 100, cache_creation_input_tokens: 0` → `inputTokens = 120`，命中率 83%。
+
+### R-PROV-17 全局 Provider 与项目路由
+
+- Provider 的定义与默认路由放在 `~/.workbench/providers.yaml`，所有项目共享；首次运行按默认内容创建。文件里没有密钥。损坏或校验失败时回退到默认内容，并在 Provider 状态里报告（`providers.yaml: …`）。
+- 项目的 `.workbench/config.yaml` 只需要 `execution`、`observability`、`learning`；它的 `routing` 按任务覆盖全局默认，它的 `providers` 可以追加只属于这个项目的 Provider（同名时项目优先）。合并后的配置整体校验：路由指向未定义的 Provider 时报错并回退到默认配置。
+- 设置里「默认路由」改全局文件；「当前项目」改项目的 `config.yaml`（只写 `routing`，保留其余内容与注释，经 Writer 写入并留快照）。选「使用默认」即删除该项目条目。
+- 保存、移除 Provider 或改路由后，立即重建当前项目的配置与路由器并重新检查连接，不必重开项目。仍被默认路由使用的 Provider 不能移除。
+- 设置对话框用 ⌘, 、⌘K 的「设置」或顶栏齿轮打开，没有打开项目时也可用（此时没有「当前项目」部分）。
+
+### R-PROV-18 API Key 的保存与使用
+
+- 可添加两种格式的 Provider：Anthropic（Messages）与 OpenAI 兼容（Chat Completions），可填自定义接口地址。输入以 `sk-ant-` 开头的 Key 时，若用户还没自己选过格式，自动设为 Anthropic；其余默认 OpenAI 兼容。
+- Key 经系统钥匙串（Electron `safeStorage`）加密后保存在应用数据目录的 `keys.json`（权限 `0600`），不在任何项目文件夹、`providers.yaml` 或 `config.yaml` 里，也不会进入 git。安全存储不可用时拒绝保存并提示，不退回明文。
+- 渲染层只能写入、测试和看到「已保存，末 4 位」，不能读回 Key 全文；日志只记 Provider id，Key 形态的字符串仍按 R-OBS-04 脱敏。
+- 使用时环境变量优先：`api_key_env` 指定的变量有值就用它，否则用保存的 Key。设置里只提示「正在使用环境变量 X」，不会把环境变量里的 Key 导入钥匙串。
+- 「测试连接」用输入框里的 Key（没填则用已保存的 Key 或环境变量）请求模型列表，成功显示模型数量，失败按 R-PROV-03 的分类显示原因；测试不保存任何东西。

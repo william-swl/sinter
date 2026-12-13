@@ -45,6 +45,7 @@ export interface IpcDeps {
     | 'saveLedger'
     | 'reingest'
     | 'cancelSession'
+    | 'settings'
   >
 }
 
@@ -101,6 +102,11 @@ export function createIpcHandlers(deps: IpcDeps) {
       deps.setWindowBackground(WINDOW_BACKGROUND[deps.nativeTheme.shouldUseDarkColors ? 'dark' : 'light'])
     },
     [IpcChannel.layout]: (root: unknown, model: unknown) => s.layout(absolutePath(root), model),
+    [IpcChannel.settingsGet]: () => s.settings.get(),
+    [IpcChannel.settingsSaveProvider]: (input: unknown) => s.settings.saveProvider(input),
+    [IpcChannel.settingsRemoveProvider]: (id: unknown) => s.settings.removeProvider(matching(id, /^[a-z][a-z0-9_]{0,31}$/, 'provider id')),
+    [IpcChannel.settingsSetRoute]: (input: unknown) => s.settings.setRoute(input),
+    [IpcChannel.settingsTest]: (input: unknown) => s.settings.test(input),
     [IpcChannel.cacheStats]: () => s.learning().cacheStats(),
     [IpcChannel.readSession]: (id: unknown) => s.learning().view(matching(id, SESSION_ID, 'session id')),
     [IpcChannel.focusSession]: (id: unknown) => s.learning().focus(id === null ? null : matching(id, SESSION_ID, 'session id')),

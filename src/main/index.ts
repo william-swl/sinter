@@ -1,7 +1,7 @@
 import { BrowserOrchestrator } from './browser/orchestrator'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, safeStorage, shell } from 'electron'
 import { IpcEvent, WINDOW_BACKGROUND, type IpcEventName, type IpcEventPayloads } from '../shared/ipc'
 import { createIpcHandlers, registerIpcHandlers } from './ipc'
 import { isAppNavigation, rendererFileUrl } from './navigation'
@@ -92,6 +92,8 @@ const services = new AppServices({
   guestClose: () => browser.closeAll(),
   browser: (input) => browser.handle(input),
   userDataDir: app.getPath('userData'),
+  cipher: safeStorage,
+  ...(userDataOverride ? { providersPath: join(userDataOverride, 'providers.yaml') } : {}),
   async config(path) {
     await shell.openPath(path)
   },

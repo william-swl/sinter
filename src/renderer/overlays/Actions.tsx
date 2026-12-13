@@ -1,3 +1,4 @@
+import { useSettingsDialog } from '../store/settings'
 import { openWeb, usePage } from '../browser/BrowserTab'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -7,7 +8,7 @@ import { useWorkspace } from '../store/workspace'
 import { useLearning } from '../store/learning'
 import { toast } from '../store/toasts'
 
-const commands = ['history', 'pin', 'report', 'brief', 'browse', 'compile', 'open', 'config']
+const commands = ['history', 'pin', 'report', 'brief', 'browse', 'compile', 'open', 'settings', 'config']
 const tags = ['slow', 'wrong', 'miss', 'topic', 'lag', 'helpful']
 function currentAnchor() {
   const { active, sessions } = useLearning.getState()
@@ -67,6 +68,7 @@ export function Actions() {
     close()
     if (cmd === 'compile') void window.sinter.compiler.flush()
     else if (cmd === 'open') void useWorkspace.getState().openFolder()
+    else if (cmd === 'settings') useSettingsDialog.getState().show()
     else if (cmd === 'config') void window.sinter.config()
     else if (cmd === 'browse') openWeb()
     else open(cmd)

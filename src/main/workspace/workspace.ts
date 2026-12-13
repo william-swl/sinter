@@ -3,7 +3,7 @@ import { loadState, STATE } from './state'
 import { readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
-import type { Config, LogEvent } from '../../shared/schema'
+import type { Config, GlobalConfig, LogEvent } from '../../shared/schema'
 import type { WorkspaceView } from '../../shared/workspace'
 import { loadConceptTree, type ConceptTree } from '../fs/concepts'
 import { listMetas } from '../ingest/cache'
@@ -39,6 +39,8 @@ async function listFiles(root: string, dir: string): Promise<string[]> {
 }
 
 export interface OpenOptions {
+  /** The providers and default routing shared by every project (R-PROV-17). */
+  global?: () => Promise<GlobalConfig>
   create?: boolean
   lock?: LockDeps
   onChange?: (view: WorkspaceView) => void
@@ -62,8 +64,8 @@ export class Workspace {
 
   private constructor(
     readonly root: string,
-    readonly config: Config,
-    readonly configErrors: string[],
+    public config: Config,
+    public configErrors: string[],
     private readonly opts: OpenOptions
   ) {
     this.logger = createLogger({
@@ -91,12 +93,19 @@ export class Workspace {
     return basename(this.root)
   }
 
+  /** R-PROV-17: pick up changed global providers or routing without reopening the project. */
+  async reloadConfig(global: GlobalConfig): Promise<void> {
+    const { config, errors } = await loadConfig(this.root, global)
+    this.config = config
+    this.configErrors = errors
+  }
+
   static async open(root: string, opts: OpenOptions = {}): Promise<Workspace> {
     if (opts.create) await assertEmptyFolder(root)
     await ensureSkeleton(root)
     await acquireLock(root, opts.lock)
     try {
-      const { config, errors } = await loadConfig(root)
+      const { config, errors } = await loadConfig(root, await opts.global?.())
       const ws = new Workspace(root, config, errors, opts)
       ws.desktop = await loadState(root)
       await ws.refresh()

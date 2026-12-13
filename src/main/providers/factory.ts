@@ -4,7 +4,12 @@ import { createHttpProvider } from './http'
 import type { ModelProvider } from './types'
 
 /** Build one ModelProvider per `providers.<id>` entry of config.yaml. */
-export function createProviders(config: Config, env: () => Promise<NodeJS.ProcessEnv>): Map<string, ModelProvider> {
+/** The saved keys, as the factory needs them (R-PROV-18). */
+export interface KeySource {
+  get(id: string): Promise<string | undefined>
+}
+
+export function createProviders(config: Config, env: () => Promise<NodeJS.ProcessEnv>, keys?: KeySource): Map<string, ModelProvider> {
   const providers = new Map<string, ModelProvider>()
   for (const [id, p] of Object.entries(config.providers)) {
     if (p.type === 'cli') providers.set(id, createCliProvider({ id, command: p.command, env }))
@@ -16,8 +21,9 @@ export function createProviders(config: Config, env: () => Promise<NodeJS.Proces
           id,
           type: 'api_key',
           protocol: p.protocol,
-          apiKeyEnv: p.api_key_env,
-          apiKey: async () => (await env())[p.api_key_env] || undefined,
+          ...(p.api_key_env ? { apiKeyEnv: p.api_key_env } : {}),
+          // R-PROV-18: an environment variable wins over the key saved in Settings.
+          apiKey: async () => (p.api_key_env ? (await env())[p.api_key_env] : undefined) || (await keys?.get(id)) || undefined,
           ...(p.base_url ? { baseURL: p.base_url } : {})
         })
       )

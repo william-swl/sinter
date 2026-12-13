@@ -25,6 +25,7 @@ describe('AppServices', () => {
     showError.mockReset()
     services = new AppServices({
       userDataDir: data,
+      providersPath: join(data, 'providers.yaml'),
       pickFolder: async () => picked,
       showError,
       emitWorkspace: (v) => views.push(v),
@@ -56,6 +57,7 @@ describe('AppServices', () => {
     let cancel = false
     services = new AppServices({
       userDataDir: data,
+      providersPath: join(data, 'providers.yaml'),
       pickFolder: async () => picked,
       showError,
       emitWorkspace: () => {},

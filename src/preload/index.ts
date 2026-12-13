@@ -86,6 +86,13 @@ const api: SinterApi = {
     reject: (id) => invoke(IpcChannel.queueReject, id),
     explore: (id) => invoke(IpcChannel.queueExplore, id)
   },
+  settings: {
+    get: () => invoke(IpcChannel.settingsGet),
+    saveProvider: (input) => invoke(IpcChannel.settingsSaveProvider, input),
+    removeProvider: (id) => invoke(IpcChannel.settingsRemoveProvider, id),
+    setRoute: (input) => invoke(IpcChannel.settingsSetRoute, input),
+    test: (input) => invoke(IpcChannel.settingsTest, input)
+  },
   session: {
     open: (id) => invoke(IpcChannel.sessionOpen, id),
     send: (id, text, attachment) => invoke(IpcChannel.sessionSend, id, text, attachment),

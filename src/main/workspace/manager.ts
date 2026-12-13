@@ -21,6 +21,7 @@ export interface ManagerOptions {
   onClosing?: (ws: Workspace) => void | Promise<void>
   now?: () => Date
   lock?: OpenOptions['lock']
+  global?: OpenOptions['global']
 }
 
 /** Tracks recent workspaces and keeps exactly one open at a time. */
@@ -76,6 +77,7 @@ export class WorkspaceManager {
           if (opened && this.ws === opened) this.opts.onChange(view)
         },
         ...(this.opts.lock ? { lock: this.opts.lock } : {}),
+        ...(this.opts.global ? { global: this.opts.global } : {}),
         ...(this.opts.onLog ? { onLog: this.opts.onLog } : {}),
         ...(this.opts.onExternal ? { onExternal: this.opts.onExternal } : {}),
         ...(this.opts.now ? { now: this.opts.now } : {})

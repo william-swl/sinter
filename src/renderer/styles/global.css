@@ -165,6 +165,21 @@
     outline: 2px solid var(--border-accent);
     outline-offset: 1px;
   }
+  .settings-input {
+    display: block;
+    width: 100%;
+    margin-top: 3px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border-default);
+    background: var(--bg-sunken);
+    color: rgb(var(--c-fg));
+    font: inherit;
+  }
+  .settings-input:disabled {
+    opacity: 0.6;
+  }
+
   .l-btn-subtle {
     background: rgb(var(--c-ink) / 0.045);
     border-color: var(--border-subtle);

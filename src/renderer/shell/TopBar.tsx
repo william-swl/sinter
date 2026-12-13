@@ -1,6 +1,7 @@
+import { useSettingsDialog } from '../store/settings'
 import { openWeb } from '../browser/BrowserTab'
 import { Globe } from 'lucide-react'
-import { Moon, PanelLeft, PanelRight, Sun } from 'lucide-react'
+import { Moon, PanelLeft, PanelRight, Settings, Sun } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { currentLanguage, setLanguage } from '../i18n'
 import { WorkspaceMenu } from '../workspace/WorkspaceMenu'
@@ -37,6 +38,9 @@ export function TopBar({ compiler, theme, onToggleTheme, showLeftToggle, showRig
 
       {compiler}
       <div className="flex items-center gap-1">
+        <button type="button" className="l-btn px-2" title={t('settings.open')} aria-label={t('settings.open')} onClick={() => useSettingsDialog.getState().show()}>
+          <Settings className="w-3.5 h-3.5" />
+        </button>
         <button type="button" className="l-btn px-2" title={t('topbar.switchTheme')} aria-label={t('topbar.switchTheme')} onClick={onToggleTheme}>
           <ThemeIcon className="w-3.5 h-3.5" />
         </button>

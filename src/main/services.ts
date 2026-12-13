@@ -22,6 +22,9 @@ import { saveFetchedRaw, SourcesService } from './sources/service'
 import type { LedgerEntry, LedgerState } from '../shared/sources'
 import { listTimeline, restoreChanges } from './history/snapshots'
 import { createProviders } from './providers/factory'
+import { GlobalProviders } from './providers/global-config'
+import { KeyStore, type Cipher } from './providers/keystore'
+import { SettingsService } from './providers/settings'
 import { loginShellEnv, resetLoginShellEnv } from './providers/login-shell-env'
 import { ProviderRouter } from './providers/router'
 import { WorkspaceLockedError } from './workspace/lock'
@@ -49,6 +52,22 @@ export interface ServiceHooks {
   /** Where the global source ledger lives; defaults to `~/.workbench/sources.yaml`. */
   ledgerPath?: string
   env?: () => Promise<NodeJS.ProcessEnv>
+  /** Where the shared providers live; defaults to `~/.workbench/providers.yaml`. */
+  providersPath?: string
+  /** Where encrypted API keys are kept; defaults to `<userData>/keys.json`. */
+  keysPath?: string
+  /** The system keychain (Electron `safeStorage`); without it keys cannot be saved. */
+  cipher?: Cipher
+}
+
+const NO_CIPHER: Cipher = {
+  isEncryptionAvailable: () => false,
+  encryptString: () => {
+    throw new Error('Secure storage is not available')
+  },
+  decryptString: () => {
+    throw new Error('Secure storage is not available')
+  }
 }
 
 const EMPTY_STATUS: ProviderStatus = { providers: [], circuit: { open: false }, configErrors: [], models: {} }
@@ -62,12 +81,29 @@ export class AppServices {
   private sourcesService: SourcesService | null = null
   private auditService: AuditService | null = null
   readonly ledger: LedgerStore
+  readonly globals: GlobalProviders
+  readonly keys: KeyStore
+  readonly settings: SettingsService
+  private globalErrors: string[] = []
 
   constructor(private readonly hooks: ServiceHooks) {
     this.ledger = new LedgerStore(hooks.ledgerPath)
+    this.globals = new GlobalProviders(hooks.providersPath)
+    this.keys = new KeyStore(hooks.keysPath ?? join(hooks.userDataDir, 'keys.json'), hooks.cipher ?? NO_CIPHER)
+    this.settings = new SettingsService({
+      globals: this.globals,
+      keys: this.keys,
+      env: () => (this.hooks.env ?? loginShellEnv)(),
+      project: () => {
+        const ws = this.manager.current
+        return ws ? { root: ws.root, writer: ws.writer } : null
+      },
+      changed: () => this.applySettings()
+    })
     this.ledger.onChange((state) => hooks.emit('sources:ledgerChanged', state))
     this.manager = new WorkspaceManager({
       userDataDir: hooks.userDataDir,
+      global: () => this.loadGlobal(),
       onChange: (view) => {
         hooks.emitWorkspace(view)
         this.auditService?.schedule()
@@ -102,9 +138,25 @@ export class AppServices {
     this.hooks.emitProviders(next)
   }
 
+  private async loadGlobal() {
+    const loaded = await this.globals.load()
+    this.globalErrors = loaded.errors
+    return loaded.config
+  }
+
+  /** R-PROV-17: Settings changed something; rebuild the open project's config and router. */
+  private async applySettings(): Promise<void> {
+    const global = await this.loadGlobal()
+    const ws = this.manager.current
+    if (!ws) return
+    await ws.reloadConfig(global)
+    this.detachRouter()
+    this.attachRouter(ws)
+  }
+
   private attachRouter(ws: Workspace): void {
     const env = this.hooks.env ?? loginShellEnv
-    const providers = createProviders(ws.config, env)
+    const providers = createProviders(ws.config, env, this.keys)
     this.router = new ProviderRouter({
       config: ws.config,
       providers,
@@ -114,7 +166,7 @@ export class AppServices {
     const models: Record<string, string> = {}
     for (const route of Object.values(ws.config.routing)) if (route && !models[route.provider]) models[route.provider] = route.model
     const pending: ProviderHealth[] = [...providers.values()].map((p) => ({ id: p.id, type: p.type, ok: null }))
-    this.setStatus({ providers: pending, circuit: { open: false }, configErrors: ws.configErrors, models })
+    this.setStatus({ providers: pending, circuit: { open: false }, configErrors: [...this.globalErrors, ...ws.configErrors], models })
     void this.recheck()
   }
 

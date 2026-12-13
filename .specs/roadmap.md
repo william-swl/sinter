@@ -204,7 +204,7 @@ updated_at: "2026-12-12T08:15:00Z"
 
 **项目配置与熔断策略（`.workbench/config.yaml`）**
 ```yaml
-providers:
+providers:  # 全局默认在 ~/.workbench/providers.yaml；项目的 config.yaml 可追加或覆盖
   claude_cli:
     type: "cli"
     command: "claude"

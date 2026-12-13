@@ -55,14 +55,28 @@ const GatewayProviderSchema = z.object({
 const ApiKeyProviderSchema = z.object({
   type: z.literal('api_key'),
   protocol: z.enum(['openai_compatible', 'anthropic']),
-  api_key_env: z.string().min(1),
+  /** An environment variable that takes precedence over the key saved in Settings; optional. */
+  api_key_env: z.string().min(1).optional(),
   base_url: z.url().optional()
 })
 export const ProviderConfigSchema = z.discriminatedUnion('type', [CliProviderSchema, GatewayProviderSchema, ApiKeyProviderSchema])
 export type ProviderConfig = z.infer<typeof ProviderConfigSchema>
 
 /** `family` names the model family when it matters (R-AUD-05); it is never inferred from the provider or model name. */
-const RouteSchema = z.object({ provider: z.string().min(1), model: z.string().min(1), family: z.string().min(1).optional() })
+export const RouteSchema = z.object({ provider: z.string().min(1), model: z.string().min(1), family: z.string().min(1).optional() })
+
+/** R-PROV-17: `~/.workbench/providers.yaml`, shared by every project: the providers and the default routing. */
+export const GlobalConfigSchema = z
+  .object({
+    providers: z.record(z.string(), ProviderConfigSchema).default({}),
+    routing: z.partialRecord(z.enum(TASK_TYPES), RouteSchema).default({})
+  })
+  .superRefine((cfg, ctx) => {
+    for (const [task, route] of Object.entries(cfg.routing)) {
+      if (route && !(route.provider in cfg.providers)) ctx.addIssue({ code: 'custom', path: ['routing', task, 'provider'], message: `provider "${route.provider}" is not defined` })
+    }
+  })
+export type GlobalConfig = z.infer<typeof GlobalConfigSchema>
 
 export const ConfigSchema = z
   .object({

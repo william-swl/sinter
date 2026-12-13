@@ -33,7 +33,7 @@ export function healthProblemText(t: TFunction, p: HealthProblem): string {
     case 'command_not_found':
       return t('problems.health.command_not_found', { command: p.command })
     case 'key_missing':
-      return t('problems.health.key_missing', { env: p.env })
+      return p.env ? t('problems.health.key_missing', { env: p.env }) : t('problems.health.key_not_saved')
     case 'http_status':
       return t('problems.health.http_status', { status: p.status })
     case 'other':
