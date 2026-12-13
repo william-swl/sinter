@@ -119,6 +119,7 @@
     "loadFailed": "Could not read this citation.",
     "verified": "Verified against cache",
     "untitledSection": "Source",
+    "slide": "Slide {{n}}",
     "anchor": "Anchor",
     "fingerprint": "Chunk fingerprint",
     "reingest": "Re-ingest source",
@@ -130,6 +131,7 @@
       "html": "Web article",
       "docx": "DOCX native text",
       "xlsx": "XLSX native cells",
+      "pptx": "PPTX native objects",
       "plain": "Plain text",
       "code": "Code"
     },
@@ -145,7 +147,10 @@
       "no_pages": "No page numbers",
       "images_skipped": "Images not interpreted",
       "formula_cache": "Cached formula results may be stale",
-      "charts_skipped": "Charts and images not interpreted"
+      "charts_skipped": "Charts and images not interpreted",
+      "smartart": "SmartArt not recovered",
+      "connectors": "Connectors not recovered",
+      "pictures": "Images not interpreted"
     },
     "status": {
       "source_missing": {

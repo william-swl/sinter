@@ -82,6 +82,24 @@ it('[R-ING-17] shows an XLSX range as a grid with the sheet range and format ris
   expect(screen.queryByText(/^p\./)).toBeNull()
 })
 
+it('[R-ING-20] labels a PPTX citation with its slide number and visual risks', async () => {
+  vi.mocked(fake().source.read).mockResolvedValue({
+    ...passage,
+    source: 'raw/deck.pptx',
+    chunkId: 'slide12_chunk1',
+    page: 12,
+    extraction: 'pptx',
+    text: 'Text: Pilot → Review → Launch',
+    risk: ['smartart', 'connectors']
+  })
+  render(<SourceView id={sourceTabId('raw/deck.pptx', 'slide12_chunk1')} />)
+  expect(await screen.findByText('Slide 12')).toBeVisible()
+  expect(screen.getByText('PPTX native objects')).toBeVisible()
+  expect(screen.getByText('SmartArt not recovered')).toBeVisible()
+  expect(screen.getByText('Connectors not recovered')).toBeVisible()
+  expect(screen.queryByText('p.12')).toBeNull()
+})
+
 it('[R-ING-14] offers re-ingest when the source bytes changed', async () => {
   vi.mocked(fake().source.read).mockResolvedValue({ ...passage, status: 'source_changed' })
   render(<SourceView id={sourceTabId(passage.source, passage.chunkId)} />)

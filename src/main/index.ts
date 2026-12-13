@@ -120,7 +120,7 @@ const services = new AppServices({
       filters: [
         {
           name: 'Documents',
-          extensions: ['pdf', 'docx', 'xlsx', 'html', 'htm', 'md', 'txt', 'py', 'ts', 'js', 'go', 'rs', 'java', 'c', 'cpp', 'sql', 'json', 'yaml', 'yml']
+          extensions: ['pdf', 'docx', 'xlsx', 'pptx', 'html', 'htm', 'md', 'txt', 'py', 'ts', 'js', 'go', 'rs', 'java', 'c', 'cpp', 'sql', 'json', 'yaml', 'yml']
         }
       ]
     }

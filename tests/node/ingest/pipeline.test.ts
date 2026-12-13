@@ -11,6 +11,7 @@ import { listMetas, RAW_CACHE_DIR, readMeta } from '../../../src/main/ingest/cac
 import { IngestPipeline, splitVisionReply, uniqueRawName } from '../../../src/main/ingest/pipeline'
 import { readSourcePassage } from '../../../src/main/ingest/citations'
 import { makeDocx } from '../../fixtures/make-docx'
+import { makePptx } from '../../fixtures/make-pptx'
 import { makeXlsx } from '../../fixtures/make-xlsx'
 import { makePdf, textPage } from '../../fixtures/make-pdf'
 import { fakeRouter, tempDir, writeFiles, type Script } from '../helpers'
@@ -241,6 +242,33 @@ describe('ingest pipeline', () => {
     await writeFiles(dir, { 'raw/bad.xlsx': 'not a zip' })
     const { p } = pipeline({ raw_router: summaries })
     p.enqueue('raw/bad.xlsx')
+    await p.whenIdle()
+    expect(await listMetas(dir)).toEqual([])
+    expect(statuses.at(-1)?.[0]).toMatchObject({ state: 'failed' })
+  })
+
+  it('[R-ING-20] a PPTX is indexed by slide, cited by slide number and keeps per-slide risks', async () => {
+    const pptx = await makePptx([
+      { objects: [{ type: 'title', text: 'Plan' }, { type: 'text', text: 'Pilot then launch.' }] },
+      { objects: [{ type: 'title', text: 'Flow' }, { type: 'smartart' }, { type: 'connector' }] }
+    ])
+    await writeFiles(dir, { 'raw/deck.pptx': pptx })
+    const { p } = pipeline({ raw_router: summaries })
+    p.enqueue('raw/deck.pptx')
+    await p.whenIdle()
+    const [meta] = await listMetas(dir)
+    expect(meta).toMatchObject({ kind: 'pptx', mode: 'pptx', title: 'deck.pptx' })
+    expect(meta!.sections.map((s) => s.title)).toEqual(['Slide 1 · Plan', 'Slide 2 · Flow'])
+    const ok = await readSourcePassage(dir, 'raw/deck.pptx', 'slide1_chunk2')
+    expect(ok).toMatchObject({ status: 'valid', page: 1, extraction: 'pptx', risk: [], text: 'Text: Pilot then launch.' })
+    const risky = await readSourcePassage(dir, 'raw/deck.pptx', 'slide2_chunk1')
+    expect(risky).toMatchObject({ page: 2, risk: ['smartart', 'connectors'] })
+  })
+
+  it('[R-ING-16] a corrupt PPTX fails with a readable reason and writes no cache', async () => {
+    await writeFiles(dir, { 'raw/bad.pptx': 'not a zip' })
+    const { p } = pipeline({ raw_router: summaries })
+    p.enqueue('raw/bad.pptx')
     await p.whenIdle()
     expect(await listMetas(dir)).toEqual([])
     expect(statuses.at(-1)?.[0]).toMatchObject({ state: 'failed' })

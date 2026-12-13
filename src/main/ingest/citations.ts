@@ -122,7 +122,7 @@ export async function readSourcePassage(root: string, source: string, chunkId: s
     // A missing text.md is reported as chunk_missing below.
   }
   const pageRoute = chunk?.page != null ? meta.page_routes.find((r) => r.page === chunk.page) : undefined
-  const extraction = pageRoute && pageRoute.route !== 'skip' ? pageRoute.route : meta.mode
+  const extraction = meta.mode === 'pptx' ? 'pptx' : pageRoute && pageRoute.route !== 'skip' ? pageRoute.route : meta.mode
   return {
     source,
     chunkId,

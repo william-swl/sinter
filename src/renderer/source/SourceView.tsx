@@ -117,7 +117,9 @@ export function SourceView({ id }: { id: string }) {
         <span className="font-mono-num text-fg-body truncate" title={passage.source}>
           {passage.source}
         </span>
-        {passage.page !== null && <span className="px-1.5 py-0.5 rounded bg-ink/5 border border-ink/10 text-fg-2">p.{passage.page}</span>}
+        {passage.page !== null && (
+          <span className="px-1.5 py-0.5 rounded bg-ink/5 border border-ink/10 text-fg-2">{passage.extraction === 'pptx' ? t('source.slide', { n: passage.page }) : `p.${passage.page}`}</span>
+        )}
         {passage.range !== null && <span className="px-1.5 py-0.5 rounded bg-ink/5 border border-ink/10 text-fg-2 font-mono-num">{passage.range}</span>}
         <span className="px-1.5 py-0.5 rounded bg-ink/5 border border-ink/10 text-fg-2">{t(`source.extraction.${passage.extraction}`)}</span>
         {!stale && (

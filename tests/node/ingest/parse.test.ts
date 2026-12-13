@@ -19,7 +19,7 @@ import { formulaPage, makePdf, scrambledPage, textPage, twoColumnPage } from '..
 
 describe('routing by type', () => {
   it('[R-ING-01] classifies by extension', () => {
-    expect(['a.PDF', 'b.htm', 'c.html', 'd.md', 'e.txt', 'f.py', 'g.sql', 'h.pptx'].map(rawKind)).toEqual(['pdf', 'web', 'web', 'text', 'text', 'code', 'code', 'other'])
+    expect(['a.PDF', 'b.htm', 'c.html', 'd.md', 'e.txt', 'f.py', 'g.sql', 'h.ppt'].map(rawKind)).toEqual(['pdf', 'web', 'web', 'text', 'text', 'code', 'code', 'other'])
   })
 })
 

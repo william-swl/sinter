@@ -9,6 +9,7 @@
 | `.pdf` | pdf | R-ING-04 ~ R-ING-07 |
 | `.docx` | docx | R-ING-15、R-ING-16 |
 | `.xlsx` | xlsx | R-ING-16 ~ R-ING-18（旧版 `.xls` 不支持） |
+| `.pptx` | pptx | R-ING-16、R-ING-19、R-ING-20（旧版 `.ppt` 不支持） |
 | `.html` `.htm` | web | R-ING-03 |
 | `.md` `.txt` | text | 原文即正文 |
 | 常见代码扩展名（`.py` `.ts` `.js` `.go` `.rs` `.java` `.c` `.cpp` `.sql` `.json` `.yaml` 等） | code | 原文即正文，整个文件一个章节，标题为文件名 |
@@ -131,11 +132,11 @@ raw_cache/<id>/
 
 ### R-ING-16 Office 包安全边界
 
-DOCX 与 XLSX 共用同一套检查（`ooxml.ts`）。
+DOCX、XLSX 与 PPTX 共用同一套检查（`ooxml.ts`）。
 
-- 内容解释前先检查包结构：不是 ZIP（含加密文件和损坏文件）、缺少主部件（DOCX 为 `word/document.xml`，XLSX 为 `xl/workbook.xml`）、任一条目路径为绝对路径、含 `..` 或反斜杠，均明确失败。
+- 内容解释前先检查包结构：不是 ZIP（含加密文件和损坏文件）、缺少主部件（DOCX 为 `word/document.xml`，XLSX 为 `xl/workbook.xml`，PPTX 为 `ppt/presentation.xml`）、任一条目路径为绝对路径、含 `..` 或反斜杠，均明确失败。
 - 按实际解压字节流式累计，超过 200 MiB 即中止，不信任包头声明的大小。
-- XLSX 的工作表关系目标必须落在 `xl/` 内，非空单元格超过 200 万个即拒绝。
+- XLSX 的工作表关系目标必须落在 `xl/` 内，PPTX 的幻灯片、备注与图表关系目标必须落在 `ppt/` 内，非空单元格超过 200 万个即拒绝。
 - 不执行宏，不跟随外部关系，不重算内容；失败按 R-ING-11 处理，不写入缓存。
 
 ### R-ING-17 XLSX 原生单元格
@@ -159,3 +160,18 @@ DOCX 与 XLSX 共用同一套检查（`ooxml.ts`）。
 - 行数 ≤ 50 且表格正文 ≤ 4000 字符的工作表是一个片段，包含表头行；否则按行切成每块至多 20 行且不超过 4000 字符的片段（不含表头）。片段类型为 `table`，`page` 为 `null`。
 - 片段 id 为 `<工作表标识>_A<起始行>-<末列><结束行>`，如 `sheet1_A41-C60`，锚点为 `[^raw/kd.xlsx#sheet1_A41-C60]`。工作表标识是名称小写后把连续的非字母数字字符换成 `-`，重名时追加 `-2`、`-3`；名称没有可用字符时用 `sheet`。
 - 来源页以表格显示被引用的行，并显示范围（如 `A41:C60`）。风险提示：片段含公式时提示缓存结果可能过期，始终提示图表与图片未解读。
+
+### R-ING-19 PPTX 原生对象
+
+- 幻灯片顺序取自 `presentation.xml` 的 `sldIdLst`，不是文件名顺序；隐藏幻灯片照常索引，标题加 `(hidden)`，页号保持原编号。
+- 每张含文字对象的幻灯片是一个章节，标题为 `Slide <页号> · <标题第一行>`，没有标题占位符时只写 `Slide <页号>`。幻灯片内按文件中的形状顺序读取，组合形状会展开，页脚、日期、页码占位符忽略。
+- 对象写法：`Title:`、`Text:`（段落按行连接）、`Table:` 加 Markdown 表格（首行为表头，`|` 转义）、`Chart: <标题或 chart> (<图表类型>)` 加表格，`Notes:` 为备注正文（备注里的页码占位符忽略）。
+- 图表数值只取文件内保存的缓存，行为类别、列为系列。系列缺少缓存值写 `(no cached values)`，缓存点数少于声明的点数写 `(incomplete cache)`，不做估算。
+- 图片、连线与 SmartArt 不解读（SmartArt 的文字不读取）；没有任何原生文字的幻灯片不生成章节，整个演示文稿没有原生文字则明确失败（R-ING-11）。
+
+示例：第 7 张幻灯片有标题、一个文本框和一个两列表格 → 章节 `Slide 7 · 标题`，文本框是 `slide7_chunk2`，表格是 `slide7_chunk3`。
+
+### R-ING-20 PPTX 片段、锚点与逐页风险
+
+- 每个对象是一个片段，片段 `page` 为幻灯片号，id 为 `slide<页号>_chunk<序号>`，锚点如 `[^raw/deck.pptx#slide7_chunk2]`。表格和图表片段类型为 `table`。超过 4000 字符的对象在 2400–4000 字符间的空白处切开，不丢失文字。
+- 幻灯片含 SmartArt、连线或图片时，在 `page_routes` 写入 `{ page, route: "text", reasons }`，原因按 `smartart`、`connectors`、`pictures` 排序；来源页显示这些风险与「第 N 页」，提取方式为 `pptx`。没有风险的幻灯片不写记录。

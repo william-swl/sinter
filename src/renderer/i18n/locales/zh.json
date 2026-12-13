@@ -119,6 +119,7 @@
     "loadFailed": "无法读取这条引用。",
     "verified": "已与缓存核对",
     "untitledSection": "原文",
+    "slide": "第 {{n}} 页",
     "anchor": "锚点",
     "fingerprint": "片段指纹",
     "reingest": "重新摄入来源",
@@ -130,6 +131,7 @@
       "html": "网页正文",
       "docx": "DOCX 原生文本",
       "xlsx": "XLSX 原生单元格",
+      "pptx": "PPTX 原生对象",
       "plain": "纯文本",
       "code": "代码"
     },
@@ -145,7 +147,10 @@
       "no_pages": "无页码",
       "images_skipped": "图片未解读",
       "formula_cache": "公式缓存结果可能过期",
-      "charts_skipped": "图表与图片未解读"
+      "charts_skipped": "图表与图片未解读",
+      "smartart": "SmartArt 未还原",
+      "connectors": "连线未还原",
+      "pictures": "图片未解读"
     },
     "status": {
       "source_missing": {
