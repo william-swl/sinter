@@ -20,3 +20,16 @@ export function parseSourceTabId(id: string): { source: string; chunkId: string 
 export function sourceTabTitle(source: string, page: number | null): string {
   return `${source.split('/').pop() ?? source}${page ? ` · p.${page}` : ''}`
 }
+
+export const LINKS_TAB_PREFIX = 'lnk|'
+export const LEDGER_TAB_ID = 'ledger'
+
+export const linksTabId = (file: string) => `${LINKS_TAB_PREFIX}${encodeURIComponent(file)}`
+export function parseLinksTabId(id: string): string | null {
+  if (!id.startsWith(LINKS_TAB_PREFIX)) return null
+  try {
+    return decodeURIComponent(id.slice(LINKS_TAB_PREFIX.length))
+  } catch {
+    return null
+  }
+}

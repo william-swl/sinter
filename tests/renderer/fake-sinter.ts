@@ -48,7 +48,9 @@ export function createFakeSinter(): FakeSinter {
     sources: {
       ledger: vi.fn(async () => ({ entries: [], problem: null, path: '~/.workbench/sources.yaml' })),
       saveLedger: vi.fn(async () => {}),
-      info: vi.fn(),
+      info: vi.fn(async () => {
+        throw new Error('This file has not been indexed yet')
+      }),
       setJudgement: vi.fn(),
       links: vi.fn(async () => []),
       fetchLinks: vi.fn(async () => []),

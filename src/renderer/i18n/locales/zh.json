@@ -288,5 +288,87 @@
     "retry": "重试",
     "dismiss": "知道了",
     "chip": "{{count}} 页未读"
+  },
+  "sources": {
+    "tier": {
+      "primary": "一手",
+      "secondary": "二手",
+      "tertiary": "三手",
+      "synthetic_research": "AI 研究报告",
+      "synthetic_dialogue": "AI 对话"
+    },
+    "by": {
+      "manual": "由你设定",
+      "ledger": "名录：{{match}}",
+      "model": "模型推断",
+      "none": "未判定"
+    },
+    "doubt": {
+      "data_missing": "缺少数据",
+      "conflict_of_interest": "利益冲突",
+      "hint_only": "仅作启发"
+    },
+    "panel": {
+      "title": "信源判定",
+      "tier": "层级",
+      "auto": "自动",
+      "needsVerification": "待核验",
+      "outOfDomain": "跨领域",
+      "ledgerProblem": "全局名录文件有错误，正在使用上一次有效的名录。",
+      "domain": "领域",
+      "markOutOfDomain": "跨领域",
+      "note": "存疑原因（可选）"
+    },
+    "ledger": {
+      "title": "信源名录",
+      "help": "所有项目共用，只保存身份、授权领域和默认层级。",
+      "problemLine": "第 {{line}} 行：{{message}}。",
+      "keepsLast": "修复文件前继续使用上一次有效的名录（{{count}} 个来源）。",
+      "col": {
+        "match": "身份匹配",
+        "tier": "默认层级",
+        "domains": "授权领域"
+      },
+      "add": "添加",
+      "delete": "删除",
+      "saveFailed": "无法保存名录"
+    },
+    "links": {
+      "title": "本报告中的链接",
+      "noRequest": "尚未发出任何请求。选择链接并开始抓取前，不会加载标题、图标或页面。链接提取在本机完成。",
+      "fetchNote": "只请求你勾选的链接，不带登录信息。“可读”只表示取得了页面，不代表它支持论断。",
+      "empty": "此文件中没有找到链接。",
+      "kind": {
+        "web": "网页",
+        "pdf": "PDF"
+      },
+      "appearsAt": "出现于",
+      "merged": "{{count}} 处已合并",
+      "newCandidate": "跳转产生的新候选",
+      "place": {
+        "paragraph": "第 {{index}} 段",
+        "footnote": "脚注 {{index}}",
+        "reference": "参考文献 {{index}}"
+      },
+      "state": {
+        "queued": "排队中",
+        "fetching": "读取中",
+        "done": "可读 · 已存入 raw/",
+        "failed": "失败 · {{detail}}",
+        "login_required": "需要登录，请手动打开",
+        "cross_site": "跳转到其他站点：已列为新候选，未抓取",
+        "cancelled": "已取消"
+      },
+      "openBrowser": "在浏览器打开",
+      "retry": "重试",
+      "cancel": "全部取消",
+      "fetch": "抓取所选",
+      "fetchN": "抓取已选 {{count}} 项",
+      "limits": "不递归抓取 · 同时 3 项 · 每页 5 MB"
+    },
+    "open": {
+      "ledger": "信源名录",
+      "links": "信源与链接"
+    }
   }
 }

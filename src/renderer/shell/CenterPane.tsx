@@ -6,6 +6,9 @@ import { Workspace, useWorkspaceRef, type TabNode } from 'react-resizable-panels
 import { useTranslation } from 'react-i18next'
 import { ChatView } from '../chat/ChatView'
 import { NoSession } from '../chat/NoSession'
+import { LedgerView } from '../source/LedgerView'
+import { LinksView } from '../source/LinksView'
+import { parseLinksTabId } from '../source/tab'
 import { SourceView } from '../source/SourceView'
 import { useLearning } from '../store/learning'
 import { useWorkspace } from '../store/workspace'
@@ -74,6 +77,11 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
         </div>
       )
     if (tab.data === 'index') return <pre className="h-full p-4 whitespace-pre-wrap overflow-auto select-text">{view.indexText}</pre>
+    if (tab.data === 'ledger') return <LedgerView />
+    if (tab.data === 'links') {
+      const file = parseLinksTabId(tab.id)
+      return file ? <LinksView file={file} /> : null
+    }
     if (tab.data === 'source')
       return (
         <div className="h-full" onFocusCapture={() => select(tab)}>

@@ -1,0 +1,123 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { setLanguage } from '../../src/renderer/i18n'
+import { LedgerView } from '../../src/renderer/source/LedgerView'
+import { LinksView } from '../../src/renderer/source/LinksView'
+import { SourcePanel } from '../../src/renderer/source/SourcePanel'
+import type { LedgerState, SourceInfo } from '../../src/shared/sources'
+import { fake } from './fake-sinter'
+
+const ledger = (over: Partial<LedgerState> = {}): LedgerState => ({
+  entries: [{ match: 'nature.com', tier: 'primary', domains: ['biology'] }],
+  problem: null,
+  path: '~/.workbench/sources.yaml',
+  ...over
+})
+const info = (over: Partial<SourceInfo['resolved']> = {}): SourceInfo => ({
+  file: 'raw/report.md',
+  ledgerProblem: null,
+  resolved: { tier: null, tier_by: 'none', needs_verification: true, out_of_domain: false, doubts: [], note: '', ledger_match: null, judgement: null, ...over }
+})
+
+beforeEach(async () => {
+  await setLanguage('en')
+})
+
+it('[R-SRC-01] the ledger lists entries, adds one and shows an error with the last valid ledger kept', async () => {
+  vi.mocked(fake().sources.ledger).mockResolvedValue(ledger())
+  render(<LedgerView />)
+  expect(await screen.findAllByTestId('ledger-row')).toHaveLength(1)
+  fireEvent.change(screen.getByLabelText('Identity match', { selector: 'input' }), { target: { value: 'arxiv.org' } })
+  fireEvent.change(screen.getByLabelText('Authorized domains', { selector: 'input[placeholder]' }), { target: { value: 'physics, cs' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+  await waitFor(() =>
+    expect(fake().sources.saveLedger).toHaveBeenCalledWith([
+      { match: 'nature.com', tier: 'primary', domains: ['biology'] },
+      { match: 'arxiv.org', tier: 'primary', domains: ['physics', 'cs'] }
+    ])
+  )
+  act(() => fake().emit('sources:ledgerChanged', ledger({ problem: { line: 14, message: 'tier must be one of primary' } })))
+  expect(await screen.findByTestId('ledger-problem')).toHaveTextContent('Line 14: tier must be one of primary. The last valid ledger (1 sources) stays active until the file is fixed.')
+  fireEvent.click(within(screen.getAllByTestId('ledger-row')[0]!).getByRole('button', { name: 'Delete' }))
+  await waitFor(() => expect(fake().sources.saveLedger).toHaveBeenLastCalledWith([]))
+})
+
+it('[R-SRC-02] the source panel shows where the tier comes from and saves a manual choice and doubts', async () => {
+  vi.mocked(fake().sources.info).mockResolvedValue(info({ tier: 'primary', tier_by: 'ledger', needs_verification: false, ledger_match: 'nature.com' }))
+  vi.mocked(fake().sources.setJudgement).mockResolvedValue(info({ tier: 'secondary', tier_by: 'manual', needs_verification: false }))
+  render(<SourcePanel file="raw/report.md" />)
+  expect(await screen.findByTestId('source-tier-state')).toHaveTextContent('Primary · ledger: nature.com')
+  fireEvent.change(screen.getByLabelText('Tier'), { target: { value: 'secondary' } })
+  await waitFor(() => expect(fake().sources.setJudgement).toHaveBeenCalledWith('raw/report.md', { tier: 'secondary' }))
+  await waitFor(() => expect(screen.getByTestId('source-tier-state')).toHaveTextContent('Secondary · set by you'))
+  fireEvent.click(screen.getByLabelText('Data missing'))
+  await waitFor(() => expect(fake().sources.setJudgement).toHaveBeenLastCalledWith('raw/report.md', { doubts: ['data_missing'] }))
+})
+
+it('[R-SRC-02] an undecided source asks for verification, and a missing index shows nothing', async () => {
+  vi.mocked(fake().sources.info).mockResolvedValue(info({ out_of_domain: true }))
+  const { unmount } = render(<SourcePanel file="raw/report.md" />)
+  expect(await screen.findByTestId('source-tier-state')).toHaveTextContent('Needs verification')
+  expect(screen.getByText('Out of domain', { selector: 'span.rounded-full' })).toBeVisible()
+  unmount()
+  vi.mocked(fake().sources.info).mockRejectedValue(new Error('not indexed'))
+  render(<SourcePanel file="raw/new.md" />)
+  await waitFor(() => expect(fake().sources.info).toHaveBeenCalledTimes(2))
+  expect(screen.queryByTestId('source-panel')).toBeNull()
+})
+
+it('[R-SRC-04][R-SRC-05] links start unselected with no request, and only the selected ones are fetched', async () => {
+  vi.mocked(fake().sources.info).mockRejectedValue(new Error('x'))
+  vi.mocked(fake().sources.links).mockResolvedValue([
+    { url: 'https://doi.example/1', kind: 'web', places: [{ type: 'paragraph', index: '3' }, { type: 'footnote', index: '2' }, { type: 'reference', index: '7' }] },
+    { url: 'https://arxiv.example/a.pdf', kind: 'pdf', places: [{ type: 'reference', index: '2' }] }
+  ])
+  render(<LinksView file="raw/report.md" />)
+  const rows = await screen.findAllByTestId('link-row')
+  expect(rows).toHaveLength(2)
+  expect(screen.getByTestId('links-note')).toHaveTextContent('No request has been made')
+  expect(rows[0]).toHaveTextContent('Web page · Appears at ¶3 · footnote 2 · refs 7 · 3 places merged')
+  expect(rows[1]).toHaveTextContent('PDF · Appears at refs 2')
+  expect(screen.getByRole('button', { name: 'Fetch selected' })).toBeDisabled()
+  expect(fake().sources.fetchLinks).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByLabelText('https://arxiv.example/a.pdf'))
+  fireEvent.click(screen.getByRole('button', { name: 'Fetch 1 selected' }))
+  await waitFor(() => expect(fake().sources.fetchLinks).toHaveBeenCalledWith('raw/report.md', ['https://arxiv.example/a.pdf']))
+})
+
+it('[R-SRC-05] progress shows readable, login wall, cross-site candidate and failure with retry; cancel is offered while running', async () => {
+  vi.mocked(fake().sources.info).mockRejectedValue(new Error('x'))
+  const links = [
+    { url: 'https://a.example/ok', kind: 'web' as const, places: [] },
+    { url: 'https://a.example/wall', kind: 'web' as const, places: [] },
+    { url: 'https://a.example/gone', kind: 'web' as const, places: [] },
+    { url: 'https://doi.example/x', kind: 'web' as const, places: [] }
+  ]
+  vi.mocked(fake().sources.links).mockResolvedValue(links)
+  render(<LinksView file="raw/report.md" />)
+  await screen.findAllByTestId('link-row')
+  act(() =>
+    fake().emit('sources:linksProgress', {
+      file: 'raw/report.md',
+      results: [
+        { url: 'https://a.example/ok', state: 'done', saved: 'raw/a-example-ok.html' },
+        { url: 'https://a.example/wall', state: 'login_required', detail: '401' },
+        { url: 'https://a.example/gone', state: 'failed', detail: '404' },
+        { url: 'https://doi.example/x', state: 'cross_site', candidate: 'https://publisher.example/x' }
+      ]
+    })
+  )
+  const states = screen.getAllByTestId('link-state').map((e) => e.textContent)
+  expect(states[0]).toContain('Readable · saved to raw/')
+  expect(states[1]).toContain('Login wall — open it manually')
+  expect(states[2]).toContain('Failed · 404')
+  expect(states[3]).toContain('Redirected to another site')
+  expect(screen.getByTestId('links-note')).toHaveTextContent('Only the links you selected are requested')
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(fake().sources.fetchLinks).toHaveBeenCalledWith('raw/report.md', ['https://a.example/gone']))
+  act(() => fake().emit('sources:linksProgress', { file: 'raw/other.md', results: [{ url: 'https://a.example/ok', state: 'failed' }] }))
+  expect(screen.getAllByTestId('link-state')[0]).toHaveTextContent('Readable')
+  act(() => fake().emit('sources:linksProgress', { file: 'raw/report.md', results: [{ url: 'https://a.example/ok', state: 'fetching' }] }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel all' }))
+  expect(fake().sources.cancelLinks).toHaveBeenCalled()
+})

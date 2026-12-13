@@ -288,5 +288,87 @@
     "retry": "Retry",
     "dismiss": "Dismiss",
     "chip": "{{count}} unread"
+  },
+  "sources": {
+    "tier": {
+      "primary": "Primary",
+      "secondary": "Secondary",
+      "tertiary": "Tertiary",
+      "synthetic_research": "AI research report",
+      "synthetic_dialogue": "AI chat"
+    },
+    "by": {
+      "manual": "set by you",
+      "ledger": "ledger: {{match}}",
+      "model": "model guess",
+      "none": "undecided"
+    },
+    "doubt": {
+      "data_missing": "Data missing",
+      "conflict_of_interest": "Conflict of interest",
+      "hint_only": "Use as a hint only"
+    },
+    "panel": {
+      "title": "Source judgement",
+      "tier": "Tier",
+      "auto": "Automatic",
+      "needsVerification": "Needs verification",
+      "outOfDomain": "Out of domain",
+      "ledgerProblem": "The global ledger file has an error; the last valid ledger is in use.",
+      "domain": "Domain",
+      "markOutOfDomain": "Out of domain",
+      "note": "Why you doubt it (optional)"
+    },
+    "ledger": {
+      "title": "Source ledger",
+      "help": "Shared by all projects. Stores identity, authorized domains and a default tier only.",
+      "problemLine": "Line {{line}}: {{message}}.",
+      "keepsLast": "The last valid ledger ({{count}} sources) stays active until the file is fixed.",
+      "col": {
+        "match": "Identity match",
+        "tier": "Default tier",
+        "domains": "Authorized domains"
+      },
+      "add": "Add",
+      "delete": "Delete",
+      "saveFailed": "Could not save the ledger"
+    },
+    "links": {
+      "title": "Links in this report",
+      "noRequest": "No request has been made. Titles, icons and pages are not loaded until you select links and start a fetch. Links are extracted on this Mac.",
+      "fetchNote": "Only the links you selected are requested. No login cookies are sent. “Readable” means the page was obtained, not that it supports a claim.",
+      "empty": "No links were found in this file.",
+      "kind": {
+        "web": "Web page",
+        "pdf": "PDF"
+      },
+      "appearsAt": "Appears at",
+      "merged": "{{count}} places merged",
+      "newCandidate": "New candidate from a redirect",
+      "place": {
+        "paragraph": "¶{{index}}",
+        "footnote": "footnote {{index}}",
+        "reference": "refs {{index}}"
+      },
+      "state": {
+        "queued": "Queued",
+        "fetching": "Fetching",
+        "done": "Readable · saved to raw/",
+        "failed": "Failed · {{detail}}",
+        "login_required": "Login wall — open it manually",
+        "cross_site": "Redirected to another site: listed as a new candidate, not fetched",
+        "cancelled": "Cancelled"
+      },
+      "openBrowser": "Open in browser",
+      "retry": "Retry",
+      "cancel": "Cancel all",
+      "fetch": "Fetch selected",
+      "fetchN": "Fetch {{count}} selected",
+      "limits": "No recursive fetching · 3 at a time · 5 MB per page"
+    },
+    "open": {
+      "ledger": "Source ledger",
+      "links": "Source and links"
+    }
   }
 }

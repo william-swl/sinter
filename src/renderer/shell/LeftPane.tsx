@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useLearning } from '../store/learning'
 import { taskProblemText } from '../workspace/problems'
-import { BookOpen, File, FileCode, FileSpreadsheet, FileText, Globe, MessageSquare, Presentation, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { BookMarked, BookOpen, File, Link2, FileCode, FileSpreadsheet, FileText, Globe, MessageSquare, Presentation, TriangleAlert, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { RawKind } from '../../shared/workspace'
+import { LEDGER_TAB_ID, linksTabId } from '../source/tab'
 import { useWorkspace } from '../store/workspace'
 import { fileProblemText } from '../workspace/problems'
 import { ProviderPanel } from '../workspace/ProviderPanel'
@@ -109,7 +110,20 @@ export function LeftPane() {
           </div>
 
           <div>
-            <SectionHeader label="raw/" count={view.raw.length} />
+            <SectionHeader
+              label="raw/"
+              count={view.raw.length}
+              extra={
+                <button
+                  className="text-fg-3 hover:text-fg"
+                  title={t('sources.open.ledger')}
+                  aria-label={t('sources.open.ledger')}
+                  onClick={() => useLearning.getState().show({ id: LEDGER_TAB_ID, title: t('sources.ledger.title'), data: 'ledger' })}
+                >
+                  <BookMarked className="w-3 h-3" />
+                </button>
+              }
+            />
             <div className="space-y-0.5">
               {view.raw.map((f) => {
                 const Icon = RAW_ICON[f.kind]
@@ -118,6 +132,16 @@ export function LeftPane() {
                   <div key={f.file} className="l-row" title={f.file}>
                     <Icon className="w-3.5 h-3.5 text-fg-3 shrink-0" />
                     <span className="truncate flex-1 text-ui">{f.name}</span>
+                    {f.indexed && (
+                      <button
+                        className="text-fg-3 hover:text-fg shrink-0"
+                        title={t('sources.open.links')}
+                        aria-label={`${t('sources.open.links')} · ${f.name}`}
+                        onClick={() => useLearning.getState().show({ id: linksTabId(f.file), title: f.name, data: 'links' })}
+                      >
+                        <Link2 className="w-3 h-3" />
+                      </button>
+                    )}
                     {f.render && !status && (
                       <span
                         className="text-meta text-exploring shrink-0"

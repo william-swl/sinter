@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SourcePassage } from '../../shared/workspace'
 import { toast } from '../store/toasts'
+import { SourcePanel } from './SourcePanel'
 import { parseSourceTabId } from './tab'
 
 function RiskList({ risk }: { risk: string[] }) {
@@ -195,6 +196,7 @@ export function SourceView({ id }: { id: string }) {
             </div>
           )}
 
+          <SourcePanel file={passage.source} />
           <RenderBanner passage={passage} />
           {passage.extraction === 'xlsx' && passage.text ? (
             <SheetGrid text={passage.text} />
