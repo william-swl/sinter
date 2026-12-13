@@ -15,9 +15,10 @@ function result(req: ModelRequest) {
       })
     return JSON.stringify({ body: 'Compiled · Scattering' })
   }
+  if (req.taskType === 'raw_router' && req.systemPrompt.includes('Summarize each section'))
+    return JSON.stringify({ summaries: Array.from(content.matchAll(/^\[(s\d+)\]/gm), (m) => ({ id: m[1], summary: `Summary of ${m[1]}` })) })
   if (req.taskType === 'raw_router') return '{"picks":[]}'
   if (req.taskType === 'pdf_vision') return '<!-- page 1 -->\n# Light'
-  if (req.systemPrompt.includes('Summarize each section')) return '{"summaries":[]}'
   return '{"summary":"Summary"}'
 }
 export function createProviders(config: Config) {
