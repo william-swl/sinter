@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<!-- 状态：待确认（2026-12-13）。范围：设置里的「AI Provider」页——Provider 列表与连接状态、添加/编辑（协议、地址、API Key）、任务路由；深浅主题、中英文。
+     顶部切换场景、主题与语言。配色取自主原型 design tokens。 -->
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sinter · Settings: AI providers (prototype)</title>
+<style>
+    :root {
+      /* ── Color channels (R G B) — used as rgb(var(--c-x) / alpha) ── */
+      --c-fg: 245 246 249;          /* primary text */
+      --c-fg-body: 209 213 219;     /* long-form body text */
+      --c-fg-2: 149 153 166;        /* secondary text */
+      --c-fg-3: 94 98 110;          /* tertiary / meta labels */
+      --c-accent: 94 106 210;       /* accent fills & borders */
+      --c-accent-fg: 129 140 248;   /* accent text & icons */
+      --c-accent-soft: 165 180 252; /* accent text on accent tint */
+      --c-mastered: 52 211 153;
+      --c-exploring: 245 158 11;
+      --c-review: 167 139 250;
+      --c-blind: 107 114 128;
+      --c-error: 248 113 113;
+      --c-ink: 255 255 255;         /* overlay ink: hover / borders / tints */
+
+      /* ── Surfaces ── */
+      --bg-app: #0C0D10;
+      --bg-sidebar: #101116;
+      --bg-canvas: #131419;
+      --bg-surface: #181A21;
+      --bg-elevated: #1E2028;
+      --bg-sunken: #0E0F12;
+      --bg-inset: rgba(0, 0, 0, 0.2);
+      --bg-hover: rgba(255, 255, 255, 0.055);
+      --bg-active: rgba(255, 255, 255, 0.09);
+      --bg-selected: rgba(108, 120, 232, 0.16);
+      --bg-modal-top: #21232C;
+      --bg-modal-bottom: #1A1C23;
+      --bg-toast: rgba(28, 30, 38, 0.88);
+      --bg-graph: #0F1015;
+      --backdrop: rgba(0, 0, 0, 0.58);
+      --mask-frozen: rgba(12, 13, 16, 0.50);
+
+      --border-subtle: rgba(255, 255, 255, 0.065);
+      --border-default: rgba(255, 255, 255, 0.105);
+      --border-strong: rgba(255, 255, 255, 0.17);
+      --border-accent: rgba(114, 126, 240, 0.48);
+
+      /* Soft Layered Shadows & Specular Highlights */
+      --shadow-soft: 0 2px 10px -2px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      --shadow-card: 0 4px 16px -4px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+      --shadow-card-hover: 0 10px 26px -6px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+      --shadow-modal: 0 24px 64px -12px rgba(0, 0, 0, 0.68), 0 8px 24px -6px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      --shadow-toast: 0 14px 36px -8px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      --shadow-accent: 0 1px 2px rgba(0, 0, 0, 0.18);
+
+      /* Typography Tokens (derived from channels) */
+      --text-primary: rgb(var(--c-fg));
+      --text-body: rgb(var(--c-fg-body));
+      --text-secondary: rgb(var(--c-fg-2));
+      --text-tertiary: rgb(var(--c-fg-3));
+      --text-accent: rgb(var(--c-accent-fg));
+      --text-on-accent: #FFFFFF;
+
+      /* Accent & Semantic Status */
+      --accent: rgb(var(--c-accent));
+      --accent-hover: #7480EE;
+      --status-mastered: rgb(var(--c-mastered));
+      --status-exploring: rgb(var(--c-exploring));
+      --status-blind: rgb(var(--c-blind));
+      --status-review: rgb(var(--c-review));
+      --status-error: rgb(var(--c-error));
+
+      /* Tactile Motion Curves */
+      --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+      --ease-snappy: cubic-bezier(0.2, 0.8, 0.2, 1);
+      --ease-spring: cubic-bezier(0.22, 1.24, 0.36, 1);
+      --dur-fast: 150ms;
+      --dur-med: 240ms;
+      --dur-slow: 360ms;
+
+      /* Typography Families */
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', sans-serif;
+      --font-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      color-scheme: dark;
+    }
+    :root[data-theme="light"] {
+      --c-fg: 23 25 33;
+      --c-fg-body: 52 56 70;
+      --c-fg-2: 82 86 100;
+      --c-fg-3: 104 108 122;
+      --c-accent: 79 91 213;
+      --c-accent-fg: 67 78 200;
+      --c-accent-soft: 66 74 184;
+      --c-mastered: 4 120 87;
+      --c-exploring: 160 72 8;
+      --c-review: 124 58 237;
+      --c-blind: 107 112 126;
+      --c-error: 196 30 30;
+      --c-ink: 17 20 34;
+
+      --bg-app: #F3F4F7;
+      --bg-sidebar: #EDEEF2;
+      --bg-canvas: #F8F9FB;
+      --bg-surface: #FFFFFF;
+      --bg-elevated: #FFFFFF;
+      --bg-sunken: #E8EAEF;
+      --bg-inset: rgba(17, 20, 34, 0.035);
+      --bg-hover: rgba(17, 20, 34, 0.05);
+      --bg-active: rgba(17, 20, 34, 0.08);
+      --bg-selected: rgba(79, 91, 213, 0.12);
+      --bg-modal-top: #FFFFFF;
+      --bg-modal-bottom: #F7F8FA;
+      --bg-toast: rgba(255, 255, 255, 0.94);
+      --bg-graph: #F6F7F9;
+      --backdrop: rgba(20, 22, 32, 0.28);
+      --mask-frozen: rgba(243, 244, 247, 0.55);
+
+      --border-subtle: rgba(17, 20, 34, 0.08);
+      --border-default: rgba(17, 20, 34, 0.12);
+      --border-strong: rgba(17, 20, 34, 0.2);
+      --border-accent: rgba(79, 91, 213, 0.5);
+
+      --shadow-soft: 0 1px 3px rgba(17, 20, 34, 0.06), 0 1px 2px rgba(17, 20, 34, 0.04);
+      --shadow-card: 0 2px 8px -2px rgba(17, 20, 34, 0.08), 0 1px 2px rgba(17, 20, 34, 0.05);
+      --shadow-card-hover: 0 8px 20px -6px rgba(17, 20, 34, 0.14), 0 2px 4px rgba(17, 20, 34, 0.06);
+      --shadow-modal: 0 24px 56px -12px rgba(17, 20, 34, 0.22), 0 6px 18px -6px rgba(17, 20, 34, 0.1);
+      --shadow-toast: 0 12px 30px -8px rgba(17, 20, 34, 0.18);
+      --shadow-accent: 0 1px 2px rgba(17, 20, 34, 0.08);
+
+      --accent-hover: #4350C8;
+      color-scheme: light;
+    }
+
+body{margin:0;background:var(--bg-app);color:rgb(var(--c-fg));font:13px/1.45 Inter,system-ui,sans-serif}
+.bar{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--border-subtle);flex-wrap:wrap}
+button,input,select{font:inherit;color:inherit}
+.btn{background:var(--bg-surface);border:1px solid var(--border-default);border-radius:6px;padding:3px 10px;cursor:pointer}
+.btn[aria-pressed=true]{border-color:var(--border-accent);background:var(--bg-selected)}
+.btn.primary{background:rgb(var(--c-accent));border-color:rgb(var(--c-accent));color:var(--text-on-accent)}
+.btn.quiet{background:none;border-color:transparent;color:rgb(var(--c-fg-2))}
+.wrap{display:flex;justify-content:center;padding:24px 12px;background:var(--bg-canvas);min-height:640px}
+.modal{width:680px;max-width:100%;background:linear-gradient(180deg,var(--bg-modal-top),var(--bg-modal-bottom));border:1px solid var(--border-default);border-radius:12px;box-shadow:var(--shadow-modal);padding:16px 18px}
+h2{margin:0 0 2px;font-size:15px}h3{margin:16px 0 6px;font-size:12px;color:rgb(var(--c-fg-2));font-weight:600}
+.sub{color:rgb(var(--c-fg-3));font-size:11.5px}
+.card{border:1px solid var(--border-subtle);border-radius:8px;padding:9px 11px;margin-top:6px;display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center}
+.card.edit{border-color:var(--border-accent);display:block}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;background:rgb(var(--c-blind))}.ok .dot{background:rgb(var(--c-mastered))}.bad .dot{background:rgb(var(--c-error))}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:11px;color:rgb(var(--c-fg-2))}
+label{display:block;margin-top:9px;font-size:11.5px;color:rgb(var(--c-fg-2))}
+input,select{width:100%;box-sizing:border-box;margin-top:3px;padding:5px 8px;background:var(--bg-sunken);border:1px solid var(--border-default);border-radius:6px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.keyrow{display:flex;gap:6px}.keyrow input{flex:1}
+.hint{margin-top:5px;font-size:11px;color:rgb(var(--c-fg-3))}.err{color:rgb(var(--c-error))}.good{color:rgb(var(--c-mastered))}
+table{width:100%;border-collapse:collapse;margin-top:4px}td,th{padding:4px 6px;text-align:left;font-size:12px;border-bottom:1px solid var(--border-subtle)}th{color:rgb(var(--c-fg-3));font-weight:500;font-size:11px}
+td select,td input{margin:0;padding:3px 6px}
+.foot{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+</style></head><body>
+<div class="bar"><button class="btn" data-s="list" aria-pressed="true">List</button><button class="btn" data-s="edit">Add / edit</button><button class="btn" data-s="tested">Test passed</button><button class="btn" data-s="failed">Test failed</button><span style="flex:1"></span><button class="btn" id="th">Theme</button><button class="btn" id="lg">EN / 中文</button></div>
+<div class="wrap"><div class="modal" role="dialog" aria-label="Settings" id="m"></div></div>
+<script>
+const L={en:{t:'Settings',tab:'AI providers',sub:'Keys are stored on this Mac only, encrypted with the system keychain. They are never written to your project folder or its git repository.',list:'Providers',add:'Add provider',edit:'Edit',del:'Remove',proto:'API format',pa:'Anthropic (Messages)',po:'OpenAI-compatible (Chat Completions)',url:'Base URL',urlHint:'Leave empty for the official endpoint.',name:'Name',key:'API key',show:'Show',hide:'Hide',saved:'Saved in keychain · ends …',replace:'Paste a new key to replace it',test:'Test connection',ok:'Connected · 42 models',bad:'HTTP 401: invalid API key',cancel:'Cancel',save:'Save',route:'Task routing',task:'Task',prov:'Provider',model:'Model',detect:'Looks like an Anthropic key — format set to Anthropic.',cli:'Command-line tool',gw:'Gateway (no key)',notFound:'claude not found on PATH',scope:'Providers and routing apply to this project (.workbench/config.yaml); keys are shared by all projects.',close:'Close'},
+ zh:{t:'设置',tab:'AI Provider',sub:'密钥只保存在这台 Mac 上，用系统钥匙串加密，不会写进项目文件夹或其 git 仓库。',list:'Provider',add:'添加 Provider',edit:'编辑',del:'移除',proto:'API 格式',pa:'Anthropic（Messages）',po:'OpenAI 兼容（Chat Completions）',url:'接口地址',urlHint:'留空使用官方地址。',name:'名称',key:'API Key',show:'显示',hide:'隐藏',saved:'已存入钥匙串 · 末尾 …',replace:'粘贴新密钥可替换',test:'测试连接',ok:'已连接 · 42 个模型',bad:'HTTP 401：API Key 无效',cancel:'取消',save:'保存',route:'任务路由',task:'任务',prov:'Provider',model:'模型',detect:'看起来是 Anthropic 密钥，已将格式设为 Anthropic。',cli:'命令行工具',gw:'网关（无需密钥）',notFound:'PATH 中找不到 claude',scope:'Provider 与路由只对当前项目生效（.workbench/config.yaml）；密钥由所有项目共用。',close:'关闭'}};
+const P=[['claude_cli','cli','ok',''],['direct_api','pa','ok','…c4Zq'],['openai','po','bad','…9xKd'],['my_gateway','gw','ok','']];
+const R=[['chat_primary','claude_cli','claude-opus-4-6'],['wiki_compiler','claude_cli','claude-sonnet-4-6'],['raw_router','claude_cli','claude-haiku-4-5'],['pdf_vision','direct_api','claude-sonnet-4-6']];
+let s='list',lang='en';const $=id=>document.getElementById(id),t=k=>L[lang][k];
+function render(){const edit=s!=='list';
+ let h='<h2>'+t('t')+'</h2><div class="sub">'+t('tab')+' · '+t('sub')+'</div><h3>'+t('list')+'</h3>';
+ h+=P.map(([n,k,st,tail],i)=>{const bad=(st==='bad'),detail=k==='cli'?t('cli')+' · '+(i===0?'claude':''):k==='gw'?t('gw')+' · http://127.0.0.1:8080/v1':t(k)+(tail?' · '+t('saved')+tail.slice(1):'');
+  return '<div class="card '+(bad?'bad':st)+'"><div><span class="dot"></span><b>'+n+'</b> <span class="mono">'+detail+'</span>'+(bad?'<div class="hint err">'+t('bad')+'</div>':'')+'</div><div><button class="btn quiet">'+t('edit')+'</button><button class="btn quiet">'+t('del')+'</button></div></div>'}).join('');
+ if(edit){h+='<div class="card edit"><b>'+t('add')+'</b><div class="two"><label>'+t('name')+'<input value="openai"></label><label>'+t('proto')+'<select><option>'+t('po')+'</option><option>'+t('pa')+'</option></select></label></div>'
+  +'<label>'+t('url')+'<input placeholder="https://api.openai.com/v1"></label><div class="hint">'+t('urlHint')+'</div>'
+  +'<label>'+t('key')+'<div class="keyrow"><input type="password" value="sk-••••••••••••••••••••" aria-label="'+t('key')+'"><button class="btn">'+t('show')+'</button></div></label><div class="hint">'+t('detect')+'</div>'
+  +'<div class="hint '+(s==='tested'?'good':s==='failed'?'err':'')+'" role="status">'+(s==='tested'?t('ok'):s==='failed'?t('bad'):'')+'</div>'
+  +'<div class="foot"><button class="btn quiet">'+t('cancel')+'</button><button class="btn">'+t('test')+'</button><button class="btn primary">'+t('save')+'</button></div></div>'}
+ else h+='<div class="foot" style="justify-content:flex-start"><button class="btn">+ '+t('add')+'</button></div>';
+ h+='<h3>'+t('route')+'</h3><div class="sub">'+t('scope')+'</div><table><tr><th>'+t('task')+'</th><th>'+t('prov')+'</th><th>'+t('model')+'</th></tr>'+R.map(([a,b,c])=>'<tr><td class="mono">'+a+'</td><td><select><option>'+b+'</option></select></td><td><input value="'+c+'"></td></tr>').join('')+'</table>'
+ +'<div class="foot"><button class="btn">'+t('close')+'</button></div>';
+ $('m').innerHTML=h;document.documentElement.lang=lang}
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{s=b.dataset.s;document.querySelectorAll('[data-s]').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
+$('th').onclick=()=>{const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'};
+$('lg').onclick=()=>{lang=lang==='en'?'zh':'en';render()};render();
+</script></body></html>
