@@ -2,7 +2,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createHttpProvider, toProviderError } from '../../../src/main/providers/http'
+import { anthropicRequestParts, createHttpProvider, toProviderError } from '../../../src/main/providers/http'
 import { ProviderError, type ModelRequest } from '../../../src/main/providers/types'
 
 let server: Server
@@ -83,7 +83,30 @@ describe('HTTP providers', () => {
     expect(r.text).toBe('Bonjour')
     expect(r.usage).toMatchObject({ inputTokens: 60, outputTokens: 3, cacheReadTokens: 25, cacheCreationTokens: 5 })
     expect(lastHeaders['x-api-key'] ?? lastHeaders['authorization']).toMatch(/sk-ant-test/)
-    expect(lastBody).toMatchObject({ system: 'sys', model: 'm', stream: true })
+    expect(lastBody).toMatchObject({ system: [{ type: 'text', text: 'sys' }], model: 'm', stream: true })
+  })
+
+  it('[R-PROV-12] Anthropic requests mark the system prompt and the previous turn as cache breakpoints', async () => {
+    const one = anthropicRequestParts(req)
+    expect(one.system).toEqual([{ type: 'text', text: 'sys', cache_control: { type: 'ephemeral' } }])
+    expect(one.messages).toEqual([{ role: 'user', content: 'Hi' }])
+    const multi = anthropicRequestParts({
+      ...req,
+      messages: [
+        { role: 'user', content: 'Q1' },
+        { role: 'assistant', content: 'A1' },
+        { role: 'user', content: 'Q2' }
+      ]
+    })
+    expect(multi.messages).toEqual([
+      { role: 'user', content: 'Q1' },
+      { role: 'assistant', content: [{ type: 'text', text: 'A1', cache_control: { type: 'ephemeral' } }] },
+      { role: 'user', content: 'Q2' }
+    ])
+    expect(anthropicRequestParts({ ...req, systemPrompt: '' }).system).toBeUndefined()
+    nextStatus = 200
+    await createHttpProvider({ id: 'api', type: 'api_key', protocol: 'anthropic', baseURL: base, apiKeyEnv: 'K', apiKey: async () => 'sk-ant-test' }).invoke(req)
+    expect(lastBody).toMatchObject({ system: [{ type: 'text', text: 'sys', cache_control: { type: 'ephemeral' } }] })
   })
 
   it('[R-PROV-12] a missing API key fails without retry', async () => {

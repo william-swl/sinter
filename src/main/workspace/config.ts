@@ -35,7 +35,7 @@ routing:
   # adversarial_auditor: { provider: "local_magpie", model: "gemini-2.5-pro",   family: "gemini" }
 
 execution:
-  compile_debounce_ms: 20000      # merge window for consecutive turns of one session
+  compile_debounce_ms: 90000      # merge window for consecutive turns of one session
   max_concurrency: 3              # max parallel background model calls
   max_retries: 2                  # retries per call
   circuit_breaker:

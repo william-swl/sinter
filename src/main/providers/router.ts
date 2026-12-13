@@ -41,6 +41,10 @@ export type RouterRequest = Omit<ModelRequest, 'traceId' | 'taskType' | 'model'>
 
 const isBackground = (task: TaskType) => task !== 'chat_primary'
 
+/** Cached prompt tokens cost roughly a tenth of fresh ones, so they count a tenth against the background budget (R-PROV-05). */
+export const CACHE_READ_WEIGHT = 0.1
+export const budgetWeight = (u: ModelResult['usage']): number => u.inputTokens - u.cacheReadTokens + u.cacheReadTokens * CACHE_READ_WEIGHT + u.outputTokens
+
 /** R-PROV-01..06, R-PROV-11 */
 export class ProviderRouter {
   private readonly limit: ReturnType<typeof pLimit>
@@ -128,7 +132,7 @@ export class ProviderRouter {
   private recordTokens(result: ModelResult): void {
     const now = this.now()
     this.tokenWindow = this.tokenWindow.filter((t) => now - t.at < TOKEN_WINDOW_MS)
-    this.tokenWindow.push({ at: now, tokens: result.usage.inputTokens + result.usage.outputTokens })
+    this.tokenWindow.push({ at: now, tokens: budgetWeight(result.usage) })
     const total = this.tokenWindow.reduce((s, t) => s + t.tokens, 0)
     const budget = this.opts.config.execution.circuit_breaker.max_tokens_per_10min
     if (total > budget) this.trip(`background token budget exceeded (${total} > ${budget} in 10 min)`, { kind: 'tokens', tokens: total, budget })

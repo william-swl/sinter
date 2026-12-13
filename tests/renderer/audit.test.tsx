@@ -10,6 +10,7 @@ const audit = (over: Partial<EvidenceAudit> = {}): EvidenceAudit => ({
   target_id: 'cl_1',
   target_kind: 'claim',
   key: 'k',
+  llm_key: 'l',
   audited_at: 't',
   model: 'm',
   statements: [

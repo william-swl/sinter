@@ -165,7 +165,7 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
         const listing = picks.map((p) => `${p.anchor}\n${p.text}`).join('\n\n')
         let out
         try {
-          out = await invokeJson(router, 'evidence_auditor', { systemPrompt: SYSTEM, messages: [{ role: 'user', content: `CONDITION: ${condition}\n\nPASSAGES:\n${listing}` }] }, OutputSchema)
+          out = await invokeJson(router, 'evidence_auditor', { systemPrompt: SYSTEM, messages: [{ role: 'user', content: `PASSAGES:\n${listing}\n\nCONDITION: ${condition}` }] }, OutputSchema)
         } catch {
           continue
         }

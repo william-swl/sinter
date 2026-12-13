@@ -50,7 +50,7 @@ describe('CLI providers', () => {
       '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--no-session-persistence',
       '--model', 'claude-opus-4-6', '--system-prompt', 'Be brief.'
     ])
-    expect(stdin).toBe('Hi')
+    expect(stdin).toBe('User: Hi')
   })
 
   it('[R-PROV-08] multi-turn messages become a labelled transcript; images are rejected', async () => {
@@ -61,6 +61,9 @@ describe('CLI providers', () => {
         { role: 'user', content: [{ type: 'text', text: 'Q2' }] }
       ])
     ).toBe('User: Q1\n\nAssistant: A1\n\nUser: Q2')
+    const turn1 = renderTranscript([{ role: 'user', content: 'Q1' }])
+    expect(turn1).toBe('User: Q1')
+    expect(renderTranscript([{ role: 'user', content: 'Q1' }, { role: 'assistant', content: 'A1' }, { role: 'user', content: 'Q2' }]).startsWith(turn1)).toBe(true)
     const withImage = req({ messages: [{ role: 'user', content: [{ type: 'image', mediaType: 'image/png', dataBase64: 'AA==' }] }] })
     await expect(provider('fake-claude.mjs').invoke(withImage)).rejects.toMatchObject({ retryable: false })
   })
@@ -90,7 +93,7 @@ describe('CLI providers', () => {
     expect(result.usage).toMatchObject({ inputTokens: 50, outputTokens: 7, cacheReadTokens: 30, cacheCreationTokens: 0 })
     const { argv, stdin } = JSON.parse(await readFile(capture, 'utf-8'))
     expect(argv).toEqual(['exec', '--json', '--ephemeral', '--skip-git-repo-check', '--sandbox', 'read-only', '-m', 'gpt-5-codex', '-'])
-    expect(stdin).toBe('<system>\nBe brief.\n</system>\n\nHi')
+    expect(stdin).toBe('<system>\nBe brief.\n</system>\n\nUser: Hi')
     expect(result.timings).toMatchObject({ spawnMs: expect.any(Number), handshakeMs: expect.any(Number), completeMs: expect.any(Number) })
   })
 
@@ -134,7 +137,7 @@ describe('CLI providers', () => {
       createHash('sha256').update(Buffer.from(PNG, 'base64')).digest('hex'),
       createHash('sha256').update(Buffer.from(PNG, 'base64')).digest('hex')
     ])
-    expect(saved.stdin).toBe('<system>\nBe brief.\n</system>\n\nPages 1, 2.')
+    expect(saved.stdin).toBe('<system>\nBe brief.\n</system>\n\nUser: Pages 1, 2.')
     await eventually(async () => {
       for (const image of saved.images) {
         await expect(access(image.path)).rejects.toThrow()

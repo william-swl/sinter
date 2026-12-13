@@ -23,7 +23,7 @@ export async function findResolved(router: ProviderRouter, turn: { question: str
     {
       systemPrompt:
         'Decide which open questions are answered by the latest exchange. For each answered question give a confidence between 0 and 1 and a concise draft answer in the language of the question. Return {"results":[{"id","confidence","draft_answer"}]}; omit unanswered questions.',
-      messages: [{ role: 'user', content: `Latest exchange\nLearner: ${turn.question}\nTutor: ${turn.answer}\n\nOpen questions:\n${list}` }]
+      messages: [{ role: 'user', content: `Open questions:\n${list}\n\nLatest exchange\nLearner: ${turn.question}\nTutor: ${turn.answer}` }]
     },
     ResolveSchema
   )

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { auditKey, readAudit, runEvidenceAudit, writeAudit } from '../../../src/main/audit/evidence'
+import { auditKey, readAudit, reuseEvidenceAudit, runEvidenceAudit, writeAudit } from '../../../src/main/audit/evidence'
 import { InternalWrites } from '../../../src/main/fs/internal-writes'
 import { Writer } from '../../../src/main/fs/writer'
 import type { ProviderRouter } from '../../../src/main/providers/router'
@@ -85,6 +85,21 @@ describe('evidence audit', () => {
     expect(await auditKey(deps, target(`Fact. ${anchor} [^raw/gone.pdf#p1_chunk1]`))).not.toBe(key)
     await indexRawFile(dir, 'raw/a.md', 'A different passage now.', { title: 'Paper' })
     expect(await auditKey(deps, target(`Fact. ${anchor}`))).not.toBe(key)
+  })
+
+  it('[R-AUD-04] a changed source rating reuses the stored statements: the light is recomputed locally and the model is not asked again', async () => {
+    const { router, calls } = fakeRouter({ evidence_auditor: model([{ text: 'Fact.', citations: [anchor], verdict: 'supported', supporting: [anchor], reason: '' }]) })
+    const t = target(`Fact. ${anchor}`)
+    const first = (await runEvidenceAudit({ root: dir, router, ledger: primary }, t)) as Parameters<typeof writeAudit>[1]
+    expect(first.light).toBe('green')
+    const asked = calls.length
+    const secondaryDeps = { root: dir, router, ledger: [{ match: 'Paper', tier: 'secondary' as const, domains: [] }] }
+    const reused = await reuseEvidenceAudit(secondaryDeps, t, first)
+    expect(calls.length).toBe(asked)
+    expect(reused).toMatchObject({ llm_key: first.llm_key, light: 'yellow', statements: first.statements, audited_at: first.audited_at, model: first.model })
+    expect(reused!.key).not.toBe(first.key)
+    expect(await auditKey(secondaryDeps, t)).toBe(reused!.key)
+    expect(await reuseEvidenceAudit({ root: dir, router, ledger: primary }, target(`Other. ${anchor}`), first)).toBeNull()
   })
 
   it('[R-AUD-04] a stored audit reads back, and a damaged file reads as none', async () => {

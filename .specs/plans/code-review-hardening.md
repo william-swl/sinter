@@ -34,12 +34,12 @@
 
 ## 批次二：缓存与 Token
 
-- [ ] TOK-01 Anthropic 分支 `system` 改 block 并加 `cache_control`，历史倒数第二条消息打断点（mock SDK 断言请求体）
-- [ ] TOK-02 `auditKey` 拆出 `llmKey`（prompt 版本、模型、正文、引用片段），评级变更仅本地重算 `lightFor()`
-- [ ] TOK-03 `raw_router`/`queue_resolver`/`scanImpacts` 改为静态在前、动态在后（测试断言前缀稳定）
-- [ ] TOK-04 `renderTranscript` 单轮也带 `User:` 前缀（测试断言第 1 轮为第 2 轮前缀）
-- [ ] TOK-05 按 Q2 调整防抖与触发门槛
-- [ ] TOK-07 按 Q6 折算熔断预算
+- [x] TOK-01 Anthropic 分支 `system` 改 block 并加 `cache_control`，历史倒数第二条消息打断点（mock SDK 断言请求体）
+- [x] TOK-02 `auditKey` 拆出 `llmKey`（prompt 版本、模型、正文、引用片段），评级变更仅本地重算 `lightFor()`
+- [x] TOK-03 `raw_router`/`queue_resolver`/`scanImpacts` 改为静态在前、动态在后（测试断言前缀稳定）
+- [x] TOK-04 `renderTranscript` 单轮也带 `User:` 前缀（测试断言第 1 轮为第 2 轮前缀）
+- [x] TOK-05 编译防抖 90 秒、审计/影响扫描后台防抖 60 秒；`queue_resolver` 已有「无未决问题即跳过」门槛且用廉价模型，不另加去抖（避免丢失中间轮次）
+- [x] TOK-07 按 Q6 折算熔断预算
 
 ## 批次三：稳定性与细节
 

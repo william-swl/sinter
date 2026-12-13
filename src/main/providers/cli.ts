@@ -22,9 +22,8 @@ export function cliDialect(command: string): CliDialect {
   return basename(command).toLowerCase().includes('codex') ? 'codex' : 'claude'
 }
 
-/** R-PROV-08: multi-turn messages as a labelled transcript ending with the last user turn. */
+/** R-PROV-08: messages as a labelled transcript ending with the last user turn; turn N is always a prefix of turn N+1. */
 export function renderTranscript(messages: ModelRequest['messages']): string {
-  if (messages.length === 1 && messages[0]!.role === 'user') return textOf(messages[0]!.content)
   return messages.map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${textOf(m.content)}`).join('\n\n')
 }
 

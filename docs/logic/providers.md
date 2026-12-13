@@ -25,7 +25,7 @@
 
 ### R-PROV-05 Token 预算触发熔断
 
-统计最近 10 分钟（滑动窗口）内**后台**调用的输入加输出 Token 总数；超过 `circuit_breaker.max_tokens_per_10min` 时熔断。
+统计最近 10 分钟（滑动窗口）内**后台**调用的折算 Token 总数：`未命中缓存的输入 + 缓存读取 × 0.1 + 输出`（缓存读取按约十分之一计费折算，命中率高的请求不会过早熔断）；超过 `circuit_breaker.max_tokens_per_10min` 时熔断。
 
 ### R-PROV-06 熔断只暂停后台，手动恢复
 
@@ -52,6 +52,7 @@
 
 - `{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"…"}}}` → 增量文本；第一段增量到达的时间记为 TTFT。
 - `{"type":"result","subtype":"success","result":"…","usage":{…}}` → 最终文本与用量：`output_tokens`、`cache_read_input_tokens`、`cache_creation_input_tokens`；输入 Token 记为 `input_tokens + cache_read_input_tokens + cache_creation_input_tokens`（见 R-PROV-14）。
+- 标准输入是带 `User:` / `Assistant:` 标签的对话记录，首轮也带标签，因此上一轮的输入总是下一轮输入的前缀，不破坏提示缓存。
 - `result` 中 `is_error: true` 或 `subtype` 不是 `success` → 调用失败。
 - 无法解析的行忽略。
 
@@ -106,7 +107,7 @@ shell 输出中可能夹杂配置文件打印的其他文字，只取标记 `__S
 `gateway` 与 `api_key` 两种类型共用同一套 HTTP 适配，按 `protocol` 选择 SDK：
 
 - `openai_compatible`：流式 Chat Completions，请求末尾附带用量；`prompt_tokens` → 输入，`completion_tokens` → 输出，`prompt_tokens_details.cached_tokens` → 缓存读取。
-- `anthropic`：流式 Messages；输出与缓存字段原样对应，输入 Token 同样加上缓存读取与写入（R-PROV-14）。
+- `anthropic`：流式 Messages；`system` 作为带 `cache_control: ephemeral` 的单个文本块发送，多轮对话时再把倒数第二条消息的最后一个内容块标为缓存断点，使上一轮的全部前缀可被下一轮读取；单条消息的请求只缓存 `system`，不为不会被复用的内容付缓存写入费。输出与缓存字段原样对应，输入 Token 同样加上缓存读取与写入（R-PROV-14）。
 
 `gateway` 不要求密钥（本地网关已托管登录态）；`api_key` 从合并后的环境（R-PROV-10）读取 `api_key_env` 指定的变量，缺失时调用失败（不可重试）。
 
@@ -125,5 +126,7 @@ shell 输出中可能夹杂配置文件打印的其他文字，只取标记 `__S
 - `inputTokens` = 本次请求的全部提示 Token（包括缓存读取和缓存写入）
 - `cacheReadTokens` = 其中命中缓存的部分
 - 缓存命中率 = `cacheReadTokens ÷ inputTokens`（`inputTokens` 为 0 时记为 0）
+
+**提示词顺序**：各家的前缀缓存都要求严格前缀匹配，所以所有后台任务的用户消息都按「相对稳定的大段内容在前，每次必变的问题、对话或条件在后」排列：`raw_router` 先候选片段后问题，`queue_resolver` 先未决问题后最新一轮问答，影响扫描先原文片段后失败条件。
 
 示例：Anthropic 返回 `input_tokens: 20, cache_read_input_tokens: 100, cache_creation_input_tokens: 0` → `inputTokens = 120`，命中率 83%。

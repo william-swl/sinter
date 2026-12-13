@@ -2,7 +2,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { AuditService, claimAuditText } from '../../../src/main/audit/service'
+import { AUDIT_DEBOUNCE_MS, AuditService, claimAuditText } from '../../../src/main/audit/service'
 import { readAudit } from '../../../src/main/audit/evidence'
 import { InternalWrites } from '../../../src/main/fs/internal-writes'
 import { Writer } from '../../../src/main/fs/writer'
@@ -68,7 +68,7 @@ describe('audit service', () => {
     expect(calls).toBe(2)
   })
 
-  it('[R-AUD-05] editing the claim, changing the cited passage or the source judgement makes the next check re-audit', async () => {
+  it('[R-AUD-05] editing the claim or changing the cited passage makes the next check re-audit; changing the source judgement only recomputes the light', async () => {
     await service.checkAll()
     expect(calls).toBe(1)
     const doc = await readClaim(dir, claimId)
@@ -82,11 +82,11 @@ describe('audit service', () => {
     expect(calls).toBe(2)
     ledger = [{ match: 'Paper', tier: 'secondary', domains: [] }]
     await service.checkAll()
-    expect(calls).toBe(3)
+    expect(calls).toBe(2)
     expect(await light()).toBe('yellow')
     anchor = await indexRawFile(dir, 'raw/a.md', 'A different passage now.', { title: 'Paper' })
     await service.checkAll()
-    expect(calls).toBe(4)
+    expect(calls).toBe(3)
   })
 
   it('[R-AUD-05] a claim whose result became outdated is shown pending when it cannot be re-checked', async () => {
@@ -157,6 +157,10 @@ describe('audit service', () => {
     await service.checkAll()
     expect(calls).toBe(before + 1)
     expect((await service.status('c_01')).current).toBe(true)
+  })
+
+  it('[R-AUD-05] the default quiet window is a minute, so one compile does not cascade into audits', () => {
+    expect(AUDIT_DEBOUNCE_MS).toBe(60_000)
   })
 
   it('[R-AUD-05] schedule runs one debounced check; dispose stops it', async () => {

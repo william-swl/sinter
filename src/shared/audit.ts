@@ -39,6 +39,8 @@ export const EvidenceAuditSchema = z.object({
   target_kind: z.enum(['claim', 'concept']),
   /** Hash of everything the audit depended on; a different key means the result is out of date. */
   key: z.string(),
+  /** Hash of only what the model saw; while it matches, the model's statements are reused and the rest is recomputed locally. */
+  llm_key: z.string(),
   audited_at: z.string(),
   model: z.string(),
   statements: z.array(AuditStatementSchema),

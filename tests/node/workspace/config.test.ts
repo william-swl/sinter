@@ -8,7 +8,7 @@ describe('config.yaml', () => {
     expect(errors).toEqual([])
     expect(config.routing.chat_primary).toEqual({ provider: 'claude_cli', model: 'claude-opus-4-6' })
     expect(config.execution).toEqual({
-      compile_debounce_ms: 20000,
+      compile_debounce_ms: 90000,
       max_concurrency: 3,
       max_retries: 2,
       circuit_breaker: { consecutive_failures: 4, max_tokens_per_10min: 300000 }

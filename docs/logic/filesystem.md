@@ -117,7 +117,7 @@ Mastered: 1 / 3
 
 | 字段 | 默认值 |
 | :--- | :--- |
-| `execution.compile_debounce_ms` | 20000 |
+| `execution.compile_debounce_ms` | 90000 |
 | `execution.max_concurrency` | 3 |
 | `execution.max_retries` | 2 |
 | `execution.circuit_breaker.consecutive_failures` | 4 |

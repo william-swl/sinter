@@ -31,7 +31,9 @@ describe('impact scan', () => {
   let claimId: string
   let calls: number
   let reply: { hit: boolean; anchor?: string }
-  const script: Script = () => {
+  let prompts: string[] = []
+  const script: Script = (req) => {
+    prompts.push(String(req.messages[0]!.content))
     calls++
     return JSON.stringify(reply)
   }
@@ -46,6 +48,7 @@ describe('impact scan', () => {
     ;({ dir, cleanup } = await tempDir())
     writer = new Writer(dir, new InternalWrites())
     calls = 0
+    prompts = []
     reply = { hit: false }
     claimId = await makeClaim()
   })
@@ -72,6 +75,8 @@ describe('impact scan', () => {
     ])
     expect(await scanImpacts(deps())).toEqual({ checked: 0, alerts: 0 })
     expect(calls).toBe(1)
+    // Passages first, the condition last, so the shared part is a prefix.
+    expect(prompts[0]!.indexOf('PASSAGES:')).toBeLessThan(prompts[0]!.indexOf('CONDITION:'))
   })
 
   it('[R-AUD-07] a status the person set stays; the alert never rules on the claim', async () => {

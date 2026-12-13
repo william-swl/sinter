@@ -70,6 +70,7 @@ export async function writeAudit(writer: Writer, audit: EvidenceAudit): Promise<
 
 interface Prepared {
   key: string
+  llmKey: string
   anchors: { raw: string; source: string; chunkId: string; status: EvidenceAudit['statements'][number]['pairs'][number]['status']; passage: string }[]
   sources: Map<string, ResolvedSource>
 }
@@ -92,14 +93,16 @@ async function prepare(deps: AuditDeps, target: AuditTarget): Promise<Prepared> 
     }
     anchors.push({ raw: c.raw, source: c.source, chunkId: c.chunkId, status: c.status, passage })
   }
-  const dependsOn = {
+  // What the model sees. Source ratings are deliberately absent: they only matter to the local light.
+  const seen = {
     v: EVIDENCE_PROMPT_VERSION,
     model: deps.router.modelOf('evidence_auditor') ?? null,
     text: target.text,
-    anchors: anchors.map((a) => [a.raw, a.status, sha256(a.passage).slice(0, 16)]),
-    sources: [...sources.entries()].map(([file, r]) => [file, r.tier, r.tier_by, r.doubts, r.out_of_domain, r.needs_verification])
+    anchors: anchors.map((a) => [a.raw, a.status, sha256(a.passage).slice(0, 16)])
   }
-  return { key: sha256(JSON.stringify(dependsOn)), anchors, sources }
+  const llmKey = sha256(JSON.stringify(seen))
+  const ratings = [...sources.entries()].map(([file, r]) => [file, r.tier, r.tier_by, r.doubts, r.out_of_domain, r.needs_verification])
+  return { key: sha256(JSON.stringify({ llmKey, ratings })), llmKey, anchors, sources }
 }
 
 /** R-AUD-03: the version key an up-to-date audit of this target would have; cheap, calls no model. */
@@ -146,6 +149,10 @@ export async function runEvidenceAudit(deps: AuditDeps, target: AuditTarget): Pr
     const backed = pairs.some((p) => p.status === 'valid' && p.supports)
     return { text: s.text, verdict: s.verdict === 'supported' && !backed ? 'unsupported' : s.verdict, reason: s.reason, pairs }
   })
+  return buildAudit(target, prepared, statements, deps.router.modelOf('evidence_auditor') ?? '', (deps.now?.() ?? new Date()).toISOString())
+}
+
+function buildAudit(target: AuditTarget, prepared: Prepared, statements: AuditStatement[], model: string, auditedAt: string): EvidenceAudit {
   const facts = factsOf(prepared, statements)
   const { light, risks, coverage, accuracy } = lightFor({ kind: target.kind, statements, facts })
   return {
@@ -153,12 +160,23 @@ export async function runEvidenceAudit(deps: AuditDeps, target: AuditTarget): Pr
     target_id: target.id,
     target_kind: target.kind,
     key: prepared.key,
-    audited_at: (deps.now?.() ?? new Date()).toISOString(),
-    model: deps.router.modelOf('evidence_auditor') ?? '',
+    llm_key: prepared.llmKey,
+    audited_at: auditedAt,
+    model,
     statements,
     coverage,
     accuracy,
     risks,
     light
   }
+}
+
+/**
+ * R-AUD-04: when only the source ratings moved, the model's judgement of the passages still stands.
+ * Rebuilds metrics, risks and the light locally from the stored statements; returns null when the model must be asked again.
+ */
+export async function reuseEvidenceAudit(deps: AuditDeps, target: AuditTarget, stored: EvidenceAudit): Promise<EvidenceAudit | null> {
+  const prepared = await prepare(deps, target)
+  if (stored.llm_key !== prepared.llmKey) return null
+  return buildAudit(target, prepared, stored.statements, stored.model, stored.audited_at)
 }

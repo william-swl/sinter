@@ -11,7 +11,7 @@ import { VersionConflict, type Writer } from '../fs/writer'
 import type { Logger } from '../observability/logger'
 import type { ProviderRouter } from '../providers/router'
 import { scanImpacts } from './impact'
-import { auditKey, readAudit, runEvidenceAudit, writeAudit, type AuditTarget } from './evidence'
+import { auditKey, readAudit, reuseEvidenceAudit, runEvidenceAudit, writeAudit, type AuditTarget } from './evidence'
 
 export interface AuditServiceDeps {
   root: string
@@ -36,6 +36,9 @@ export function claimAuditText(body: string): string {
  * R-AUD-05: keeps evidence lights honest. It re-checks only what changed (by version key), never loops on its
  * own writes, drops a result whose file moved on while the model was working, and marks outdated results pending.
  */
+/** R-AUD-05: one background check per quiet minute, so a compile or an edit burst does not fan out into model calls. */
+export const AUDIT_DEBOUNCE_MS = 60_000
+
 export class AuditService {
   private chain: Promise<unknown> = Promise.resolve()
   private timer: NodeJS.Timeout | null = null
@@ -99,7 +102,7 @@ export class AuditService {
     if (!force && this.failed.has(key)) return 'failed'
     let result
     try {
-      result = await runEvidenceAudit(deps, target)
+      result = (!force && stored ? await reuseEvidenceAudit(deps, target, stored) : null) ?? (await runEvidenceAudit(deps, target))
     } catch (e) {
       this.failed.add(key)
       this.deps.logger?.log('error.caught', { where: 'audit.evidence', id: target.id, error: e as Error })
@@ -155,7 +158,7 @@ export class AuditService {
     this.timer = setTimeout(() => {
       this.timer = null
       void this.checkAll().catch((e) => this.deps.logger?.log('error.caught', { where: 'audit.check', error: e as Error }))
-    }, this.deps.debounceMs ?? 3000)
+    }, this.deps.debounceMs ?? AUDIT_DEBOUNCE_MS)
   }
 
   dispose(): void {

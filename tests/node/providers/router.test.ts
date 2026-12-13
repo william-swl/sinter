@@ -4,7 +4,7 @@ import { ConfigSchema, type Config } from '../../../src/shared/schema'
 import type { Logger } from '../../../src/main/observability/logger'
 import { withTrace } from '../../../src/main/observability/trace'
 import { createProviders } from '../../../src/main/providers/factory'
-import { CircuitOpenError, ProviderRouter, RoutingError, type CircuitState } from '../../../src/main/providers/router'
+import { budgetWeight, CircuitOpenError, ProviderRouter, RoutingError, type CircuitState } from '../../../src/main/providers/router'
 import { cacheHitRate, ProviderError, type ModelProvider, type ModelRequest, type ModelResult } from '../../../src/main/providers/types'
 
 function config(execution: Record<string, unknown> = {}, extraRouting: Record<string, unknown> = {}): Config {
@@ -207,6 +207,17 @@ describe('ProviderRouter', () => {
     expect([...providers.values()].map((p) => [p.id, p.type])).toEqual([['c', 'cli'], ['g', 'gateway'], ['k', 'api_key']])
     const health = await new ProviderRouter({ config: cfg, providers: new Map([['k', providers.get('k')!]]) }).healthCheckAll()
     expect(health.get('k')).toEqual({ ok: true, detail: 'key from MY_KEY' })
+  })
+
+  it('[R-PROV-05] cached prompt tokens count a tenth against the budget', async () => {
+    const cached = (): ModelResult => ({ text: 'x', usage: { ttftMs: 1, durationMs: 1, inputTokens: 900, outputTokens: 100, cacheReadTokens: 800, cacheCreationTokens: 0 } })
+    expect(budgetWeight(cached().usage)).toBe(280)
+    const { router } = setup(async () => cached())
+    for (let i = 0; i < 3; i++) await router.invoke('queue_resolver', ask)
+    // 3 × 1000 raw tokens would exceed the 1000 budget; weighted it is 840.
+    expect(router.circuitState.open).toBe(false)
+    await router.invoke('queue_resolver', ask)
+    expect(router.circuitState.open).toBe(true)
   })
 
   it('[R-PROV-14] cache hit rate is cached tokens over all prompt tokens', () => {

@@ -70,7 +70,7 @@ export const ConfigSchema = z
     routing: z.partialRecord(z.enum(TASK_TYPES), RouteSchema).default({}),
     execution: z
       .object({
-        compile_debounce_ms: z.number().int().nonnegative().default(20000),
+        compile_debounce_ms: z.number().int().nonnegative().default(90000),
         max_concurrency: z.number().int().positive().default(3),
         max_retries: z.number().int().nonnegative().default(2),
         circuit_breaker: z

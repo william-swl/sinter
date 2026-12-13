@@ -134,7 +134,7 @@ export async function assembleContext(
         'raw_router',
         {
           systemPrompt: `Pick at most ${MAX_ROUTED} source chunks that best help answer the learner's question. Return {"picks":[{"cache_id","chunk_id"}]} (empty when none fit).`,
-          messages: [{ role: 'user', content: `Question: ${input.question}\n\nChunks:\n${list}` }]
+          messages: [{ role: 'user', content: `Chunks:\n${list}\n\nQuestion: ${input.question}` }]
         },
         RouteSchema
       )

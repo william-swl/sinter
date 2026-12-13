@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import OpenAI from 'openai'
 import { schemaInstruction } from '../learning/structured'
-import { isRetryableStatus, ProviderError, systemClock, type Clock, type ContentBlock, type ModelProvider, type ModelResult } from './types'
+import { isRetryableStatus, ProviderError, systemClock, type Clock, type ContentBlock, type ModelProvider, type ModelRequest, type ModelResult } from './types'
 
 /** R-PROV-12: one HTTP adapter for both `gateway` (no key) and `api_key` providers. */
 
@@ -49,6 +49,28 @@ function anthropicContent(content: string | ContentBlock[]): Anthropic.MessagePa
       ? { type: 'text' as const, text: b.text }
       : { type: 'image' as const, source: { type: 'base64' as const, media_type: b.mediaType as 'image/png', data: b.dataBase64 } }
   )
+}
+
+const EPHEMERAL = { type: 'ephemeral' as const }
+
+/**
+ * R-PROV-14: Anthropic prompt caching is opt-in. The system prompt is one cached block, and in a
+ * multi-turn conversation the last block of the previous turn's message ends a second cached prefix.
+ */
+export function anthropicRequestParts(req: Pick<ModelRequest, 'systemPrompt' | 'messages' | 'jsonSchema'>): {
+  system?: Anthropic.TextBlockParam[]
+  messages: Anthropic.MessageParam[]
+} {
+  const text = `${req.systemPrompt}${req.jsonSchema ? schemaInstruction(req.jsonSchema) : ''}`
+  const messages = req.messages.map((m, i): Anthropic.MessageParam => {
+    const blocks = anthropicContent(m.content)
+    if (i !== req.messages.length - 2 || !blocks.length) return { role: m.role, content: blocks }
+    const list = typeof blocks === 'string' ? [{ type: 'text' as const, text: blocks }] : [...blocks]
+    const last = list[list.length - 1]!
+    list[list.length - 1] = { ...last, cache_control: EPHEMERAL } as (typeof list)[number]
+    return { role: m.role, content: list }
+  })
+  return { ...(text ? { system: [{ type: 'text', text, cache_control: EPHEMERAL }] } : {}), messages }
 }
 
 export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
@@ -135,8 +157,7 @@ export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
           {
             model: req.model,
             max_tokens: opts.maxTokens ?? 8192,
-            ...(req.systemPrompt || req.jsonSchema ? { system: `${req.systemPrompt}${req.jsonSchema ? schemaInstruction(req.jsonSchema) : ''}` } : {}),
-            messages: req.messages.map((m) => ({ role: m.role, content: anthropicContent(m.content) }))
+            ...anthropicRequestParts(req)
           },
           req.signal ? { signal: req.signal } : {}
         )

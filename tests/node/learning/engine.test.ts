@@ -199,6 +199,7 @@ describe('learning engine', () => {
     expect(system).toContain('## Doc a › Heavy chains (raw/a.pdf)')
     expect(e.queue.get(item.id)).toMatchObject({ status: 'exploring', session_id: view.id })
     const routing = calls.find((c) => c.taskType === 'raw_router')!
+    expect(String(routing.messages[0]!.content).indexOf('Chunks:')).toBeLessThan(String(routing.messages[0]!.content).indexOf('Question:'))
     expect(String(routing.messages[0]!.content).indexOf('cache_id=a')).toBeLessThan(String(routing.messages[0]!.content).indexOf('cache_id=b'))
     expect(logs.find((l) => l.event === 'context.assembled')!.payload).toMatchObject({
       parent_summary: 'none',
@@ -511,7 +512,10 @@ describe('learning engine', () => {
     const view = await e.startFromQuestion(q1.id)
     await e.send(view.id, 'Explain')
     await e.settle()
-    expect(String(calls.find((c) => c.taskType === 'queue_resolver')!.messages[0]!.content)).not.toContain('Q3')
+    const prompt = String(calls.find((c) => c.taskType === 'queue_resolver')!.messages[0]!.content)
+    expect(prompt).not.toContain('Q3')
+    // The open-question list is the stable part and comes first; this turn's exchange comes last.
+    expect(prompt.indexOf('Open questions:')).toBeLessThan(prompt.indexOf('Latest exchange'))
     expect(e.queue.get(q1.id)).toMatchObject({
       status: 'suspected_resolved',
       suspected_evidence: { session_id: view.id, draft_answer: 'Because CH3.', confidence: 0.9 }
