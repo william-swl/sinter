@@ -1,7 +1,15 @@
-import { readFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { watch, type FSWatcher } from 'chokidar'
-import { DELETED, InternalWrites, sha256 } from './internal-writes'
+import { DELETED, InternalWrites } from './internal-writes'
+
+/** Streaming SHA-256, so a large file never sits in memory whole. */
+async function hashFile(path: string): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer)
+  return hash.digest('hex')
+}
 
 export const WATCHED_DIRS = ['concepts', 'claims', 'raw', 'sessions']
 export const DEBOUNCE_MS = 150
@@ -29,7 +37,8 @@ export class WorkspaceWatcher {
     this.watcher = watch(WATCHED_DIRS.map((d) => join(root, d)), {
       ignoreInitial: true,
       awaitWriteFinish: { stabilityThreshold: 50, pollInterval: 10 },
-      ignored: (path) => path.split(sep).some((part) => part.startsWith('.') && part.length > 1)
+      // Judged on the path inside the workspace, so a workspace under a hidden parent (~/.local/…) still works.
+      ignored: (path) => relative(root, path).split(sep).some((part) => part.startsWith('.') && part.length > 1)
     })
     const handle = (kind: 'change' | 'unlink') => (abs: string) => void this.onEvent(relative(root, abs).split(sep).join('/'), kind)
     this.watcher.on('add', handle('change')).on('change', handle('change')).on('unlink', handle('unlink'))
@@ -39,15 +48,18 @@ export class WorkspaceWatcher {
   private async onEvent(path: string, kind: 'change' | 'unlink'): Promise<void> {
     // R-FS-09: the app's own temporary files are never external edits.
     if (this.opts.internal.isTransient(path)) return
-    let hash = DELETED
-    if (kind === 'change') {
-      try {
-        hash = sha256(await readFile(join(this.opts.root, path)))
-      } catch {
-        hash = DELETED
+    // Only a file the app wrote can match an internal write, so only then is it worth reading at all.
+    if (this.opts.internal.has(path)) {
+      let hash = DELETED
+      if (kind === 'change') {
+        try {
+          hash = await hashFile(join(this.opts.root, path))
+        } catch {
+          hash = DELETED
+        }
       }
+      if (this.opts.internal.consume(path, hash)) return
     }
-    if (this.opts.internal.consume(path, hash)) return
     this.pending.add(path)
     if (this.timer) clearTimeout(this.timer)
     this.timer = setTimeout(() => {

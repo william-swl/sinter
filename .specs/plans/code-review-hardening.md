@@ -43,14 +43,14 @@
 
 ## 批次三：稳定性与细节
 
-- [ ] REL-03 watcher 用相对路径判隐藏目录；无待消费内部写入记录时跳过哈希，其余改流式哈希
-- [ ] REL-02 `dispose()` 先 abort；`IngestPipeline` 引入 `AbortController` 并透传到子进程和模型调用
-- [ ] REL-05 CLI 启动前检查 `aborted`，`SIGKILL` 兜底；评估 `--system-prompt` 改 stdin/临时文件（先验证 claude CLI 支持方式，不支持则只记录风险）
-- [ ] REL-04 `BrowserTab` 用 `requestAnimationFrame` 合批 `sync()`
-- [ ] UX-02 回退提取前移除 `script/style/noscript/template`
-- [ ] UX-03 复用 SDK 客户端；`stream_options`/`json_schema` 400 时降级重试一次（降级只做这一种，不加配置开关）
-- [ ] UX-04 区分 401/登录页与 WAF 403，使用常见浏览器 UA；每次 `fetch()` 批次独立子 `AbortController`
-- [ ] UX-01 按 Q1 改默认配置；`loginShellEnv` 在 healthCheck 时允许刷新
+- [x] REL-03 watcher 用相对路径判隐藏目录；无待消费内部写入记录时跳过哈希，其余改流式哈希
+- [x] REL-02 `dispose()` 先 abort；`IngestPipeline` 引入 `AbortController` 并透传到子进程和模型调用
+- [x] REL-05 CLI 启动前检查 `aborted`，`SIGKILL` 兜底；超过 32,000 字符的系统提示词改走 `--system-prompt-file`（已验证本机 claude CLI 接受该参数，`--help` 未列出，属未文档化选项，因此仅在长提示词时使用）
+- [x] REL-04 `BrowserTab` 用 `requestAnimationFrame` 合批 `sync()`
+- [x] UX-02 回退提取前移除 `script/style/noscript/template`
+- [x] UX-03 复用 SDK 客户端；`stream_options`/`json_schema` 400 时降级重试一次（降级只做这一种，不加配置开关）
+- [x] UX-04 区分 401/登录页与 WAF 403，使用常见浏览器 UA；每次 `fetch()` 批次独立子 `AbortController`
+- [x] UX-01 按 Q1 改默认配置；`loginShellEnv` 在 healthCheck 时允许刷新
 
 ## 批次四：真实环境验证（由你执行）
 

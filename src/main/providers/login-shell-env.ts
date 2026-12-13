@@ -28,9 +28,11 @@ export function loadLoginShellEnv(opts: ShellEnvOptions = {}): Promise<NodeJS.Pr
   const base = opts.base ?? process.env
   const shell = opts.shell ?? base['SHELL'] ?? '/bin/zsh'
   return new Promise((resolve) => {
+    // csh and tcsh accept `-l` only as the sole option, so they get an interactive shell without it.
+    const script = `printf '${BEGIN}'; /usr/bin/env -0; printf '${END}'`
     execFile(
       shell,
-      ['-ilc', `printf '${BEGIN}'; /usr/bin/env -0; printf '${END}'`],
+      /(^|\/)t?csh$/.test(shell) ? ['-ic', script] : ['-ilc', script],
       { timeout: opts.timeoutMs ?? 5000, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 },
       (error, stdout) => {
         const parsed = error ? null : parseEnvOutput(stdout)
@@ -42,7 +44,12 @@ export function loadLoginShellEnv(opts: ShellEnvOptions = {}): Promise<NodeJS.Pr
 
 let cached: Promise<NodeJS.ProcessEnv> | null = null
 
-/** Cached for the life of the process. */
+/** Forget the cached environment; the next call reads the login shell again (new keys, newly installed tools). */
+export function resetLoginShellEnv(): void {
+  cached = null
+}
+
+/** Cached until `resetLoginShellEnv()`; an explicit provider re-check resets it. */
 export function loginShellEnv(): Promise<NodeJS.ProcessEnv> {
   cached ??= loadLoginShellEnv()
   return cached

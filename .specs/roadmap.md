@@ -203,25 +203,31 @@ providers:
   codex_cli:
     type: "cli"
     command: "codex"
-  local_magpie:
-    type: "gateway"
-    protocol: "openai_compatible"
-    base_url: "http://127.0.0.1:8080/v1"
   direct_api:
     type: "api_key"
     protocol: "anthropic"
     api_key_env: "ANTHROPIC_API_KEY"
+  # A local or hosted OpenAI-compatible gateway, if you run one:
+  # my_gateway:
+  #   type: "gateway"
+  #   protocol: "openai_compatible"
+  #   base_url: "http://127.0.0.1:8080/v1"
 
 routing:
-  chat_primary:       { provider: "claude_cli",   model: "claude-opus-4-6" }
-  queue_resolver:     { provider: "local_magpie", model: "gemini-2.5-flash" }
-  wiki_compiler:      { provider: "local_magpie", model: "claude-sonnet-4-6" }
-  session_summarizer: { provider: "local_magpie", model: "gemini-2.5-flash" }
-  raw_router:         { provider: "local_magpie", model: "gemini-2.5-flash" }
-  pdf_vision:         { provider: "local_magpie", model: "gemini-2.5-pro" }
+  chat_primary:       { provider: "claude_cli", model: "claude-opus-4-6" }
+  queue_resolver:     { provider: "claude_cli", model: "claude-haiku-4-5" }
+  wiki_compiler:      { provider: "claude_cli", model: "claude-sonnet-4-6" }
+  session_summarizer: { provider: "claude_cli", model: "claude-haiku-4-5" }
+  raw_router:         { provider: "claude_cli", model: "claude-haiku-4-5" }
+  # Scanned PDFs only. The Claude CLI takes no images, so this needs ANTHROPIC_API_KEY (or route it to codex_cli / a gateway).
+  pdf_vision:         { provider: "direct_api", model: "claude-sonnet-4-6" }
+  # Optional auditors for claims (v0.1.3). Declare each model's family explicitly; the rigor check
+  # refuses to run when its family is missing or equals wiki_compiler's.
+  # evidence_auditor:    { provider: "codex_cli", model: "gpt-5-codex", family: "gpt" }
+  # adversarial_auditor: { provider: "codex_cli", model: "gpt-5-codex", family: "gpt" }
 
 execution:
-  compile_debounce_ms: 20000      # 同一会话连续多轮追问的合并防抖窗口
+  compile_debounce_ms: 90000      # 同一会话连续多轮追问的合并防抖窗口
   max_concurrency: 3              # 全局后台异步模型调用最大并发数
   max_retries: 2                  # 单任务最大重试次数
   circuit_breaker:
@@ -229,7 +235,7 @@ execution:
     max_tokens_per_10min: 300000  # 10 分钟内后台静默 Token 预算熔断上限
 
 observability:
-  log_full_prompts: true
+  log_full_prompts: false
   retention_days: 7
   max_log_size_mb: 200
 ```

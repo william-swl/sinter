@@ -68,6 +68,29 @@ describe('ingest pipeline', () => {
     })
   }
 
+  it('[R-ING-11] disposing drops everything still queued and refuses new files', async () => {
+    await writeFiles(dir, { 'raw/a.md': '# A\nalpha\n', 'raw/b.md': '# B\nbeta\n' })
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const { p, calls } = pipeline({
+      raw_router: async (req) => {
+        await gate
+        return summaries(req)
+      }
+    })
+    p.enqueue('raw/a.md')
+    p.enqueue('raw/b.md')
+    await new Promise((r) => setTimeout(r, 30))
+    p.dispose()
+    expect(p.list().map((s) => s.file)).toEqual(['raw/a.md'])
+    p.enqueue('raw/c.md')
+    release()
+    await p.whenIdle()
+    expect(p.list().map((s) => s.file)).not.toContain('raw/b.md')
+    expect(p.list().map((s) => s.file)).not.toContain('raw/c.md')
+    expect(calls.filter((c) => c.taskType === 'raw_router')).toHaveLength(1)
+  })
+
   it('[R-ING-09] writes meta.json and text.md with sections and summaries, then kicks off', async () => {
     await writeFiles(dir, { 'raw/notes.md': '# KiH\nheavy chains\n## Light chains\nmispairing\n' })
     const { p } = pipeline({ raw_router: summaries })

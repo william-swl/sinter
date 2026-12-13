@@ -92,11 +92,12 @@ export class LearningEngine {
     this.pipeline = new IngestPipeline({
       root,
       writer,
-      router: deps.router,
+      router: () => this.scopedRouter(),
       logger,
       now: () => this.now(),
       kickoff: async (meta, text, output) => {
-        const router = this.requireRouter('wiki_compiler')
+        const router = this.scopedRouter()
+        if (!router) throw new TaskError({ kind: 'no_route', task: 'wiki_compiler' })
         const before = this.queue.all().length
         const plan = await runKickoff({ root, writer, router, queue: this.queue, logger, now: () => this.now() }, meta, text, output)
         events.notice({ kind: 'kickoff_done', file: meta.source, concepts: plan.created.length, questions: this.queue.all().length - before })
@@ -114,6 +115,12 @@ export class LearningEngine {
 
   private now(): Date {
     return this.deps.now?.() ?? new Date()
+  }
+
+  /** Cancelled by `dispose()`, so ingest and resolving never hold the workspace open. */
+  private readonly shutdown = new AbortController()
+  private scopedRouter(): ProviderRouter | null {
+    return this.deps.router()?.withSignal(this.shutdown.signal) ?? null
   }
 
   private requireRouter(task: string): ProviderRouter {
@@ -467,7 +474,7 @@ export class LearningEngine {
 
   /** R-Q-05 */
   private async resolve(sessionId: string, question: string, answer: string): Promise<void> {
-    const router = this.deps.router()
+    const router = this.scopedRouter()
     if (!router) return
     const hits = await findResolved(router, { question, answer }, this.queue.all(), this.deps.config.learning.resolve_threshold)
     for (const hit of hits) {
@@ -512,6 +519,10 @@ export class LearningEngine {
 
   /** Workspace closing: summarize the visible session, stop timers. */
   async dispose(): Promise<void> {
+    // Stop what only serves the screen (replies, ingest, resolving); the compile queue below is still drained.
+    for (const c of this.controllers.values()) c.abort()
+    this.shutdown.abort()
+    this.pipeline.dispose()
     await this.settle()
     if (this.active) await withTrace(() => this.finalize(this.active!)).catch(() => undefined)
     await this.settle().catch(() => undefined)

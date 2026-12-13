@@ -23,7 +23,7 @@ import { SourcesService } from './sources/service'
 import type { LedgerEntry, LedgerState } from '../shared/sources'
 import { listTimeline, restoreChanges } from './history/snapshots'
 import { createProviders } from './providers/factory'
-import { loginShellEnv } from './providers/login-shell-env'
+import { loginShellEnv, resetLoginShellEnv } from './providers/login-shell-env'
 import { ProviderRouter } from './providers/router'
 import { WorkspaceLockedError } from './workspace/lock'
 import { WorkspaceManager } from './workspace/manager'
@@ -336,6 +336,8 @@ export class AppServices {
   async recheck(): Promise<void> {
     const router = this.router
     if (!router) return
+    // A re-check is when the person has just added a key or installed a CLI, so read the login shell again.
+    if (!this.hooks.env) resetLoginShellEnv()
     const results = await router.healthCheckAll()
     if (router !== this.router) return
     this.setStatus({

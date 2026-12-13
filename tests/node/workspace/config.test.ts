@@ -7,6 +7,9 @@ describe('config.yaml', () => {
     const { config, errors } = parseConfig(DEFAULT_CONFIG_YAML)
     expect(errors).toEqual([])
     expect(config.routing.chat_primary).toEqual({ provider: 'claude_cli', model: 'claude-opus-4-6' })
+    // A fresh install points at tools any user can have, never at someone's local gateway.
+    expect(JSON.stringify(config)).not.toContain('127.0.0.1')
+    expect(Object.values(config.routing).every((r) => r!.provider in config.providers)).toBe(true)
     expect(config.execution).toEqual({
       compile_debounce_ms: 90000,
       max_concurrency: 3,

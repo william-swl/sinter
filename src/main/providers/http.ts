@@ -83,8 +83,21 @@ export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
     return value
   }
 
-  const openai = async () => new OpenAI({ apiKey: await key(), ...(opts.baseURL ? { baseURL: opts.baseURL } : {}), maxRetries: 0 })
-  const anthropic = async () => new Anthropic({ apiKey: await key(), ...(opts.baseURL ? { baseURL: opts.baseURL } : {}), maxRetries: 0 })
+  // One client per key, so connections are reused between calls; a changed key builds a new one.
+  let openaiClient: { key: string; client: OpenAI } | null = null
+  let anthropicClient: { key: string; client: Anthropic } | null = null
+  const openai = async () => {
+    const k = await key()
+    if (openaiClient?.key !== k) openaiClient = { key: k, client: new OpenAI({ apiKey: k, ...(opts.baseURL ? { baseURL: opts.baseURL } : {}), maxRetries: 0 }) }
+    return openaiClient.client
+  }
+  const anthropic = async () => {
+    const k = await key()
+    if (anthropicClient?.key !== k) anthropicClient = { key: k, client: new Anthropic({ apiKey: k, ...(opts.baseURL ? { baseURL: opts.baseURL } : {}), maxRetries: 0 }) }
+    return anthropicClient.client
+  }
+  // R-PROV-12: set once a gateway has rejected `stream_options` / `json_schema` with a 400, then stays plain.
+  let plainChat = false
 
   return {
     id: opts.id,
@@ -115,23 +128,34 @@ export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
       }
       try {
         if (opts.protocol === 'openai_compatible') {
-          const stream = await (await openai()).chat.completions.create(
+          const client = await openai()
+          const create = (plain: boolean) => client.chat.completions.create(
             {
               model: req.model,
               stream: true,
-              stream_options: { include_usage: true },
+              ...(plain ? {} : { stream_options: { include_usage: true } }),
               messages: [
-                ...(req.systemPrompt ? [{ role: 'system' as const, content: req.systemPrompt }] : []),
+                ...(req.systemPrompt || (plain && req.jsonSchema)
+                  ? [{ role: 'system' as const, content: `${req.systemPrompt}${plain && req.jsonSchema ? schemaInstruction(req.jsonSchema) : ''}` }]
+                  : []),
                 ...req.messages.map((m) =>
                   m.role === 'user'
                     ? { role: 'user' as const, content: openaiContent(m.content) }
                     : { role: 'assistant' as const, content: typeof m.content === 'string' ? m.content : m.content.map((b) => (b.type === 'text' ? b.text : '')).join('') }
                 )
               ],
-              ...(req.jsonSchema ? { response_format: { type: 'json_schema' as const, json_schema: { name: 'output', schema: req.jsonSchema, strict: false } } } : {})
+              ...(req.jsonSchema && !plain ? { response_format: { type: 'json_schema' as const, json_schema: { name: 'output', schema: req.jsonSchema, strict: false } } } : {})
             },
             req.signal ? { signal: req.signal } : {}
           )
+          let stream
+          try {
+            stream = await create(plainChat)
+          } catch (e) {
+            if (plainChat || (e as { status?: number }).status !== 400) throw e
+            plainChat = true
+            stream = await create(true)
+          }
           let text = ''
           let usage = { prompt_tokens: 0, completion_tokens: 0, prompt_tokens_details: { cached_tokens: 0 } } as OpenAI.CompletionUsage
           for await (const chunk of stream) {

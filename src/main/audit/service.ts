@@ -32,13 +32,13 @@ export function claimAuditText(body: string): string {
   return [s.Claim, s.Evidence].filter(Boolean).join('\n\n')
 }
 
+/** R-AUD-05: one background check per quiet minute, so a compile or an edit burst does not fan out into model calls. */
+export const AUDIT_DEBOUNCE_MS = 60_000
+
 /**
  * R-AUD-05: keeps evidence lights honest. It re-checks only what changed (by version key), never loops on its
  * own writes, drops a result whose file moved on while the model was working, and marks outdated results pending.
  */
-/** R-AUD-05: one background check per quiet minute, so a compile or an edit burst does not fan out into model calls. */
-export const AUDIT_DEBOUNCE_MS = 60_000
-
 export class AuditService {
   private chain: Promise<unknown> = Promise.resolve()
   private timer: NodeJS.Timeout | null = null
@@ -85,7 +85,7 @@ export class AuditService {
   /** Run (or skip) the audit of one claim or concept. `force` re-runs even when the stored result is current. */
   audit(id: string, force = false): Promise<AuditOutcome> {
     return this.serial(async () => {
-      const router = this.deps.router()
+      const router = this.router()
       if (!router || !router.hasRoute('evidence_auditor')) return 'unavailable'
       const entry = (await this.targets()).find((t) => t.target.id === id)
       if (!entry || this.disposed) return 'discarded'
@@ -120,7 +120,7 @@ export class AuditService {
   /** Audits whatever is out of date, and sets lights whose result is outdated back to pending. Calls no model for unchanged targets. */
   checkAll(): Promise<void> {
     return this.serial(async () => {
-      const router = this.deps.router()
+      const router = this.router()
       if (!router) return
       for (const entry of await this.targets()) {
         if (this.disposed) return
@@ -144,7 +144,7 @@ export class AuditService {
 
   /** What the interface needs: the stored audit, whether it still matches, and whether an auditor exists. */
   async status(id: string): Promise<{ audit: EvidenceAudit | null; current: boolean; configured: boolean }> {
-    const router = this.deps.router()
+    const router = this.router()
     const audit = await readAudit(this.deps.root, id)
     const entry = (await this.targets()).find((t) => t.target.id === id)
     const current = !!(router && audit && entry && (await auditKey(this.auditDeps(router), entry.target)) === audit.key)
@@ -161,8 +161,15 @@ export class AuditService {
     }, this.deps.debounceMs ?? AUDIT_DEBOUNCE_MS)
   }
 
+  /** Calls made through this view stop when the service is disposed. */
+  private readonly shutdown = new AbortController()
+  private router(): ProviderRouter | null {
+    return this.deps.router()?.withSignal(this.shutdown.signal) ?? null
+  }
+
   dispose(): void {
     this.disposed = true
+    this.shutdown.abort()
     if (this.timer) clearTimeout(this.timer)
   }
 }

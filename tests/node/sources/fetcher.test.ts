@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { createServer } from 'node:http'
-import { isPrivateAddress, isPrivateLookup, LinkFetcher, pinnedFetch, type FetchDeps } from '../../../src/main/sources/fetcher'
+import { USER_AGENT, isPrivateAddress, isPrivateLookup, LinkFetcher, pinnedFetch, type FetchDeps } from '../../../src/main/sources/fetcher'
 import { makePdf, textPage } from '../../fixtures/make-pdf'
 
 type Handler = (url: string, signal: AbortSignal) => Response | Promise<Response>
@@ -55,7 +55,8 @@ describe('batch link fetch', () => {
     const out = await f.fetch(['https://a.example/paper'])
     expect(out[0]).toMatchObject({ state: 'done', saved: 'raw/a-example-paper.pdf' })
     expect(Object.keys(seen[0]!).sort()).toEqual(['accept', 'user-agent'])
-    expect(seen[0]!['user-agent']).toBe('Sinter')
+    expect(seen[0]!['user-agent']).toBe(USER_AGENT)
+    expect(USER_AGENT).toMatch(/^Mozilla\/5\.0 .*Sinter$/)
   })
 
   it('[R-SRC-05] follows a same-site redirect but lists a cross-site one as a new candidate without fetching it', async () => {
@@ -184,6 +185,25 @@ describe('batch link fetch', () => {
     expect((await run)[0]!.state).toBe('cancelled')
     hang = false
     expect((await h.fetcher.retry('https://a.example/1'))[0]).toMatchObject({ state: 'done' })
+  })
+
+  it('[R-SRC-05] cancelling one batch and starting another straight away leaves the old items cancelled and the new one running', async () => {
+    const h = harness((url, signal) => (url.includes('/old') ? new Promise<Response>((_res, rej) => signal.addEventListener('abort', () => rej(new Error('aborted')))) : html()), { concurrency: 1 })
+    const old = h.fetcher.fetch(['https://a.example/old1', 'https://a.example/old2'])
+    await new Promise((r) => setTimeout(r, 20))
+    h.fetcher.cancel()
+    const fresh = h.fetcher.fetch(['https://a.example/new'])
+    await Promise.all([old, fresh])
+    const byUrl = Object.fromEntries(h.fetcher.list().map((r) => [r.url, r.state]))
+    expect(byUrl).toEqual({ 'https://a.example/old1': 'cancelled', 'https://a.example/old2': 'cancelled', 'https://a.example/new': 'done' })
+    expect(h.requests).not.toContain('https://a.example/old2')
+  })
+
+  it('[R-SRC-05] a 403 is a login wall only when the page asks for a password; otherwise it is a refusal with its status', async () => {
+    const h = harness((url) => (url.endsWith('/wall') ? new Response('<input type="password">', { status: 403 }) : new Response('Access denied', { status: 403 })))
+    const out = await h.fetcher.fetch(['https://a.example/wall', 'https://a.example/blocked'])
+    expect(out.find((r) => r.url.endsWith('/wall'))).toMatchObject({ state: 'login_required', detail: '403' })
+    expect(out.find((r) => r.url.endsWith('/blocked'))).toMatchObject({ state: 'failed', detail: '403' })
   })
 
   it('[R-SRC-05] after dispose (project closed) nothing more is saved or requested', async () => {

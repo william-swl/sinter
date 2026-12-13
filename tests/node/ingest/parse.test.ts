@@ -43,6 +43,12 @@ describe('web pages', () => {
     expect(htmlToMarkdown('<html><head><title>Tiny</title></head><body><p>just a line</p></body></html>', 'x.html')).toEqual({ title: 'Tiny', markdown: 'just a line' })
     expect(htmlToMarkdown('<p>no title</p>', 'x.html').title).toBe('x.html')
   })
+
+  it('[R-ING-03] the body-text fallback never contains script, style, noscript or template source', () => {
+    const html = '<html><head><style>.a{color:red}</style></head><body><script>var secret = 1</script><noscript>enable js</noscript><template><b>tpl</b></template><p>visible</p></body></html>'
+    const out = htmlToMarkdown(html, 'x.html').markdown
+    expect(out).toBe('visible')
+  })
 })
 
 describe('section splitting', () => {

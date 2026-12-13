@@ -1,10 +1,10 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto'
-import { access, readFile } from 'node:fs/promises'
+import { access, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { cliDialect, createCliProvider, renderTranscript } from '../../../src/main/providers/cli'
-import { loadLoginShellEnv, parseEnvOutput } from '../../../src/main/providers/login-shell-env'
+import { loadLoginShellEnv, loginShellEnv, parseEnvOutput, resetLoginShellEnv } from '../../../src/main/providers/login-shell-env'
 import { ProviderError, type ModelRequest } from '../../../src/main/providers/types'
 import { eventually, tempDir } from '../helpers'
 
@@ -81,6 +81,32 @@ describe('CLI providers', () => {
     const p = provider('fake-claude.mjs').invoke(req({ signal: ctrl.signal }))
     setTimeout(() => ctrl.abort(), 200)
     await expect(p).rejects.toEqual(new ProviderError('Request aborted', false))
+  })
+
+  it('[R-PROV-08] an already-cancelled request never starts a process, and a process that ignores SIGTERM is killed', async () => {
+    const done = new AbortController()
+    done.abort()
+    await expect(provider('fake-claude.mjs').invoke(req({ signal: done.signal }))).rejects.toEqual(new ProviderError('Request aborted', false))
+    await expect(readFile(capture, 'utf-8')).rejects.toThrow()
+    mode = 'stubborn'
+    const ctrl = new AbortController()
+    const started = Date.now()
+    const p = provider('fake-claude.mjs').invoke(req({ signal: ctrl.signal }))
+    setTimeout(() => ctrl.abort(), 200)
+    await expect(p).rejects.toEqual(new ProviderError('Request aborted', false))
+    // The process only stops because of the SIGKILL fallback; the promise settles on close.
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1000)
+  })
+
+  it('[R-PROV-08] a very long system prompt goes through a private file, a short one stays on the command line', async () => {
+    const long = 'x'.repeat(40_000)
+    await provider('fake-claude.mjs').invoke(req({ systemPrompt: long }))
+    const sent = JSON.parse(await readFile(capture, 'utf-8'))
+    expect(sent.argv).not.toContain('--system-prompt')
+    expect(sent.argv).toContain('--system-prompt-file')
+    expect(sent.systemFile).toBe(long)
+    await provider('fake-claude.mjs').invoke(req())
+    expect(JSON.parse(await readFile(capture, 'utf-8')).argv).toContain('--system-prompt')
   })
 
   it('[R-PROV-09] parses Codex agent messages and usage; dialect follows the command name', async () => {
@@ -193,6 +219,34 @@ describe('login shell environment', () => {
     expect(env['KEEP']).toBe('base')
     expect(parseEnvOutput('noise __SINTER_ENV_BEGIN__A=1\0B=x=y\0__SINTER_ENV_END__ tail')).toEqual({ A: '1', B: 'x=y' })
     expect(parseEnvOutput('no markers')).toBeNull()
+  })
+
+  it('[R-PROV-10] csh and tcsh get -ic, other shells -ilc; a re-check can drop the cached environment', async () => {
+    const { dir, cleanup } = await tempDir()
+    try {
+      const flags: Record<string, string> = {}
+      for (const name of ['tcsh', 'csh', 'zsh']) {
+        const shell = join(dir, name)
+        await writeFile(shell, '#!/bin/sh\nFAKE_FLAGS="$1" sh -c "$2"\n', { mode: 0o755 })
+        flags[name] = (await loadLoginShellEnv({ shell, base: { PATH: '/usr/bin:/bin' } }))['FAKE_FLAGS'] as string
+      }
+      expect(flags).toEqual({ tcsh: '-ic', csh: '-ic', zsh: '-ilc' })
+    } finally {
+      await cleanup()
+    }
+    const saved = process.env['SHELL']
+    process.env['SHELL'] = join(FIX, 'fake-shell.sh')
+    try {
+      resetLoginShellEnv()
+      const first = loginShellEnv()
+      expect(loginShellEnv()).toBe(first)
+      resetLoginShellEnv()
+      expect(loginShellEnv()).not.toBe(first)
+      expect((await loginShellEnv())['FAKE_LOGIN_VAR']).toBe('from-login-shell')
+    } finally {
+      process.env['SHELL'] = saved
+      resetLoginShellEnv()
+    }
   })
 
   it('[R-PROV-10] falls back to the process env when the shell fails or times out', async () => {

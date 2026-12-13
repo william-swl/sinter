@@ -43,7 +43,7 @@ describe('AppServices', () => {
     const result = await services.openDialog('create')
     expect(result).toMatchObject({ status: 'opened', view: { root: ws, concepts: [] } })
     expect(statuses[0]!.providers.every((p) => p.ok === null)).toBe(true)
-    expect(statuses[0]!.models).toMatchObject({ claude_cli: 'claude-opus-4-6', local_magpie: 'gemini-2.5-flash' })
+    expect(statuses[0]!.models).toMatchObject({ claude_cli: 'claude-opus-4-6', direct_api: 'claude-sonnet-4-6' })
     await eventually(() => expect(services.providerStatus().providers.every((p) => p.ok !== null)).toBe(true), 15000)
     const cli = services.providerStatus().providers.find((p) => p.id === 'claude_cli')!
     expect(cli).toMatchObject({ ok: false, problem: { kind: 'command_not_found', command: 'claude' } })

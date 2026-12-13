@@ -55,6 +55,8 @@
 - 标准输入是带 `User:` / `Assistant:` 标签的对话记录，首轮也带标签，因此上一轮的输入总是下一轮输入的前缀，不破坏提示缓存。
 - `result` 中 `is_error: true` 或 `subtype` 不是 `success` → 调用失败。
 - 无法解析的行忽略。
+- 调用开始前请求已被取消则不启动进程。取消时先发 `SIGTERM`，1 秒后仍未退出再发 `SIGKILL`。
+- 系统提示词超过 32,000 个字符时，写入仅当前用户可读（`0600`）的临时文件并改用 `--system-prompt-file`，调用结束后删除；较短时仍用 `--system-prompt`。这样不会触及参数总长度上限（`E2BIG`），长提示词也不出现在进程列表里。
 
 多轮消息转成文本时，按 `User:` / `Assistant:` 标注逐条拼接，以最后一条用户消息结尾。Claude CLI 不支持图片输入，请求中含图片时直接失败（不可重试，错误信息提示改用 Codex 或 HTTP Provider）。
 
@@ -96,7 +98,7 @@ CLI 调用分别记录以下阶段（毫秒，从本次 Provider 调用开始算
 
 macOS 从图形界面启动的应用拿不到 shell 配置文件里设置的 PATH 和环境变量（如 Homebrew、nvm 路径和 `ANTHROPIC_API_KEY`）。启动 CLI 或读取 API Key 前，先用用户的 login shell（`$SHELL -ilc`）输出一次完整环境并缓存，与当前进程环境合并（login shell 的值优先）。
 
-shell 输出中可能夹杂配置文件打印的其他文字，只取标记 `__SINTER_ENV_BEGIN__` 与 `__SINTER_ENV_END__` 之间的部分。5 秒内没有结果或执行失败时，退回使用当前进程环境。
+shell 输出中可能夹杂配置文件打印的其他文字，只取标记 `__SINTER_ENV_BEGIN__` 与 `__SINTER_ENV_END__` 之间的部分。5 秒内没有结果或执行失败时，退回使用当前进程环境。`csh`/`tcsh` 只接受单独的 `-l`，改用 `-ic` 启动（不加载登录脚本）。缓存在每次「重新检查」Provider 时清除并重新读取，所以运行期间新增的密钥或新装的命令无需重启即可生效。
 
 ### R-PROV-11 每次调用记录 llm.call
 
@@ -107,6 +109,7 @@ shell 输出中可能夹杂配置文件打印的其他文字，只取标记 `__S
 `gateway` 与 `api_key` 两种类型共用同一套 HTTP 适配，按 `protocol` 选择 SDK：
 
 - `openai_compatible`：流式 Chat Completions，请求末尾附带用量；`prompt_tokens` → 输入，`completion_tokens` → 输出，`prompt_tokens_details.cached_tokens` → 缓存读取。
+- 每个 Provider 复用同一个 SDK 客户端（密钥变化时才重建）。`openai_compatible` 默认请求带 `stream_options.include_usage` 和 `response_format: json_schema`；网关对此返回 HTTP 400 时，同一次调用立即降级重试一次：去掉这两项，把 JSON Schema 说明追加到系统提示词，之后该 Provider 一直使用降级形式（这种情况下没有用量统计，Token 记 0）。再次 400 才按 R-PROV-03 报错。
 - `anthropic`：流式 Messages；`system` 作为带 `cache_control: ephemeral` 的单个文本块发送，多轮对话时再把倒数第二条消息的最后一个内容块标为缓存断点，使上一轮的全部前缀可被下一轮读取；单条消息的请求只缓存 `system`，不为不会被复用的内容付缓存写入费。输出与缓存字段原样对应，输入 Token 同样加上缓存读取与写入（R-PROV-14）。
 
 `gateway` 不要求密钥（本地网关已托管登录态）；`api_key` 从合并后的环境（R-PROV-10）读取 `api_key_env` 指定的变量，缺失时调用失败（不可重试）。

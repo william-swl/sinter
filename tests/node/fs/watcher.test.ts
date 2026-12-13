@@ -21,7 +21,7 @@ describe('workspace watcher', () => {
     internal = new InternalWrites()
     writer = new Writer(dir, internal)
     batches = []
-    watcher = new WorkspaceWatcher({ root: dir, internal, debounceMs: 200, onExternalChange: (p) => batches.push(p) })
+    watcher = new WorkspaceWatcher({ root: dir, internal, debounceMs: 400, onExternalChange: (p) => batches.push(p) })
     await watcher.start()
   })
   afterEach(async () => {
@@ -36,6 +36,24 @@ describe('workspace watcher', () => {
     await writeFile(join(dir, 'raw/paper.md'), 'p')
     await eventually(() => expect(batches.flat().sort()).toEqual(['concepts/a.md', 'raw/paper.md']))
     expect(batches).toHaveLength(1)
+  })
+
+  it('[R-FS-09] a workspace below a hidden parent directory is still watched, while hidden folders inside it are not', async () => {
+    const { mkdtemp } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const hidden = join(await mkdtemp(join(tmpdir(), 'sinter-hidden-')), '.local', 'ws')
+    await mkdir(join(hidden, 'concepts'), { recursive: true })
+    await mkdir(join(hidden, 'concepts/.obsidian'))
+    const seen: string[][] = []
+    const w = new WorkspaceWatcher({ root: hidden, internal: new InternalWrites(), debounceMs: 100, onExternalChange: (p) => seen.push(p) })
+    await w.start()
+    try {
+      await writeFile(join(hidden, 'concepts/.obsidian/state.json'), '{}')
+      await writeFile(join(hidden, 'concepts/a.md'), 'a')
+      await eventually(() => expect(seen.flat()).toEqual(['concepts/a.md']))
+    } finally {
+      await w.stop()
+    }
   })
 
   it('[R-FS-09] app writes through the Writer do not echo back', async () => {

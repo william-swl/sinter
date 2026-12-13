@@ -92,6 +92,7 @@ export class IngestPipeline {
   private readonly statuses = new Map<string, IngestStatus>()
   private readonly queue: { file: string; reingest: boolean }[] = []
   private running = false
+  private disposed = false
   private idle: Promise<void> = Promise.resolve()
   private resolveIdle: (() => void) | null = null
 
@@ -109,6 +110,7 @@ export class IngestPipeline {
 
   /** R-ING-13: a normal enqueue reuses a valid cache; `reingest` rebuilds it on explicit request. */
   enqueue(file: string, opts: { reingest?: boolean } = {}): void {
+    if (this.disposed) return
     const reingest = opts.reingest === true
     const current = this.statuses.get(file)
     if (current && current.state !== 'failed' && !reingest) return
@@ -128,6 +130,12 @@ export class IngestPipeline {
       this.enqueue(rel)
     }
     return added
+  }
+
+  /** Workspace closing: drop what is still queued; the running file stops through the cancelled router. */
+  dispose(): void {
+    this.disposed = true
+    for (const { file } of this.queue.splice(0)) this.set(file, null)
   }
 
   /** Resolves when the queue is empty and nothing is running. */

@@ -65,6 +65,16 @@ export class ProviderRouter {
     return Boolean(this.opts.config.routing[task])
   }
 
+  /**
+   * A view of this router whose calls also stop when `signal` aborts. Used to cancel a whole area of
+   * background work (ingest, audit) at shutdown; the view shares this router's configuration and counters.
+   */
+  withSignal(signal: AbortSignal): ProviderRouter {
+    const view = Object.create(this) as ProviderRouter
+    view.invoke = (task, req, onChunk) => this.invoke(task, { ...req, signal: req.signal ? AbortSignal.any([req.signal, signal]) : signal }, onChunk)
+    return view
+  }
+
   /** The model family declared for a route, or undefined when none was declared. */
   family(task: TaskType): string | undefined {
     return this.opts.config.routing[task]?.family
@@ -104,6 +114,8 @@ export class ProviderRouter {
     const { max_retries } = this.opts.config.execution
     for (let attempt = 0; ; attempt++) {
       try {
+        // A call that waited in the queue past its cancellation never reaches the provider.
+        if (req.signal?.aborted) throw new ProviderError('Request aborted', false)
         const result = await provider.invoke(req, onChunk)
         this.failures = 0
         this.logCall(provider, req, attempt, { result }, queueMs)

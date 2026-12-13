@@ -16,6 +16,8 @@ export function htmlToMarkdown(html: string, fallbackTitle: string): { title: st
   if (article?.content) {
     return { title: article.title?.trim() || pageTitle || fallbackTitle, markdown: turndown.turndown(article.content).trim() }
   }
+  // Without an article, take the visible text only: never the source of scripts and styles.
+  for (const node of document.querySelectorAll('script, style, noscript, template')) node.remove()
   const body = document.querySelector('body')?.textContent ?? ''
   return { title: pageTitle || fallbackTitle, markdown: body.replace(/\s+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim() }
 }

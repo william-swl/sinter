@@ -32,7 +32,10 @@ export function effectiveSystemPrompt(req: ModelRequest): string {
   return req.jsonSchema ? `${req.systemPrompt}${schemaInstruction(req.jsonSchema)}` : req.systemPrompt
 }
 
-export function cliArgs(dialect: CliDialect, req: ModelRequest, imagePaths: string[] = []): string[] {
+/** R-PROV-08: above this size the system prompt goes through a private file instead of the argument list (ARG_MAX, `ps`). */
+export const MAX_ARG_SYSTEM_CHARS = 32_000
+
+export function cliArgs(dialect: CliDialect, req: ModelRequest, imagePaths: string[] = [], systemFile?: string): string[] {
   if (dialect === 'codex')
     return [
       'exec',
@@ -53,7 +56,7 @@ export function cliArgs(dialect: CliDialect, req: ModelRequest, imagePaths: stri
     '--include-partial-messages',
     '--no-session-persistence',
     '--model', req.model,
-    '--system-prompt', effectiveSystemPrompt(req)
+    ...(systemFile ? ['--system-prompt-file', systemFile] : ['--system-prompt', effectiveSystemPrompt(req)])
   ]
 }
 
@@ -182,24 +185,31 @@ function pngBuffer(block: { mediaType: string; dataBase64: string }, index: numb
 
 interface PreparedImages {
   paths: string[]
+  systemFile?: string
   cleanup: () => Promise<void>
 }
 
 /** R-PROV-15: materialize PNG blocks as user-only temporary files, preserving block order. */
-async function prepareImages(req: ModelRequest): Promise<PreparedImages> {
+async function prepareImages(req: ModelRequest, dialect: CliDialect): Promise<PreparedImages> {
   const blocks = imageBlocks(req)
-  if (!blocks.length) return { paths: [], cleanup: async () => {} }
+  const longSystem = dialect === 'claude' && effectiveSystemPrompt(req).length > MAX_ARG_SYSTEM_CHARS
+  if (!blocks.length && !longSystem) return { paths: [], cleanup: async () => {} }
   const dir = await mkdtemp(join(tmpdir(), IMAGE_TEMP_PREFIX))
   try {
     await chmod(dir, 0o700)
     const paths: string[] = []
+    let systemFile: string | undefined
+    if (longSystem) {
+      systemFile = join(dir, 'system-prompt.txt')
+      await writeFile(systemFile, effectiveSystemPrompt(req), { mode: 0o600 })
+    }
     for (const [i, block] of blocks.entries()) {
       const path = join(dir, `image-${i + 1}.png`)
       await writeFile(path, pngBuffer(block, i), { mode: 0o600 })
       await chmod(path, 0o600)
       paths.push(path)
     }
-    return { paths, cleanup: () => rm(dir, { recursive: true, force: true }) }
+    return { paths, ...(systemFile ? { systemFile } : {}), cleanup: () => rm(dir, { recursive: true, force: true }) }
   } catch (e) {
     await rm(dir, { recursive: true, force: true })
     throw e
@@ -238,7 +248,8 @@ export function createCliProvider(opts: CliProviderOptions): ModelProvider {
 
     async invoke(req, onChunk) {
       if (dialect === 'claude' && hasImages(req.messages)) throw new ProviderError('Claude CLI providers do not accept image input; route image tasks to Codex or an HTTP provider', false)
-      const prepared = await prepareImages(req)
+      if (req.signal?.aborted) throw new ProviderError('Request aborted', false)
+      const prepared = await prepareImages(req, dialect)
       const env = await opts.env()
       const started = clock.now()
       let ttft = 0
@@ -257,7 +268,7 @@ export function createCliProvider(opts: CliProviderOptions): ModelProvider {
       return new Promise<ModelResult>((resolve, reject) => {
         let child: ReturnType<typeof spawn>
         try {
-          child = spawn(opts.command, cliArgs(dialect, req, prepared.paths), { env, stdio: ['pipe', 'pipe', 'pipe'] })
+          child = spawn(opts.command, cliArgs(dialect, req, prepared.paths, prepared.systemFile), { env, stdio: ['pipe', 'pipe', 'pipe'] })
         } catch (e) {
           void prepared.cleanup()
           reject(e)
@@ -305,7 +316,14 @@ export function createCliProvider(opts: CliProviderOptions): ModelProvider {
             settle({ result: result() })
           }
         }
-        const onAbort = () => child.kill('SIGTERM')
+        // SIGTERM first; a process that ignores it is killed a second later.
+        const onAbort = () => {
+          child.kill('SIGTERM')
+          if (!killTimer) {
+            killTimer = setTimeout(() => child.kill('SIGKILL'), 1000)
+            killTimer.unref()
+          }
+        }
         req.signal?.addEventListener('abort', onAbort, { once: true })
 
         const handleLine = (line: string) => {

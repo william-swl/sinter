@@ -19,6 +19,11 @@ export class InternalWrites {
     this.pending.set(path, [...(this.pending.get(path) ?? []), hash])
   }
 
+  /** Whether the app has an unconsumed write registered for `path`. */
+  has(path: string): boolean {
+    return this.pending.has(path)
+  }
+
   /** True (and the entry is consumed) when `hash` is a write the app made to `path`. */
   consume(path: string, hash: string): boolean {
     const list = this.pending.get(path)

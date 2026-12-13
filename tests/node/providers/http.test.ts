@@ -10,6 +10,8 @@ let base: string
 let lastBody: Record<string, unknown> = {}
 let lastHeaders: IncomingMessage['headers'] = {}
 let nextStatus = 200
+let rejectModern = false
+let hits = 0
 
 const sse = (res: ServerResponse, events: string[]) => {
   res.writeHead(200, { 'content-type': 'text/event-stream' })
@@ -23,6 +25,11 @@ beforeAll(async () => {
     req.on('data', (c) => (body += c)).on('end', () => {
       lastBody = body ? JSON.parse(body) : {}
       lastHeaders = req.headers
+      hits++
+      if (rejectModern && ('stream_options' in lastBody || 'response_format' in lastBody)) {
+        res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'unknown field' } }))
+        return
+      }
       if (nextStatus !== 200) {
         res.writeHead(nextStatus, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'nope' } }))
         return
@@ -107,6 +114,25 @@ describe('HTTP providers', () => {
     nextStatus = 200
     await createHttpProvider({ id: 'api', type: 'api_key', protocol: 'anthropic', baseURL: base, apiKeyEnv: 'K', apiKey: async () => 'sk-ant-test' }).invoke(req)
     expect(lastBody).toMatchObject({ system: [{ type: 'text', text: 'sys', cache_control: { type: 'ephemeral' } }] })
+  })
+
+  it('[R-PROV-12] a gateway that rejects stream_options / json_schema with 400 is retried plain once, and stays plain', async () => {
+    nextStatus = 200
+    rejectModern = true
+    try {
+      const p = createHttpProvider({ id: 'gw', type: 'gateway', protocol: 'openai_compatible', baseURL: `${base}/v1` })
+      const schemaReq: ModelRequest = { ...req, jsonSchema: { type: 'object', properties: { a: { type: 'string' } } } }
+      hits = 0
+      expect((await p.invoke(schemaReq)).text).toBe('Hello')
+      expect(hits).toBe(2)
+      expect(lastBody).not.toHaveProperty('response_format')
+      expect(lastBody).not.toHaveProperty('stream_options')
+      expect((lastBody.messages as { content: string }[])[0]!.content).toContain('JSON Schema')
+      await p.invoke(schemaReq)
+      expect(hits).toBe(3)
+    } finally {
+      rejectModern = false
+    }
   })
 
   it('[R-PROV-12] a missing API key fails without retry', async () => {

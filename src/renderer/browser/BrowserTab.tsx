@@ -1,3 +1,4 @@
+import { perFrame } from './frame'
 import { useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
 import { useTranslation } from 'react-i18next'
@@ -78,12 +79,15 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
       last = next
       void window.sinter.browser({ id, root, op: 'bounds', rect, enabled, zh: i18n.language === 'zh' }).catch(() => {})
     }
-    const observer = new ResizeObserver(sync)
+    // One measurement per frame, however many DOM changes arrive (streaming chat, drag previews).
+    const frame = perFrame(sync)
+    const observer = new ResizeObserver(frame.run)
     observer.observe(el)
-    const mutations = new MutationObserver(sync)
+    const mutations = new MutationObserver(frame.run)
     mutations.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'aria-expanded', 'hidden'] })
     sync()
     return () => {
+      frame.cancel()
       mutations.disconnect()
       observer.disconnect()
     }

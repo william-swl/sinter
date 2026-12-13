@@ -92,7 +92,7 @@ describe('audit service', () => {
   it('[R-AUD-05] a claim whose result became outdated is shown pending when it cannot be re-checked', async () => {
     await service.audit(claimId)
     expect(await light()).toBe('green')
-    const stub = { hasRoute: () => false, modelOf: () => undefined } as unknown as ProviderRouter
+    const stub = { hasRoute: () => false, modelOf: () => undefined, withSignal: () => stub } as unknown as ProviderRouter
     router = stub
     ledger = []
     await service.checkAll()
@@ -102,7 +102,8 @@ describe('audit service', () => {
   })
 
   it('[R-AUD-05] without any auditor route nothing is called and nothing changes', async () => {
-    router = { hasRoute: () => false, modelOf: () => undefined } as unknown as ProviderRouter
+    const none = { hasRoute: () => false, modelOf: () => undefined, withSignal: () => none } as unknown as ProviderRouter
+    router = none
     await service.checkAll()
     expect(await service.audit(claimId)).toBe('unavailable')
     expect(calls).toBe(0)
@@ -157,6 +158,15 @@ describe('audit service', () => {
     await service.checkAll()
     expect(calls).toBe(before + 1)
     expect((await service.status('c_01')).current).toBe(true)
+  })
+
+  it('[R-AUD-05] disposing the service stops a model call that is still running', async () => {
+    build({ evidence_auditor: () => new Promise<string>(() => {}) })
+    const running = service.audit(claimId)
+    await new Promise((r) => setTimeout(r, 50))
+    service.dispose()
+    expect(await running).not.toBe('done')
+    expect(await light()).toBe('pending')
   })
 
   it('[R-AUD-05] the default quiet window is a minute, so one compile does not cascade into audits', () => {

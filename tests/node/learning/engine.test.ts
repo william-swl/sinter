@@ -432,6 +432,20 @@ describe('learning engine', () => {
     expect((await e.view(view.id)).busy).toBe(false)
   })
 
+  it('[R-CTX-08] closing the workspace stops a reply that is still being generated instead of waiting for it', async () => {
+    const { e } = await engine({ chat_primary: () => new Promise<string>(() => {}) })
+    const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })
+    const view = await e.startFromQuestion(item.id)
+    const reply = e.send(view.id, 'long answer')
+    await eventually(async () => {
+      expect((await e.view(view.id)).busy).toBe(true)
+    })
+    await e.dispose()
+    engines.delete(e)
+    await reply
+    expect(sessions.at(-1)!.messages.at(-1)).toMatchObject({ role: 'assistant', error: { kind: 'cancelled' } })
+  })
+
   it('[R-CTX-08] a storage failure while finishing a reply never leaves the session stuck busy', async () => {
     const path = () => join(dir, 'sessions', `${id}.md`)
     let id = ''

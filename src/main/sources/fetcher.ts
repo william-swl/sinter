@@ -10,6 +10,8 @@ export const MAX_BYTES = 5 * 1024 * 1024
 export const TIMEOUT_MS = 20_000
 export const CONCURRENCY = 3
 export const MAX_HOPS = 5
+/** A generic, fixed identity: many sites refuse a bare product name outright. It carries no login state. */
+export const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36 Sinter'
 
 export interface FetchDeps {
   /** Plain network fetch: no browser session, no cookies. Tests replace it. */
@@ -84,6 +86,7 @@ export const isPrivateLookup = (e: unknown): boolean => {
   return false
 }
 
+const PASSWORD_FORM = /<input[^>]+type\s*=\s*["']?password/i
 const BLOCKED_NAME = /(^|\.)(localhost|local|internal|lan|home|corp|intranet)$/i
 
 const sameSite = (a: URL, b: URL) => a.hostname.replace(/^www\./, '') === b.hostname.replace(/^www\./, '')
@@ -105,7 +108,8 @@ class Stop extends Error {
  */
 export class LinkFetcher {
   private readonly results = new Map<string, LinkResult>()
-  private controller = new AbortController()
+  /** One controller per `fetch()` call, so a new batch is never affected by cancelling an older one. */
+  private readonly batches = new Set<AbortController>()
   private disposed = false
   private active = 0
   private readonly deps: Required<Pick<FetchDeps, 'maxBytes' | 'timeoutMs' | 'concurrency'>> & FetchDeps
@@ -120,16 +124,22 @@ export class LinkFetcher {
 
   /** Fetches the given addresses (and nothing else); resolves when all of them have an outcome. */
   async fetch(urls: string[]): Promise<LinkResult[]> {
-    if (this.controller.signal.aborted && !this.disposed) this.controller = new AbortController()
+    const batch = new AbortController()
+    if (this.disposed) batch.abort()
+    this.batches.add(batch)
     const queue = [...new Set(urls.map((u) => normalizeUrl(u)).filter((u): u is string => !!u))]
     for (const url of queue) this.set({ url, state: 'queued' })
     const workers = Array.from({ length: Math.min(this.deps.concurrency, queue.length) }, async () => {
       for (let url = queue.shift(); url !== undefined; url = queue.shift()) {
-        if (this.controller.signal.aborted) this.set({ url, state: 'cancelled' })
-        else await this.one(url)
+        if (batch.signal.aborted) this.set({ url, state: 'cancelled' })
+        else await this.one(url, batch.signal)
       }
     })
-    await Promise.all(workers)
+    try {
+      await Promise.all(workers)
+    } finally {
+      this.batches.delete(batch)
+    }
     return this.list()
   }
 
@@ -139,13 +149,13 @@ export class LinkFetcher {
 
   /** Stops in-flight requests and leaves queued ones cancelled. */
   cancel(): void {
-    this.controller.abort()
+    for (const batch of this.batches) batch.abort()
   }
 
   /** The project was closed or switched: stop everything and never save again. */
   dispose(): void {
     this.disposed = true
-    this.controller.abort()
+    this.cancel()
   }
 
   /** Highest number of requests that were running at once (for tests and diagnostics). */
@@ -157,15 +167,15 @@ export class LinkFetcher {
     this.deps.onProgress?.(this.list())
   }
 
-  private async one(url: string): Promise<void> {
+  private async one(url: string, cancelled: AbortSignal): Promise<void> {
     this.active++
     this.peak = Math.max(this.peak, this.active)
     this.set({ url, state: 'fetching' })
     try {
-      this.set({ url, state: 'done', saved: await this.run(url) })
+      this.set({ url, state: 'done', saved: await this.run(url, cancelled) })
     } catch (e) {
       if (e instanceof Stop) this.set({ url, state: e.state, ...(e.detail ? { detail: e.detail } : {}), ...(e.state === 'cross_site' ? { candidate: e.detail } : {}) })
-      else this.set({ url, state: this.controller.signal.aborted ? 'cancelled' : 'failed', detail: (e as Error).message })
+      else this.set({ url, state: cancelled.aborted ? 'cancelled' : 'failed', detail: (e as Error).message })
     } finally {
       this.active--
     }
@@ -180,18 +190,18 @@ export class LinkFetcher {
     if (!addresses.length || addresses.some(isPrivateAddress)) throw new Stop('failed', 'private_address')
   }
 
-  private async run(start: string): Promise<string> {
+  private async run(start: string, cancelled: AbortSignal): Promise<string> {
     const doFetch = this.deps.fetch ?? pinnedFetch
     let current = new URL(start)
     for (let hop = 0; hop <= MAX_HOPS; hop++) {
       await this.checkTarget(current)
       const timeout = AbortSignal.timeout(this.deps.timeoutMs)
-      const signal = AbortSignal.any([this.controller.signal, timeout])
+      const signal = AbortSignal.any([cancelled, timeout])
       let response: Response
       try {
-        response = await doFetch(current.toString(), { signal, redirect: 'manual', headers: { accept: 'text/html,application/pdf;q=0.9,*/*;q=0.5', 'user-agent': 'Sinter' } })
+        response = await doFetch(current.toString(), { signal, redirect: 'manual', headers: { accept: 'text/html,application/pdf;q=0.9,*/*;q=0.5', 'user-agent': USER_AGENT } })
       } catch (e) {
-        if (this.controller.signal.aborted) throw new Stop('cancelled')
+        if (cancelled.aborted) throw new Stop('cancelled')
         if (timeout.aborted) throw new Stop('failed', 'timeout')
         if (isPrivateLookup(e)) throw new Stop('failed', 'private_address')
         throw e
@@ -204,18 +214,23 @@ export class LinkFetcher {
         current = next
         continue
       }
-      if (response.status === 401 || response.status === 403) throw new Stop('login_required', String(response.status))
+      if (response.status === 401) throw new Stop('login_required', '401')
+      if (response.status === 403) {
+        // A 403 is a login wall only when the page asks for a password; otherwise the site is refusing a robot.
+        const page = await this.read(response, signal, timeout, cancelled).catch(() => Buffer.alloc(0))
+        throw new Stop(PASSWORD_FORM.test(page.toString('utf-8', 0, 200_000)) ? 'login_required' : 'failed', '403')
+      }
       if (!response.ok) throw new Stop('failed', String(response.status))
-      const bytes = await this.read(response, signal, timeout)
+      const bytes = await this.read(response, signal, timeout, cancelled)
       const extension = await documentExtension(bytes)
-      if (extension === '.html' && /<input[^>]+type\s*=\s*["']?password/i.test(bytes.toString('utf-8', 0, 200_000))) throw new Stop('login_required', 'password_form')
+      if (extension === '.html' && PASSWORD_FORM.test(bytes.toString('utf-8', 0, 200_000))) throw new Stop('login_required', 'password_form')
       if (this.disposed) throw new Stop('cancelled')
       return this.deps.save(`${fileName(current)}${extension}`, bytes, start)
     }
     throw new Stop('failed', 'too_many_redirects')
   }
 
-  private async read(response: Response, signal: AbortSignal, timeout: AbortSignal): Promise<Buffer> {
+  private async read(response: Response, signal: AbortSignal, timeout: AbortSignal, cancelled: AbortSignal): Promise<Buffer> {
     const declared = Number(response.headers.get('content-length') ?? 0)
     if (declared > this.deps.maxBytes) throw new Stop('failed', 'too_large')
     const chunks: Buffer[] = []
@@ -236,7 +251,7 @@ export class LinkFetcher {
       }
     } catch (e) {
       if (e instanceof Stop) throw e
-      if (this.controller.signal.aborted) throw new Stop('cancelled')
+      if (cancelled.aborted) throw new Stop('cancelled')
       if (timeout.aborted) throw new Stop('failed', 'timeout')
       throw e
     }
