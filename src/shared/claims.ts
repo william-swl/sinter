@@ -48,3 +48,21 @@ export interface ClaimDoc {
   hash: string
 }
 export type ClaimOutcome = 'ok' | 'conflict' | 'invalid'
+
+export const DRAFT_ORIGINS = ['selection', 'question', 'command', 'reply'] as const
+export const ClaimDraftRequestSchema = z.object({ origin: z.enum(DRAFT_ORIGINS), text: z.string().trim().min(1).max(8000) }).strict()
+export type ClaimDraftRequest = z.infer<typeof ClaimDraftRequestSchema>
+
+/** R-CLM-05: a suggestion, never a claim. Evidence comes from the text's own valid citations, not from the model. */
+export interface ClaimDraft {
+  title: string
+  claim: string
+  scope: string
+  /** Model suggestions; none is ticked until the person ticks it. */
+  failure_conditions: string[]
+  /** Anchors found in the given text that resolve to an indexed, unchanged source. */
+  evidence: string[]
+  related_raw: string[]
+  /** Anchors in the text that no longer resolve; shown so nothing is silently dropped. */
+  unresolved: string[]
+}

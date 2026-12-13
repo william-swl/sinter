@@ -26,7 +26,7 @@ const sourcesApi = {
   cancelLinks: vi.fn()
 }
 
-const claimsApi = { read: vi.fn(async () => ({})), create: vi.fn(async () => ({})), update: vi.fn(async () => 'ok'), setStatus: vi.fn(async () => 'ok') }
+const claimsApi = { draft: vi.fn(async () => ({})), read: vi.fn(async () => ({})), create: vi.fn(async () => ({})), update: vi.fn(async () => 'ok'), setStatus: vi.fn(async () => 'ok') }
 
 function fakeServices(): IpcDeps['services'] {
   return {
@@ -163,6 +163,8 @@ describe('IPC handlers', () => {
     expect(claimsApi.read).toHaveBeenCalledWith('cl_01ABC')
     expect(() => handlers[IpcChannel.claimRead]('c_01')).toThrow('Invalid claim id')
     expect(() => handlers[IpcChannel.claimRead]('cl_../x')).toThrow('Invalid claim id')
+    await handlers[IpcChannel.claimDraft]({ origin: 'command', text: 'x' })
+    expect(claimsApi.draft).toHaveBeenCalledWith({ origin: 'command', text: 'x' })
     await handlers[IpcChannel.claimCreate]({ title: 't' })
     expect(claimsApi.create).toHaveBeenCalledWith({ title: 't' })
     await handlers[IpcChannel.claimUpdate]({ id: 'cl_1' })

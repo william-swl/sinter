@@ -51,6 +51,7 @@ const api: SinterApi = {
   },
   claims: {
     read: (id) => invoke(IpcChannel.claimRead, id),
+    draft: (input) => invoke(IpcChannel.claimDraft, input),
     create: (input) => invoke(IpcChannel.claimCreate, input),
     update: (input) => invoke(IpcChannel.claimUpdate, input),
     setStatus: (input) => invoke(IpcChannel.claimStatus, input)

@@ -133,6 +133,7 @@ export function createIpcHandlers(deps: IpcDeps) {
     [IpcChannel.ingestStatus]: () => s.ingestStatus(),
     [IpcChannel.sourceRead]: (source: unknown, id: unknown) => s.readSource(rawFile(source), chunkId(id)),
     [IpcChannel.claimRead]: (id: unknown) => s.claims().read(matching(id, CLAIM_ID, 'claim id')),
+    [IpcChannel.claimDraft]: (input: unknown) => s.claims().draft(input),
     [IpcChannel.claimCreate]: (input: unknown) => s.claims().create(input),
     [IpcChannel.claimUpdate]: (input: unknown) => s.claims().update(input),
     [IpcChannel.claimStatus]: (input: unknown) => s.claims().setStatus(input),

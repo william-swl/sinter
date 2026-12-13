@@ -49,6 +49,7 @@ export const IpcChannel = {
   ingestStatus: 'ingest:status',
   sourceRead: 'source:read',
   claimRead: 'claim:read',
+  claimDraft: 'claim:draft',
   claimCreate: 'claim:create',
   claimUpdate: 'claim:update',
   claimStatus: 'claim:status',
@@ -164,6 +165,8 @@ export interface SinterApi {
   }
   claims: {
     read(id: string): Promise<import('./claims').ClaimDoc>
+    /** Ask the model for wording to start from. Writes nothing (R-CLM-05). */
+    draft(input: import('./claims').ClaimDraftRequest): Promise<import('./claims').ClaimDraft>
     /** Create a hypothesis from wording the person confirmed (R-CLM-04). */
     create(input: import('./claims').ClaimCreateInput): Promise<{ id: string; file: string } | 'invalid'>
     /** Save edited words; never changes the status or the lights. */

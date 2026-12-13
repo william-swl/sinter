@@ -6,7 +6,11 @@ import { claimSections } from '../../../src/main/fs/claims'
 import { InternalWrites } from '../../../src/main/fs/internal-writes'
 import { Writer } from '../../../src/main/fs/writer'
 import { createClaim, readClaim, setClaimStatus, updateClaim } from '../../../src/main/learning/claims'
-import { tempDir } from '../helpers'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { sha256 } from '../../../src/main/fs/internal-writes'
+import { cacheIdFor, cachePath } from '../../../src/main/ingest/cache'
+import { draftClaim } from '../../../src/main/learning/claims'
+import { fakeRouter, tempDir } from '../helpers'
 
 const now = () => new Date('2026-12-13T12:00:00Z')
 
@@ -94,5 +98,63 @@ describe('claim lifecycle', () => {
     expect((await readClaim(dir, made.id)).status).toBe('falsified')
     expect(await readFile(join(dir, made.file), 'utf-8')).toContain('status: falsified')
     await expect(readClaim(dir, 'cl_missing')).rejects.toThrow('Missing claim')
+  })
+
+  describe('draft', () => {
+    const text = 'The CH3 interface forms a knob and a cavity.'
+    async function indexRaw() {
+      const raw = Buffer.from(`# T\n\n${text}\n`)
+      const id = cacheIdFor(sha256(raw))
+      const start = raw.toString().indexOf(text)
+      await mkdir(join(dir, 'raw'), { recursive: true })
+      await writeFile(join(dir, 'raw/a.md'), raw)
+      await mkdir(join(dir, cachePath(id)), { recursive: true })
+      await writeFile(join(dir, cachePath(id, 'text.md')), raw.toString())
+      await writeFile(
+        join(dir, cachePath(id, 'meta.json')),
+        JSON.stringify({
+          id,
+          source: 'raw/a.md',
+          aliases: [],
+          sha256: sha256(raw),
+          kind: 'text',
+          mode: 'plain',
+          title: 'T',
+          sections: [],
+          chunks: [{ id: 's1_chunk2', section_id: 's1', page: null, start, end: start + text.length, kind: 'paragraph', fingerprint: sha256(text).slice(0, 16) }],
+          created_at: 't'
+        })
+      )
+    }
+    const model = (reply: unknown) => fakeRouter({ wiki_compiler: () => JSON.stringify(reply) })
+
+    it('[R-CLM-05] returns wording suggestions and takes evidence only from the text’s own valid citations', async () => {
+      await indexRaw()
+      const { router, calls } = model({ title: 'Knob and cavity', claim: 'The CH3 interface pairs by shape.', scope: 'IgG1', failure_conditions: ['A shape-blind design pairs as well.'], evidence: ['[^raw/invented.pdf#p1_chunk1]'] })
+      const draft = await draftClaim(dir, router, { origin: 'reply', text: `${text} [^raw/a.md#s1_chunk2] and a stale one [^raw/gone.pdf#p9_chunk1].` })
+      expect(draft).toEqual({
+        title: 'Knob and cavity',
+        claim: 'The CH3 interface pairs by shape.',
+        scope: 'IgG1',
+        failure_conditions: ['A shape-blind design pairs as well.'],
+        evidence: ['[^raw/a.md#s1_chunk2]'],
+        related_raw: ['raw/a.md'],
+        unresolved: ['[^raw/gone.pdf#p9_chunk1]']
+      })
+      expect(calls).toHaveLength(1)
+      expect(calls[0]!.taskType).toBe('wiki_compiler')
+      expect(JSON.stringify(calls[0]!.messages)).toContain('Origin: reply')
+    })
+
+    it('[R-CLM-05] writes nothing and rejects empty or oversized input and malformed model output', async () => {
+      const { router } = model({ title: 'x', claim: 'y' })
+      expect((await draftClaim(dir, router, { origin: 'command', text: 'Anything' })).failure_conditions).toEqual([])
+      await expect(draftClaim(dir, router, { origin: 'command', text: '   ' })).rejects.toThrow()
+      await expect(draftClaim(dir, router, { origin: 'nope', text: 'x' })).rejects.toThrow()
+      await expect(draftClaim(dir, router, { origin: 'command', text: 'x'.repeat(8001) })).rejects.toThrow()
+      const bad = model({ nonsense: true }).router
+      await expect(draftClaim(dir, bad, { origin: 'command', text: 'Anything' })).rejects.toThrow()
+      await expect(readFile(join(dir, 'claims'))).rejects.toThrow()
+    })
   })
 })

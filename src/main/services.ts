@@ -13,7 +13,7 @@ import type { IpcEventName, IpcEventPayloads, OpenResult } from '../shared/ipc'
 import type { CompilerState, IngestStatus, ProviderHealth, ProviderStatus, RecentWorkspace, SessionView, WorkspaceView } from '../shared/workspace'
 import { LearningEngine } from './learning/engine'
 import { uniqueRawName } from './ingest/pipeline'
-import { createClaim, readClaim, setClaimStatus, updateClaim } from './learning/claims'
+import { createClaim, draftClaim, readClaim, setClaimStatus, updateClaim } from './learning/claims'
 import { LedgerStore } from './sources/ledger'
 import { SourcesService } from './sources/service'
 import type { LedgerEntry, LedgerState } from '../shared/sources'
@@ -151,6 +151,10 @@ export class AppServices {
     const ws = this.workspace()
     return {
       read: (id: string) => readClaim(ws.root, id),
+      draft: (input: unknown) => {
+        if (!this.router) throw new Error('No model is configured')
+        return draftClaim(ws.root, this.router, input)
+      },
       create: (input: unknown) => createClaim(ws.root, ws.writer, input),
       update: (input: unknown) => updateClaim(ws.root, ws.writer, input),
       setStatus: (input: unknown) => setClaimStatus(ws.root, ws.writer, input)
