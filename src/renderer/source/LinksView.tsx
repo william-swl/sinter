@@ -69,7 +69,7 @@ export function LinksView({ file }: { file: string }) {
           return (
             <li key={l.url} className="p-2.5 rounded-lg border border-line-subtle" data-testid="link-row">
               <label className="flex items-start gap-2">
-                <input type="checkbox" className="mt-1" checked={selected.has(l.url)} disabled={running || (!selected.has(l.url) && selected.size >= MAX_LINKS_PER_FETCH)} onChange={() => toggle(l.url)} aria-label={l.url} />
+                <input type="checkbox" className="l-check mt-1" checked={selected.has(l.url)} disabled={running || (!selected.has(l.url) && selected.size >= MAX_LINKS_PER_FETCH)} onChange={() => toggle(l.url)} aria-label={l.url} />
                 <span className="font-mono-num text-dense break-all">{l.url}</span>
               </label>
               <div className="ml-6 mt-1 text-meta text-fg-2">

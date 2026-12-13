@@ -98,7 +98,7 @@ export function ConceptEditor({ id }: { id: string }) {
   const openCitation = (c: Citation) => useLearning.getState().show({ id: sourceTabId(c.source, c.chunkId), title: sourceTabTitle(c.source, c.page), data: 'source' })
   return (
     <div
-      className="h-full flex flex-col overflow-auto p-4 gap-3 text-ui [&_input]:border [&_select]:border [&_input]:border-line [&_select]:border-line [&_input]:p-1 [&_select]:p-1 [&_select]:bg-surface"
+      className="h-full flex flex-col overflow-auto p-4 gap-3 text-ui"
       onKeyDown={(e) => {
         if (e.metaKey && e.key === 's' && mode === 'edit') {
           e.preventDefault()
@@ -126,9 +126,9 @@ export function ConceptEditor({ id }: { id: string }) {
         </article>
       ) : (
         <>
-          <input className="font-semibold text-body" aria-label={t('desk.title')} value={note.title} onChange={(e) => patch({ title: e.target.value })} />
+          <input className="l-input !mt-0 font-semibold text-body" aria-label={t('desk.title')} value={note.title} onChange={(e) => patch({ title: e.target.value })} />
           <div className="flex gap-2 flex-wrap">
-            <select aria-label={t('desk.parentId')} value={note.parent_id} onChange={(e) => patch({ parent_id: e.target.value })}>
+            <select className="l-select !mt-0 !w-auto" aria-label={t('desk.parentId')} value={note.parent_id} onChange={(e) => patch({ parent_id: e.target.value })}>
               <option value="root">{t('desk.root')}</option>
               {view.concepts
                 .filter((c) => c.id !== id)
@@ -138,7 +138,7 @@ export function ConceptEditor({ id }: { id: string }) {
                   </option>
                 ))}
             </select>
-            <select aria-label={t('desk.status')} value={note.status} onChange={(e) => patch({ status: e.target.value as Note['status'] })}>
+            <select className="l-select !mt-0 !w-auto" aria-label={t('desk.status')} value={note.status} onChange={(e) => patch({ status: e.target.value as Note['status'] })}>
               {CONCEPT_STATUSES.map((s) => (
                 <option key={s} value={s}>
                   {t('desk.' + s)}
@@ -149,7 +149,7 @@ export function ConceptEditor({ id }: { id: string }) {
           <RelatedRaw value={note.related_raw} files={view.raw.map((f) => f.file)} onChange={(related_raw) => patch({ related_raw })} />
           <textarea
             aria-label="Markdown"
-            className="flex-1 min-h-32 border border-line rounded-lg p-3 font-mono-num text-fg-body select-text"
+            className="l-input !mt-0 flex-1 min-h-32 p-3 font-mono-num text-fg-body select-text"
             value={note.body}
             onChange={(e) => patch({ body: e.target.value })}
           />

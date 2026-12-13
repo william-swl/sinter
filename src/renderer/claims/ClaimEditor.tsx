@@ -84,7 +84,7 @@ export function ClaimEditor({ id }: { id: string }) {
 
   return (
     <div
-      className="h-full flex flex-col overflow-auto p-4 gap-3 text-ui [&_input]:border [&_select]:border [&_input]:border-line [&_select]:border-line [&_input]:p-1 [&_select]:p-1 [&_select]:bg-surface"
+      className="h-full flex flex-col overflow-auto p-4 gap-3 text-ui"
       data-testid="claim-editor"
       onKeyDown={(e) => {
         if (e.metaKey && e.key === 's' && mode === 'edit') {
@@ -112,7 +112,7 @@ export function ClaimEditor({ id }: { id: string }) {
       <div className="flex flex-wrap items-center gap-2">
         <label className="inline-flex items-center gap-2">
           <span className="text-meta text-fg-3">{t('claims.status.label')}</span>
-          <select aria-label={t('claims.status.label')} value={disk.status} onChange={(e) => void setStatus(e.target.value as ClaimStatus)}>
+          <select className="l-select !mt-0 !w-auto" aria-label={t('claims.status.label')} value={disk.status} onChange={(e) => void setStatus(e.target.value as ClaimStatus)}>
             {CLAIM_STATUSES.map((s) => (
               <option key={s} value={s}>
                 {t(`claims.status.${s}`)}
@@ -132,12 +132,12 @@ export function ClaimEditor({ id }: { id: string }) {
         </article>
       ) : (
         <>
-          <input className="font-semibold text-body" aria-label={t('desk.title')} value={shown.title} onChange={(e) => patch({ title: e.target.value })} />
+          <input className="l-input !mt-0 font-semibold text-body" aria-label={t('desk.title')} value={shown.title} onChange={(e) => patch({ title: e.target.value })} />
           <RelatedConcepts value={shown.related_concepts} concepts={(view?.concepts ?? []).map((c) => ({ id: c.id, title: c.title }))} onChange={(related_concepts) => patch({ related_concepts })} />
           <RelatedRaw value={shown.related_raw} files={(view?.raw ?? []).map((f) => f.file)} onChange={(related_raw) => patch({ related_raw })} />
           <textarea
             aria-label="Markdown"
-            className="flex-1 min-h-40 border border-line rounded-lg p-3 font-mono-num text-fg-body select-text"
+            className="l-input !mt-0 flex-1 min-h-40 p-3 font-mono-num text-fg-body select-text"
             value={shown.body}
             onChange={(e) => patch({ body: e.target.value })}
           />

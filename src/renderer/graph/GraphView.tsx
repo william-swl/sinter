@@ -115,7 +115,7 @@ export function GraphView() {
         }}
       >
         <input
-          className="min-w-0 flex-1 border border-line rounded px-2"
+          className="l-input !mt-0 min-w-0 flex-1"
           required
           placeholder={c ? t('desk.newUnder', { title: c.title }) : t('desk.newRoot')}
           aria-label={c ? t('desk.newUnder', { title: c.title }) : t('desk.newRoot')}
@@ -220,7 +220,7 @@ export function GraphView() {
         <div className="p-3 border-t border-line space-y-2">
           <b>{c.title}</b>
           <div className="flex gap-2 flex-wrap">
-            <select className="bg-surface" value={c.status} onChange={(e) => void edit(c.id, { status: e.target.value as ConceptStatus })}>
+            <select className="l-select !mt-0 !w-auto" value={c.status} onChange={(e) => void edit(c.id, { status: e.target.value as ConceptStatus })}>
               {CONCEPT_STATUSES.map((s) => (
                 <option key={s} value={s}>
                   {t('desk.' + s)}

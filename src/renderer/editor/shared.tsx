@@ -48,7 +48,7 @@ export function RelatedRaw({ value, files, onChange }: { value: string[]; files:
           {files.length === 0 && <p className="p-1 text-fg-3">{t('desk.noRaw')}</p>}
           {files.map((file) => (
             <label key={file} className="flex items-center gap-2 px-1.5 py-0.5 rounded hover:bg-hover">
-              <input type="checkbox" checked={value.includes(file)} onChange={() => toggle(file)} />
+              <input type="checkbox" className="l-check" checked={value.includes(file)} onChange={() => toggle(file)} />
               <span className="truncate">{file}</span>
             </label>
           ))}
@@ -88,11 +88,11 @@ export function RelatedConcepts({ value, concepts, onChange }: { value: string[]
       <details className="mt-1">
         <summary className="cursor-pointer text-accent-soft">{t('desk.pickConcepts')}</summary>
         <div className="mt-1 rounded-lg border border-line bg-surface p-1">
-          <input className="w-full mb-1" aria-label={t('desk.filterConcepts')} placeholder={t('desk.filterConcepts')} value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <input className="l-input !mt-0 mb-1" aria-label={t('desk.filterConcepts')} placeholder={t('desk.filterConcepts')} value={filter} onChange={(e) => setFilter(e.target.value)} />
           <div className="max-h-40 overflow-auto">
             {shown.map((c) => (
               <label key={c.id} className="flex items-center gap-2 px-1.5 py-0.5 rounded hover:bg-hover">
-                <input type="checkbox" checked={value.includes(c.id)} onChange={() => toggle(c.id)} />
+                <input type="checkbox" className="l-check" checked={value.includes(c.id)} onChange={() => toggle(c.id)} />
                 <span className="truncate">{c.title}</span>
               </label>
             ))}

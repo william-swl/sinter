@@ -48,7 +48,7 @@ export function BriefDialog() {
           <legend className="text-meta text-fg-3">{t('brief.claims')}</legend>
           {view.claims.map((c) => (
             <label key={c.id} className="flex items-center gap-2">
-              <input type="checkbox" checked={claims.has(c.id)} onChange={() => toggle(claims, c.id, setClaims)} />
+              <input type="checkbox" className="l-check" checked={claims.has(c.id)} onChange={() => toggle(claims, c.id, setClaims)} />
               {c.title}
             </label>
           ))}
@@ -59,7 +59,7 @@ export function BriefDialog() {
           <legend className="text-meta text-fg-3">{t('brief.concepts')}</legend>
           {view.concepts.map((c) => (
             <label key={c.id} className="flex items-center gap-2">
-              <input type="checkbox" checked={concepts.has(c.id)} onChange={() => toggle(concepts, c.id, setConcepts)} />
+              <input type="checkbox" className="l-check" checked={concepts.has(c.id)} onChange={() => toggle(concepts, c.id, setConcepts)} />
               {c.title}
             </label>
           ))}

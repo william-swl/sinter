@@ -26,7 +26,7 @@ export function LogsView() {
   }, [])
   return (
     <div className="p-2 text-meta space-y-2 select-text">
-      <select className="bg-surface" value={filter} onChange={(e) => type(e.target.value)}>
+      <select className="l-select !mt-0 !w-auto" value={filter} onChange={(e) => type(e.target.value)}>
         <option value="">{t('desk.all')}</option>
         {Array.from(new Set(events.map((e) => e.event))).map((e) => (
           <option key={e}>{e}</option>
