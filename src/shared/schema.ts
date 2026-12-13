@@ -186,12 +186,18 @@ export type QuestionStatus = (typeof QUESTION_STATUSES)[number]
 export const QueueItemSchema = z.object({
   id: z.string(),
   question: z.string().min(1),
-  source: z.enum(['slash', 'selection', 'bubble', 'kickoff']),
-  source_ref: z.object({ type: z.enum(['session', 'browser', 'raw']), id_or_url: z.string(), excerpt: z.string() }).nullable().default(null),
+  source: z.enum(['slash', 'selection', 'bubble', 'kickoff', 'claim_challenge']),
+  source_ref: z.object({ type: z.enum(['session', 'browser', 'raw', 'claim']), id_or_url: z.string(), excerpt: z.string() }).nullable().default(null),
   parent_concept_id: z.string().nullable().default(null),
   parent_session_id: z.string().nullable().default(null),
   parent_summary: z.string().default(''),
   parent_summary_finalized: z.boolean().default(false),
+  /** R-Q-08: the challenge of a claim this question came from, so the same one is never queued twice. */
+  challenge_id: z.string().nullable().default(null),
+  /** R-Q-08: how much the answer could change the claim; informs ordering, never mastery. */
+  impact: z.enum(['low', 'medium', 'high']).nullable().default(null),
+  /** R-Q-08: the question contradicts something already believed; shown, never acted on automatically. */
+  conflict_flag: z.boolean().default(false),
   pinned: z.boolean().default(false),
   archived: z.boolean().default(false),
   status: z.enum(QUESTION_STATUSES),

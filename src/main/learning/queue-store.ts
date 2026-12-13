@@ -8,7 +8,7 @@ import { MAX_EXCERPT, normalizeQuestion, transition, type QueueEvent } from './q
 
 export const QUEUE_FILE = '.workbench/queue.json'
 
-export type NewQuestion = Pick<QueueItem, 'question' | 'source'> & Partial<Pick<QueueItem, 'source_ref' | 'parent_concept_id' | 'parent_session_id' | 'parent_summary' | 'parent_summary_finalized'>>
+export type NewQuestion = Pick<QueueItem, 'question' | 'source'> & Partial<Pick<QueueItem, 'source_ref' | 'parent_concept_id' | 'parent_session_id' | 'parent_summary' | 'parent_summary_finalized' | 'challenge_id' | 'impact' | 'conflict_flag'>>
 
 export class TransitionError extends Error {
   constructor(id: string, status: string, event: string) {
@@ -70,6 +70,11 @@ export class QueueStore {
   /** R-Q-01 / R-Q-02: add a question unless an unresolved duplicate exists. */
   add(input: NewQuestion): Promise<{ item: QueueItem; created: boolean }> {
     return this.mutate(() => {
+      // R-Q-08: one question per claim challenge, even after it was answered or its wording changed.
+      if (input.challenge_id && input.source_ref?.type === 'claim') {
+        const same = this.items.find((i) => i.challenge_id === input.challenge_id && i.source_ref?.id_or_url === input.source_ref!.id_or_url)
+        if (same) return { item: same, created: false }
+      }
       const key = normalizeQuestion(input.question)
       const existing = this.items.find((i) => i.status !== 'resolved' && normalizeQuestion(i.question) === key)
       if (existing) return { item: existing, created: false }

@@ -421,6 +421,16 @@
       "invalid": "请检查措辞后重试",
       "action": "起草论断",
       "nothing": "还没有可起草的内容。请在 /claim 后写出要论证的陈述。"
+    },
+    "queue": {
+      "challenge": "论断质询",
+      "impact": "影响：{{level}}",
+      "conflict": "与已有判断冲突",
+      "level": {
+        "low": "低",
+        "medium": "中",
+        "high": "高"
+      }
     }
   }
 }

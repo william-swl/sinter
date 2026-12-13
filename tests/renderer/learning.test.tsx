@@ -123,3 +123,23 @@ it('ignores a late exploration response after a workspace switch', async () => {
   )
   expect(screen.getByTestId('no-session')).toBeVisible()
 })
+
+it('[R-Q-08] a claim challenge shows its impact and conflict and links back to the claim', async () => {
+  const challenge = QueueItemSchema.parse({
+    id: 'q_2',
+    question: 'Does a shape-blind design pair as well?',
+    source: 'claim_challenge',
+    source_ref: { type: 'claim', id_or_url: 'cl_1', excerpt: '' },
+    challenge_id: 'ch_1',
+    impact: 'high',
+    conflict_flag: true,
+    status: 'open',
+    created_at: '2026-12-13'
+  })
+  act(() => fake().emit('queue:changed', [q, challenge]))
+  const badge = await screen.findByTestId('challenge-badge')
+  expect(badge).toHaveTextContent('Claim challenge')
+  expect(badge).toHaveTextContent('Impact: high')
+  expect(badge).toHaveTextContent('Conflicts with a held belief')
+  expect(screen.getByText('Why?')).toBeVisible()
+})

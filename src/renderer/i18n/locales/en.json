@@ -421,6 +421,16 @@
       "invalid": "Check the wording and try again",
       "action": "Draft claim",
       "nothing": "Nothing to draft from yet. Write /claim followed by the statement."
+    },
+    "queue": {
+      "challenge": "Claim challenge",
+      "impact": "Impact: {{level}}",
+      "conflict": "Conflicts with a held belief",
+      "level": {
+        "low": "low",
+        "medium": "medium",
+        "high": "high"
+      }
     }
   }
 }

@@ -45,3 +45,8 @@
 每当有问题被确认核销，检查它所属概念下**全部未归档**的问题：如果全部是 `resolved`，且至少有一条带结论（`suspected_evidence.draft_answer` 非空），并且概念当前是 `exploring`，则把概念状态改为 `mastered`（经编译队列写入，进快照），随后刷新 `INDEX.md`。
 
 示例：概念下有 3 个问题，1 个已归档、2 个已核销且都有结论 → 跃迁；若其中 1 个仍是 `exploring` → 不跃迁。
+
+### R-Q-08 论断质询入队
+
+- 来源 `claim_challenge` 的问题带 `source_ref`（`type` 为 `claim`，`id_or_url` 为论断 id）、`challenge_id`、可选的 `impact`（`low / medium / high`）和 `conflict_flag`。同一论断的同一条质询无论已解答、归档或措辞改变，重复操作都只返回已有问题，不重复入队。
+- 这类问题没有父概念（`parent_concept_id` 为空），因此不影响任何概念的自动掌握判断（R-Q-07）；`impact` 与 `conflict_flag` 只用于展示，不触发状态变化。其余转移规则（R-Q-03）与核销方式不变。

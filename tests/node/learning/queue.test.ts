@@ -109,3 +109,50 @@ describe('queue store', () => {
     expect(store.all()).toEqual([expect.objectContaining({ id: 'q_1', parent_concept_id: null, archived: false })])
   })
 })
+
+describe('claim challenges in the queue', () => {
+  let dir: string
+  let cleanup: () => Promise<void>
+  let store: QueueStore
+  beforeEach(async () => {
+    ;({ dir, cleanup } = await tempDir())
+    store = new QueueStore(dir, new Writer(dir, new InternalWrites()))
+  })
+  afterEach(() => cleanup())
+  const challenge = (over: Record<string, unknown> = {}) => ({
+    question: 'Does a shape-blind design pair as well?',
+    source: 'claim_challenge' as const,
+    source_ref: { type: 'claim' as const, id_or_url: 'cl_1', excerpt: '' },
+    challenge_id: 'ch_1',
+    impact: 'high' as const,
+    conflict_flag: true,
+    ...over
+  })
+
+  it('[R-Q-08] queues a challenge with its claim link, impact and conflict flag, and never twice', async () => {
+    const first = await store.add(challenge())
+    expect(first.created).toBe(true)
+    expect(first.item).toMatchObject({ source: 'claim_challenge', source_ref: { type: 'claim', id_or_url: 'cl_1' }, challenge_id: 'ch_1', impact: 'high', conflict_flag: true, status: 'open', parent_concept_id: null })
+    expect((await store.add(challenge())).created).toBe(false)
+    expect((await store.add(challenge({ question: 'Reworded entirely?' }))).item.id).toBe(first.item.id)
+    await store.apply(first.item.id, 'suspect')
+    await store.apply(first.item.id, 'confirm')
+    expect((await store.add(challenge())).item.id).toBe(first.item.id)
+    expect((await store.add(challenge({ challenge_id: 'ch_2', question: 'Another?' }))).created).toBe(true)
+    expect((await store.add(challenge({ source_ref: { type: 'claim', id_or_url: 'cl_2', excerpt: '' } }))).created).toBe(true)
+    expect(store.all()).toHaveLength(3)
+  })
+
+  it('[R-Q-08] old queue files without the new fields still load, and a challenge never blocks a concept from mastery', async () => {
+    await writeFiles(dir, { '.workbench/queue.json': JSON.stringify([{ id: 'q_old', question: 'Old?', source: 'slash', status: 'open', created_at: 't' }]) })
+    const loaded = new QueueStore(dir, new Writer(dir, new InternalWrites()))
+    await loaded.load()
+    expect(loaded.all()[0]).toMatchObject({ challenge_id: null, impact: null, conflict_flag: false })
+    const { shouldMaster } = await import('../../../src/main/learning/mastery')
+    const concept = await store.add({ question: 'Why?', source: 'slash', parent_concept_id: 'c_1' })
+    await store.apply(concept.item.id, 'suspect', { suspected_evidence: { session_id: 's', draft_answer: 'Because.', confidence: 1, detected_at: 't' } })
+    await store.apply(concept.item.id, 'confirm')
+    await store.add(challenge())
+    expect(shouldMaster('exploring', store.all(), 'c_1')).toBe(true)
+  })
+})

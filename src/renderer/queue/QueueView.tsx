@@ -79,6 +79,19 @@ export function QueueView() {
                   </button>
                 </div>
                 <p className="select-text">{q.question}</p>
+                {q.source === 'claim_challenge' && q.source_ref && (
+                  <div className="flex flex-wrap items-center gap-2 text-meta" data-testid="challenge-badge">
+                    <span className="px-1.5 rounded bg-ink/5 border border-ink/10">{t('claims.queue.challenge')}</span>
+                    {q.impact && <span>{t('claims.queue.impact', { level: t(`claims.queue.level.${q.impact}`) })}</span>}
+                    {q.conflict_flag && <span className="text-review">{t('claims.queue.conflict')}</span>}
+                    <button
+                      className="text-accent-soft"
+                      onClick={() => useLearning.getState().show({ id: q.source_ref!.id_or_url, title: q.source_ref!.id_or_url, data: 'claim' })}
+                    >
+                      {t('claims.list.open')} ↗
+                    </button>
+                  </div>
+                )}
                 {q.source_ref?.type === 'browser' && (
                   <button className="text-meta text-accent-soft truncate max-w-full" onClick={() => openWeb(q.source_ref!.id_or_url)}>
                     {q.source_ref.id_or_url} ↗
