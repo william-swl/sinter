@@ -49,6 +49,15 @@ const api: SinterApi = {
   source: {
     read: (source, chunkId) => invoke(IpcChannel.sourceRead, source, chunkId)
   },
+  sources: {
+    ledger: () => invoke(IpcChannel.sourcesLedger),
+    saveLedger: (entries) => invoke(IpcChannel.sourcesSaveLedger, entries),
+    info: (file) => invoke(IpcChannel.sourcesInfo, file),
+    setJudgement: (file, patch) => invoke(IpcChannel.sourcesSetJudgement, file, patch),
+    links: (file) => invoke(IpcChannel.sourcesLinks, file),
+    fetchLinks: (file, urls) => invoke(IpcChannel.sourcesFetchLinks, file, urls),
+    cancelLinks: () => invoke(IpcChannel.sourcesCancelLinks)
+  },
   queue: {
     list: () => invoke(IpcChannel.queueList),
     setFlags: (id, flags) => invoke(IpcChannel.queueFlags, id, flags),

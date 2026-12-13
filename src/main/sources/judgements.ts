@@ -1,0 +1,103 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import {
+  JudgementFileSchema,
+  JudgementSchema,
+  type Doubt,
+  type Judgement,
+  type JudgementFile,
+  type LedgerEntry,
+  type ResolvedSource,
+  type Tier
+} from '../../shared/sources'
+import type { Writer } from '../fs/writer'
+import { matchLedger } from './ledger'
+
+export const JUDGEMENTS_FILE = '.workbench/source_judgements.json'
+
+/** R-SRC-02: stored per project, keyed by cache id so a rebuilt cache or a renamed file keeps the user's judgement. */
+export async function readJudgements(root: string): Promise<JudgementFile> {
+  try {
+    return JudgementFileSchema.parse(JSON.parse(await readFile(join(root, JUDGEMENTS_FILE), 'utf-8')))
+  } catch {
+    return JudgementFileSchema.parse({})
+  }
+}
+
+export interface JudgementPatch {
+  tier?: Tier | null
+  domain?: string | null
+  out_of_domain?: boolean
+  doubts?: Doubt[]
+  note?: string
+  origin_url?: string | null
+  via_report?: string | null
+  inferred_tier?: Tier | null
+}
+
+const isEmpty = (j: Judgement) =>
+  j.tier === null && j.inferred_tier === null && j.domain === null && !j.out_of_domain && j.doubts.length === 0 && j.note === '' && j.origin_url === null && j.via_report === null
+
+/** R-SRC-02: merge a patch into one source's judgement; an all-default judgement is removed. */
+export async function patchJudgement(writer: Writer, root: string, key: string, patch: JudgementPatch, now: () => Date = () => new Date()): Promise<Judgement | null> {
+  const file = await readJudgements(root)
+  const base = file.items[key] ?? JudgementSchema.parse({ updated_at: now().toISOString() })
+  const next = JudgementSchema.parse({ ...base, ...patch, updated_at: now().toISOString() })
+  const items = { ...file.items }
+  if (isEmpty(next)) delete items[key]
+  else items[key] = next
+  await writer.commit([{ path: JUDGEMENTS_FILE, content: `${JSON.stringify({ version: 1, items }, null, 2)}\n` }], { actor: 'user', reason: `source judgement ${key}` })
+  return items[key] ?? null
+}
+
+/**
+ * R-SRC-02: tier priority is this paper's manual choice, then the global ledger, then a model guess.
+ * A source nobody has decided on stays unverified instead of being assumed trustworthy.
+ */
+export function resolveSource(input: { judgement: Judgement | null; ledger: readonly LedgerEntry[]; identities: readonly string[] }): ResolvedSource {
+  const { judgement, ledger } = input
+  const identities = [judgement?.origin_url, ...input.identities].filter((x): x is string => !!x)
+  let entry: LedgerEntry | null = null
+  for (const id of identities) {
+    entry = matchLedger(ledger, id)
+    if (entry) break
+  }
+  let tier: Tier | null = null
+  let tier_by: ResolvedSource['tier_by'] = 'none'
+  if (judgement?.tier) [tier, tier_by] = [judgement.tier, 'manual']
+  else if (entry) [tier, tier_by] = [entry.tier, 'ledger']
+  else if (judgement?.inferred_tier) [tier, tier_by] = [judgement.inferred_tier, 'model']
+  const authorized = entry?.domains ?? []
+  const outByLedger = !!judgement?.domain && authorized.length > 0 && !authorized.some((d) => d.toLowerCase() === judgement.domain!.toLowerCase())
+  return {
+    tier,
+    tier_by,
+    needs_verification: tier === null,
+    out_of_domain: !!judgement?.out_of_domain || outByLedger,
+    doubts: judgement?.doubts ?? [],
+    note: judgement?.note ?? '',
+    ledger_match: entry?.match ?? null,
+    judgement
+  }
+}
+
+export const isSynthetic = (tier: Tier | null): boolean => tier === 'synthetic_research' || tier === 'synthetic_dialogue'
+
+/**
+ * R-SRC-03: how many independent sources a set of cited files amounts to. AI reports and chats never count,
+ * and pages that come from the same site (an article and its mirror, a report's quote of it) count once.
+ */
+export function independentSources(items: readonly { id: string; resolved: Pick<ResolvedSource, 'tier' | 'judgement'> }[]): number {
+  const keys = new Set<string>()
+  for (const { id, resolved } of items) {
+    if (isSynthetic(resolved.tier)) continue
+    let key = id
+    try {
+      if (resolved.judgement?.origin_url) key = new URL(resolved.judgement.origin_url).hostname.replace(/^www\./, '')
+    } catch {
+      // keep the content id
+    }
+    keys.add(key)
+  }
+  return keys.size
+}

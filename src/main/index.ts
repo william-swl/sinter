@@ -146,6 +146,7 @@ void app.whenReady().then(async () => {
     }
   )
 
+  await services.start()
   await services.manager.reopenLast()
   mainWindow = createWindow()
   app.on('activate', () => {

@@ -18,8 +18,19 @@ const engine = {
   compileNow: vi.fn()
 }
 
+const sourcesApi = {
+  info: vi.fn(async () => ({})),
+  setJudgement: vi.fn(async () => ({})),
+  links: vi.fn(async () => []),
+  fetchLinks: vi.fn(async () => []),
+  cancelLinks: vi.fn()
+}
+
 function fakeServices(): IpcDeps['services'] {
   return {
+    sources: vi.fn(() => sourcesApi as never),
+    ledgerState: vi.fn(() => ({ entries: [], problem: null, path: 'p' })),
+    saveLedger: vi.fn(async () => undefined),
     learning: vi.fn(() => engine as never),
     pickAndImport: vi.fn(async () => []),
     ingestStatus: vi.fn(() => []),
@@ -145,6 +156,27 @@ describe('IPC handlers', () => {
     await handlers[IpcChannel.sourceRead]('raw/my paper.pdf', 'p3_chunk2')
     expect(services.readSource).toHaveBeenCalledWith('raw/my paper.pdf', 'p3_chunk2')
     expect(() => handlers[IpcChannel.sourceRead]('raw/paper.pdf', '../chunk')).toThrow('Invalid chunk id')
+    expect(handlers[IpcChannel.sourcesLedger]()).toEqual({ entries: [], problem: null, path: 'p' })
+    await handlers[IpcChannel.sourcesSaveLedger]([{ match: 'nature.com', tier: 'primary' }])
+    expect(services.saveLedger).toHaveBeenCalledWith([{ match: 'nature.com', tier: 'primary', domains: [] }])
+    expect(() => handlers[IpcChannel.sourcesSaveLedger]([{ match: 'x', tier: 'platinum' }])).toThrow()
+    expect(() => handlers[IpcChannel.sourcesSaveLedger]('nope')).toThrow('Invalid ledger')
+    expect(() => handlers[IpcChannel.sourcesSaveLedger](Array(501).fill({ match: 'a.com', tier: 'primary' }))).toThrow('Invalid ledger')
+    await handlers[IpcChannel.sourcesInfo]('raw/report.md')
+    expect(sourcesApi.info).toHaveBeenCalledWith('raw/report.md')
+    expect(() => handlers[IpcChannel.sourcesInfo]('../secret')).toThrow('Invalid raw file')
+    await handlers[IpcChannel.sourcesSetJudgement]('raw/report.md', { tier: 'secondary' })
+    expect(sourcesApi.setJudgement).toHaveBeenCalledWith('raw/report.md', { tier: 'secondary' })
+    expect(() => handlers[IpcChannel.sourcesSetJudgement]('concepts/a.md', {})).toThrow('Invalid raw file')
+    await handlers[IpcChannel.sourcesLinks]('raw/report.md')
+    expect(sourcesApi.links).toHaveBeenCalledWith('raw/report.md')
+    await handlers[IpcChannel.sourcesFetchLinks]('raw/report.md', ['https://a.example/1'])
+    expect(sourcesApi.fetchLinks).toHaveBeenCalledWith('raw/report.md', ['https://a.example/1'])
+    expect(() => handlers[IpcChannel.sourcesFetchLinks]('raw/report.md', [1])).toThrow('Invalid link list')
+    expect(() => handlers[IpcChannel.sourcesFetchLinks]('raw/report.md', Array(201).fill('https://a.example'))).toThrow('Invalid link list')
+    expect(() => handlers[IpcChannel.sourcesFetchLinks]('raw/report.md', ['https://a.example/' + 'x'.repeat(2100)])).toThrow('Invalid link list')
+    handlers[IpcChannel.sourcesCancelLinks]()
+    expect(sourcesApi.cancelLinks).toHaveBeenCalled()
     handlers[IpcChannel.sessionCancel](sess)
     expect(services.cancelSession).toHaveBeenCalledWith(sess)
     expect(() => handlers[IpcChannel.sessionCancel]('sess_bad')).toThrow('Invalid session id')

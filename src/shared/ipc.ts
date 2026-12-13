@@ -48,6 +48,13 @@ export const IpcChannel = {
   ingestReingest: 'ingest:reingest',
   ingestStatus: 'ingest:status',
   sourceRead: 'source:read',
+  sourcesLedger: 'sources:ledger',
+  sourcesSaveLedger: 'sources:saveLedger',
+  sourcesInfo: 'sources:info',
+  sourcesSetJudgement: 'sources:setJudgement',
+  sourcesLinks: 'sources:links',
+  sourcesFetchLinks: 'sources:fetchLinks',
+  sourcesCancelLinks: 'sources:cancelLinks',
   queueList: 'queue:list',
   queueFlags: 'queue:flags',
   queueConfirm: 'queue:confirm',
@@ -75,6 +82,8 @@ export const IpcEvent = {
   compilerChanged: 'compiler:changed',
   confirmExit: 'desktop:confirm-exit',
   browserUpdate: 'browser:update',
+  ledgerChanged: 'sources:ledgerChanged',
+  linksProgress: 'sources:linksProgress',
   notice: 'notice'
 } as const
 
@@ -94,6 +103,8 @@ export interface IpcEventPayloads {
   [IpcEvent.chatDelta]: { sessionId: string; messageId: string; delta: string }
   [IpcEvent.compilerChanged]: CompilerState
   [IpcEvent.notice]: Notice
+  [IpcEvent.ledgerChanged]: import('./sources').LedgerState
+  [IpcEvent.linksProgress]: { file: string; results: import('./sources').LinkResult[] }
 }
 export type IpcEventName = keyof IpcEventPayloads
 
@@ -146,6 +157,19 @@ export interface SinterApi {
   source: {
     /** Read a cited passage through the current cache; arbitrary paths are never accepted. */
     read(source: string, chunkId: string): Promise<import('./workspace').SourcePassage>
+  }
+  sources: {
+    /** The global ledger as in force (R-SRC-01). */
+    ledger(): Promise<import('./sources').LedgerState>
+    saveLedger(entries: import('./sources').LedgerEntry[]): Promise<void>
+    /** Resolved tier, domain and doubts of one indexed raw file (R-SRC-02). */
+    info(file: string): Promise<import('./sources').SourceInfo>
+    setJudgement(file: string, patch: import('./sources').JudgementPatchInput): Promise<import('./sources').SourceInfo>
+    /** Links found locally in a report; makes no request (R-SRC-04). */
+    links(file: string): Promise<import('./sources').LinkCandidate[]>
+    /** Fetch exactly these links of the report (R-SRC-05); progress arrives as `sources:linksProgress`. */
+    fetchLinks(file: string, urls: string[]): Promise<import('./sources').LinkResult[]>
+    cancelLinks(): Promise<void>
   }
   queue: {
     list(): Promise<QueueItem[]>

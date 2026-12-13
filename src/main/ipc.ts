@@ -1,5 +1,6 @@
 import { isAbsolute } from 'node:path'
 import { IpcChannel, isThemeSource, WINDOW_BACKGROUND, type AppInfo, type ThemeSource } from '../shared/ipc'
+import { LedgerFileSchema } from '../shared/sources'
 import type { AppServices } from './services'
 
 export interface IpcDeps {
@@ -36,6 +37,9 @@ export interface IpcDeps {
     | 'compilerState'
     | 'openSession'
     | 'readSource'
+    | 'sources'
+    | 'ledgerState'
+    | 'saveLedger'
     | 'reingest'
     | 'cancelSession'
   >
@@ -126,6 +130,19 @@ export function createIpcHandlers(deps: IpcDeps) {
     [IpcChannel.ingestReingest]: (file: unknown) => s.reingest(rawFile(file)),
     [IpcChannel.ingestStatus]: () => s.ingestStatus(),
     [IpcChannel.sourceRead]: (source: unknown, id: unknown) => s.readSource(rawFile(source), chunkId(id)),
+    [IpcChannel.sourcesLedger]: () => s.ledgerState(),
+    [IpcChannel.sourcesSaveLedger]: (entries: unknown) => {
+      if (!Array.isArray(entries) || entries.length > 500) throw new Error('Invalid ledger')
+      return s.saveLedger(LedgerFileSchema.parse({ sources: entries }).sources)
+    },
+    [IpcChannel.sourcesInfo]: (file: unknown) => s.sources().info(rawFile(file)),
+    [IpcChannel.sourcesSetJudgement]: (file: unknown, patch: unknown) => s.sources().setJudgement(rawFile(file), patch),
+    [IpcChannel.sourcesLinks]: (file: unknown) => s.sources().links(rawFile(file)),
+    [IpcChannel.sourcesFetchLinks]: (file: unknown, urls: unknown) => {
+      if (!Array.isArray(urls) || urls.length > 200 || urls.some((u) => typeof u !== 'string' || u.length > 2048)) throw new Error('Invalid link list')
+      return s.sources().fetchLinks(rawFile(file), urls as string[])
+    },
+    [IpcChannel.sourcesCancelLinks]: () => s.sources().cancelLinks(),
     [IpcChannel.queueList]: () => s.queueItems(),
     [IpcChannel.queueFlags]: (id: unknown, flags: unknown) => {
       const f = (flags ?? {}) as { pinned?: unknown; archived?: unknown }

@@ -1,0 +1,181 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest'
+import { isPrivateAddress, LinkFetcher, type FetchDeps } from '../../../src/main/sources/fetcher'
+import { makePdf, textPage } from '../../fixtures/make-pdf'
+
+type Handler = (url: string, signal: AbortSignal) => Response | Promise<Response>
+const html = (body = '<html><body><p>Readable page.</p></body></html>') => new Response(body, { status: 200, headers: { 'content-type': 'text/html' } })
+
+function harness(handler: Handler, extra: Partial<FetchDeps> = {}) {
+  const requests: string[] = []
+  const saved: { name: string; url: string }[] = []
+  const lookups: string[] = []
+  const fetcher = new LinkFetcher({
+    fetch: async (url, init) => {
+      requests.push(url)
+      return handler(url, init.signal)
+    },
+    resolveHost: async (host) => {
+      lookups.push(host)
+      return host.startsWith('internal-') ? ['10.0.0.5'] : ['93.184.216.34']
+    },
+    save: async (name, _bytes, url) => {
+      saved.push({ name, url })
+      return `raw/${name}`
+    },
+    ...extra
+  })
+  return { fetcher, requests, saved, lookups }
+}
+
+describe('batch link fetch', () => {
+  it('[R-SRC-05] requests exactly the selected links and nothing else', async () => {
+    const h = harness(() => html())
+    await h.fetcher.fetch([])
+    expect(h.requests).toEqual([])
+    const out = await h.fetcher.fetch(['https://a.example/1', 'https://a.example/1#again', 'https://b.example/2'])
+    expect(h.requests.sort()).toEqual(['https://a.example/1', 'https://b.example/2'])
+    expect(out.map((r) => [r.url, r.state, r.saved])).toEqual([
+      ['https://a.example/1', 'done', 'raw/a-example-1.html'],
+      ['https://b.example/2', 'done', 'raw/b-example-2.html']
+    ])
+  })
+
+  it('[R-SRC-05] stores a PDF as .pdf by its bytes and sends no cookies or credentials', async () => {
+    const seen: Record<string, string>[] = []
+    const f = new LinkFetcher({
+      fetch: async (_u, init) => {
+        seen.push(init.headers)
+        return new Response(Buffer.from(makePdf([textPage('Hello')])), { status: 200 })
+      },
+      resolveHost: async () => ['93.184.216.34'],
+      save: async (name) => `raw/${name}`
+    })
+    const out = await f.fetch(['https://a.example/paper'])
+    expect(out[0]).toMatchObject({ state: 'done', saved: 'raw/a-example-paper.pdf' })
+    expect(Object.keys(seen[0]!).sort()).toEqual(['accept', 'user-agent'])
+    expect(seen[0]!['user-agent']).toBe('Sinter')
+  })
+
+  it('[R-SRC-05] follows a same-site redirect but lists a cross-site one as a new candidate without fetching it', async () => {
+    const h = harness((url) => {
+      if (url === 'http://a.example/x') return new Response(null, { status: 301, headers: { location: 'https://www.a.example/y' } })
+      if (url === 'https://www.a.example/y') return html()
+      return new Response(null, { status: 302, headers: { location: 'https://publisher.example/abc' } })
+    })
+    const out = await h.fetcher.fetch(['http://a.example/x', 'https://doi.example/10.1/abc'])
+    expect(out.find((r) => r.url === 'http://a.example/x')).toMatchObject({ state: 'done' })
+    expect(out.find((r) => r.url === 'https://doi.example/10.1/abc')).toMatchObject({ state: 'cross_site', candidate: 'https://publisher.example/abc' })
+    expect(h.requests).not.toContain('https://publisher.example/abc')
+  })
+
+  it('[R-SRC-05] refuses local and private targets before any request, including names that resolve to them', async () => {
+    const h = harness(() => html())
+    const urls = [
+      'http://localhost:3000/a',
+      'http://127.0.0.1/a',
+      'http://[::1]/a',
+      'http://169.254.169.254/latest/meta-data',
+      'http://192.168.1.10/a',
+      'http://printer.local/a',
+      'http://internal-wiki.example/a'
+    ]
+    const out = await h.fetcher.fetch(urls)
+    expect(out.every((r) => r.state === 'failed' && r.detail === 'private_address')).toBe(true)
+    expect(h.requests).toEqual([])
+    expect(isPrivateAddress('172.16.0.1')).toBe(true)
+    expect(isPrivateAddress('172.32.0.1')).toBe(false)
+    expect(isPrivateAddress('::ffff:10.0.0.1')).toBe(true)
+    expect(isPrivateAddress('fd00::1')).toBe(true)
+    expect(isPrivateAddress('93.184.216.34')).toBe(false)
+  })
+
+  it('[R-SRC-05] a redirect to localhost is never followed, and a same-site hop that now resolves privately is refused', async () => {
+    const h = harness((url) => (url.includes('start') ? new Response(null, { status: 302, headers: { location: 'http://localhost/secret' } }) : html()))
+    expect((await h.fetcher.fetch(['https://a.example/start']))[0]).toMatchObject({ state: 'cross_site' })
+    expect(h.requests).toEqual(['https://a.example/start'])
+    let calls = 0
+    const rebinding = harness((url) => (url.endsWith('/start') ? new Response(null, { status: 302, headers: { location: 'https://a.example/next' } }) : html()), {
+      resolveHost: async () => (++calls === 1 ? ['93.184.216.34'] : ['10.0.0.9'])
+    })
+    expect((await rebinding.fetcher.fetch(['https://a.example/start']))[0]).toMatchObject({ state: 'failed', detail: 'private_address' })
+    expect(rebinding.requests).toEqual(['https://a.example/start'])
+  })
+
+  it('[R-SRC-05] login walls are reported for manual opening, other failures keep their reason, successes are kept', async () => {
+    const h = harness((url) => {
+      if (url.endsWith('/401')) return new Response('no', { status: 401 })
+      if (url.endsWith('/form')) return html('<html><form><input type="password" name="p"></form></html>')
+      if (url.endsWith('/404')) return new Response('gone', { status: 404 })
+      return html()
+    })
+    const out = await h.fetcher.fetch(['https://a.example/ok', 'https://a.example/401', 'https://a.example/form', 'https://a.example/404'])
+    expect(out.map((r) => [r.url.split('/').pop(), r.state, r.detail])).toEqual([
+      ['ok', 'done', undefined],
+      ['401', 'login_required', '401'],
+      ['form', 'login_required', 'password_form'],
+      ['404', 'failed', '404']
+    ])
+    expect(h.saved).toHaveLength(1)
+    const again = await h.fetcher.retry('https://a.example/404')
+    expect(again.find((r) => r.url.endsWith('/404'))).toMatchObject({ state: 'failed' })
+    expect(again.find((r) => r.url.endsWith('/ok'))).toMatchObject({ state: 'done' })
+  })
+
+  it('[R-SRC-05] enforces the size limit, the time limit and the concurrency limit', async () => {
+    const big = harness(() => new Response(Buffer.alloc(2000), { status: 200 }), { maxBytes: 1000 })
+    expect((await big.fetcher.fetch(['https://a.example/big']))[0]).toMatchObject({ state: 'failed', detail: 'too_large' })
+    const slow = harness((_u, signal) => new Promise<Response>((_res, rej) => signal.addEventListener('abort', () => rej(new Error('aborted')))), { timeoutMs: 80 })
+    expect((await slow.fetcher.fetch(['https://a.example/slow']))[0]).toMatchObject({ state: 'failed', detail: 'timeout' })
+    let running = 0
+    let peak = 0
+    const many = harness(async () => {
+      running++
+      peak = Math.max(peak, running)
+      await new Promise((r) => setTimeout(r, 20))
+      running--
+      return html()
+    })
+    await many.fetcher.fetch(Array.from({ length: 8 }, (_, i) => `https://a.example/${i}`))
+    expect(peak).toBe(3)
+    expect(many.fetcher.peak).toBe(3)
+  })
+
+  it('[R-SRC-05] cancelling stops in-flight requests, marks queued ones cancelled and makes no further requests', async () => {
+    const h = harness((_u, signal) => new Promise<Response>((_res, rej) => signal.addEventListener('abort', () => rej(new Error('aborted')))), { concurrency: 1 })
+    const run = h.fetcher.fetch(['https://a.example/1', 'https://a.example/2', 'https://a.example/3'])
+    await new Promise((r) => setTimeout(r, 30))
+    h.fetcher.cancel()
+    const out = await run
+    expect(out.map((r) => r.state)).toEqual(['cancelled', 'cancelled', 'cancelled'])
+    expect(h.requests).toEqual(['https://a.example/1'])
+    expect(h.saved).toEqual([])
+  })
+
+  it('[R-SRC-05] a cancelled item can be retried afterwards', async () => {
+    let hang = true
+    const h = harness((_u, signal) => (hang ? new Promise<Response>((_res, rej) => signal.addEventListener('abort', () => rej(new Error('aborted')))) : html()))
+    const run = h.fetcher.fetch(['https://a.example/1'])
+    await new Promise((r) => setTimeout(r, 20))
+    h.fetcher.cancel()
+    expect((await run)[0]!.state).toBe('cancelled')
+    hang = false
+    expect((await h.fetcher.retry('https://a.example/1'))[0]).toMatchObject({ state: 'done' })
+  })
+
+  it('[R-SRC-05] after dispose (project closed) nothing more is saved or requested', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const h = harness(async () => {
+      await gate
+      return html()
+    }, { concurrency: 1 })
+    const run = h.fetcher.fetch(['https://a.example/1', 'https://a.example/2'])
+    await new Promise((r) => setTimeout(r, 20))
+    h.fetcher.dispose()
+    release()
+    await run
+    expect(h.saved).toEqual([])
+    expect(h.requests).toEqual(['https://a.example/1'])
+  })
+})

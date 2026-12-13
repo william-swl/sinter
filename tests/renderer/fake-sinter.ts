@@ -45,6 +45,15 @@ export function createFakeSinter(): FakeSinter {
     providers: { status: vi.fn(async () => state.providers), resume: vi.fn(async () => undefined) },
     ingest: { pick: vi.fn(), importFiles: vi.fn(), file: vi.fn(), reingest: vi.fn(), status: vi.fn(async () => []) },
     source: { read: vi.fn() },
+    sources: {
+      ledger: vi.fn(async () => ({ entries: [], problem: null, path: '~/.workbench/sources.yaml' })),
+      saveLedger: vi.fn(async () => {}),
+      info: vi.fn(),
+      setJudgement: vi.fn(),
+      links: vi.fn(async () => []),
+      fetchLinks: vi.fn(async () => []),
+      cancelLinks: vi.fn(async () => {})
+    },
     queue: { list: vi.fn(async () => []), setFlags: vi.fn(), confirm: vi.fn(), reject: vi.fn(), explore: vi.fn() },
     session: { open: vi.fn(), send: vi.fn(), retry: vi.fn(), cancel: vi.fn(), queueBubble: vi.fn(), queueSelection: vi.fn() },
     compiler: { state: vi.fn(async () => ({ state: 'idle' as const })), flush: vi.fn() },

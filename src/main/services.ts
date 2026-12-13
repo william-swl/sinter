@@ -12,6 +12,10 @@ import type { QueueItem, TimelineEntry } from '../shared/schema'
 import type { IpcEventName, IpcEventPayloads, OpenResult } from '../shared/ipc'
 import type { CompilerState, IngestStatus, ProviderHealth, ProviderStatus, RecentWorkspace, SessionView, WorkspaceView } from '../shared/workspace'
 import { LearningEngine } from './learning/engine'
+import { uniqueRawName } from './ingest/pipeline'
+import { LedgerStore } from './sources/ledger'
+import { SourcesService } from './sources/service'
+import type { LedgerEntry, LedgerState } from '../shared/sources'
 import { listTimeline, restoreChanges } from './history/snapshots'
 import { createProviders } from './providers/factory'
 import { loginShellEnv } from './providers/login-shell-env'
@@ -36,6 +40,8 @@ export interface ServiceHooks {
   /** Push any other main → renderer event. */
   emit<E extends IpcEventName>(event: E, payload: IpcEventPayloads[E]): void
   pickFiles?(): Promise<string[]>
+  /** Where the global source ledger lives; defaults to `~/.workbench/sources.yaml`. */
+  ledgerPath?: string
   env?: () => Promise<NodeJS.ProcessEnv>
 }
 
@@ -47,8 +53,12 @@ export class AppServices {
   private router: ProviderRouter | null = null
   private engine: LearningEngine | null = null
   private status: ProviderStatus = EMPTY_STATUS
+  private sourcesService: SourcesService | null = null
+  readonly ledger: LedgerStore
 
   constructor(private readonly hooks: ServiceHooks) {
+    this.ledger = new LedgerStore(hooks.ledgerPath)
+    this.ledger.onChange((state) => hooks.emit('sources:ledgerChanged', state))
     this.manager = new WorkspaceManager({
       userDataDir: hooks.userDataDir,
       onChange: (view) => hooks.emitWorkspace(view),
@@ -61,6 +71,8 @@ export class AppServices {
       },
       onClosing: async () => {
         hooks.guestClose?.()
+        this.sourcesService?.dispose()
+        this.sourcesService = null
         await this.engine?.dispose()
         this.previewText = null
         this.engine = null
@@ -114,6 +126,34 @@ export class AppServices {
     })
     await engine.init()
     this.engine = engine
+    this.sourcesService = new SourcesService({
+      root: ws.root,
+      writer: ws.writer,
+      ledger: this.ledger,
+      emitLinks: (payload) => emit('sources:linksProgress', payload),
+      saveRaw: async (name, bytes) => {
+        const path = await uniqueRawName(ws.root, name)
+        await ws.writer.commit([{ path, content: bytes, expected: null }], { actor: 'user', reason: 'link fetch' })
+        if (this.engine === engine) engine.ingest(path)
+        return path
+      }
+    })
+  }
+
+  /** Start background watchers that live as long as the app (the global ledger). */
+  start(): Promise<void> {
+    return this.ledger.watch()
+  }
+
+  sources(): SourcesService {
+    if (!this.sourcesService) throw new Error('No workspace is open')
+    return this.sourcesService
+  }
+  ledgerState(): LedgerState {
+    return this.ledger.state()
+  }
+  saveLedger(entries: LedgerEntry[]) {
+    return this.ledger.save(entries)
   }
 
   /** The engine of the open workspace; IPC calls fail clearly when none is open. */
