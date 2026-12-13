@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- 状态：已确认（深色 + 浅色，2026-12-12）；B 补充场景 1c-cite-docx 已确认（2026-12-13）；1c-cite-xlsx / 1c-cite-xlsx-large 已确认（2026-12-13）；1c-cite-pptx / 1c-cite-pptx-risk 待确认
+<!-- 状态：已确认（深色 + 浅色，2026-12-12）；B 补充场景 1c-cite-docx 已确认（2026-12-13）；1c-cite-xlsx / 1c-cite-xlsx-large 已确认（2026-12-13）；1c-cite-pptx / 1c-cite-pptx-risk 已确认（2026-12-13）；1c-office-missing / timeout / mapping / failed / rendering 待确认
      1A 补充（已确认，2026-12-12）：首次启动 / 无工作区、工作区菜单「打开文件夹 / 新建工作区」、无效概念文件标记、Provider 异常与熔断态。
      1B 补充（已确认，2026-12-12）：拖放摄入落点、摄入中 / 摄入失败、对话中断与重试、熔断全局提示、无会话空状态。
      1C 已确认 · #preview=1c-split 进入交互预览，顶栏切换场景、主题与语言。
@@ -7,6 +7,7 @@
      B 补充（已确认，2026-12-13）：DOCX 段落 / 脚注引用，定位到章节与段落，不显示页码；#preview=1c-cite-docx。
      B 补充（已确认，2026-12-13）：XLSX 工作表范围引用，原值 / 显示值 / 公式分列，≤50 行完整表，超出时只列样本并按 A1 范围取证；#preview=1c-cite-xlsx | 1c-cite-xlsx-large。
      B 补充（待确认，2026-12-13）：PPTX 幻灯片对象引用（正文、备注、原生表格、图表系列），以及逐页降级提示（SmartArt / 连线等视觉风险、本机无 LibreOffice）；#preview=1c-cite-pptx | 1c-cite-pptx-risk。
+     B 补充（待确认，2026-12-13）：PPTX 的 LibreOffice 辅助渲染状态——文件列表行的进度与降级提示、四种降级原因（未找到 / 超时 / 页映射不明 / 转换失败）与补导 PDF；#preview=1c-office-rendering | 1c-office-missing | 1c-office-timeout | 1c-office-mapping | 1c-office-failed。
      预览：命令面板搜索 "Preview"，或在地址后加 #preview=first-run | invalid | provider-error | circuit | drop | ingest | chat-error | no-session。
      1C 追加场景：#preview=1c-cite | 1c-cite-stale | 1c-vision | 1c-vision-fail | 1c-stream -->
 <html lang="zh-CN">
@@ -3480,6 +3481,11 @@
         'cite-xlsx-large': 'XLSX large sheet|XLSX 大表',
         'cite-pptx': 'PPTX citation|PPTX 引用',
         'cite-pptx-risk': 'PPTX visual risk|PPTX 视觉风险',
+        'office-rendering': 'Slide rendering|幻灯片渲染中',
+        'office-missing': 'No LibreOffice|未找到 LibreOffice',
+        'office-timeout': 'Render timed out|渲染超时',
+        'office-mapping': 'Page mapping unclear|页映射不明',
+        'office-failed': 'Render failed|转换失败',
         vision: 'Vision progress|读图进度',
         'vision-fail': 'Vision failed|读图失败',
         stream: 'Streaming cancel|流式取消',
@@ -3621,6 +3627,42 @@
               : `<div class="article">${label('REVIEW　 /　 01　 ·　 EXAMPLE.ORG|综述　 /　 01　 ·　 EXAMPLE.ORG')}<h2>${T('Chain pairing in bispecific antibodies|双特异性抗体的链配对')}</h2><p>${T('How do the two arms assemble? Start by separating the two pairing questions.|两条抗体臂如何组装？先把两类配对问题分开讨论。')}</p>
      <p><${is('source') ? 'mark' : 'span'}>${T('Pairing occurs at two distinct interfaces.|配对涉及两个不同的界面。')}</${is('source') ? 'mark' : 'span'}> ${T('The first concerns the heavy chains. The second concerns the light chain associated with each arm.|第一类是两条重链之间的配对，第二类是每条臂与对应轻链的配对。')}</p>
      ${row(B('capture', 'Queue selection ⌘J|划词入队 ⌘J'), B('attach', 'Link to chat|关联到对话'), B('download', '↓ PDF'))}</div>`),
+        )
+      }
+      function officeRow() {
+        if (!is('office-missing', 'office-timeout', 'office-mapping', 'office-failed', 'office-rendering')) return ''
+        const chip = is('office-rendering')
+          ? '<span class="mono">' + T('Rendering 1/3|渲染 1/3') + '</span>'
+          : '<span class="mono" style="color:var(--status-exploring)">⚠ ' + T('3 slides|3 页') + '</span>'
+        return B('office-missing', '▤　deck.pptx　', 'quiet item') + '<span style="display:block;padding:0 12px 6px">' + chip + '</span>'
+      }
+      function officePane() {
+        const cause = {
+          'office-missing': ['LibreOffice was not found on this Mac.|本机未找到 LibreOffice。', 'Install LibreOffice and re-ingest, or add a PDF export of the deck.|安装 LibreOffice 后重新摄入，或补导该演示文稿的 PDF。'],
+          'office-timeout': ['LibreOffice did not finish within 90 seconds.|LibreOffice 在 90 秒内未完成转换。', 'Retry, or add a PDF export of the deck.|可重试，或补导该演示文稿的 PDF。'],
+          'office-mapping': ['The rendered PDF has 22 pages but the deck has 23 visible slides, so pages cannot be matched to slides safely.|渲染得到 22 页，而演示文稿有 23 张可见幻灯片，无法安全地把页面对应到幻灯片。', 'Add a PDF export of the deck so pages come from your own file.|请补导该演示文稿的 PDF，页面以你自己的文件为准。'],
+          'office-failed': ['LibreOffice could not convert this file (exit code 1).|LibreOffice 无法转换此文件（退出码 1）。', 'Check the file opens in PowerPoint or Keynote, or add a PDF export.|请确认文件能在 PowerPoint 或 Keynote 中打开，或补导 PDF。'],
+        }
+        const key = Object.keys(cause).find((k) => is(k))
+        const rendering = is('office-rendering')
+        return pane(
+          '<span class="mono grow">raw/deck.pptx</span>' + label(rendering ? 'Rendering|渲染中' : 'Native text only|仅原生文本'),
+          (rendering
+            ? row(label('Slides 12, 15, 19 · SmartArt, connectors|第 12、15、19 页 · SmartArt、连线'), gap, '<span class="mono">1/3</span>') +
+              '<div style="height:6px;border-radius:3px;background:var(--bg-selected);margin:8px 0"><div style="width:33%;height:100%;border-radius:3px;background:var(--status-exploring)"></div></div>' +
+              note('Only the slides at risk are rendered and read. Native text and numbers stay as they are in the file.|只渲染并读取有风险的幻灯片，文件中的原生文本和数值保持不变。')
+            : note(
+                'deck.pptx · slides 12, 15, 19 were not read visually. ' + T(cause[key][0]) + ' ' + T(cause[key][1]) + '|deck.pptx · 第 12、15、19 页未做视觉读取。' + T(cause[key][0]) + T(cause[key][1]),
+              ) +
+              box(
+                '<div class="srcmeta">' +
+                  label('Affected slides|受影响页') + '<span class="mono">12, 15, 19</span>' +
+                  label('Still available|仍可用') + '<span>' + T('Native text, tables, chart values and notes|原生文本、表格、图表数值与备注') + '</span>' +
+                  label('Not available|不可用') + '<span>' + T('SmartArt, connectors and image content on those slides|这些页上的 SmartArt、连线与图片内容') + '</span>' +
+                '</div>',
+              ) +
+              row(B('addpdf', 'Add PDF|补导 PDF'), is('office-missing', 'office-mapping') ? '' : B('retry', 'Retry|重试', 'quiet'), B('dismiss', 'Dismiss|知道了', 'quiet'))) +
+            row(gap, B('office-rendering', 'Rendering|渲染中', 'quiet'), B('office-missing', 'Not found|未找到', 'quiet'), B('office-timeout', 'Timeout|超时', 'quiet'), B('office-mapping', 'Mapping|映射', 'quiet'), B('office-failed', 'Failed|失败', 'quiet')),
         )
       }
       function pptxPane(risky) {
@@ -3977,8 +4019,10 @@
               ? browser()
               : is('cite', 'cite-stale', 'cite-docx', 'cite-xlsx', 'cite-xlsx-large', 'cite-pptx', 'cite-pptx-risk')
                 ? chat(0) + (is('cite-docx') ? docxPane() : is('cite-pptx', 'cite-pptx-risk') ? pptxPane(is('cite-pptx-risk')) : is('cite-xlsx', 'cite-xlsx-large') ? xlsxPane(is('cite-xlsx-large')) : sourcePane(is('cite-stale')))
-                : is('vision', 'vision-fail')
-                  ? visionPane()
+                : is('office-missing', 'office-timeout', 'office-mapping', 'office-failed', 'office-rendering')
+                  ? officePane()
+                  : is('vision', 'vision-fail')
+                    ? visionPane()
                   : is('split', 'close')
                     ? chat(0) + chat(1)
                     : chat(is('single', 'attach', 'stream') ? active : 0)
@@ -3986,7 +4030,7 @@
           .map(([k, v], i) => `<option value="${k}" ${is(k) ? 'selected' : ''}>${String(i + 1).padStart(2, '0')}　${T(v)}</option>`)
           .join('')
         root.innerHTML = `<header><b class="brand">Sinter</b>${B('back', '← 1A / 1B', 'quiet')}<b>1C</b><select aria-label="${T('Preview state|预览状态')}">${is('single') ? '<option>' + T('Session|会话') + '</option>' : ''}${nav}</select>${gap}${B('history', '⌘⇧Z', 'quiet wide')}${B('pin', '⌘⇧F', 'quiet wide')}${B('theme', document.documentElement.dataset.theme === 'dark' ? '☀ ' + T('Light|浅色') : '☾ ' + T('Dark|深色'), 'quiet')}${B('lang', lang === 'zh' ? 'EN' : '中文', 'quiet')}</header>
-     <div class="stage ${inspect ? 'inspect' : ''}"><div class="rail vault"><h3>▾　${T('Local Vault|本地资料库')}</h3>${B('index', '▧　INDEX.md', 'quiet item')}<p>${label('concepts/　·　SSOT')}</p>${B('edit', '◐　pairing.md', 'quiet item')}${B('graph', '↳　KiH.md', 'quiet item')}<p>${label('raw/')}</p>${B('page', '◎　example.org', 'quiet item')}${B('download', '↓　01.pdf', 'quiet item')}<p>${label('sessions/')}</p>${B('split', '◫　' + title(0), 'quiet item')}${B('split', '◫　' + title(1), 'quiet item')}</div>
+     <div class="stage ${inspect ? 'inspect' : ''}"><div class="rail vault"><h3>▾　${T('Local Vault|本地资料库')}</h3>${B('index', '▧　INDEX.md', 'quiet item')}<p>${label('concepts/　·　SSOT')}</p>${B('edit', '◐　pairing.md', 'quiet item')}${B('graph', '↳　KiH.md', 'quiet item')}<p>${label('raw/')}</p>${B('page', '◎　example.org', 'quiet item')}${B('download', '↓　01.pdf', 'quiet item')}${officeRow()}<p>${label('sessions/')}</p>${B('split', '◫　' + title(0), 'quiet item')}${B('split', '◫　' + title(1), 'quiet item')}</div>
      <div class="panes">${main}</div><div class="rail">${aside()}</div></div>
      <footer><span>1C　·　${T('Interactive preview|交互预览')}</span>${gap}<span role="status">${notice ? T(notice) : T('Simulated data · No files written|模拟数据 · 不写入文件')}</span>${gap}${B('prev', '‹', 'quiet')}${B('next', '›', 'quiet')}</footer>${modal()}`
         const dialog = root.querySelector('.overlay')
