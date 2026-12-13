@@ -22,6 +22,9 @@
     "queueEmpty": "当前队列为空"
   },
   "settings": {
+    "projectOnly": "仅此项目",
+    "projectBanner": "这个项目有自己的设置，优先于共享设置：{{routes}} 个任务路由，{{providers}} 个 Provider。",
+    "useShared": "改用共享设置",
     "title": "设置",
     "tab": "AI Provider",
     "open": "设置",

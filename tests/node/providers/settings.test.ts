@@ -132,7 +132,7 @@ describe('settings service', () => {
     expect(changes).toBe(2)
     const view = await service.get()
     expect(view.secure).toBe(true)
-    expect(view.providers.find((p) => p.id === 'openai')).toEqual({ id: 'openai', type: 'api_key', protocol: 'openai_compatible', base_url: base, key: 'saved', keyTail: 'abcd' })
+    expect(view.providers.find((p) => p.id === 'openai')).toEqual({ id: 'openai', type: 'api_key', protocol: 'openai_compatible', base_url: base, key: 'saved', keyTail: 'abcd', scope: 'global' })
     expect(view.providers.find((p) => p.id === 'claude_api')).toMatchObject({ protocol: 'anthropic', key: 'saved', keyTail: 'wxyz' })
     expect(JSON.stringify(view)).not.toContain('secret')
     expect(await readFile(globals.path, 'utf-8')).not.toContain('secret')
@@ -171,6 +171,44 @@ describe('settings service', () => {
     expect(view.overrides).toEqual({})
     expect(await readFile(join(dir, 'project', CONFIG_FILE), 'utf-8')).not.toContain('routing')
     await expect(service.setRoute({ task: 'raw_router', scope: 'global', route: { provider: 'ghost', model: 'm' } })).rejects.toThrow('Unknown provider')
+  })
+
+  it('[R-PROV-17] a project config written by an older version shadows the shared settings; it is listed as the project’s own and one call clears it', async () => {
+    const legacy = [
+      'providers:',
+      '  local_magpie: { type: gateway, protocol: openai_compatible, base_url: "http://127.0.0.1:8080/v1" }',
+      'routing:',
+      '  raw_router: { provider: local_magpie, model: gemini-2.5-flash }',
+      '  pdf_vision: { provider: local_magpie, model: gemini-2.5-pro }',
+      '# keep this comment',
+      'execution:',
+      '  max_retries: 1',
+      ''
+    ].join('\n')
+    await writeFile(join(dir, 'project', CONFIG_FILE), legacy)
+    const global = (await globals.load()).config
+    // What the app really uses today: the project wins, so the shared CLI route is not applied.
+    expect(parseConfig(legacy, global).config.routing.raw_router).toMatchObject({ provider: 'local_magpie' })
+    const view = await service.get()
+    expect(view.providers.find((p) => p.id === 'local_magpie')).toMatchObject({ scope: 'project', type: 'gateway' })
+    expect(view.providers.find((p) => p.id === 'claude_cli')).toMatchObject({ scope: 'global' })
+    expect(Object.keys(view.overrides!)).toEqual(['raw_router', 'pdf_vision'])
+    await service.useSharedSettings()
+    const text = await readFile(join(dir, 'project', CONFIG_FILE), 'utf-8')
+    expect(text).toContain('# keep this comment')
+    expect(text).toContain('max_retries: 1')
+    expect(text).not.toContain('local_magpie')
+    expect(parseConfig(text, global).config.routing.raw_router).toEqual(global.routing.raw_router)
+    expect((await service.get()).providers.some((p) => p.scope === 'project')).toBe(false)
+    expect(changes).toBeGreaterThan(0)
+  })
+
+  it('[R-PROV-17] removing a provider the project defines only touches the project; the shared one of that name comes back', async () => {
+    await writeFile(join(dir, 'project', CONFIG_FILE), 'providers:\n  claude_cli: { type: cli, command: other-claude }\n')
+    expect((await service.get()).providers.find((p) => p.id === 'claude_cli')).toMatchObject({ scope: 'project', command: 'other-claude' })
+    await service.removeProvider('claude_cli')
+    expect((await service.get()).providers.find((p) => p.id === 'claude_cli')).toMatchObject({ scope: 'global', command: 'claude' })
+    expect(await readFile(join(dir, 'project', CONFIG_FILE), 'utf-8')).not.toContain('other-claude')
   })
 
   it('[R-PROV-17] a provider still in use cannot be removed; an unused one goes together with its key', async () => {

@@ -70,6 +70,14 @@ function Dialog() {
           </p>
         ))}
 
+        {view && ownCount(view) > 0 && (
+          <div className="mt-3 p-2.5 rounded-lg border-l-[3px] border-exploring bg-ink/[0.04] text-meta text-fg-body flex items-center justify-between gap-3" data-testid="project-banner">
+            <span>{t('settings.projectBanner', { routes: Object.keys(view.overrides ?? {}).length, providers: view.providers.filter((p) => p.scope === 'project').length })}</span>
+            <button className="l-btn px-3 shrink-0" onClick={() => void run(() => window.sinter.settings.useShared())}>
+              {t('settings.useShared')}
+            </button>
+          </div>
+        )}
         <h3 className="mt-4 mb-1.5 text-xs font-semibold text-fg-2">{t('settings.providers')}</h3>
         {view?.providers.map((p) => {
           const h = health?.providers.find((x) => x.id === p.id)
@@ -78,13 +86,15 @@ function Dialog() {
             <div key={p.id} className="mt-1.5 p-2.5 rounded-lg border border-line-subtle flex items-start justify-between gap-3" data-testid="provider-card">
               <div className="min-w-0">
                 <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1.5 ${dot}`} />
-                <b className="text-fg">{p.id}</b> <span className="font-mono-num text-xs text-fg-2">{describe(p, t)}</span>
+                <b className="text-fg">{p.id}</b>
+                {p.scope === 'project' && <span className="ml-1.5 px-1.5 rounded text-2xs bg-exploring/20 text-exploring">{t('settings.projectOnly')}</span>}{' '}
+                <span className="font-mono-num text-xs text-fg-2">{describe(p, t)}</span>
                 {h?.ok === false && h.problem && <div className="text-xs text-danger">{healthProblemText(t, h.problem)}</div>}
                 {p.key === 'env' && <div className="text-xs text-fg-3">{t('settings.usingEnv', { env: p.api_key_env })}</div>}
                 {p.key === 'none' && p.type === 'api_key' && <div className="text-xs text-exploring">{t('settings.noKey')}</div>}
               </div>
               <div className="shrink-0 flex">
-                {p.type !== 'cli' && (
+                {p.type !== 'cli' && p.scope === 'global' && (
                   <button className="l-btn l-btn-subtle px-2" onClick={() => setEditing(p)}>
                     {t('settings.edit')}
                   </button>
@@ -119,6 +129,9 @@ function Dialog() {
     </div>
   )
 }
+
+/** How many things this project defines for itself, on top of the shared settings. */
+export const ownCount = (v: SettingsView): number => Object.keys(v.overrides ?? {}).length + v.providers.filter((p) => p.scope === 'project').length
 
 function describe(p: ProviderEntry, t: TFunction): string {
   if (p.type === 'cli') return `${t('settings.cli')} · ${p.command}`

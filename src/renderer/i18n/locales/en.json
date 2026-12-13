@@ -22,6 +22,9 @@
     "queueEmpty": "Queue is empty"
   },
   "settings": {
+    "projectOnly": "This project",
+    "projectBanner": "This project has its own settings that take precedence over the shared ones: {{routes}} task routes, {{providers}} providers.",
+    "useShared": "Use shared settings",
     "title": "Settings",
     "tab": "AI providers",
     "open": "Settings",

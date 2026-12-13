@@ -16,6 +16,8 @@ export interface ProviderEntry {
   key: 'env' | 'saved' | 'none' | 'not_needed'
   /** Last four characters of the saved key. */
   keyTail?: string
+  /** `project`: defined in this project's config.yaml, where it takes precedence over a shared one of the same name. */
+  scope: 'global' | 'project'
 }
 
 export interface RouteEntry {

@@ -27,6 +27,7 @@ export const IpcChannel = {
   settingsRemoveProvider: 'settings:removeProvider',
   settingsSetRoute: 'settings:setRoute',
   settingsTest: 'settings:test',
+  settingsUseShared: 'settings:useShared',
   focusSession: 'desktop:focusSession',
   note: 'desktop:note',
   change: 'desktop:change',
@@ -240,6 +241,8 @@ export interface SinterApi {
     removeProvider(id: string): Promise<void>
     setRoute(input: import('./settings').SetRouteInput): Promise<void>
     test(input: import('./settings').TestProviderInput): Promise<import('./settings').TestResult>
+    /** Drop this project's own providers and routing so it follows the shared settings. */
+    useShared(): Promise<void>
   }
   session: {
     open(id: string): Promise<SessionView>

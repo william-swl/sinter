@@ -138,6 +138,7 @@ shell 输出中可能夹杂配置文件打印的其他文字，只取标记 `__S
 
 - Provider 的定义与默认路由放在 `~/.workbench/providers.yaml`，所有项目共享；首次运行按默认内容创建。文件里没有密钥。损坏或校验失败时回退到默认内容，并在 Provider 状态里报告（`providers.yaml: …`）。
 - 项目的 `.workbench/config.yaml` 只需要 `execution`、`observability`、`learning`；它的 `routing` 按任务覆盖全局默认，它的 `providers` 可以追加只属于这个项目的 Provider（同名时项目优先）。合并后的配置整体校验：路由指向未定义的 Provider 时报错并回退到默认配置。
+- 设置里会列出项目自己定义的 Provider（标「仅此项目」，只能移除，移除后同名的共享 Provider 重新生效），并在项目有自己的 `providers` 或 `routing` 时提示「这个项目有自己的设置，优先于共享设置」，一键「改用共享设置」即删除项目文件里的 `providers` 与 `routing`（其余内容与注释保留）。旧版本创建的项目配置里写死了完整的 Provider 与路由，正是这种情况。
 - 设置里「默认路由」改全局文件；「当前项目」改项目的 `config.yaml`（只写 `routing`，保留其余内容与注释，经 Writer 写入并留快照）。选「使用默认」即删除该项目条目。
 - 保存、移除 Provider 或改路由后，立即重建当前项目的配置与路由器并重新检查连接，不必重开项目。仍被默认路由使用的 Provider 不能移除。
 - 设置对话框用 ⌘, 、⌘K 的「设置」或顶栏齿轮打开，没有打开项目时也可用（此时没有「当前项目」部分）。

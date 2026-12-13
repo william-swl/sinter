@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse, parseDocument } from 'yaml'
-import { TASK_TYPES, type GlobalConfig } from '../../shared/schema'
+import { ProviderConfigSchema, TASK_TYPES, type GlobalConfig, type ProviderConfig } from '../../shared/schema'
 import {
   SaveProviderSchema,
   SetRouteSchema,
@@ -37,46 +37,54 @@ const routeOf = (r: { provider: string; model: string; family?: string | undefin
 export class SettingsService {
   constructor(private readonly deps: SettingsDeps) {}
 
-  private async projectRouting(): Promise<Record<string, unknown> | null> {
+  private async projectRaw(): Promise<{ routing: Record<string, unknown>; providers: Record<string, unknown> } | null> {
     const project = this.deps.project()
     if (!project) return null
     try {
-      const raw = parse(await readFile(join(project.root, CONFIG_FILE), 'utf-8')) as { routing?: Record<string, unknown> } | null
-      return raw?.routing && typeof raw.routing === 'object' ? raw.routing : {}
+      const raw = parse(await readFile(join(project.root, CONFIG_FILE), 'utf-8')) as { routing?: unknown; providers?: unknown } | null
+      const obj = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+      return { routing: obj(raw?.routing), providers: obj(raw?.providers) }
     } catch {
-      return {}
+      return { routing: {}, providers: {} }
+    }
+  }
+
+  private async entry(id: string, p: ProviderConfig, scope: 'global' | 'project', env: NodeJS.ProcessEnv): Promise<ProviderEntry> {
+    if (p.type === 'cli') return { id, type: 'cli', command: p.command, key: 'not_needed', scope }
+    if (p.type === 'gateway') return { id, type: 'gateway', protocol: p.protocol, base_url: p.base_url, key: 'not_needed', scope }
+    const tail = await this.deps.keys.tail(id)
+    const fromEnv = !!p.api_key_env && !!env[p.api_key_env]
+    return {
+      id,
+      type: 'api_key',
+      protocol: p.protocol,
+      ...(p.base_url ? { base_url: p.base_url } : {}),
+      ...(p.api_key_env ? { api_key_env: p.api_key_env } : {}),
+      key: fromEnv ? 'env' : tail ? 'saved' : 'none',
+      ...(tail ? { keyTail: tail } : {}),
+      scope
     }
   }
 
   async get(): Promise<SettingsView> {
     const { config, errors } = await this.deps.globals.load()
     const env = await this.deps.env()
-    const providers: ProviderEntry[] = []
-    for (const [id, p] of Object.entries(config.providers)) {
-      if (p.type === 'cli') providers.push({ id, type: 'cli', command: p.command, key: 'not_needed' })
-      else if (p.type === 'gateway') providers.push({ id, type: 'gateway', protocol: p.protocol, base_url: p.base_url, key: 'not_needed' })
-      else {
-        const tail = await this.deps.keys.tail(id)
-        const fromEnv = !!p.api_key_env && !!env[p.api_key_env]
-        providers.push({
-          id,
-          type: 'api_key',
-          protocol: p.protocol,
-          ...(p.base_url ? { base_url: p.base_url } : {}),
-          ...(p.api_key_env ? { api_key_env: p.api_key_env } : {}),
-          key: fromEnv ? 'env' : tail ? 'saved' : 'none',
-          ...(tail ? { keyTail: tail } : {})
-        })
-      }
+    const project = await this.projectRaw()
+    const own = new Map<string, ProviderConfig>()
+    for (const [id, raw] of Object.entries(project?.providers ?? {})) {
+      const parsed = ProviderConfigSchema.safeParse(raw)
+      if (parsed.success) own.set(id, parsed.data)
     }
-    const overrides = await this.projectRouting()
+    const providers: ProviderEntry[] = []
+    for (const [id, p] of Object.entries(config.providers)) if (!own.has(id)) providers.push(await this.entry(id, p, 'global', env))
+    for (const [id, p] of own) providers.push(await this.entry(id, p, 'project', env))
     return {
       secure: this.deps.keys.available,
       providers,
       routing: Object.fromEntries(Object.entries(config.routing).map(([t, r]) => [t, routeOf(r!)])),
-      overrides: overrides
+      overrides: project
         ? Object.fromEntries(
-            Object.entries(overrides)
+            Object.entries(project.routing)
               .filter(([t, r]) => (TASK_TYPES as readonly string[]).includes(t) && r && typeof r === 'object')
               .map(([t, r]) => [t, routeOf(r as RouteEntry)])
           )
@@ -84,6 +92,18 @@ export class SettingsService {
       tasks: TASK_TYPES,
       errors
     }
+  }
+
+  /** Drops this project's own providers and routing, so it follows the shared settings again. */
+  async useSharedSettings(): Promise<void> {
+    const project = this.deps.project()
+    if (!project) throw new Error('No project is open')
+    const text = await readFile(join(project.root, CONFIG_FILE), 'utf-8').catch(() => '')
+    const doc = parseDocument(text)
+    doc.deleteIn(['providers'])
+    doc.deleteIn(['routing'])
+    await project.writer.commit([{ path: CONFIG_FILE, content: String(doc) }], { actor: 'user', reason: 'use shared provider settings' })
+    await this.deps.changed()
   }
 
   async saveProvider(input: unknown): Promise<void> {
@@ -113,6 +133,17 @@ export class SettingsService {
   }
 
   async removeProvider(id: string): Promise<void> {
+    // A provider this project defines for itself is removed from the project, which brings back a shared one of the same name.
+    const project = this.deps.project()
+    if ((await this.projectRaw())?.providers[id] !== undefined && project) {
+      const text = await readFile(join(project.root, CONFIG_FILE), 'utf-8')
+      const doc = parseDocument(text)
+      doc.deleteIn(['providers', id])
+      const providers = doc.getIn(['providers']) as { items?: unknown[] } | null | undefined
+      if (providers && Array.isArray(providers.items) && providers.items.length === 0) doc.deleteIn(['providers'])
+      await project.writer.commit([{ path: CONFIG_FILE, content: String(doc) }], { actor: 'user', reason: `remove project provider ${id}` })
+      return this.deps.changed()
+    }
     const { config } = await this.deps.globals.load()
     const used = Object.entries(config.routing)
       .filter(([, r]) => r?.provider === id)
