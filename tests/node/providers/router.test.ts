@@ -220,6 +220,16 @@ describe('ProviderRouter', () => {
     expect(router.circuitState.open).toBe(true)
   })
 
+  it('[R-OBS-08] background calls are summed per task since launch; chat calls are not part of it', async () => {
+    const result = (input: number, cached: number): ModelResult => ({ text: 'x', usage: { ttftMs: 1, durationMs: 1, inputTokens: input, outputTokens: 1, cacheReadTokens: cached, cacheCreationTokens: 0 } })
+    const outputs = [result(100, 0), result(100, 80), result(50, 50)]
+    const { router } = setup(async () => outputs.shift()!)
+    await router.invoke('queue_resolver', ask)
+    await router.invoke('queue_resolver', ask)
+    await router.invoke('chat_primary', ask)
+    expect(router.backgroundUsage()).toEqual([{ task: 'queue_resolver', calls: 2, input: 200, cacheRead: 80 }])
+  })
+
   it('[R-PROV-14] cache hit rate is cached tokens over all prompt tokens', () => {
     expect(cacheHitRate({ inputTokens: 120, cacheReadTokens: 100 })).toBeCloseTo(0.8333, 4)
     expect(cacheHitRate({ inputTokens: 0, cacheReadTokens: 0 })).toBe(0)

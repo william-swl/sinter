@@ -155,6 +155,8 @@ export interface ChatMessage {
   /** Indexes of bubbles already queued. */
   queued?: number[]
   cacheHit?: number
+  /** Token counts of the call that produced this reply (R-PROV-14); absent on replies written before they were recorded. */
+  usage?: CacheUsage
   citations?: Citation[]
   error?: TaskProblem
 }
@@ -176,6 +178,40 @@ export interface ContextInfo {
     chars: number
   }[]
   totalChars: number
+}
+
+/** Prompt tokens of one model call, cached ones included (R-PROV-14). */
+export interface CacheUsage {
+  input: number
+  cacheRead: number
+  cacheCreation: number
+}
+
+/** R-OBS-08: cache hit of one session, summed over the replies whose token counts were recorded. */
+export interface SessionCacheStats {
+  id: string
+  title: string
+  turns: number
+  input: number
+  cacheRead: number
+  /** Hit rate of the most recent recorded reply; null when none. */
+  last: number | null
+  /** Replies written before token counts were recorded; they are not part of the sums. */
+  unrecorded: number
+}
+
+export interface TaskCacheStats {
+  task: string
+  calls: number
+  input: number
+  cacheRead: number
+}
+
+export interface CacheStats {
+  /** Newest session first. */
+  sessions: SessionCacheStats[]
+  /** Background tasks since the app started. */
+  background: TaskCacheStats[]
 }
 
 export interface SessionView {

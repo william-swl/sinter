@@ -21,6 +21,21 @@
     "tabLogs": "Logs",
     "queueEmpty": "Queue is empty"
   },
+  "cache": {
+    "label": "Cache",
+    "tip": "Prompt-cache hit, this session",
+    "title": "Cache hit",
+    "current": "This session",
+    "overall": "overall",
+    "last": "last turn",
+    "turns": "turns",
+    "hit": "Hit",
+    "all": "All sessions",
+    "background": "Background tasks (since launch)",
+    "hint": "Cache hit = cached prompt tokens ÷ all prompt tokens. The first turn of a session is normally 0%.",
+    "unrecorded": "Token counts were not recorded for this session’s earlier turns.",
+    "empty": "No assistant reply yet in this session."
+  },
   "status": {
     "version": "v{{version}}"
   },

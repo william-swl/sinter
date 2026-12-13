@@ -8,6 +8,7 @@ import { readConceptFiles } from '../../../src/main/fs/concepts'
 import { InternalWrites, sha256 } from '../../../src/main/fs/internal-writes'
 import { Writer } from '../../../src/main/fs/writer'
 import { BlindSpotStreamFilter, parseBlindSpots } from '../../../src/main/learning/blind-spots'
+import { sessionCacheStats } from '../../../src/main/learning/cache-stats'
 import { routeCandidates } from '../../../src/main/learning/context'
 import { LearningEngine, SESSION_CONTEXT_DIR, type EngineNotice } from '../../../src/main/learning/engine'
 import { parseSession, serializeSession } from '../../../src/main/learning/session-file'
@@ -29,6 +30,27 @@ const meta = (id: string, source: string, sections: [string, string, number, num
   kickoff_done: true,
   created_at: '2026-12-12T00:00:00Z',
   sections: sections.map(([sid, title, start, end]) => ({ id: sid, title, start, end, summary: `about ${title}` }))
+})
+
+describe('cache statistics', () => {
+  const file = (messages: object[]) => ({
+    meta: { id: 's', title: 'T', concept_id: null, question_id: null, parent_session_id: null, created_at: '', summary: '', summary_final: false, summary_upto: null },
+    messages: messages as never
+  })
+  it('[R-OBS-08] weighs turns by tokens, skips failed replies and counts unrecorded ones apart', () => {
+    const stats = sessionCacheStats(
+      file([
+        { id: '1', role: 'user', text: 'q', at: '' },
+        { id: '2', role: 'assistant', text: 'old', at: '' },
+        { id: '3', role: 'assistant', text: 'a', at: '', usage: { input: 100, cacheRead: 0, cacheCreation: 100 } },
+        { id: '4', role: 'assistant', text: 'b', at: '', usage: { input: 300, cacheRead: 200, cacheCreation: 0 } },
+        { id: '5', role: 'assistant', text: '', at: '', error: { kind: 'cancelled' }, usage: { input: 9, cacheRead: 9, cacheCreation: 0 } }
+      ])
+    )
+    expect(stats).toMatchObject({ turns: 2, input: 400, cacheRead: 200, unrecorded: 1 })
+    expect(stats.last).toBeCloseTo(2 / 3)
+    expect(sessionCacheStats(file([]))).toMatchObject({ turns: 0, last: null })
+  })
 })
 
 describe('blind spots and session files', () => {
@@ -444,6 +466,22 @@ describe('learning engine', () => {
     engines.delete(e)
     await reply
     expect(sessions.at(-1)!.messages.at(-1)).toMatchObject({ role: 'assistant', error: { kind: 'cancelled' } })
+  })
+
+  it('[R-OBS-08] every reply records its token counts, and the session statistics sum them by tokens', async () => {
+    const { e } = await engine()
+    const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })
+    const view = await e.startFromQuestion(item.id)
+    await e.send(view.id, 'one')
+    await e.send(view.id, 'two')
+    await e.settle()
+    const stats = await e.cacheStats()
+    expect(stats.sessions).toHaveLength(1)
+    expect(stats.sessions[0]).toMatchObject({ id: view.id, turns: 2, input: 20, cacheRead: 16, last: 0.8, unrecorded: 0 })
+    const raw = await readFile(join(dir, 'sessions', `${view.id}.md`), 'utf-8')
+    expect(raw).toContain('"usage":{"input":10,"cacheRead":8,"cacheCreation":0}')
+    // Background calls are counted by task since launch.
+    expect(stats.background.find((b) => b.task === 'queue_resolver')).toMatchObject({ calls: 2 })
   })
 
   it('[R-CTX-08] a storage failure while finishing a reply never leaves the session stuck busy', async () => {

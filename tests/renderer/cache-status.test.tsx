@@ -1,0 +1,70 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { TabNode } from 'react-resizable-panels'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Kind } from '../../src/renderer/dock/layout'
+import { setLanguage } from '../../src/renderer/i18n'
+import { cacheLevel, CacheStatus } from '../../src/renderer/shell/CacheStatus'
+import { useLearning } from '../../src/renderer/store/learning'
+import type { CacheStats } from '../../src/shared/workspace'
+import { fake } from './fake-sinter'
+
+const stats: CacheStats = {
+  sessions: [
+    { id: 'sess_a', title: 'Why KiH?', turns: 6, input: 1000, cacheRead: 840, last: 0.91, unrecorded: 0 },
+    { id: 'sess_b', title: 'Old chat', turns: 3, input: 1000, cacheRead: 660, last: 0.7, unrecorded: 2 }
+  ],
+  background: [{ task: 'raw_router', calls: 12, input: 200, cacheRead: 154 }]
+}
+const chat = (id: string) => ({ id, data: 'chat' }) as unknown as TabNode<Kind>
+
+describe('cache status', () => {
+  beforeEach(async () => {
+    await setLanguage('en')
+    useLearning.setState({ active: chat('sess_a') })
+    vi.mocked(fake().cacheStats).mockResolvedValue(stats)
+  })
+
+  it('[R-OBS-08] colours: green from 80%, amber from 50%, red below, and never before two recorded turns', () => {
+    expect(cacheLevel(0.8, 2)).toBe('good')
+    expect(cacheLevel(0.79, 2)).toBe('mid')
+    expect(cacheLevel(0.5, 5)).toBe('mid')
+    expect(cacheLevel(0.49, 5)).toBe('low')
+    expect(cacheLevel(0, 1)).toBe('none')
+    expect(cacheLevel(null, 0)).toBe('none')
+  })
+
+  it('[R-OBS-08] shows the active session’s overall hit and opens the details with every session and the background tasks', async () => {
+    const user = userEvent.setup()
+    render(<CacheStatus />)
+    await waitFor(() => expect(screen.getByTestId('cache-value')).toHaveTextContent('84%'))
+    expect(document.querySelector('[data-level]')).toHaveAttribute('data-level', 'good')
+    await user.click(screen.getByRole('button', { name: /Cache/ }))
+    const dialog = screen.getByRole('dialog', { name: 'Cache hit' })
+    expect(within(dialog).getByText('Old chat')).toBeInTheDocument()
+    expect(within(dialog).getByText('66%')).toBeInTheDocument()
+    expect(within(dialog).getByText('raw_router')).toBeInTheDocument()
+    expect(within(dialog).getByText('77%')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('[R-OBS-08] a session without recorded replies shows a dash and says so', async () => {
+    useLearning.setState({ active: chat('sess_new') })
+    const user = userEvent.setup()
+    render(<CacheStatus />)
+    await waitFor(() => expect(fake().cacheStats).toHaveBeenCalled())
+    expect(screen.getByTestId('cache-value')).toHaveTextContent('—')
+    await user.click(screen.getByRole('button', { name: /Cache/ }))
+    expect(screen.getByText('No assistant reply yet in this session.')).toBeInTheDocument()
+  })
+
+  it('[R-OBS-08] refreshes when a session changes', async () => {
+    render(<CacheStatus />)
+    await waitFor(() => expect(screen.getByTestId('cache-value')).toHaveTextContent('84%'))
+    vi.mocked(fake().cacheStats).mockResolvedValue({ ...stats, sessions: [{ ...stats.sessions[0]!, cacheRead: 300 }, stats.sessions[1]!] })
+    await act(async () => fake().emit('session:changed', { id: 'sess_a' } as never))
+    await waitFor(() => expect(screen.getByTestId('cache-value')).toHaveTextContent('30%'))
+    expect(document.querySelector('[data-level]')).toHaveAttribute('data-level', 'low')
+  })
+})

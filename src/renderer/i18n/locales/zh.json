@@ -21,6 +21,21 @@
     "tabLogs": "日志",
     "queueEmpty": "当前队列为空"
   },
+  "cache": {
+    "label": "缓存",
+    "tip": "当前会话提示缓存命中",
+    "title": "缓存命中",
+    "current": "当前会话",
+    "overall": "累计",
+    "last": "末轮",
+    "turns": "轮",
+    "hit": "命中",
+    "all": "全部会话",
+    "background": "后台任务（本次启动以来）",
+    "hint": "缓存命中 = 命中缓存的提示词 Token ÷ 全部提示词 Token。会话第一轮通常为 0%。",
+    "unrecorded": "该会话较早的轮次没有记录 Token 数。",
+    "empty": "当前会话还没有助手回复。"
+  },
   "status": {
     "version": "v{{version}}"
   },

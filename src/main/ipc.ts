@@ -101,6 +101,7 @@ export function createIpcHandlers(deps: IpcDeps) {
       deps.setWindowBackground(WINDOW_BACKGROUND[deps.nativeTheme.shouldUseDarkColors ? 'dark' : 'light'])
     },
     [IpcChannel.layout]: (root: unknown, model: unknown) => s.layout(absolutePath(root), model),
+    [IpcChannel.cacheStats]: () => s.learning().cacheStats(),
     [IpcChannel.readSession]: (id: unknown) => s.learning().view(matching(id, SESSION_ID, 'session id')),
     [IpcChannel.focusSession]: (id: unknown) => s.learning().focus(id === null ? null : matching(id, SESSION_ID, 'session id')),
     [IpcChannel.note]: (root: unknown, id: unknown) => s.note(absolutePath(root), text(id)),

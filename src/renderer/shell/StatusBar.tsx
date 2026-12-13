@@ -2,6 +2,7 @@ import { Folder } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useWorkspace } from '../store/workspace'
+import { CacheStatus } from './CacheStatus'
 
 export function StatusBar() {
   const { t } = useTranslation()
@@ -40,9 +41,12 @@ export function StatusBar() {
           </>
         )}
       </div>
-      <span className="font-mono-num text-xs shrink-0" data-testid="app-version">
-        {version && t('status.version', { version })}
-      </span>
+      <div className="flex items-center gap-3 shrink-0">
+        {view && <CacheStatus />}
+        <span className="font-mono-num text-xs" data-testid="app-version">
+          {version && t('status.version', { version })}
+        </span>
+      </div>
     </footer>
   )
 }

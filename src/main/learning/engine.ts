@@ -1,8 +1,8 @@
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ulid } from 'ulid'
 import type { Config, QueueItem } from '../../shared/schema'
-import type { ChatMessage, CompilerState, ContextInfo, IngestStatus, SessionView, TaskProblem } from '../../shared/workspace'
+import type { CacheStats, ChatMessage, CompilerState, ContextInfo, IngestStatus, SessionView, TaskProblem } from '../../shared/workspace'
 import { readConceptFiles } from '../fs/concepts'
 import type { Writer } from '../fs/writer'
 import { resolveCitations } from '../ingest/citations'
@@ -20,6 +20,7 @@ import { TaskError, toTaskProblem } from './problems'
 import { parseSlashQ } from './queue-machine'
 import { QueueStore } from './queue-store'
 import { findResolved } from './resolver'
+import { sessionCacheStats } from './cache-stats'
 import { parseSession, serializeSession, type SessionFile, type SessionMeta } from './session-file'
 import { summarizeSession } from './summarize'
 
@@ -217,6 +218,17 @@ export class LearningEngine {
 
   private async writeSession(file: SessionFile): Promise<void> {
     await this.deps.writer.commit([{ path: sessionPath(file.meta.id), content: serializeSession(file) }], { actor: 'system', reason: 'session' })
+  }
+
+  /** R-OBS-08: cache hit of every session in the workspace (newest first) and of background tasks since launch. */
+  async cacheStats(): Promise<CacheStats> {
+    const names = await readdir(join(this.deps.root, 'sessions')).catch(() => [] as string[])
+    const files = await Promise.all(names.filter((n) => /^sess_.*\.md$/.test(n)).map((n) => this.readSession(n.slice(0, -3)).catch(() => null)))
+    const sessions = files
+      .filter((f): f is SessionFile => !!f)
+      .sort((a, b) => b.meta.created_at.localeCompare(a.meta.created_at))
+      .map(sessionCacheStats)
+    return { sessions, background: this.deps.router()?.backgroundUsage() ?? [] }
   }
 
   async view(id: string): Promise<SessionView> {
@@ -445,6 +457,7 @@ export class LearningEngine {
         model: router.route('chat_primary').model,
         bubbles,
         cacheHit: Number(cacheHitRate(result.usage).toFixed(2)),
+        usage: { input: result.usage.inputTokens, cacheRead: result.usage.cacheReadTokens, cacheCreation: result.usage.cacheCreationTokens },
         ...(citations.length ? { citations } : {})
       }
     } catch (e) {

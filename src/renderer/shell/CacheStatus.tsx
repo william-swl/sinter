@@ -1,0 +1,122 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { CacheStats } from '../../shared/workspace'
+import { useLearning } from '../store/learning'
+
+/** R-OBS-08: green from 80 %, amber from 50 %, red below; not judged before two recorded turns (turn one is a cold cache). */
+export function cacheLevel(hit: number | null, turns: number): 'none' | 'good' | 'mid' | 'low' {
+  if (hit === null || turns < 2) return 'none'
+  return hit >= 0.8 ? 'good' : hit >= 0.5 ? 'mid' : 'low'
+}
+
+const DOT = { none: 'bg-blind', good: 'bg-mastered', mid: 'bg-exploring', low: 'bg-danger' } as const
+const pct = (hit: number | null) => (hit === null ? '—' : `${Math.round(hit * 100)}%`)
+const rate = (read: number, input: number) => (input > 0 ? read / input : null)
+
+/** Status-bar item and detail popover for prompt-cache use (prototype `cache-status`). */
+export function CacheStatus() {
+  const { t } = useTranslation()
+  const [stats, setStats] = useState<CacheStats | null>(null)
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  const active = useLearning((s) => s.active)
+  const sessionId = active?.data === 'chat' ? active.id : null
+
+  const load = useCallback(() => {
+    void window.sinter.cacheStats().then(setStats, () => {})
+  }, [])
+  useEffect(() => {
+    load()
+    return window.sinter.on('session:changed', load)
+  }, [load])
+  useEffect(() => {
+    if (!open) return
+    load()
+    const close = (e: KeyboardEvent | MouseEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !root.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('keydown', close)
+    document.addEventListener('mousedown', close)
+    return () => {
+      document.removeEventListener('keydown', close)
+      document.removeEventListener('mousedown', close)
+    }
+  }, [open, load])
+
+  const current = stats?.sessions.find((s) => s.id === sessionId) ?? null
+  const hit = current ? rate(current.cacheRead, current.input) : null
+  const level = cacheLevel(hit, current?.turns ?? 0)
+
+  return (
+    <div ref={root} className="relative" data-testid="cache-status">
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        title={t('cache.tip')}
+        className="inline-flex items-center gap-1.5 px-1.5 rounded hover:bg-ink/[0.06] aria-expanded:bg-ink/[0.06]"
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span className={`w-1.5 h-1.5 rounded-full ${DOT[level]}`} data-level={level} />
+        <span>{t('cache.label')}</span>
+        <span className="font-mono-num text-xs text-fg-2" data-testid="cache-value">
+          {pct(current && current.turns > 0 ? hit : null)}
+        </span>
+      </button>
+      {open && (
+        <div role="dialog" aria-label={t('cache.title')} className="absolute right-0 bottom-7 w-[380px] max-w-[90vw] z-50 p-3 rounded-[10px] border border-line bg-elevated shadow-[var(--shadow-modal)] text-fg-body text-dense">
+          <h3 className="m-0 mb-1.5 text-xs font-semibold text-fg">{t('cache.title')}</h3>
+          <section>
+            <Row head a={t('cache.current')} b={t('cache.overall')} c={t('cache.last')} />
+            {current && current.turns > 0 ? (
+              <>
+                <Row
+                  a={
+                    <>
+                      {current.turns} {t('cache.turns')} · <span className="font-mono-num text-xs">{current.cacheRead.toLocaleString()} / {current.input.toLocaleString()}</span>
+                    </>
+                  }
+                  b={pct(hit)}
+                  c={pct(current.last)}
+                />
+                <div className="h-1 rounded-sm bg-inset my-1">
+                  <div className="h-full rounded-sm bg-accent-fg" style={{ width: `${Math.round((hit ?? 0) * 100)}%` }} />
+                </div>
+                {current.unrecorded > 0 && <p className="mt-1.5 text-xs text-fg-3">{t('cache.unrecorded')}</p>}
+              </>
+            ) : (
+              <p className="my-1 text-xs text-fg-3">{t('cache.empty')}</p>
+            )}
+            <p className="mt-1.5 text-xs text-fg-3">{t('cache.hint')}</p>
+          </section>
+          {!!stats?.sessions.length && (
+            <section className="mt-3 pt-2.5 border-t border-line-subtle">
+              <Row head a={t('cache.all')} b={t('cache.turns')} c={t('cache.hit')} />
+              {stats.sessions.map((s) => (
+                <Row key={s.id} current={s.id === sessionId} a={<span className="truncate">{s.title}</span>} b={String(s.turns)} c={pct(s.turns ? rate(s.cacheRead, s.input) : null)} />
+              ))}
+            </section>
+          )}
+          {!!stats?.background.length && (
+            <section className="mt-3 pt-2.5 border-t border-line-subtle">
+              <Row head a={t('cache.background')} b="#" c={t('cache.hit')} />
+              {stats.background.map((b) => (
+                <Row key={b.task} a={<span className="font-mono-num text-xs">{b.task}</span>} b={String(b.calls)} c={pct(rate(b.cacheRead, b.input))} />
+              ))}
+            </section>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Row({ a, b, c, head, current }: { a: React.ReactNode; b: React.ReactNode; c: React.ReactNode; head?: boolean; current?: boolean }) {
+  return (
+    <div className={`grid grid-cols-[1fr_auto_auto] gap-2.5 py-0.5 ${head ? 'text-xs text-fg-3' : ''} ${current ? 'bg-[var(--bg-selected)] rounded px-1' : ''}`} data-testid={head ? undefined : 'cache-row'}>
+      <span className="min-w-0 truncate">{a}</span>
+      <span className="font-mono-num text-xs text-right min-w-[3.6em]">{b}</span>
+      <span className="font-mono-num text-xs text-right min-w-[3.6em]">{c}</span>
+    </div>
+  )
+}

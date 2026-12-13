@@ -21,6 +21,7 @@ export const IpcChannel = {
   setTheme: 'theme:set',
   layout: 'desktop:layout',
   readSession: 'desktop:readSession',
+  cacheStats: 'desktop:cacheStats',
   focusSession: 'desktop:focusSession',
   note: 'desktop:note',
   change: 'desktop:change',
@@ -130,6 +131,8 @@ export interface SinterApi {
   setTheme(source: ThemeSource): Promise<void>
   layout(root: string, model: unknown): Promise<void>
   readSession(id: string): Promise<import('./workspace').SessionView>
+  /** R-OBS-08: prompt-cache hit per session and for background tasks. */
+  cacheStats(): Promise<import('./workspace').CacheStats>
   focusSession(id: string | null): Promise<void>
   note(root: string, id: string): Promise<import('./desktop').Note>
   change(root: string, value: import('./desktop').Change): Promise<import('./desktop').Outcome>

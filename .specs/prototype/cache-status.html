@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- 状态：待确认（2026-12-13）。范围：底部状态栏的「缓存命中」常驻项与点开后的明细浮层；深浅主题、中英文。
+<!-- 状态：已确认（2026-12-13；颜色阈值：≥80% 绿，50–80% 黄，<50% 红；不足 2 轮不着色）。范围：底部状态栏的「缓存命中」常驻项与点开后的明细浮层；深浅主题、中英文。
      点状态栏中的「缓存」打开浮层；顶部切换场景、主题与语言。配色取自主原型 design tokens。 -->
 <html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sinter · Cache hit status (prototype)</title>
@@ -168,7 +168,7 @@ const D={good:{cur:{n:6,cum:84,last:91,r:48200,i:57400},sess:[['Why does KiH nee
  low:{cur:{n:5,cum:12,last:0,r:6100,i:50900},sess:[['Why does KiH need CrossMab?',5,12,1],['T366W 突变的作用',4,9,0]],bg:[['wiki_compiler',4,3],['raw_router',7,5]]},
  new:{cur:null,sess:[],bg:[]},off:{cur:{n:4,cum:62,last:70,r:31000,i:50000,unk:true},sess:[['Why does KiH need CrossMab?',4,62,1]],bg:[]}};
 let s='good',lang='en';const $=id=>document.getElementById(id),t=k=>L[lang][k];
-const cls=h=>h==null?'':h>=60?'good':h>=30?'mid':'low';
+const cls=h=>h==null?'':h>=80?'good':h>=50?'mid':'low';
 function render(){const d=D[s],c=d.cur;$('main').textContent=t('main');
  const h=c?c.cum:null,k=$('cache');k.className='cache '+(c&&c.n>=2?cls(h):'');k.title=t('tip');
  k.innerHTML='<i class="dot"></i><span>'+t('cache')+'</span><span class="mono">'+(c?h+'%':t('none'))+'</span>';

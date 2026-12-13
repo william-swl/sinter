@@ -1,6 +1,6 @@
 import pLimit from 'p-limit'
 import type { Config, TaskType } from '../../shared/schema'
-import type { CircuitCause } from '../../shared/workspace'
+import type { CircuitCause, TaskCacheStats } from '../../shared/workspace'
 import type { Logger } from '../observability/logger'
 import { currentTraceId, newTraceId, withTrace } from '../observability/trace'
 import { ProviderError, type HealthResult, type ModelProvider, type ModelRequest, type ModelResult } from './types'
@@ -50,6 +50,7 @@ export class ProviderRouter {
   private readonly limit: ReturnType<typeof pLimit>
   private failures = 0
   private tokenWindow: { at: number; tokens: number }[] = []
+  private readonly usage = new Map<string, TaskCacheStats>()
   private circuit: CircuitState = { open: false }
   private readonly now: () => number
   private readonly sleep: (ms: number) => Promise<void>
@@ -83,6 +84,11 @@ export class ProviderRouter {
   /** The model the task routes to, for recording which model produced a result. */
   modelOf(task: TaskType): string | undefined {
     return this.opts.config.routing[task]?.model
+  }
+
+  /** R-OBS-08: background calls since this router was created, by task. */
+  backgroundUsage(): TaskCacheStats[] {
+    return [...this.usage.values()].sort((a, b) => a.task.localeCompare(b.task))
   }
 
   get circuitState(): CircuitState {
@@ -119,7 +125,7 @@ export class ProviderRouter {
         const result = await provider.invoke(req, onChunk)
         this.failures = 0
         this.logCall(provider, req, attempt, { result }, queueMs)
-        if (isBackground(req.taskType)) this.recordTokens(result)
+        if (isBackground(req.taskType)) this.recordTokens(req.taskType, result)
         return result
       } catch (e) {
         const retryable = e instanceof ProviderError ? e.retryable : false
@@ -141,7 +147,9 @@ export class ProviderRouter {
   }
 
   /** R-PROV-05: sliding 10-minute window over background token usage. */
-  private recordTokens(result: ModelResult): void {
+  private recordTokens(task: TaskType, result: ModelResult): void {
+    const prev = this.usage.get(task) ?? { task, calls: 0, input: 0, cacheRead: 0 }
+    this.usage.set(task, { task, calls: prev.calls + 1, input: prev.input + result.usage.inputTokens, cacheRead: prev.cacheRead + result.usage.cacheReadTokens })
     const now = this.now()
     this.tokenWindow = this.tokenWindow.filter((t) => now - t.at < TOKEN_WINDOW_MS)
     this.tokenWindow.push({ at: now, tokens: budgetWeight(result.usage) })
