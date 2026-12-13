@@ -1,11 +1,12 @@
 <!DOCTYPE html>
-<!-- 状态：已确认（深色 + 浅色，2026-12-12）；B 补充场景 1c-cite-docx 已确认（2026-12-13）；1c-cite-xlsx / 1c-cite-xlsx-large 已确认（2026-12-13）
+<!-- 状态：已确认（深色 + 浅色，2026-12-12）；B 补充场景 1c-cite-docx 已确认（2026-12-13）；1c-cite-xlsx / 1c-cite-xlsx-large 已确认（2026-12-13）；1c-cite-pptx / 1c-cite-pptx-risk 待确认
      1A 补充（已确认，2026-12-12）：首次启动 / 无工作区、工作区菜单「打开文件夹 / 新建工作区」、无效概念文件标记、Provider 异常与熔断态。
      1B 补充（已确认，2026-12-12）：拖放摄入落点、摄入中 / 摄入失败、对话中断与重试、熔断全局提示、无会话空状态。
      1C 已确认 · #preview=1c-split 进入交互预览，顶栏切换场景、主题与语言。
      A 补充（已确认，2026-12-13）：引用与原文并排、页码定位与来源失效、逐页读图进度与失败、流式取消。
      B 补充（已确认，2026-12-13）：DOCX 段落 / 脚注引用，定位到章节与段落，不显示页码；#preview=1c-cite-docx。
      B 补充（已确认，2026-12-13）：XLSX 工作表范围引用，原值 / 显示值 / 公式分列，≤50 行完整表，超出时只列样本并按 A1 范围取证；#preview=1c-cite-xlsx | 1c-cite-xlsx-large。
+     B 补充（待确认，2026-12-13）：PPTX 幻灯片对象引用（正文、备注、原生表格、图表系列），以及逐页降级提示（SmartArt / 连线等视觉风险、本机无 LibreOffice）；#preview=1c-cite-pptx | 1c-cite-pptx-risk。
      预览：命令面板搜索 "Preview"，或在地址后加 #preview=first-run | invalid | provider-error | circuit | drop | ingest | chat-error | no-session。
      1C 追加场景：#preview=1c-cite | 1c-cite-stale | 1c-vision | 1c-vision-fail | 1c-stream -->
 <html lang="zh-CN">
@@ -3477,6 +3478,8 @@
         'cite-docx': 'DOCX citation|DOCX 引用',
         'cite-xlsx': 'XLSX citation|XLSX 引用',
         'cite-xlsx-large': 'XLSX large sheet|XLSX 大表',
+        'cite-pptx': 'PPTX citation|PPTX 引用',
+        'cite-pptx-risk': 'PPTX visual risk|PPTX 视觉风险',
         vision: 'Vision progress|读图进度',
         'vision-fail': 'Vision failed|读图失败',
         stream: 'Streaming cancel|流式取消',
@@ -3542,11 +3545,11 @@
           : 'The two heavy chains have complementary surfaces at the CH3 interface. A protrusion on one fits a cavity on the other.|两条重链在 CH3 界面形成互补表面，一侧的凸起嵌入另一侧的空腔。'
         const attach = linked === i || (linked === -1 && is('attach') && i === 0)
         const streaming = is('stream') && i === 0
-        const cited = is('cite', 'cite-stale', 'cite-docx', 'cite-xlsx', 'cite-xlsx-large') && i === 0
+        const cited = is('cite', 'cite-stale', 'cite-docx', 'cite-xlsx', 'cite-xlsx-large', 'cite-pptx', 'cite-pptx-risk') && i === 0
         const answer = streaming
           ? `<b>Sinter</b><p>${T('The two heavy chains have complementary surfaces at the CH3 interface. A protrusion on one fits a cavity on the other, while the light chains still need a separate pairing strategy. The next point|两条重链在 CH3 界面形成互补表面，一侧的凸起嵌入另一侧的空腔；轻链仍需要单独的配对策略。接下来')}<span class="caret">▍</span></p>` +
             row(B('stop', 'Stop|停止', 'bad'), label('Streaming · first token 0.8 s|输出中 · 首字 0.8 秒'))
-          : `<b>Sinter</b><p>${T(reply)}${cited ? ' ' + B('cite', is('cite-docx') ? '[^raw/01.docx#s2_chunk1]' : is('cite-xlsx') ? '[^raw/kd.xlsx#sheet1_A1-C4]' : is('cite-xlsx-large') ? '[^raw/kd.xlsx#sheet1_A41-C60]' : '[^raw/01.pdf#p3_chunk2]', 'cite') : ''}</p>`
+          : `<b>Sinter</b><p>${T(reply)}${cited ? ' ' + B('cite', is('cite-docx') ? '[^raw/01.docx#s2_chunk1]' : is('cite-xlsx') ? '[^raw/kd.xlsx#sheet1_A1-C4]' : is('cite-xlsx-large') ? '[^raw/kd.xlsx#sheet1_A41-C60]' : is('cite-pptx') ? '[^raw/deck.pptx#slide7_chunk2]' : is('cite-pptx-risk') ? '[^raw/deck.pptx#slide12_chunk1]' : '[^raw/01.pdf#p3_chunk2]', 'cite') : ''}</p>`
         return pane(
           `<b draggable="true" data-tab="${i}">◫　${title(i)}</b>` + gap + B('close' + i, '× ' + T('Close|关闭'), 'quiet'),
           row(label('Isolated context|隔离上下文'), label('INDEX.md'), label(i ? '↳ S01' : 'raw/01.pdf')) +
@@ -3618,6 +3621,41 @@
               : `<div class="article">${label('REVIEW　 /　 01　 ·　 EXAMPLE.ORG|综述　 /　 01　 ·　 EXAMPLE.ORG')}<h2>${T('Chain pairing in bispecific antibodies|双特异性抗体的链配对')}</h2><p>${T('How do the two arms assemble? Start by separating the two pairing questions.|两条抗体臂如何组装？先把两类配对问题分开讨论。')}</p>
      <p><${is('source') ? 'mark' : 'span'}>${T('Pairing occurs at two distinct interfaces.|配对涉及两个不同的界面。')}</${is('source') ? 'mark' : 'span'}> ${T('The first concerns the heavy chains. The second concerns the light chain associated with each arm.|第一类是两条重链之间的配对，第二类是每条臂与对应轻链的配对。')}</p>
      ${row(B('capture', 'Queue selection ⌘J|划词入队 ⌘J'), B('attach', 'Link to chat|关联到对话'), B('download', '↓ PDF'))}</div>`),
+        )
+      }
+      function pptxPane(risky) {
+        const cell = 'padding:4px 8px;border:1px solid var(--border-subtle);text-align:left'
+        const obj = (kind, body, hit) =>
+          `<div style="margin:8px 0;padding:8px 10px;border:1px solid var(--border-subtle);border-radius:6px${hit ? ';background:var(--bg-selected)' : ''}">${label(kind)}<div>${body}</div></div>`
+        const slide = risky
+          ? obj('Title|标题', '<b>' + T('Rollout plan|上线计划') + '</b>') +
+            obj('Text box · 3 shapes|文本框 · 3 个形状', T('Pilot → Review → Launch|试点 → 评审 → 上线'), true) +
+            obj('Notes|备注', T('Decision gate after the review step.|评审后设决策关口。'))
+          : obj('Title|标题', '<b>' + T('Binding affinity by format|各构型结合亲和力') + '</b>') +
+            obj('Text box|文本框', T('CrossMab keeps the lowest KD in all three assays.|CrossMab 在三项实验中 KD 都最低。'), true) +
+            obj(
+              'Table · native|原生表格',
+              `<div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:12.5px"><tr><th style="${cell}">${T('Format|构型')}</th><th style="${cell}">KD (nM)</th></tr><tr><td style="${cell}">KiH</td><td style="${cell}" class="mono">12.5</td></tr><tr><td style="${cell}">CrossMab</td><td style="${cell}" class="mono">3.0</td></tr></table></div>`,
+            ) +
+            obj('Chart · series cache|图表 · 系列缓存', '<span class="mono">KD: KiH 12.5 · CrossMab 3.0</span>') +
+            obj('Notes|备注', T('Mention the third assay was run in duplicate.|提一下第三项实验做了双份。'))
+        return pane(
+          B('single', '← ' + T('Chat|对话'), 'quiet') + '<span class="mono grow">raw/deck.pptx</span>' + label(risky ? 'Slide 12 / 24|第 12 / 24 页' : 'Slide 7 / 24|第 7 / 24 页'),
+          label('Native slide objects · reading order from the file|原生幻灯片对象 · 按文件中的顺序') +
+            (risky
+              ? note(
+                  'This slide has connectors and a SmartArt diagram that Sinter cannot recover as text. Only the native text below is indexed. LibreOffice was not found on this Mac, so no page image is available. Export the deck as PDF and add it to read this slide visually.|本页含连线和 SmartArt，无法还原为文字，只索引下方的原生文本。本机未找到 LibreOffice，因此没有页面图像。请把演示文稿导出为 PDF 并导入，以读取本页的视觉内容。',
+                ) + row(B('addpdf', 'Add PDF|补导 PDF'), B('dismiss', 'Dismiss|知道了', 'quiet'))
+              : '') +
+            slide +
+            box(
+              '<div class="srcmeta">' +
+                label('Anchor|锚点') + '<span class="mono">' + (risky ? '[^raw/deck.pptx#slide12_chunk1]' : '[^raw/deck.pptx#slide7_chunk2]') + '</span>' +
+                label('Chunk fingerprint|片段指纹') + '<span class="mono">' + (risky ? '3d8e51b7…04aa' : 'a6f20c9d…71e5') + '</span>' +
+                label('Extraction|提取方式') + '<span>' + T('Native PPTX objects · chart values from file cache|PPTX 原生对象 · 图表数值取自文件缓存') + '</span>' +
+                label('Risk|风险') + '<span>' + (risky ? T('SmartArt and connectors not recovered; no page image|SmartArt 与连线未还原；无页面图像') : T('Overlay annotations not interpreted|叠加标注未解读')) + '</span>' +
+              '</div>',
+            ),
         )
       }
       function xlsxPane(large) {
@@ -3937,8 +3975,8 @@
               )
             : is('source', 'page', 'loading', 'failed', 'blocked', 'download', 'empty', 'unreadable')
               ? browser()
-              : is('cite', 'cite-stale', 'cite-docx', 'cite-xlsx', 'cite-xlsx-large')
-                ? chat(0) + (is('cite-docx') ? docxPane() : is('cite-xlsx', 'cite-xlsx-large') ? xlsxPane(is('cite-xlsx-large')) : sourcePane(is('cite-stale')))
+              : is('cite', 'cite-stale', 'cite-docx', 'cite-xlsx', 'cite-xlsx-large', 'cite-pptx', 'cite-pptx-risk')
+                ? chat(0) + (is('cite-docx') ? docxPane() : is('cite-pptx', 'cite-pptx-risk') ? pptxPane(is('cite-pptx-risk')) : is('cite-xlsx', 'cite-xlsx-large') ? xlsxPane(is('cite-xlsx-large')) : sourcePane(is('cite-stale')))
                 : is('vision', 'vision-fail')
                   ? visionPane()
                   : is('split', 'close')
