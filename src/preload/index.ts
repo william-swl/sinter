@@ -45,6 +45,7 @@ const api: SinterApi = {
     importFiles: (files) => invoke(IpcChannel.ingestImport, files.map((f) => webUtils.getPathForFile(f)).filter(Boolean)),
     file: (path) => invoke(IpcChannel.ingestFile, path),
     reingest: (path) => invoke(IpcChannel.ingestReingest, path),
+    cancel: (path) => invoke(IpcChannel.ingestCancel, path),
     status: () => invoke(IpcChannel.ingestStatus)
   },
   source: {

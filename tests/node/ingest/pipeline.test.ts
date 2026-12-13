@@ -17,6 +17,14 @@ import { fakeSoffice } from '../../fixtures/fake-soffice'
 import { makePdf, textPage } from '../../fixtures/make-pdf'
 import { fakeRouter, tempDir, writeFiles, type Script } from '../helpers'
 
+async function eventuallyState(p: IngestPipeline, state: string): Promise<void> {
+  const start = Date.now()
+  while (!p.list().some((s) => s.state === state)) {
+    if (Date.now() - start > 8000) throw new Error(`never reached ${state}`)
+    await new Promise((r) => setTimeout(r, 20))
+  }
+}
+
 describe('ingest pipeline', () => {
   let dir: string
   let cleanup: () => Promise<void>
@@ -67,6 +75,43 @@ describe('ingest pipeline', () => {
       questions: [{ question: 'Why KiH?', concept: 'KiH' }]
     })
   }
+
+  it('[R-ING-25] cancelling a queued file removes it; cancelling the running one stops it, writes no cache, is not a failure, and the next file goes on', async () => {
+    await writeFiles(dir, { 'raw/a.md': '# A\nalpha\n', 'raw/b.md': '# B\nbeta\n', 'raw/c.md': '# C\ngamma\n' })
+    let first = true
+    const { p, calls } = pipeline({
+      raw_router: (req) => (first ? ((first = false), new Promise<string>(() => {})) : summaries(req))
+    })
+    p.enqueue('raw/a.md')
+    p.enqueue('raw/b.md')
+    p.enqueue('raw/c.md')
+    await new Promise((r) => setTimeout(r, 50))
+    expect(p.list().find((s) => s.file === 'raw/a.md')?.state).toBe('summarizing')
+    p.cancel('raw/b.md')
+    expect(p.list().map((s) => s.file)).not.toContain('raw/b.md')
+    p.cancel('raw/a.md')
+    await p.whenIdle()
+    expect(p.list()).toEqual([])
+    expect((await listMetas(dir)).map((m) => m.source)).toEqual(['raw/c.md'])
+    expect(calls.filter((c) => c.taskType === 'raw_router')).toHaveLength(2)
+    expect(kickoffs.map((k) => k.meta.source)).toEqual(['raw/c.md'])
+    p.cancel('raw/never-queued.md')
+  })
+
+  it('[R-ING-25] cancelling while LibreOffice is rendering stops it at once and does not degrade the file to “not rendered”', async () => {
+    const slides = await makePptx([{ objects: [{ type: 'title', text: 'Flow' }, { type: 'smartart' }] }])
+    await writeFiles(dir, { 'raw/deck.pptx': slides })
+    const hung = await fakeSoffice({ hang: true })
+    const { p } = pipeline({ raw_router: summaries }, { office: { soffice: hung.path, timeoutMs: 20_000 } })
+    p.enqueue('raw/deck.pptx')
+    await eventuallyState(p, 'rendering')
+    const started = Date.now()
+    p.cancel('raw/deck.pptx')
+    await p.whenIdle()
+    expect(Date.now() - started).toBeLessThan(5000)
+    expect(p.list()).toEqual([])
+    expect(await listMetas(dir)).toEqual([])
+  })
 
   it('[R-ING-11] disposing drops everything still queued and refuses new files', async () => {
     await writeFiles(dir, { 'raw/a.md': '# A\nalpha\n', 'raw/b.md': '# B\nbeta\n' })

@@ -45,6 +45,7 @@ export interface IpcDeps {
     | 'saveLedger'
     | 'reingest'
     | 'cancelSession'
+    | 'cancelIngest'
     | 'settings'
   >
 }
@@ -140,6 +141,7 @@ export function createIpcHandlers(deps: IpcDeps) {
       return s.learning().importFiles(paths.map(absolutePath))
     },
     [IpcChannel.ingestFile]: (file: unknown) => s.learning().ingest(rawFile(file)),
+    [IpcChannel.ingestCancel]: (file: unknown) => s.cancelIngest(rawFile(file)),
     [IpcChannel.ingestReingest]: (file: unknown) => s.reingest(rawFile(file)),
     [IpcChannel.ingestStatus]: () => s.ingestStatus(),
     [IpcChannel.sourceRead]: (source: unknown, id: unknown) => s.readSource(rawFile(source), chunkId(id)),

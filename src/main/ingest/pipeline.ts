@@ -33,13 +33,13 @@ export interface PipelineDeps {
   router: () => ProviderRouter | null
   logger?: Logger
   /** R-KICK: run cold-start extraction for a freshly indexed document; a short document may bring its own plan. */
-  kickoff: (meta: RawCacheMeta, text: string, output?: KickoffOutput) => Promise<void>
+  kickoff: (meta: RawCacheMeta, text: string, output?: KickoffOutput, signal?: AbortSignal) => Promise<void>
   onStatus: (statuses: IngestStatus[]) => void
   /** A file finished (cache written / reused); refresh views. */
   onIndexed: () => void
   now?: () => Date
   /** R-ING-21: LibreOffice location (`null` = not installed) and timeout; discovered on demand when unset. */
-  office?: { soffice?: string | null; timeoutMs?: number }
+  office?: { soffice?: string | null; timeoutMs?: number; /** Environment for finding and running `soffice` (the login shell's PATH). */ env?: () => Promise<NodeJS.ProcessEnv> }
 }
 
 const SummariesSchema = z.object({ summaries: z.array(z.object({ id: z.string(), summary: z.string() })) })
@@ -93,6 +93,8 @@ export class IngestPipeline {
   private readonly queue: { file: string; reingest: boolean }[] = []
   private running = false
   private disposed = false
+  /** The file being ingested and the switch that cancels just that file (R-ING-25). */
+  private job: { file: string; controller: AbortController } | null = null
   private idle: Promise<void> = Promise.resolve()
   private resolveIdle: (() => void) | null = null
 
@@ -132,6 +134,21 @@ export class IngestPipeline {
     return added
   }
 
+  /** R-ING-25: take a file out of the queue, or stop it if it is the one running. */
+  cancel(file: string): void {
+    const i = this.queue.findIndex((q) => q.file === file)
+    if (i >= 0) {
+      this.queue.splice(i, 1)
+      this.set(file, null)
+    } else if (this.job?.file === file) this.job.controller.abort()
+  }
+
+  /** The router for the current file: its calls stop when that file is cancelled. */
+  private router(): ProviderRouter | null {
+    const router = this.deps.router()
+    return this.job ? (router?.withSignal(this.job.controller.signal) ?? null) : router
+  }
+
   /** Workspace closing: drop what is still queued; the running file stops through the cancelled router. */
   dispose(): void {
     this.disposed = true
@@ -157,6 +174,8 @@ export class IngestPipeline {
 
   private async process(file: string, reingest = false): Promise<void> {
     const { root, logger } = this.deps
+    const job = { file, controller: new AbortController() }
+    this.job = job
     try {
       this.set(file, { state: 'parsing' })
       const bytes = await readFile(join(root, file))
@@ -187,9 +206,11 @@ export class IngestPipeline {
           created_at: existing?.created_at ?? (this.deps.now?.() ?? new Date()).toISOString()
         }
         text = parsed.text
+        job.controller.signal.throwIfAborted()
         this.set(file, { state: 'summarizing' })
         const prepared = await this.summarize(meta, text, !meta.kickoff_done)
         meta = { ...meta, sections: prepared.sections }
+        job.controller.signal.throwIfAborted()
         // Parse and summarise first; the old cache stays readable until this commit succeeds.
         await this.deps.writer.commit(
           [
@@ -202,7 +223,7 @@ export class IngestPipeline {
       }
       if (!meta.kickoff_done) {
         this.set(file, { state: 'kickoff' })
-        await this.deps.kickoff(meta, text, kickoffOutput ?? undefined)
+        await this.deps.kickoff(meta, text, kickoffOutput ?? undefined, job.controller.signal)
         meta = { ...meta, kickoff_done: true }
         await this.writeMeta(meta)
       }
@@ -210,9 +231,17 @@ export class IngestPipeline {
       this.set(file, null)
       this.deps.onIndexed()
     } catch (e) {
+      // R-ING-25: a cancelled file is neither done nor failed; it goes back to how it was before.
+      if (job.controller.signal.aborted) {
+        logger?.log('ingest.cancelled', { file })
+        this.set(file, null)
+        return
+      }
       const problem = toTaskProblem(e)
       logger?.log('error.caught', { where: 'ingest', file, problem, error: e as Error })
       this.set(file, { state: 'failed', problem })
+    } finally {
+      this.job = null
     }
   }
 
@@ -327,8 +356,14 @@ export class IngestPipeline {
     if (!risky.length) return { ...native, visionPages: [], renderProblem: null }
     try {
       this.set(file, { state: 'rendering' })
-      const soffice = this.deps.office && 'soffice' in this.deps.office ? (this.deps.office.soffice ?? null) : await findSoffice()
-      const pdf = await renderPptxToPdf(bytes, { soffice, ...(this.deps.office?.timeoutMs ? { timeoutMs: this.deps.office.timeoutMs } : {}) })
+      const env = (await this.deps.office?.env?.()) ?? process.env
+      const soffice = this.deps.office && 'soffice' in this.deps.office ? (this.deps.office.soffice ?? null) : await findSoffice(env)
+      const pdf = await renderPptxToPdf(bytes, {
+        soffice,
+        env,
+        ...(this.job ? { signal: this.job.controller.signal } : {}),
+        ...(this.deps.office?.timeoutMs ? { timeoutMs: this.deps.office.timeoutMs } : {})
+      })
       let pdfPages: number
       try {
         pdfPages = (await extractPdf(new Uint8Array(pdf))).pages.length
@@ -346,6 +381,7 @@ export class IngestPipeline {
       const visual = new Map(risky.map((n) => [n, transcripts.get(pdfPageOf.get(n)!)!]))
       return { ...(await pptxToIndex(bytes, { visual })), visionPages: risky, renderProblem: null }
     } catch (e) {
+      if (this.job?.controller.signal.aborted) throw e
       const known = (e as { problem?: RenderProblem }).problem
       const problem: RenderProblem = known ?? { cause: e instanceof RenderError ? e.cause : 'failed', pages: risky, detail: (e as Error).message }
       this.deps.logger?.log('ingest.degraded', { file, cause: problem.cause, pages: problem.pages, detail: problem.detail ?? null })
@@ -355,7 +391,7 @@ export class IngestPipeline {
 
   /** R-ING-07: render (or reuse) page images, transcribe in batches of four. */
   private async vision(file: string, bytes: Buffer, id: string, numbers: number[]): Promise<Map<number, string>> {
-    const router = this.deps.router()
+    const router = this.router()
     if (!router) throw new TaskError({ kind: 'no_route', task: 'pdf_vision' })
     const total = numbers.length
     this.set(file, { state: 'vision', progress: { done: 0, total } })
@@ -397,7 +433,7 @@ export class IngestPipeline {
   ): Promise<{ sections: Section[]; kickoff: KickoffOutput | null }> {
     const fallback = (s: Section) => text.slice(s.start, s.end).replace(/\s+/g, ' ').trim().slice(0, SUMMARY_FALLBACK_CHARS)
     const withSummaries = (summaries: Map<string, string>) => meta.sections.map((s) => ({ ...s, summary: summaries.get(s.id) || fallback(s) }))
-    const router = this.deps.router()
+    const router = this.router()
     if (!router) return { sections: withSummaries(new Map()), kickoff: null }
     if (needsKickoff && text.length <= SHORT_DOC_CHARS) {
       try {

@@ -178,6 +178,7 @@ export class AppServices {
       config: ws.config,
       logger: ws.logger,
       router: () => this.router,
+      env: () => (this.hooks.env ?? loginShellEnv)(),
       events: {
         queue: (items) => emit('queue:changed', items),
         ingest: (statuses) => emit('ingest:changed', statuses),
@@ -299,6 +300,9 @@ export class AppServices {
   }
   reingest(file: string) {
     this.learning().pipeline.enqueue(file, { reingest: true })
+  }
+  cancelIngest(file: string) {
+    this.learning().cancelIngest(file)
   }
   cancelSession(id: string) {
     this.learning().cancel(id)

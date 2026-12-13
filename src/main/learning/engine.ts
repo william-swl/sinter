@@ -47,6 +47,8 @@ export interface EngineDeps {
   config: Config
   logger?: Logger
   router: () => ProviderRouter | null
+  /** The login shell's environment, for finding LibreOffice. */
+  env?: () => Promise<NodeJS.ProcessEnv>
   events: EngineEvents
   now?: () => Date
 }
@@ -96,8 +98,9 @@ export class LearningEngine {
       router: () => this.scopedRouter(),
       logger,
       now: () => this.now(),
-      kickoff: async (meta, text, output) => {
-        const router = this.scopedRouter()
+      ...(deps.env ? { office: { env: deps.env } } : {}),
+      kickoff: async (meta, text, output, signal) => {
+        const router = (signal ? this.scopedRouter()?.withSignal(signal) : this.scopedRouter()) ?? null
         if (!router) throw new TaskError({ kind: 'no_route', task: 'wiki_compiler' })
         const before = this.queue.all().length
         const plan = await runKickoff({ root, writer, router, queue: this.queue, logger, now: () => this.now() }, meta, text, output)
@@ -164,6 +167,12 @@ export class LearningEngine {
 
   importFiles(paths: string[]): Promise<string[]> {
     return this.pipeline.importFiles(paths)
+  }
+
+  /** R-ING-25: cancel a queued or running ingest of one file. */
+  cancelIngest(file: string): void {
+    if (!file.startsWith('raw/') || file.includes('..')) throw new Error('Only files inside raw/ can be cancelled')
+    this.pipeline.cancel(file)
   }
 
   ingest(file: string): void {

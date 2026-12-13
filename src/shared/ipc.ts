@@ -53,6 +53,7 @@ export const IpcChannel = {
   ingestImport: 'ingest:import',
   ingestFile: 'ingest:file',
   ingestReingest: 'ingest:reingest',
+  ingestCancel: 'ingest:cancel',
   ingestStatus: 'ingest:status',
   sourceRead: 'source:read',
   briefPreview: 'brief:preview',
@@ -175,6 +176,8 @@ export interface SinterApi {
     file(path: string): Promise<void>
     /** Explicitly rebuild the cache for an already indexed file (R-ING-13). */
     reingest(path: string): Promise<void>
+    /** Take a queued file out of the queue, or stop the one being ingested (R-ING-25). */
+    cancel(path: string): Promise<void>
     status(): Promise<IngestStatus[]>
   }
   source: {

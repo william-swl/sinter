@@ -39,7 +39,8 @@ export async function findSoffice(env: NodeJS.ProcessEnv = process.env, bundle =
  * R-ING-21: convert a PPTX to PDF with a headless LibreOffice that cannot see the user's profile or the project.
  * The input, a throw-away user profile and the output live in one private temp directory that is always removed.
  */
-export async function renderPptxToPdf(bytes: Buffer, options: { soffice: string | null; timeoutMs?: number }): Promise<Buffer> {
+export async function renderPptxToPdf(bytes: Buffer, options: { soffice: string | null; timeoutMs?: number; env?: NodeJS.ProcessEnv; signal?: AbortSignal }): Promise<Buffer> {
+  options.signal?.throwIfAborted()
   if (!options.soffice) throw new RenderError('unavailable', 'LibreOffice was not found')
   const work = await mkdtemp(join(tmpdir(), 'sinter-soffice-'))
   try {
@@ -47,21 +48,33 @@ export async function renderPptxToPdf(bytes: Buffer, options: { soffice: string 
     await writeFile(input, bytes, { mode: 0o600 })
     const args = [`-env:UserInstallation=${pathToFileURL(join(work, 'profile'))}`, '--headless', '--norestore', '--nolockcheck', '--convert-to', 'pdf', '--outdir', work, input]
     await new Promise<void>((resolve, reject) => {
-      const child = spawn(options.soffice!, args, { cwd: work, env: { PATH: process.env.PATH ?? '', HOME: work, LANG: 'en_US.UTF-8' }, stdio: 'ignore', detached: true })
-      const timer = setTimeout(() => {
-        // soffice starts soffice.bin; signal the whole group so no renderer outlives the timeout.
+      const child = spawn(options.soffice!, args, { cwd: work, env: { PATH: (options.env ?? process.env).PATH ?? '', HOME: work, LANG: 'en_US.UTF-8' }, stdio: 'ignore', detached: true })
+      // soffice starts soffice.bin; signal the whole group so no renderer outlives a timeout or a cancel.
+      const kill = () => {
         try {
           process.kill(-child.pid!, 'SIGKILL')
         } catch {
           child.kill('SIGKILL')
         }
+      }
+      const onAbort = () => {
+        clearTimeout(timer)
+        kill()
+        reject(new RenderError('failed', 'cancelled'))
+      }
+      options.signal?.addEventListener('abort', onAbort, { once: true })
+      const timer = setTimeout(() => {
+        options.signal?.removeEventListener('abort', onAbort)
+        kill()
         reject(new RenderError('timeout', `LibreOffice did not finish within ${Math.round((options.timeoutMs ?? RENDER_TIMEOUT_MS) / 1000)} seconds`))
       }, options.timeoutMs ?? RENDER_TIMEOUT_MS)
       child.on('error', (e) => {
+        options.signal?.removeEventListener('abort', onAbort)
         clearTimeout(timer)
         reject(new RenderError('failed', e.message))
       })
       child.on('exit', (code) => {
+        options.signal?.removeEventListener('abort', onAbort)
         clearTimeout(timer)
         if (code === 0) resolve()
         else reject(new RenderError('failed', `LibreOffice exited with code ${code}`))

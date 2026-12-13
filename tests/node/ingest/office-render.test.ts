@@ -44,6 +44,33 @@ describe('LibreOffice rendering', () => {
     }
   })
 
+  it('[R-ING-21] runs soffice with the PATH of the environment it was given, and a cancel kills it at once', async () => {
+    const { dir, cleanup } = await tempDir()
+    try {
+      const seen = join(dir, 'path.txt')
+      const probe = join(dir, 'soffice')
+      await writeFile(probe, `#!/bin/sh\necho "$PATH" > "${seen}"\nexit 1\n`, { mode: 0o755 })
+      await expect(renderPptxToPdf(Buffer.from('x'), { soffice: probe, env: { PATH: '/opt/homebrew/bin:/usr/bin' } })).rejects.toBeInstanceOf(RenderError)
+      expect((await readFile(seen, 'utf-8')).trim()).toBe('/opt/homebrew/bin:/usr/bin')
+      const hung = await fakeSoffice({ hang: true })
+      const ctrl = new AbortController()
+      const run = renderPptxToPdf(Buffer.from('x'), { soffice: hung.path, timeoutMs: 20_000, signal: ctrl.signal })
+      // Cancel once the fake LibreOffice is really running (it records its arguments first).
+      const waitUp = async () => {
+        while (!(await exists(hung.log))) await new Promise((r) => setTimeout(r, 20))
+        ctrl.abort()
+      }
+      void waitUp()
+      const started = Date.now()
+      await expect(run).rejects.toMatchObject({ message: 'cancelled' })
+      expect(Date.now() - started).toBeLessThan(3000)
+      expect(await exists(await workDir(hung.log))).toBe(false)
+      await expect(renderPptxToPdf(Buffer.from('x'), { soffice: hung.path, signal: AbortSignal.abort() })).rejects.toThrow()
+    } finally {
+      await cleanup()
+    }
+  })
+
   it('[R-ING-21] reports missing, failed and timed-out conversions with their cause and cleans up', async () => {
     await expect(renderPptxToPdf(Buffer.from('x'), { soffice: null })).rejects.toMatchObject({ cause: 'unavailable' })
     const failing = await fakeSoffice({ exit: 1 })

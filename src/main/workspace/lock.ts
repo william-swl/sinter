@@ -1,4 +1,5 @@
 import { readFile, unlink, writeFile } from 'node:fs/promises'
+import writeFileAtomic from 'write-file-atomic'
 import { hostname as osHostname } from 'node:os'
 import { join } from 'node:path'
 
@@ -49,7 +50,8 @@ export async function acquireLock(root: string, deps: LockDeps = {}): Promise<vo
   if (typeof holder.pid === 'number' && holder.pid !== pid && holder.hostname === host && isAlive(holder.pid)) {
     throw new WorkspaceLockedError(holder.pid)
   }
-  await writeFile(path, body)
+  // Replacing the file in one step means nobody ever reads half a lock.
+  await writeFileAtomic(path, body)
   // Two instances may take over the same stale lock at once; the one whose write survived keeps it.
   const now = await readFile(path, 'utf-8').then((t) => JSON.parse(t) as { pid?: unknown }, () => ({}) as { pid?: unknown })
   if (typeof now.pid === 'number' && now.pid !== pid) throw new WorkspaceLockedError(now.pid)
