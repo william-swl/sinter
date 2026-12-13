@@ -1,9 +1,10 @@
 <!DOCTYPE html>
-<!-- 状态：已确认（深色 + 浅色，2026-12-12）
+<!-- 状态：已确认（深色 + 浅色，2026-12-12）；B 补充场景 1c-cite-docx 待确认
      1A 补充（已确认，2026-12-12）：首次启动 / 无工作区、工作区菜单「打开文件夹 / 新建工作区」、无效概念文件标记、Provider 异常与熔断态。
      1B 补充（已确认，2026-12-12）：拖放摄入落点、摄入中 / 摄入失败、对话中断与重试、熔断全局提示、无会话空状态。
      1C 已确认 · #preview=1c-split 进入交互预览，顶栏切换场景、主题与语言。
      A 补充（已确认，2026-12-13）：引用与原文并排、页码定位与来源失效、逐页读图进度与失败、流式取消。
+     B 补充（待确认，2026-12-13）：DOCX 段落 / 脚注引用，定位到章节与段落，不显示页码；#preview=1c-cite-docx。
      预览：命令面板搜索 "Preview"，或在地址后加 #preview=first-run | invalid | provider-error | circuit | drop | ingest | chat-error | no-session。
      1C 追加场景：#preview=1c-cite | 1c-cite-stale | 1c-vision | 1c-vision-fail | 1c-stream -->
 <html lang="zh-CN">
@@ -3472,6 +3473,7 @@
         source: 'Jump to source|跳转来源',
         cite: 'Citation ↔ source|引用与原文',
         'cite-stale': 'Source changed|来源失效',
+        'cite-docx': 'DOCX citation|DOCX 引用',
         vision: 'Vision progress|读图进度',
         'vision-fail': 'Vision failed|读图失败',
         stream: 'Streaming cancel|流式取消',
@@ -3537,11 +3539,11 @@
           : 'The two heavy chains have complementary surfaces at the CH3 interface. A protrusion on one fits a cavity on the other.|两条重链在 CH3 界面形成互补表面，一侧的凸起嵌入另一侧的空腔。'
         const attach = linked === i || (linked === -1 && is('attach') && i === 0)
         const streaming = is('stream') && i === 0
-        const cited = is('cite', 'cite-stale') && i === 0
+        const cited = is('cite', 'cite-stale', 'cite-docx') && i === 0
         const answer = streaming
           ? `<b>Sinter</b><p>${T('The two heavy chains have complementary surfaces at the CH3 interface. A protrusion on one fits a cavity on the other, while the light chains still need a separate pairing strategy. The next point|两条重链在 CH3 界面形成互补表面，一侧的凸起嵌入另一侧的空腔；轻链仍需要单独的配对策略。接下来')}<span class="caret">▍</span></p>` +
             row(B('stop', 'Stop|停止', 'bad'), label('Streaming · first token 0.8 s|输出中 · 首字 0.8 秒'))
-          : `<b>Sinter</b><p>${T(reply)}${cited ? ' ' + B('cite', '[^raw/01.pdf#p3_chunk2]', 'cite') : ''}</p>`
+          : `<b>Sinter</b><p>${T(reply)}${cited ? ' ' + B('cite', is('cite-docx') ? '[^raw/01.docx#s2_chunk1]' : '[^raw/01.pdf#p3_chunk2]', 'cite') : ''}</p>`
         return pane(
           `<b draggable="true" data-tab="${i}">◫　${title(i)}</b>` + gap + B('close' + i, '× ' + T('Close|关闭'), 'quiet'),
           row(label('Isolated context|隔离上下文'), label('INDEX.md'), label(i ? '↳ S01' : 'raw/01.pdf')) +
@@ -3613,6 +3615,27 @@
               : `<div class="article">${label('REVIEW　 /　 01　 ·　 EXAMPLE.ORG|综述　 /　 01　 ·　 EXAMPLE.ORG')}<h2>${T('Chain pairing in bispecific antibodies|双特异性抗体的链配对')}</h2><p>${T('How do the two arms assemble? Start by separating the two pairing questions.|两条抗体臂如何组装？先把两类配对问题分开讨论。')}</p>
      <p><${is('source') ? 'mark' : 'span'}>${T('Pairing occurs at two distinct interfaces.|配对涉及两个不同的界面。')}</${is('source') ? 'mark' : 'span'}> ${T('The first concerns the heavy chains. The second concerns the light chain associated with each arm.|第一类是两条重链之间的配对，第二类是每条臂与对应轻链的配对。')}</p>
      ${row(B('capture', 'Queue selection ⌘J|划词入队 ⌘J'), B('attach', 'Link to chat|关联到对话'), B('download', '↓ PDF'))}</div>`),
+        )
+      }
+      function docxPane() {
+        return pane(
+          B('single', '← ' + T('Chat|对话'), 'quiet') + '<span class="mono grow">raw/01.docx</span>' + label('§2.1 · ¶4'),
+          label('Structure from DOCX · no page numbers|DOCX 结构提取 · 无页码') +
+            row(label('Section|章节'), '<span>' + T('2 Chain pairing › 2.1 Heavy chains|2 链配对 › 2.1 重链') + '</span>') +
+            '<h2>' + T('2.1 Heavy chains|2.1 重链') + '</h2>' +
+            '<p>' + T('The two arms assemble through separate interfaces.|两条臂通过不同的界面组装。') + '</p>' +
+            '<p><mark>' +
+            T('A protrusion on one heavy chain fits the complementary cavity on the other.|一条重链上的凸起嵌入另一条重链上的互补空腔。') +
+            '</mark><sup>[1]</sup></p>' +
+            box(
+              '<div class="srcmeta">' +
+                label('Footnote 1|脚注 1') + '<span>' + T('Ridgway et al., 1996. Protein Eng.|Ridgway 等，1996，Protein Eng.') + '</span>' +
+                label('Anchor|锚点') + '<span class="mono">[^raw/01.docx#s2_chunk1]</span>' +
+                label('Chunk fingerprint|片段指纹') + '<span class="mono">7be1d03c…9f40</span>' +
+                label('Extraction|提取方式') + '<span>' + T('Native DOCX text · table kept as rows|DOCX 原生文本 · 表格按行保留') + '</span>' +
+                label('Risk|风险') + '<span>' + T('Images not interpreted; page numbers unavailable|图片未解读，无页码') + '</span>' +
+              '</div>',
+            ),
         )
       }
       function sourcePane(stale) {
@@ -3881,8 +3904,8 @@
               )
             : is('source', 'page', 'loading', 'failed', 'blocked', 'download', 'empty', 'unreadable')
               ? browser()
-              : is('cite', 'cite-stale')
-                ? chat(0) + sourcePane(is('cite-stale'))
+              : is('cite', 'cite-stale', 'cite-docx')
+                ? chat(0) + (is('cite-docx') ? docxPane() : sourcePane(is('cite-stale')))
                 : is('vision', 'vision-fail')
                   ? visionPane()
                   : is('split', 'close')
