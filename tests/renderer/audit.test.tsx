@@ -125,3 +125,30 @@ it('[R-AUD-06] a blocked run explains why in words, and an evidence warning need
   fireEvent.click(screen.getByRole('button', { name: 'Run anyway' }))
   await waitFor(() => expect(fake().claims.runRigor).toHaveBeenLastCalledWith('cl_1', true))
 })
+
+import { ImpactPanel } from '../../src/renderer/claims/ImpactPanel'
+
+it('[R-AUD-07] an alert shows the confirmed condition and the triggering passage, and acknowledging asks for nothing else', async () => {
+  vi.mocked(fake().claims.impacts).mockResolvedValue([
+    { condition_id: 'a', condition: 'Homodimer ≥ 30% under matched expression.', anchor: '[^raw/new.pdf#p6_chunk2]', excerpt: 'Homodimer reached 34%.', detected_at: 't', acknowledged: false },
+    { condition_id: 'b', condition: 'Old one.', anchor: '[[x]]', excerpt: 'old', detected_at: 't', acknowledged: true }
+  ])
+  vi.mocked(fake().claims.acknowledgeImpact).mockResolvedValue('ok')
+  const reload = vi.fn(async () => undefined)
+  render(<ImpactPanel doc={claim({ impact_alert: true })} reload={reload} />)
+  const records = await screen.findAllByTestId('impact-record')
+  expect(records).toHaveLength(1)
+  expect(records[0]).toHaveTextContent('Homodimer ≥ 30% under matched expression.')
+  expect(records[0]).toHaveTextContent('Homodimer reached 34%.')
+  expect(screen.getByTestId('impact-panel')).toHaveTextContent('the status, the lights and concept mastery stay as they are')
+  fireEvent.click(screen.getByRole('button', { name: 'Acknowledge' }))
+  await waitFor(() => expect(fake().claims.acknowledgeImpact).toHaveBeenCalledWith({ id: 'cl_1', hash: 'h1' }))
+  expect(reload).toHaveBeenCalled()
+})
+
+it('[R-AUD-07] without an alert the panel is not shown', async () => {
+  vi.mocked(fake().claims.impacts).mockResolvedValue([])
+  render(<ImpactPanel doc={claim({ impact_alert: false })} reload={async () => undefined} />)
+  await waitFor(() => expect(fake().claims.impacts).toHaveBeenCalled())
+  expect(screen.queryByTestId('impact-panel')).toBeNull()
+})

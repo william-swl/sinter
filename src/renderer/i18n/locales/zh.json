@@ -471,7 +471,15 @@
         "high": "高"
       }
     },
-    "rigorLabel": "抗压"
+    "rigorLabel": "抗压",
+    "impactPanel": {
+      "title": "新资料可能命中失效条件",
+      "help": "请查看。系统没有替你改动任何内容：论断状态、灯值和概念掌握度都保持不变。",
+      "condition": "你确认的失效条件",
+      "evidence": "触发的原文",
+      "open": "打开证据",
+      "ack": "已知悉"
+    }
   },
   "audit": {
     "title": "证据检查",

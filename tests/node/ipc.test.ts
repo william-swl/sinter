@@ -27,7 +27,7 @@ const sourcesApi = {
 }
 
 const auditApi = { status: vi.fn(async () => ({})), audit: vi.fn(async () => 'done') }
-const claimsApi = { runRigor: vi.fn(async () => ({ outcome: 'done' })), handleChallenge: vi.fn(async () => 'ok'), markVerified: vi.fn(async () => 'ok'), draft: vi.fn(async () => ({})), read: vi.fn(async () => ({})), create: vi.fn(async () => ({})), update: vi.fn(async () => 'ok'), setStatus: vi.fn(async () => 'ok') }
+const claimsApi = { impacts: vi.fn(async () => []), acknowledgeImpact: vi.fn(async () => 'ok'), runRigor: vi.fn(async () => ({ outcome: 'done' })), handleChallenge: vi.fn(async () => 'ok'), markVerified: vi.fn(async () => 'ok'), draft: vi.fn(async () => ({})), read: vi.fn(async () => ({})), create: vi.fn(async () => ({})), update: vi.fn(async () => 'ok'), setStatus: vi.fn(async () => 'ok') }
 
 function fakeServices(): IpcDeps['services'] {
   return {
@@ -176,6 +176,11 @@ describe('IPC handlers', () => {
     await handlers[IpcChannel.claimVerified]({ id: 'cl_01ABC', hash: 'h' })
     expect(claimsApi.markVerified).toHaveBeenCalledWith({ id: 'cl_01ABC', hash: 'h' })
     expect(() => handlers[IpcChannel.claimVerified]({ id: 'cl_01ABC' })).toThrow('Invalid request')
+    await handlers[IpcChannel.claimImpacts]('cl_01ABC')
+    expect(claimsApi.impacts).toHaveBeenCalledWith('cl_01ABC')
+    await handlers[IpcChannel.claimAckImpact]({ id: 'cl_01ABC', hash: 'h' })
+    expect(claimsApi.acknowledgeImpact).toHaveBeenCalledWith({ id: 'cl_01ABC', hash: 'h' })
+    expect(() => handlers[IpcChannel.claimAckImpact]({ id: 'bad', hash: 'h' })).toThrow('Invalid claim id')
     await handlers[IpcChannel.claimRead]('cl_01ABC')
     expect(claimsApi.read).toHaveBeenCalledWith('cl_01ABC')
     expect(() => handlers[IpcChannel.claimRead]('c_01')).toThrow('Invalid claim id')

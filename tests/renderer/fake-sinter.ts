@@ -46,7 +46,7 @@ export function createFakeSinter(): FakeSinter {
     ingest: { pick: vi.fn(), importFiles: vi.fn(), file: vi.fn(), reingest: vi.fn(), status: vi.fn(async () => []) },
     source: { read: vi.fn() },
     audit: { status: vi.fn(async () => ({ audit: null, current: false, configured: false })), run: vi.fn(async () => 'unavailable' as const) },
-    claims: { read: vi.fn(), draft: vi.fn(), create: vi.fn(), update: vi.fn(), setStatus: vi.fn(), runRigor: vi.fn(), handleChallenge: vi.fn(), markVerified: vi.fn() },
+    claims: { read: vi.fn(), draft: vi.fn(), create: vi.fn(), update: vi.fn(), setStatus: vi.fn(), runRigor: vi.fn(), handleChallenge: vi.fn(), markVerified: vi.fn(), impacts: vi.fn(async () => []), acknowledgeImpact: vi.fn() },
     sources: {
       ledger: vi.fn(async () => ({ entries: [], problem: null, path: '~/.workbench/sources.yaml' })),
       saveLedger: vi.fn(async () => {}),

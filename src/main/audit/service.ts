@@ -10,6 +10,7 @@ import { sha256 } from '../fs/internal-writes'
 import { VersionConflict, type Writer } from '../fs/writer'
 import type { Logger } from '../observability/logger'
 import type { ProviderRouter } from '../providers/router'
+import { scanImpacts } from './impact'
 import { auditKey, readAudit, runEvidenceAudit, writeAudit, type AuditTarget } from './evidence'
 
 export interface AuditServiceDeps {
@@ -133,6 +134,8 @@ export class AuditService {
           await this.setClaimLight(file, 'pending', sha256(await readFile(join(this.deps.root, file), 'utf-8')))
         }
       }
+      // New material or a rewritten concept may meet a failure condition (R-AUD-07); cheap when nothing is new.
+      if (!this.disposed) await scanImpacts({ root: this.deps.root, writer: this.deps.writer, router, ...(this.deps.now ? { now: this.deps.now } : {}) })
     })
   }
 

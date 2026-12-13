@@ -471,7 +471,15 @@
         "high": "high"
       }
     },
-    "rigorLabel": "Rigor"
+    "rigorLabel": "Rigor",
+    "impactPanel": {
+      "title": "New material may hit a failure condition",
+      "help": "Review it. Nothing has been changed for you: the status, the lights and concept mastery stay as they are.",
+      "condition": "Failure condition you confirmed",
+      "evidence": "Triggering passage",
+      "open": "Open evidence",
+      "ack": "Acknowledge"
+    }
   },
   "audit": {
     "title": "Evidence check",

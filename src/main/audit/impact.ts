@@ -1,0 +1,208 @@
+import { mkdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { z } from 'zod'
+import { claimSections, readClaimFiles, type Claim } from '../fs/claims'
+import { loadConceptTree } from '../fs/concepts'
+import { updateFrontmatter } from '../fs/frontmatter'
+import { sha256 } from '../fs/internal-writes'
+import { VersionConflict, type Writer } from '../fs/writer'
+import { listMetas, readCacheText } from '../ingest/cache'
+import { chunkAnchor } from '../ingest/chunks'
+import { invokeJson } from '../learning/structured'
+import type { ProviderRouter } from '../providers/router'
+
+export const IMPACT_DIR = '.workbench/impacts'
+const STATE_FILE = `${IMPACT_DIR}/state.json`
+const PASSAGES = 5
+const PASSAGE_CHARS = 1000
+
+export interface ImpactRecord {
+  /** Hash of the failure condition text, so a reworded condition is a new one. */
+  condition_id: string
+  condition: string
+  /** Where the triggering text is: an anchor into raw/, or a concept file. */
+  anchor: string
+  excerpt: string
+  detected_at: string
+  acknowledged: boolean
+}
+const RecordSchema = z.object({ condition_id: z.string(), condition: z.string(), anchor: z.string(), excerpt: z.string(), detected_at: z.string(), acknowledged: z.boolean() })
+const StateSchema = z.object({ raw: z.array(z.string()).default([]), concepts: z.record(z.string(), z.string()).default({}) })
+
+/** R-AUD-07: the numbered or bulleted lines of `## Failure conditions`: the conditions the person confirmed. */
+export function failureConditions(body: string): string[] {
+  return claimSections(body)['Failure conditions']
+    .split('\n')
+    .map((l) => l.replace(/^\s*(?:\d+[.)]|[-*])\s+/, '').trim())
+    .filter(Boolean)
+}
+
+const tokens = (s: string) => {
+  const out = new Set<string>()
+  for (const w of s.toLowerCase().split(/[^\p{L}\p{N}]+/u)) {
+    if (!w) continue
+    if (/^[\p{Script=Han}]+$/u.test(w)) for (let i = 0; i < w.length - 1; i++) out.add(w.slice(i, i + 2))
+    else if (w.length >= 3) out.add(w)
+  }
+  return out
+}
+
+/** The few passages that share the most words with a condition; only these are shown to the model. */
+export function topPassages<T extends { text: string }>(condition: string, passages: readonly T[], n = PASSAGES): T[] {
+  const want = tokens(condition)
+  return passages
+    .map((p) => ({ p, score: [...tokens(p.text)].filter((t) => want.has(t)).length }))
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, n)
+    .map((x) => x.p)
+}
+
+const recordPath = (id: string) => `${IMPACT_DIR}/${id}.json`
+export async function readImpacts(root: string, claimId: string): Promise<ImpactRecord[]> {
+  try {
+    return z.array(RecordSchema).parse(JSON.parse(await readFile(join(root, recordPath(claimId)), 'utf-8')))
+  } catch {
+    return []
+  }
+}
+async function readState(root: string): Promise<z.infer<typeof StateSchema> | null> {
+  try {
+    return StateSchema.parse(JSON.parse(await readFile(join(root, STATE_FILE), 'utf-8')))
+  } catch {
+    return null
+  }
+}
+
+const OutputSchema = z.object({ hit: z.boolean(), anchor: z.string().optional() })
+const SYSTEM = [
+  'A learner wrote a condition under which a claim would be shown wrong. Decide whether any given passage reports exactly that happening.',
+  'Return JSON {"hit":true|false,"anchor":"<anchor of the one passage>"}. Say hit only if a passage states the condition is met, not if it merely discusses the topic.',
+  'Use only the passages given; never invent an anchor.'
+].join(' ')
+
+interface Candidate {
+  anchor: string
+  text: string
+}
+
+export interface ImpactDeps {
+  root: string
+  writer: Writer
+  router: ProviderRouter | null
+  now?: () => Date
+}
+
+async function setAlert(writer: Writer, root: string, claim: Claim, value: boolean): Promise<void> {
+  const raw = await readFile(join(root, claim.file), 'utf-8')
+  const hash = sha256(raw)
+  try {
+    await writer.commit([{ path: claim.file, content: updateFrontmatter(raw, { impact_alert: value }), expected: hash }], { actor: 'system', reason: value ? 'impact alert' : 'impact acknowledged' })
+  } catch (e) {
+    if (!(e instanceof VersionConflict)) throw e
+  }
+}
+
+/**
+ * R-AUD-07: new material (a newly indexed document, or a concept whose text changed) is compared with the
+ * failure conditions the person confirmed on the claims it relates to. A hit sets the claim's `impact_alert`
+ * and records the triggering passage. Nothing else about the claim changes.
+ */
+export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; alerts: number }> {
+  const { root, writer, router } = deps
+  const metas = await listMetas(root)
+  const concepts = (await loadConceptTree(root)).nodes.map((n) => n.concept)
+  const claims = (await readClaimFiles(root)).claims
+  const state = await readState(root)
+  const conceptHashes = Object.fromEntries(concepts.map((c) => [c.id, sha256(c.body).slice(0, 16)]))
+  const save = async (next: z.infer<typeof StateSchema>) => {
+    await mkdir(join(root, IMPACT_DIR), { recursive: true })
+    await writer.commit([{ path: STATE_FILE, content: `${JSON.stringify(next, null, 2)}\n` }], { actor: 'system', reason: 'impact scan state' })
+  }
+  // First scan of a project: everything already there is the baseline, not news.
+  if (!state) {
+    await save({ raw: metas.map((m) => m.id), concepts: conceptHashes })
+    return { checked: 0, alerts: 0 }
+  }
+  if (!router || !router.hasRoute('evidence_auditor')) return { checked: 0, alerts: 0 }
+
+  const newMetas = metas.filter((m) => !state.raw.includes(m.id))
+  const changed = concepts.filter((c) => state.concepts[c.id] !== undefined && state.concepts[c.id] !== conceptHashes[c.id])
+  let checked = 0
+  let alerts = 0
+  const now = (deps.now?.() ?? new Date()).toISOString()
+
+  const material: { related: (claim: Claim) => boolean; candidates: () => Promise<Candidate[]> }[] = [
+    ...newMetas.map((meta) => ({
+      related: (claim: Claim) => claim.related_raw.some((f) => f === meta.source || meta.aliases.includes(f)) || concepts.some((c) => claim.related_concepts.includes(c.id) && c.related_raw.some((f) => f === meta.source || meta.aliases.includes(f))),
+      candidates: async (): Promise<Candidate[]> => {
+        const text = await readCacheText(root, meta.id)
+        return meta.chunks.map((chunk) => ({ anchor: chunkAnchor(meta.source, chunk), text: text.slice(chunk.start, chunk.end).slice(0, PASSAGE_CHARS) }))
+      }
+    })),
+    ...changed.map((c) => ({
+      related: (claim: Claim) => claim.related_concepts.includes(c.id),
+      candidates: async (): Promise<Candidate[]> =>
+        c.body
+          .split(/\n\s*\n/)
+          .map((t) => t.trim())
+          .filter(Boolean)
+          .map((t) => ({ anchor: `[[${c.slug}]]`, text: t.slice(0, PASSAGE_CHARS) }))
+    }))
+  ]
+
+  for (const item of material) {
+    const relevant = claims.filter(item.related)
+    if (!relevant.length) continue
+    const candidates = await item.candidates()
+    for (const claim of relevant) {
+      const records = await readImpacts(root, claim.id)
+      let raised = false
+      for (const condition of failureConditions(claim.body)) {
+        const picks = topPassages(condition, candidates)
+        if (!picks.length) continue
+        checked++
+        const listing = picks.map((p) => `${p.anchor}\n${p.text}`).join('\n\n')
+        let out
+        try {
+          out = await invokeJson(router, 'evidence_auditor', { systemPrompt: SYSTEM, messages: [{ role: 'user', content: `CONDITION: ${condition}\n\nPASSAGES:\n${listing}` }] }, OutputSchema)
+        } catch {
+          continue
+        }
+        const hit = out.hit ? picks.find((p) => p.anchor === out.anchor) : undefined
+        if (!hit) continue
+        const condition_id = sha256(condition).slice(0, 12)
+        // The same condition triggered by the same passage is reported once, even after it was acknowledged.
+        if (records.some((r) => r.condition_id === condition_id && r.anchor === hit.anchor)) continue
+        records.push({ condition_id, condition, anchor: hit.anchor, excerpt: hit.text, detected_at: now, acknowledged: false })
+        raised = true
+        alerts++
+      }
+      if (raised) {
+        await mkdir(join(root, IMPACT_DIR), { recursive: true })
+        await writer.commit([{ path: recordPath(claim.id), content: `${JSON.stringify(records, null, 2)}\n` }], { actor: 'system', reason: `impact ${claim.id}` })
+        await setAlert(writer, root, claim, true)
+      }
+    }
+  }
+  await save({ raw: metas.map((m) => m.id), concepts: conceptHashes })
+  return { checked, alerts }
+}
+
+/** R-AUD-07: the person has seen the alert. Clears `impact_alert` and keeps the record, so it is not raised again. */
+export async function acknowledgeImpact(deps: { root: string; writer: Writer }, input: { id: string; hash: string }): Promise<'ok' | 'conflict' | 'invalid'> {
+  if (!/^cl_[0-9A-Za-z]+$/.test(input.id)) return 'invalid'
+  const claim = (await readClaimFiles(deps.root)).claims.find((c) => c.id === input.id)
+  if (!claim) return 'conflict'
+  const raw = await readFile(join(deps.root, claim.file), 'utf-8')
+  if (sha256(raw) !== input.hash) return 'conflict'
+  const records = (await readImpacts(deps.root, claim.id)).map((r) => ({ ...r, acknowledged: true }))
+  await deps.writer.commit([{ path: recordPath(claim.id), content: `${JSON.stringify(records, null, 2)}\n` }], { actor: 'user', reason: `acknowledge impact ${claim.id}` })
+  try {
+    await deps.writer.commit([{ path: claim.file, content: updateFrontmatter(raw, { impact_alert: false }), expected: input.hash }], { actor: 'user', reason: 'impact acknowledged' })
+  } catch (e) {
+    if (e instanceof VersionConflict) return 'conflict'
+    throw e
+  }
+  return 'ok'
+}

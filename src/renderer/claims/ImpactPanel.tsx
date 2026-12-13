@@ -1,0 +1,60 @@
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { ClaimDoc } from '../../shared/claims'
+import { useLearning } from '../store/learning'
+import { sourceTabId } from '../source/tab'
+import { useWorkspace } from '../store/workspace'
+import { toast } from '../store/toasts'
+
+type Impact = Awaited<ReturnType<typeof window.sinter.claims.impacts>>[number]
+
+/** R-AUD-07: new material may have met a failure condition you confirmed. You decide; nothing else changes. */
+export function ImpactPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promise<unknown> }) {
+  const { t } = useTranslation()
+  const view = useWorkspace((s) => s.view)
+  const [records, setRecords] = useState<Impact[]>([])
+  useEffect(() => {
+    let live = true
+    void window.sinter.claims.impacts(doc.id).then((r) => live && setRecords(r), () => live && setRecords([]))
+    return () => {
+      live = false
+    }
+  }, [doc.id, doc.hash, view])
+  const open = records.filter((r) => !r.acknowledged)
+  if (!doc.impact_alert && open.length === 0) return null
+
+  const acknowledge = async () => {
+    const outcome = await window.sinter.claims.acknowledgeImpact({ id: doc.id, hash: doc.hash })
+    if (outcome !== 'ok') toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
+    await reload()
+  }
+  const openEvidence = (anchor: string) => {
+    const m = /^\[\^([^\]]+?)#([^\]\s]+)\]$/.exec(anchor)
+    if (m) useLearning.getState().show({ id: sourceTabId(m[1]!, m[2]!), title: m[1]!.split('/').pop() ?? m[1]!, data: 'source' })
+  }
+  return (
+    <section className="p-3 rounded-lg border-l-[3px] border-danger bg-danger/5 space-y-2" role="alert" data-testid="impact-panel" aria-label={t('claims.impactPanel.title')}>
+      <b className="text-ui text-danger">⚠ {t('claims.impactPanel.title')}</b>
+      <p className="text-meta text-fg-2">{t('claims.impactPanel.help')}</p>
+      {open.map((r) => (
+        <div key={`${r.condition_id}-${r.anchor}`} className="p-2 rounded border border-line-subtle text-dense space-y-1" data-testid="impact-record">
+          <div className="text-meta text-fg-3">{t('claims.impactPanel.condition')}</div>
+          <div>{r.condition}</div>
+          <div className="text-meta text-fg-3">{t('claims.impactPanel.evidence')}</div>
+          <mark className="block px-1">{r.excerpt}</mark>
+          <div className="font-mono-num text-meta text-fg-2 break-all">{r.anchor}</div>
+          {r.anchor.startsWith('[^') && (
+            <button className="l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => openEvidence(r.anchor)}>
+              {t('claims.impactPanel.open')}
+            </button>
+          )}
+        </div>
+      ))}
+      <div className="flex justify-end">
+        <button className="l-btn h-6 px-3 text-meta" onClick={() => void acknowledge()}>
+          {t('claims.impactPanel.ack')}
+        </button>
+      </div>
+    </section>
+  )
+}

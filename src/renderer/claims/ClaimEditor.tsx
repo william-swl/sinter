@@ -5,6 +5,7 @@ import { CLAIM_STATUSES, type ClaimStatus } from '../../shared/schema'
 import { toast } from '../store/toasts'
 import { useWorkspace } from '../store/workspace'
 import { EvidencePanel } from './EvidencePanel'
+import { ImpactPanel } from './ImpactPanel'
 import { Lamp } from './Lamp'
 import { RigorPanel } from './RigorPanel'
 
@@ -89,6 +90,7 @@ export function ClaimEditor({ id }: { id: string }) {
         <Lamp kind="rigor" value={disk.rigor_light} />
         {disk.impact_alert && <span className="px-2 rounded-full border border-danger/40 text-meta text-danger">⚠ {t('claims.impact')}</span>}
       </div>
+      <ImpactPanel doc={disk} reload={async () => { const doc = await load(); if (doc && !dirty) seed(doc); else if (doc) setLatest(doc) }} />
       <EvidencePanel id={id} />
       <RigorPanel doc={disk} reload={async () => { const doc = await load(); if (doc && !dirty) seed(doc); else if (doc) setLatest(doc) }} />
       <div className="flex flex-wrap items-center gap-2">

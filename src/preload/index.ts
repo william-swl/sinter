@@ -61,7 +61,9 @@ const api: SinterApi = {
     setStatus: (input) => invoke(IpcChannel.claimStatus, input),
     runRigor: (id, confirmEvidence) => invoke(IpcChannel.claimRigor, id, confirmEvidence),
     handleChallenge: (input) => invoke(IpcChannel.claimChallenge, input),
-    markVerified: (input) => invoke(IpcChannel.claimVerified, input)
+    markVerified: (input) => invoke(IpcChannel.claimVerified, input),
+    impacts: (id) => invoke(IpcChannel.claimImpacts, id),
+    acknowledgeImpact: (input) => invoke(IpcChannel.claimAckImpact, input)
   },
   sources: {
     ledger: () => invoke(IpcChannel.sourcesLedger),

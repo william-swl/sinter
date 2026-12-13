@@ -58,6 +58,8 @@ export const IpcChannel = {
   claimRigor: 'claim:rigor',
   claimChallenge: 'claim:challenge',
   claimVerified: 'claim:verified',
+  claimImpacts: 'claim:impacts',
+  claimAckImpact: 'claim:ackImpact',
   sourcesLedger: 'sources:ledger',
   sourcesSaveLedger: 'sources:saveLedger',
   sourcesInfo: 'sources:info',
@@ -188,6 +190,10 @@ export interface SinterApi {
     handleChallenge(input: { id: string; hash: string; challenge_id: string; action: 'question' | 'archive' | 'ignore'; note?: string }): Promise<'ok' | 'conflict' | 'invalid'>
     /** Mark the rigor check finished; only possible when no challenge is open. */
     markVerified(input: { id: string; hash: string }): Promise<'ok' | 'conflict' | 'open_challenges' | 'invalid'>
+    /** Passages that met a failure condition you confirmed (R-AUD-07). */
+    impacts(id: string): Promise<{ condition_id: string; condition: string; anchor: string; excerpt: string; detected_at: string; acknowledged: boolean }[]>
+    /** You have seen the alert: clears it without changing status or lights. */
+    acknowledgeImpact(input: { id: string; hash: string }): Promise<'ok' | 'conflict' | 'invalid'>
     /** The only way a claim's status changes. */
     setStatus(input: import('./claims').ClaimStatusInput): Promise<import('./claims').ClaimOutcome>
   }
