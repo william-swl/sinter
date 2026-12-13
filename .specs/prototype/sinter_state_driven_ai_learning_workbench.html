@@ -8,6 +8,7 @@
      B 补充（已确认，2026-12-13）：XLSX 工作表范围引用，原值 / 显示值 / 公式分列，≤50 行完整表，超出时只列样本并按 A1 范围取证；#preview=1c-cite-xlsx | 1c-cite-xlsx-large。
      B 补充（待确认，2026-12-13）：PPTX 幻灯片对象引用（正文、备注、原生表格、图表系列），以及逐页降级提示（SmartArt / 连线等视觉风险、本机无 LibreOffice）；#preview=1c-cite-pptx | 1c-cite-pptx-risk。
      B 补充（已确认，2026-12-13）：PPTX 的 LibreOffice 辅助渲染状态——文件列表行的进度与降级提示、四种降级原因（未找到 / 超时 / 页映射不明 / 转换失败）与补导 PDF；#preview=1c-office-rendering | 1c-office-missing | 1c-office-timeout | 1c-office-mapping | 1c-office-failed。
+     C 补充（待确认，2026-12-13）：信源名录与单篇覆写、原链清单与批量抓取、论断起草与文档、脑图节点、双灯与待审状态、抗压检查与质询分诊、冲击提示、研究简报预览；#preview=1c-src-ledger | src-ledger-error | src-override | links | links-fetch | claim-draft | claim-doc | claim-graph | lights | lights-pending | rigor-blocked | rigor | impact | brief。
      预览：命令面板搜索 "Preview"，或在地址后加 #preview=first-run | invalid | provider-error | circuit | drop | ingest | chat-error | no-session。
      1C 追加场景：#preview=1c-cite | 1c-cite-stale | 1c-vision | 1c-vision-fail | 1c-stream -->
 <html lang="zh-CN">
@@ -3481,6 +3482,20 @@
         'cite-xlsx-large': 'XLSX large sheet|XLSX 大表',
         'cite-pptx': 'PPTX citation|PPTX 引用',
         'cite-pptx-risk': 'PPTX visual risk|PPTX 视觉风险',
+        'src-ledger': 'C · Source ledger|C · 信源名录',
+        'src-ledger-error': 'C · Ledger error|C · 名录出错',
+        'src-override': 'C · Source override|C · 单篇覆写',
+        links: 'C · Links (none selected)|C · 原链清单（未选）',
+        'links-fetch': 'C · Batch fetch|C · 批量抓取',
+        'claim-draft': 'C · Draft a claim|C · 起草论断',
+        'claim-doc': 'C · Claim document|C · 论断文档',
+        'claim-graph': 'C · Graph nodes|C · 脑图节点',
+        lights: 'C · Evidence light|C · 证据链灯',
+        'lights-pending': 'C · Light pending|C · 灯待审',
+        'rigor-blocked': 'C · Rigor blocked|C · 抗压被阻止',
+        rigor: 'C · Rigor challenges|C · 抗压质询',
+        impact: 'C · Impact alert|C · 冲击提示',
+        brief: 'C · Research Brief|C · 研究简报',
         'office-rendering': 'Slide rendering|幻灯片渲染中',
         'office-missing': 'No LibreOffice|未找到 LibreOffice',
         'office-timeout': 'Render timed out|渲染超时',
@@ -3628,6 +3643,238 @@
      <p><${is('source') ? 'mark' : 'span'}>${T('Pairing occurs at two distinct interfaces.|配对涉及两个不同的界面。')}</${is('source') ? 'mark' : 'span'}> ${T('The first concerns the heavy chains. The second concerns the light chain associated with each arm.|第一类是两条重链之间的配对，第二类是每条臂与对应轻链的配对。')}</p>
      ${row(B('capture', 'Queue selection ⌘J|划词入队 ⌘J'), B('attach', 'Link to chat|关联到对话'), B('download', '↓ PDF'))}</div>`),
         )
+      }
+      const lamp = (tone, text) => {
+        const c = { green: 'var(--status-mastered)', amber: 'var(--status-exploring)', red: 'var(--status-error)', grey: 'var(--status-blind)' }[tone]
+        return `<span class="lamp" style="display:inline-flex;align-items:center;gap:5px;font-size:var(--meta)"><i style="width:9px;height:9px;border-radius:50%;background:${c};display:inline-block"></i>${T(text)}</span>`
+      }
+      const chip = (s, tone = '') => `<span class="chip" style="display:inline-block;padding:1px 7px;border:var(--line);border-radius:999px;font-size:var(--meta)${tone ? ';color:' + tone : ''}">${T(s)}</span>`
+      const card = (...s) => `<div style="margin:8px 0;padding:10px 12px;border:var(--line);border-radius:8px">${s.join('')}</div>`
+      const check = (on, s, dis = false) => `<label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input type="checkbox" ${on ? 'checked' : ''} ${dis ? 'disabled' : ''} style="margin-top:4px"><span>${s}</span></label>`
+      const cScenes = ['src-ledger', 'src-ledger-error', 'src-override', 'links', 'links-fetch', 'claim-draft', 'claim-doc', 'claim-graph', 'lights', 'lights-pending', 'rigor-blocked', 'rigor', 'impact', 'brief']
+      const cNav = () => `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:22px;padding-top:10px;border-top:var(--line)">${label('Preview scenes|预览场景')}${cScenes.map((k) => (is(k) ? `<b style="padding:0 8px">${T(scenes[k])}</b>` : B(k, scenes[k], 'quiet'))).join('')}</div>`
+      function sourceLedgerPane(err) {
+        const rows = [
+          ['nature.com', 'Primary|一手', 'biology, chemistry|生物、化学'],
+          ['arxiv.org', 'Primary|一手', 'physics, cs|物理、计算机'],
+          ['reuters.com', 'Secondary|二手', 'news|新闻'],
+          ['wikipedia.org', 'Tertiary|三手', 'any|不限'],
+          ['Deep Research (vendor reports)|Deep Research（厂商报告）', 'Synthetic research|合成研究', 'any|不限'],
+        ]
+        return pane(
+          '<span class="mono grow">~/.workbench/sources.yaml</span>' + label('Shared by all projects|所有项目共用'),
+          (err
+            ? note('Line 14: tier must be one of primary, secondary, tertiary, synthetic_research, synthetic_dialogue. The last valid ledger (12 sources) stays active until the file is fixed.|第 14 行：层级必须是 primary、secondary、tertiary、synthetic_research、synthetic_dialogue 之一。修复文件前继续使用上一次有效的名录（12 个来源）。')
+            : label('Stores identity, authorized domains and a default tier only. No page content and no verdicts.|只保存身份、授权领域和默认层级，不含页面内容或判定。')) +
+            `<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:12.5px"><tr>${['Identity match|身份匹配', 'Default tier|默认层级', 'Authorized domains|授权领域', ''].map((h) => `<th style="padding:4px 8px;border:var(--line);text-align:left;background:var(--bg-sidebar)">${T(h)}</th>`).join('')}</tr>` +
+            rows.map((r) => `<tr><td style="padding:4px 8px;border:var(--line)" class="mono">${T(r[0])}</td><td style="padding:4px 8px;border:var(--line)">${T(r[1])}</td><td style="padding:4px 8px;border:var(--line)">${T(r[2])}</td><td style="padding:4px 8px;border:var(--line)">${B('edit-src', 'Edit|编辑', 'quiet')}${B('del-src', 'Delete|删除', 'quiet')}</td></tr>`).join('') +
+            '</table></div>' +
+            card(label('Add a source|添加来源'), row('<input placeholder="example.org" style="flex:1;border:var(--line);border-radius:6px;padding:5px 8px">', '<select><option>' + T('Primary|一手') + '</option></select>', '<input placeholder="' + T('Authorized domains|授权领域') + '" style="flex:1;border:var(--line);border-radius:6px;padding:5px 8px">', B('add-src', 'Add|添加', 'primary'))) +
+            cNav(),
+        )
+      }
+      function sourceOverridePane() {
+        return pane(
+          '<span class="mono grow">raw/pairing-review.html</span>' + label('Source judgement|信源判定'),
+          label('Priority: this paper ▸ global ledger ▸ model guess. Overrides apply to this project only.|优先级：单篇判定 ▸ 全局名录 ▸ 模型推断。覆写只作用于本项目。') +
+            card(
+              row('<b>' + T('Tier|层级') + '</b>', chip('Secondary|二手'), label('Set by you for this paper|你为本篇设定'), gap, B('clr', 'Clear override|清除覆写', 'quiet')),
+              `<div style="margin-top:6px;color:var(--text-secondary);font-size:var(--meta)">${T('Ledger: nature.com → Primary (overridden) · Model guess: Tertiary (ignored)|名录：nature.com → 一手（已被覆写）· 模型推断：三手（已忽略）')}</div>`,
+            ) +
+            card(
+              '<b>' + T('Domain|领域') + '</b> ' + chip('Out of domain|跨领域', 'var(--status-exploring)'),
+              `<div style="margin-top:6px;color:var(--text-secondary);font-size:var(--meta)">${T('Ledger authorizes biology and chemistry; this review is about law.|名录授权生物与化学，本篇讨论法律。')}</div>`,
+            ) +
+            card(
+              '<b>' + T('Doubts about this paper|对本篇的存疑') + '</b>',
+              check(true, T('Data missing|缺少数据')) + check(false, T('Conflict of interest|利益冲突')) + check(true, T('Use as a hint only|仅作启发')),
+              '<input value="' + T('Figures are cited but not shown.|引用了图表但未提供。') + '" style="width:100%;margin-top:6px;border:var(--line);border-radius:6px;padding:5px 8px">',
+            ) +
+            card(
+              row('<b>' + T('AI report|AI 报告') + '</b>', chip('synthetic_research'), gap, B('mark-chat', 'Mark as chat|标为对话', 'quiet')),
+              `<div style="margin-top:6px;color:var(--text-secondary);font-size:var(--meta)">${T('Useful for learning. It cannot prove a claim, and adopting its logic does not verify its facts.|可用于学习，但不能证明论断；采纳其逻辑不等于核实其事实。')}</div>`,
+            ) +
+            card('<b>' + T('Chat message|聊天消息') + '</b> ' + chip('unverified_fact', 'var(--status-exploring)'), `<div style="margin-top:6px">${T('“The 2019 trial enrolled 412 patients.” — external number from chat, not checked against a source.|“2019 年试验入组 412 人。”——聊天中的外部数字，未对照来源核实。')}</div>`) +
+            cNav(),
+        )
+      }
+      function linksPane(fetching) {
+        const items = [
+          ['https://doi.org/10.1038/s41586-020-2649-2', 'Web page|网页', '¶3 · footnote 2 · refs 7|第 3 段 · 脚注 2 · 参考文献 7', true],
+          ['https://arxiv.org/pdf/1706.03762', 'PDF', 'refs 2|参考文献 2', true],
+          ['https://example.org/blog/knobs', 'Web page|网页', '¶5|第 5 段', false],
+          ['https://pubmed.ncbi.nlm.nih.gov/12345678/', 'Web page|网页', 'refs 4|参考文献 4', false],
+        ]
+        const state = fetching
+          ? [['Readable · saved to raw/|可读 · 已存入 raw/', 'good'], ['Fetching 40%|读取中 40%', ''], ['', ''], ['', '']]
+          : []
+        return pane(
+          '<span class="mono grow">raw/deep-research-report.md</span>' + label(fetching ? 'Fetching 2 selected|正在读取已选 2 项' : 'Links found locally: 14 (4 shown)|本地找到 14 条链接（显示 4 条）'),
+          (fetching
+            ? note('Only the two items you selected are requested. No login cookies are sent. “Readable” means the page was obtained, not that it supports the claim.|只请求你勾选的两项，不带登录信息。“可读”只表示取得了页面，不代表它支持论断。')
+            : note('No request has been made. Titles, icons and pages are not loaded until you select links and start a fetch. Extracting links happens on this Mac.|尚未发出任何请求。选择链接并开始抓取前，不会加载标题、图标或页面。链接提取在本机完成。')) +
+            items
+              .map((it, i) =>
+                card(
+                  check(fetching && it[3], `<span class="mono">${esc(it[0])}</span>`),
+                  `<div style="margin-left:26px;color:var(--text-secondary);font-size:var(--meta)">${T(it[1])} · ${T('Appears at|出现于')} ${T(it[2])}${i === 0 ? ' · ' + T('3 places merged|3 处已合并') : ''}</div>`,
+                  fetching && it[3]
+                    ? `<div style="margin-left:26px;margin-top:4px">${i === 0 ? lamp('green', 'Readable · saved to raw/|可读 · 已存入 raw/') : lamp('amber', 'Fetching 40%|读取中 40%') + ' ' + B('x', 'Cancel|取消', 'quiet')}</div>`
+                    : '',
+                ),
+              )
+              .join('') +
+            (fetching
+              ? card(
+                  `<span class="mono">https://publisher.example/paywalled</span>`,
+                  `<div style="margin-top:4px">${lamp('red', 'Login wall — open it manually|需要登录，请手动打开')} ${B('x', 'Open in browser|在浏览器打开', 'quiet')}</div>`,
+                ) +
+                card(
+                  `<span class="mono">https://doi.org/10.1/abc → publisher.example/abc</span>`,
+                  `<div style="margin-top:4px">${lamp('amber', 'Redirected to another site: listed as a new candidate, not fetched|跳转到其他站点：已列为新候选，未抓取')} ${check(false, '<span class="mono">publisher.example/abc</span>')}</div>`,
+                ) +
+                card(
+                  `<span class="mono">https://example.org/gone</span>`,
+                  `<div style="margin-top:4px">${lamp('red', 'Failed · 404|失败 · 404')} ${B('x', 'Retry|重试', 'quiet')}</div>`,
+                )
+              : '') +
+            row(gap, label(fetching ? 'No recursive fetching · max 3 at a time · 5 MB per page|不递归抓取 · 同时最多 3 项 · 每页 5 MB' : 'Selected 0|已选 0'), fetching ? B('links', 'Cancel all|全部取消', 'quiet') : '<button type="button" disabled>' + T('Fetch selected|抓取所选') + '</button>', fetching ? '' : B('links-fetch', 'Fetch 2 selected|抓取已选 2 项', 'primary')) +
+            cNav(),
+        )
+      }
+      function claimDraftPane() {
+        return pane(
+          B('x', '← ' + T('Chat|对话'), 'quiet') + '<span class="grow">' + T('New claim|新建论断') + '</span>' + chip('hypothesis'),
+          label('From: selected passage in Heavy-chain pairing · or /claim · or a reply suggestion|来源：重链配对中的划词 · 或 /claim · 或回复建议') +
+            note('AI only drafts. Nothing is saved until you confirm the wording and the conditions below.|AI 只负责起草。确认措辞与下方条件之前不会保存任何内容。') +
+            card(label('Claim wording|论断措辞'), '<textarea style="min-height:70px">' + T('Knob-into-hole mutations are the main reason heavy chains pair correctly in bispecific IgG.|杵臼突变是双特异性 IgG 中重链正确配对的主要原因。') + '</textarea>') +
+            card(
+              label('Scope and conditions|范围与条件'),
+              '<textarea style="min-height:60px">' + T('Only for IgG1 with CH3 interface mutations; excludes light-chain mispairing.|仅限带 CH3 界面突变的 IgG1；不涵盖轻链错配。') + '</textarea>',
+            ) +
+            card(
+              label('Failure conditions (you confirm each)|失效条件（逐条由你确认）'),
+              check(true, T('A matched-expression study shows ≥ 30% homodimer despite the mutations.|同条件表达研究显示，即使有这些突变，同源二聚体仍 ≥ 30%。')) + check(false, T('AI suggestion: a different isotype shows the same pairing rate.|AI 建议：其他亚型显示相同配对率。')),
+            ) +
+            card(label('Related concepts|关联概念'), chip('pairing.md') + ' ' + chip('KiH.md'), `<div style="margin-top:6px">${label('Related sources|关联资料')} ${chip('raw/pairing-review.html')} ${chip('raw/01.pdf')}</div>`) +
+            row(gap, B('claim-doc', 'Cancel|取消', 'quiet'), B('claim-doc', 'Create claim (hypothesis)|建档（假说）', 'primary')) +
+            cNav(),
+        )
+      }
+      function claimDocPane() {
+        return pane(
+          '<span class="mono grow">claims/knob-pairing.md</span>' + chip('cl_03') + ' ' + lamp('amber', 'Evidence: yellow|证据：黄') + ' ' + lamp('grey', 'Rigor: untested|抗压：未测'),
+          row(label('Status|状态'), '<select><option>' + T('hypothesis|假说') + '</option><option>' + T('contested|有争议') + '</option><option>' + T('supported_conditional|有条件成立') + '</option><option>' + T('falsified|已证伪') + '</option></select>', label('Only you can change this. Lights, alerts and suggestions never do.|只有你能修改。灯值、警报和建议都不会改它。')) +
+            '<h3>' + T('Claim|论断') + '</h3><p>' + T('Knob-into-hole mutations are the main reason heavy chains pair correctly in bispecific IgG.|杵臼突变是双特异性 IgG 中重链正确配对的主要原因。') + '</p>' +
+            '<h3>' + T('Evidence|证据') + '</h3><p>' + T('The CH3 interface forms a knob and a cavity.|CH3 界面形成凸起和空腔。') + ' <span class="mono">[^raw/01.pdf#p3_chunk2]</span><br>' + T('Reported heterodimer yield above 90%.|报告异二聚体得率超过 90%。') + ' <span class="mono">[^raw/pairing-review.html#s2_chunk3]</span></p>' +
+            '<h3>' + T('Failure conditions|失效条件') + '</h3><p>' + T('1. A matched-expression study shows ≥ 30% homodimer despite the mutations.|1. 同条件表达研究显示，即使有这些突变，同源二聚体仍 ≥ 30%。') + '<br><small>' + T('Kept here only; confirmed by you on 12-13.|只在此处维护；你已于 12-13 确认。') + '</small></p>' +
+            '<h3>' + T('Pending challenges|待处理质询') + '</h3>' + label('None yet. Rigor checks append here.|暂无。抗压检查会追加到这里。') +
+            row(gap, B('lights', 'See evidence check|查看证据检查', 'quiet'), B('rigor-blocked', 'Run rigor check|运行抗压检查', 'quiet'), B('brief', 'Research Brief|研究简报', 'quiet')) +
+            cNav(),
+        )
+      }
+      function claimGraphPane() {
+        const node = (kind, t, badges) =>
+          `<div class="node" style="display:inline-block;margin:6px;${kind === 'claim' ? 'border:1.5px dashed var(--text-accent);border-radius:4px' : 'border-radius:12px'}"><small>${T(kind === 'claim' ? 'claim|论断' : 'concept|概念')}</small><br><b>${T(t)}</b>${badges ? '<br>' + badges : ''}</div>`
+        return pane(
+          '<span class="grow">' + T('Graph|脑图') + '</span>' + label('Concepts are rounded; claims are dashed squares.|概念为圆角，论断为虚线方框。'),
+          '<div class="tree">' +
+            node('concept', 'Architecture|分子结构', '') +
+            '<div class="edge"></div>' +
+            node('concept', 'pairing.md', lamp('green', 'mastered|已掌握')) +
+            node('concept', 'KiH.md', lamp('amber', 'Evidence: yellow|证据：黄')) +
+            '<div class="edge"></div>' +
+            node('claim', 'Knobs drive pairing|杵臼驱动配对', lamp('amber', 'Evidence|证据') + ' ' + lamp('grey', 'Rigor: untested|抗压：未测') + ' ' + chip('⚠ impact|⚠ 冲击', 'var(--status-error)')) +
+            '</div>' +
+            note('Claims do not count toward the mastered ratio. A claim’s status is shown separately from the lights.|论断不计入掌握比例。论断状态与灯值分开显示。') +
+            cNav(),
+        )
+      }
+      function lightsPane(pending) {
+        const sentence = (tone, text, verdict, cite) => card(row(lamp(tone, verdict), gap, '<span class="mono">' + cite + '</span>'), '<div style="margin-top:4px">' + T(text) + '</div>')
+        return pane(
+          '<span class="mono grow">claims/knob-pairing.md</span>' + lamp(pending ? 'grey' : 'amber', pending ? 'Evidence: pending|证据：待审' : 'Evidence: yellow|证据：黄'),
+          (pending
+            ? note('The evidence auditor is not configured, so this claim is pending. Learning, chat and compiling keep working. Add an evidence_auditor route in settings to check it.|尚未配置证据审计模型，因此本论断待审。学习、对话与编译不受影响。在设置中添加 evidence_auditor 路由后即可检查。') +
+              card(label('Also shown as pending when|以下情况同样显示待审'), '<ul><li>' + T('The claim text, a cited source or the ledger changed since the last audit.|论断正文、被引来源或名录在上次审计后有变化。') + '</li><li>' + T('The circuit breaker is open for background calls.|后台调用的熔断已打开。') + '</li><li>' + T('No verifiable statement could be extracted.|没有可核验的陈述。') + '</li></ul>')
+            : card(
+                row('<b>' + T('Coverage|覆盖率') + '</b>', '<span class="mono">75% (3/4)</span>', gap, '<b>' + T('Citation accuracy|引用准确率') + '</b>', '<span class="mono">80% (4/5)</span>'),
+                label('Green needs both at 100%, no risk, and a verifiable primary source for key facts. Missing data is never counted as full marks.|绿灯需两项均为 100%、无风险，且关键事实有可核验的一手来源。缺失不按满分计。'),
+              ) +
+              sentence('green', 'The CH3 interface forms a knob and a cavity.|CH3 界面形成凸起和空腔。', 'Supported|获支持', '[^raw/01.pdf#p3_chunk2]') +
+              sentence('amber', 'Reported heterodimer yield above 90%.|报告异二聚体得率超过 90%。', 'Single secondary source|仅单一二手来源', '[^raw/pairing-review.html#s2_chunk3]') +
+              sentence('red', 'No homodimer is formed in any condition.|任何条件下都不形成同源二聚体。', 'Overstated · source says “reduced”|夸大 · 原文是“减少”', '[^raw/01.pdf#p4_chunk1]') +
+              card(label('Source passage|原文') + '<br>', '<mark>' + T('Homodimer formation was reduced but not eliminated.|同源二聚体的形成减少，但并未消除。') + '</mark>', row(gap, B('x', 'Open source|打开原文', 'quiet')))) +
+            row(gap, B(pending ? 'lights' : 'lights-pending', pending ? 'Show a finished audit|显示已完成的审计' : 'Show pending state|显示待审状态', 'quiet')) +
+            cNav(),
+        )
+      }
+      function rigorPane(blocked) {
+        return pane(
+          '<span class="mono grow">claims/knob-pairing.md</span>' + lamp('grey', blocked ? 'Rigor: untested|抗压：未测' : 'Rigor: challenged|抗压：有待处置'),
+          (blocked
+            ? note('Evidence is yellow. Check the weak citations first, then run the rigor check.|证据为黄灯。请先核对薄弱引用，再运行抗压检查。') +
+              card(
+                '<b>' + T('Rigor check is blocked|抗压检查已阻止') + '</b>',
+                '<div style="margin:6px 0">' + T('adversarial_auditor uses the same model family as the compiler (or its family is not declared). A model should not grade its own work.|adversarial_auditor 与编译模型同族（或未声明家族）。模型不应审查自己的产出。') + '</div>',
+                row(B('x', 'Open model settings|打开模型设置', 'quiet'), gap, '<button type="button" disabled>' + T('Run rigor check|运行抗压检查') + '</button>'),
+              ) +
+              row(gap, B('rigor', 'Show a finished run|显示已完成的检查', 'quiet'))
+            : label('Manual run · appended to the end of the document · does not rule on truth|手动运行 · 追加到文末 · 不裁决真伪') +
+              [
+                ['Hidden variable|隐藏变量', 'Expression system differences could explain the yield.|表达系统差异也可能解释得率。'],
+                ['Alternative explanation|替代解释', 'Charge steering mutations may matter more than shape.|电荷导向突变可能比形状更重要。'],
+                ['Counterexample|失败案例', 'A published CrossMab design pairs without any CH3 knobs.|已发表的 CrossMab 设计不依赖 CH3 杵臼也能配对。'],
+                ['Critical switch value|临界切换值', 'If homodimer rises above 30%, the claim fails.|同源二聚体超过 30% 时论断失效。'],
+              ]
+                .map((c) => card(row('<b>' + T(c[0]) + '</b>', gap, chip('open|待处置')), `<div style="margin:6px 0">${T(c[1])}</div>`, row(B('x', 'Turn into question|转为问题', 'quiet'), B('x', 'Archive rebuttal|反驳归档', 'quiet'), B('x', 'Ignore|忽略', 'quiet'))))
+                .join('') +
+              row(label('Marked verified only when you finish handling every challenge|只有你处置完所有质询后才标记为已完成'), gap, '<button type="button" disabled>' + T('Mark verified|标记完成') + '</button>')) +
+            cNav(),
+        )
+      }
+      function impactPane() {
+        return pane(
+          '<span class="mono grow">claims/knob-pairing.md</span>' + chip('⚠ impact|⚠ 冲击', 'var(--status-error)'),
+          '<div class="note" style="border-left-color:var(--status-error)">' + T('New material may hit failure condition 1. Review it; nothing has been changed for you.|新资料可能命中失效条件 1。请查看，系统没有替你改动任何内容。') + '</div>' +
+            card(label('Failure condition you confirmed|你确认的失效条件'), '<div>' + T('1. A matched-expression study shows ≥ 30% homodimer despite the mutations.|1. 同条件表达研究显示，即使有这些突变，同源二聚体仍 ≥ 30%。') + '</div>') +
+            card(label('Triggering evidence · raw/new-study-2026.pdf|触发证据 · raw/new-study-2026.pdf'), '<mark>' + T('Homodimer reached 34% under matched expression.|在同条件表达下，同源二聚体达到 34%。') + '</mark>', '<div class="mono" style="margin-top:4px">[^raw/new-study-2026.pdf#p6_chunk2]</div>') +
+            row(B('x', 'Open evidence|打开证据', 'quiet'), B('x', 'Edit claim|编辑论断', 'quiet'), gap, B('x', 'Acknowledge|已知悉', 'primary')) +
+            label('Alerts never change the status, the lights or concept mastery.|警报不会改变论断状态、灯值或概念掌握度。') +
+            cNav(),
+        )
+      }
+      function briefPane() {
+        return pane(
+          '<span class="grow">' + T('Research Brief|研究简报') + '</span>' + label('⌘K · export|⌘K · 导出'),
+          '<div style="display:flex;flex-wrap:wrap;gap:14px"><div style="min-width:190px">' + label('Choose concepts and claims|选择概念与论断') + check(true, 'pairing.md') + check(true, 'KiH.md') + check(true, T('Claim · Knobs drive pairing|论断 · 杵臼驱动配对')) + check(false, 'CrossMab.md') + '</div>' +
+            '<div style="flex:1;min-width:260px">' +
+              card(
+                '<h3>' + T('Knob mutations likely drive heavy-chain pairing, under stated conditions|在所述条件下，杵臼突变很可能驱动重链配对') + '</h3>',
+                '<h3>' + T('Background|背景') + '</h3><p>' + T('Bispecific IgG needs two different heavy chains to pair.|双特异性 IgG 需要两条不同的重链正确配对。') + '</p>',
+                '<h3>' + T('Stakes|利害关系') + '</h3><p>' + T('Wrong pairing lowers yield and adds purification cost.|错配会降低得率并增加纯化成本。') + '</p>',
+                '<h3>' + T('Core claim|核心论点') + '</h3><p>' + T('Knob-into-hole mutations are the main reason heavy chains pair correctly. <i>Status: hypothesis (set by you).</i>|杵臼突变是重链正确配对的主要原因。<i>状态：假说（由你设定）。</i>') + '</p>',
+                '<h3>' + T('Evidence|证据') + '</h3><p>' + T('CH3 knob and cavity — nature.com, primary — raw/01.pdf p.3 <span class="mono">[^raw/01.pdf#p3_chunk2]</span>|CH3 凸起与空腔——nature.com，一手——raw/01.pdf 第 3 页 <span class="mono">[^raw/01.pdf#p3_chunk2]</span>') + '</p>' +
+                  '<p>' + T('Yield above 90% — single secondary source <b>(needs checking)</b> <span class="mono">[^raw/pairing-review.html#s2_chunk3]</span>|得率超过 90%——仅单一二手来源 <b>（待核实）</b> <span class="mono">[^raw/pairing-review.html#s2_chunk3]</span>') + '</p>' +
+                  '<p>' + T('A third claim cites a file that is no longer in the project — <b>[unverified: source missing]</b>. No citation was invented.|第三条引用的文件已不在项目中——<b>[未核实：来源缺失]</b>。未补造任何引用。') + '</p>',
+                '<h3>' + T('Limits and failure conditions|限制与失效条件') + '</h3><p>' + T('Fails if a matched-expression study shows ≥ 30% homodimer. One impact alert is open.|若同条件表达研究显示同源二聚体 ≥ 30%，则不成立。有 1 条冲击提示未处理。') + '</p>',
+              ) +
+              row(label('Separate from the diagnostic bundle|与诊断包分开导出'), gap, B('x', 'Export Markdown|导出 Markdown', 'primary')) +
+            '</div></div>' +
+            cNav(),
+        )
+      }
+      function cPane() {
+        if (is('src-ledger', 'src-ledger-error')) return sourceLedgerPane(is('src-ledger-error'))
+        if (is('src-override')) return sourceOverridePane()
+        if (is('links', 'links-fetch')) return linksPane(is('links-fetch'))
+        if (is('claim-draft')) return claimDraftPane()
+        if (is('claim-doc')) return claimDocPane()
+        if (is('claim-graph')) return claimGraphPane()
+        if (is('lights', 'lights-pending')) return lightsPane(is('lights-pending'))
+        if (is('rigor-blocked', 'rigor')) return rigorPane(is('rigor-blocked'))
+        if (is('impact')) return impactPane()
+        return briefPane()
       }
       function officeRow() {
         if (!is('office-missing', 'office-timeout', 'office-mapping', 'office-failed', 'office-rendering')) return ''
@@ -4019,7 +4266,9 @@
               ? browser()
               : is('cite', 'cite-stale', 'cite-docx', 'cite-xlsx', 'cite-xlsx-large', 'cite-pptx', 'cite-pptx-risk')
                 ? chat(0) + (is('cite-docx') ? docxPane() : is('cite-pptx', 'cite-pptx-risk') ? pptxPane(is('cite-pptx-risk')) : is('cite-xlsx', 'cite-xlsx-large') ? xlsxPane(is('cite-xlsx-large')) : sourcePane(is('cite-stale')))
-                : is('office-missing', 'office-timeout', 'office-mapping', 'office-failed', 'office-rendering')
+                : is(...cScenes)
+                  ? cPane()
+                  : is('office-missing', 'office-timeout', 'office-mapping', 'office-failed', 'office-rendering')
                   ? officePane()
                   : is('vision', 'vision-fail')
                     ? visionPane()
