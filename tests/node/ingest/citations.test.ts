@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { RawCacheMeta } from '../../../src/shared/schema'
 import { sha256 } from '../../../src/main/fs/internal-writes'
-import { parseCitations, resolveCitations } from '../../../src/main/ingest/citations'
+import { parseCitations, readSourcePassage, resolveCitations } from '../../../src/main/ingest/citations'
 import { tempDir, writeFiles } from '../helpers'
 
 describe('citations', () => {
@@ -74,5 +74,21 @@ describe('citations', () => {
     expect((await resolveCitations(dir, '[^raw/paper.pdf#p12_chunk3]'))[0]).toMatchObject({ page: 12, status: 'source_changed' })
     await rm(join(dir, 'raw/paper.pdf'))
     expect((await resolveCitations(dir, '[^raw/paper.pdf#p12_chunk3]'))[0]).toMatchObject({ page: 12, status: 'source_missing' })
+  })
+
+  it('[R-ING-14] reports the extraction method of the cited page in a mixed PDF', async () => {
+    const source = 'raw/paper.pdf'
+    const chunk = meta(source, 'PDF').chunks[0]!
+    await cache(source, 'PDF', {
+      mode: 'mixed',
+      vision_pages: [11],
+      page_routes: [
+        { page: 11, route: 'vision', reasons: ['missing_text', 'images'] },
+        { page: 12, route: 'text', reasons: ['columns'] }
+      ],
+      chunks: [chunk, { ...chunk, id: 'p11_chunk1', page: 11 }]
+    })
+    expect(await readSourcePassage(dir, source, 'p12_chunk3')).toMatchObject({ page: 12, extraction: 'text', status: 'valid', risk: ['columns'] })
+    expect(await readSourcePassage(dir, source, 'p11_chunk1')).toMatchObject({ page: 11, extraction: 'vision', status: 'valid', risk: ['missing_text', 'images'] })
   })
 })

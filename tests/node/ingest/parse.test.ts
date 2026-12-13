@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { describe, expect, it } from 'vitest'
 import { rawKind } from '../../../src/main/ingest/detect'
 import { htmlToMarkdown } from '../../../src/main/ingest/html'
@@ -87,6 +88,16 @@ describe('PDF text layer', () => {
     ])
   })
 
+  it('[R-ING-04] keeps adjacent PDF glyph runs within the same word', () => {
+    const font = { y: 700, size: 10, font: 'F1', bold: false }
+    const [line] = groupLines([
+      { ...font, x: 72, width: 7, text: 'B' },
+      { ...font, x: 79, width: 34, text: 'idirectional' },
+      { ...font, x: 116, width: 36, text: 'Encoder' }
+    ])
+    expect(line).toMatchObject({ text: 'Bidirectional Encoder', endX: 152 })
+  })
+
   it('[R-ING-04] reads pages, lines, font sizes and the outline from a real PDF', async () => {
     const doc = await extractPdf(makePdf([textPage('Introduction', 3), textPage('Methods', 3)], [{ title: 'Methods', page: 2 }]))
     expect(doc.pages).toHaveLength(2)
@@ -106,6 +117,25 @@ describe('PDF text layer', () => {
     expect(lines[10]!.x).toBe(330)
   })
 
+  it('[R-ING-04] reads narrow, staggered columns between a full-width header and footer', async () => {
+    const left = Array.from({ length: 10 }, (_, i) => ({
+      x: 72, y: 690 - i * 14 - (i >= 5 ? 32 : 0), size: 10, text: `Left ${i} begins after the shared meeting notes.`
+    }))
+    const right = Array.from({ length: 10 }, (_, i) => ({
+      x: 302, y: 685 - i * 14 - (i >= 5 ? 32 : 0), size: 10, text: `Right ${i} records the schedule for the next day.`
+    }))
+    const header = { x: 115, y: 740, size: 18, text: 'Methods for Recording Observations across Two Teams' }
+    const leftLead = { x: 100, y: 703, size: 10, text: 'Abstract' }
+    const rightLead = { x: 316, y: 703, size: 10, text: 'The second column starts here.' }
+    const banner = { x: 143, y: 618, size: 15, text: 'Results reviewed jointly by both teams' }
+    const footer = { x: 290, y: 42, size: 10, text: '36' }
+    const doc = await extractPdf(makePdf([[footer, header, leftLead, ...left, banner, rightLead, ...right]]))
+    expect(doc.pages[0]!.columns).toBe(2)
+    expect(doc.pages[0]!.lines.map((line) => line.text)).toEqual(
+      [header, leftLead, ...left.slice(0, 5), rightLead, ...right.slice(0, 5), banner, ...left.slice(5), ...right.slice(5), footer].map((item) => item.text)
+    )
+  })
+
   it('[R-ING-05] PDF headings come from typography; without headings each page is a section', async () => {
     const doc = await extractPdf(makePdf([textPage('Introduction', 3), textPage('Methods', 3)]))
     const split = splitByHeadings(pdfLines(doc.pages).lines)
@@ -113,6 +143,11 @@ describe('PDF text layer', () => {
     expect(sectionText(split.text, split.sections[1]!)).toMatch(/^Methods\nBispecific/)
     const plain = await extractPdf(makePdf([[textPage('body only', 18)[1]!], [textPage('body only', 18)[1]!]]))
     expect(pdfLines(plain.pages).lines.some((l) => l.heading)).toBe(false)
+  })
+
+  it('[R-ING-05] recognizes a standalone Abstract line at body size', async () => {
+    const doc = await extractPdf(makePdf([[{ x: 130, y: 740, size: 10, text: 'Abstract' }, ...textPage('Body', 8).slice(1)]]))
+    expect(splitByHeadings(pdfLines(doc.pages).lines).sections.map((s) => s.title)).toEqual(['Abstract'])
   })
 
   it('[R-ING-05] an outline title marks a body-size line as a heading', async () => {
@@ -144,7 +179,8 @@ const page = (n: number, chars: number, items: PdfPage['items'] = [], columns = 
   chars,
   columns,
   imageOps: 0,
-  vectorOps: 0
+  vectorOps: 0,
+  invisibleTextOnly: false
 })
 
 describe('complex PDF detection', () => {
@@ -158,6 +194,35 @@ describe('complex PDF detection', () => {
 
   it('[R-ING-06] blank pages are skipped instead of sent to vision', () => {
     expect(assessPage(page(1, 0))).toMatchObject({ route: 'skip', reasons: ['blank'] })
+  })
+
+  it('[R-ING-06] sends image-only scans and drawings to vision while skipping a truly blank page', async () => {
+    const doc = await extractPdf(makePdf([textPage('Body'), 'raster', 'blank', []]))
+    expect(doc.pages[1]!.imageOps).toBeGreaterThan(0)
+    expect(doc.pages[3]!.vectorOps).toBeGreaterThan(0)
+    expect(assessPdf(doc.pages).pages.map(({ route, reasons }) => ({ route, reasons }))).toEqual([
+      { route: 'text', reasons: [] },
+      { route: 'vision', reasons: ['missing_text', 'images'] },
+      { route: 'skip', reasons: ['blank'] },
+      { route: 'vision', reasons: ['missing_text', 'vectors'] }
+    ])
+  })
+
+  it('[R-ING-06] routes a scan with a long invisible OCR layer to vision and keeps visible text local', async () => {
+    const ocr = textPage('OCR', 8).map((item) => ({ ...item, hidden: true }))
+    const visible = textPage('Visible text', 8)
+    const doc = await extractPdf(makePdf([
+      { image: 'fax', text: ocr },
+      { image: 'fax', text: [...ocr.slice(0, 1), ...visible.slice(1)] },
+      ocr
+    ]))
+    expect(doc.pages[0]!.chars).toBeGreaterThan(200)
+    expect(doc.pages[0]!.lines[0]!.text).toBe('OCR')
+    expect(assessPdf(doc.pages).pages.map(({ route, reasons }) => ({ route, reasons }))).toEqual([
+      { route: 'vision', reasons: ['images'] },
+      { route: 'text', reasons: ['images'] },
+      { route: 'text', reasons: [] }
+    ])
   })
 
   it('[R-ING-06] disorder and garbled text send only the affected page', async () => {
@@ -188,5 +253,14 @@ describe('complex PDF detection', () => {
     const png = images.get(2)!
     expect([...png.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
     expect(png.readUInt32BE(16)).toBe(1224) // 612 pt × 2
+  })
+
+  it('[R-ING-07] decodes a fax-compressed scan into its exact dark and light pixels', async () => {
+    const [png] = (await renderPages(makePdf(['fax']), [1], 1)).values()
+    const image = await loadImage(png!)
+    const ctx = createCanvas(image.width, image.height).getContext('2d')
+    ctx.drawImage(image, 0, 0)
+    expect([...ctx.getImageData(306, 396, 1, 1).data]).toEqual([0, 0, 0, 255])
+    expect([...ctx.getImageData(100, 396, 1, 1).data]).toEqual([255, 255, 255, 255])
   })
 })

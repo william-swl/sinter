@@ -1,12 +1,12 @@
 /**
  * Minimal PDF writer for deterministic test fixtures (Helvetica text at given positions).
- * A page with no text items gets a filled rectangle instead, i.e. a "scanned" page without a text layer.
  */
 export interface PdfText {
   x: number
   y: number
   size: number
   text: string
+  hidden?: boolean
 }
 
 export interface PdfOutlineEntry {
@@ -17,12 +17,26 @@ export interface PdfOutlineEntry {
 
 const W = 612
 const H = 792
+const pageStreams = {
+  blank: '',
+  raster: 'q 468 0 0 648 72 72 cm\nBI /W 2 /H 2 /BPC 8 /CS /G /F /AHx ID\n004488FF>\nEI\nQ',
+  fax: [
+    'q 468 0 0 648 72 72 cm',
+    'BI /W 8 /H 8 /BPC 1 /CS /G /F [/AHx /CCF] /DP [null << /K -1 /Columns 8 /Rows 8 >>] ID',
+    'CBBFFC70010010>', // Group 4 encoding of an 8×8 bitmap with a black center square.
+    'EI',
+    'Q'
+  ].join('\n')
+}
 
 function esc(s: string): string {
   return s.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)')
 }
 
-export function makePdf(pages: PdfText[][], outline: PdfOutlineEntry[] = []): Uint8Array {
+export function makePdf(
+  pages: (PdfText[] | keyof typeof pageStreams | { image: 'fax' | 'raster'; text: PdfText[] })[],
+  outline: PdfOutlineEntry[] = []
+): Uint8Array {
   const objects: string[] = []
   const add = (body: string) => objects.push(body) // object number = index + 1
   add('<< /Type /Catalog /Pages 2 0 R >>')
@@ -31,9 +45,14 @@ export function makePdf(pages: PdfText[][], outline: PdfOutlineEntry[] = []): Ui
   const kids: number[] = []
   const pageObjects: number[] = []
   for (const items of pages) {
-    const content = items.length
-      ? items.map((t) => `BT /F1 ${t.size} Tf ${t.x} ${t.y} Td (${esc(t.text)}) Tj ET`).join('\n')
-      : '0.5 g 72 72 468 648 re f'
+    let content: string
+    if (typeof items === 'string') content = pageStreams[items]
+    else {
+      const text = Array.isArray(items) ? items : items.text
+      const drawing = Array.isArray(items) ? '' : pageStreams[items.image]
+      const lines = text.map((t) => `q BT /F1 ${t.size} Tf ${t.hidden ? '3 Tr ' : ''}${t.x} ${t.y} Td (${esc(t.text)}) Tj ET Q`)
+      content = [drawing, ...lines].filter(Boolean).join('\n') || '0.5 g 72 72 468 648 re f'
+    }
     add(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`)
     const contentId = objects.length
     add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contentId} 0 R >>`)
