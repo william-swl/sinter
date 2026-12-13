@@ -280,6 +280,17 @@
     "compileNow": "立即编译"
   },
   "desk": {
+    "read": "阅读",
+    "edit": "编辑",
+    "mode": "查看方式",
+    "compare": "对比",
+    "overwrite": "用我的版本覆盖",
+    "disk": "磁盘上的",
+    "mine": "我的",
+    "pickRelated": "选择文件…",
+    "noRaw": "raw/ 里还没有文件。",
+    "removeRelated": "移除",
+    "relatedMissing": "这个文件已不在 raw/ 中",
     "close": "关闭",
     "loading": "加载中…",
     "closeSession": "关闭会话？会话记录将保留在 sessions/。",

@@ -280,6 +280,17 @@
     "compileNow": "Compile now"
   },
   "desk": {
+    "read": "Read",
+    "edit": "Edit",
+    "mode": "View mode",
+    "compare": "Compare",
+    "overwrite": "Overwrite with my version",
+    "disk": "On disk",
+    "mine": "Mine",
+    "pickRelated": "Choose files…",
+    "noRaw": "There are no files in raw/ yet.",
+    "removeRelated": "Remove",
+    "relatedMissing": "This file is no longer in raw/",
     "close": "Close",
     "loading": "Loading…",
     "closeSession": "Close this session? Its transcript will remain in sessions/.",

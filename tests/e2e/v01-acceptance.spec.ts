@@ -110,6 +110,9 @@ test('offline desktop learning loop', async ({ baseURL }, info) => {
     await expect.poll(concept).toContain('status: mastered')
     await expect.poll(concept).toContain('Compiled')
     await page.getByTestId('left-tree').getByText('Optics', { exact: true }).click()
+    // R-DESK-06: a concept opens for reading; editing is one click away.
+    await expect(page.getByTestId('concept-read')).toBeVisible()
+    await button('Edit').click()
     await page.getByLabel('Markdown').fill('Preserved draft')
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.close())
     await button('Cancel').click()

@@ -5,7 +5,7 @@ import { CONFIG_FILE } from './workspace/config'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { readNote, change } from './learning/graph'
-import { readSourceOutline, readSourcePassage } from './ingest/citations'
+import { readSourceOutline, readSourcePassage, resolveCitations } from './ingest/citations'
 import { readLogs } from './observability/logger'
 import { saveState } from './workspace/state'
 import type { QueueItem, TimelineEntry } from '../shared/schema'
@@ -294,6 +294,9 @@ export class AppServices {
   }
   note(root: string, id: string) {
     return readNote(this.workspace(root).root, id)
+  }
+  citationsIn(text: string) {
+    return resolveCitations(this.workspace().root, text)
   }
   readOutline(source: string) {
     return readSourceOutline(this.workspace().root, source)

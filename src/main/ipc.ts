@@ -38,6 +38,7 @@ export interface IpcDeps {
     | 'openSession'
     | 'readSource'
     | 'readOutline'
+    | 'citationsIn'
     | 'sources'
     | 'claims'
     | 'audit'
@@ -145,6 +146,7 @@ export function createIpcHandlers(deps: IpcDeps) {
     [IpcChannel.ingestCancel]: (file: unknown) => s.cancelIngest(rawFile(file)),
     [IpcChannel.ingestReingest]: (file: unknown) => s.reingest(rawFile(file)),
     [IpcChannel.ingestStatus]: () => s.ingestStatus(),
+    [IpcChannel.sourceCitations]: (body: unknown) => s.citationsIn(text(body)),
     [IpcChannel.sourceOutline]: (source: unknown) => s.readOutline(rawFile(source)),
     [IpcChannel.sourceRead]: (source: unknown, id: unknown) => s.readSource(rawFile(source), chunkId(id)),
     [IpcChannel.briefPreview]: (request: unknown) => s.brief().preview(request),

@@ -50,7 +50,8 @@ const api: SinterApi = {
   },
   source: {
     read: (source, chunkId) => invoke(IpcChannel.sourceRead, source, chunkId),
-    outline: (source) => invoke(IpcChannel.sourceOutline, source)
+    outline: (source) => invoke(IpcChannel.sourceOutline, source),
+    citations: (text) => invoke(IpcChannel.sourceCitations, text)
   },
   brief: {
     preview: (request) => invoke(IpcChannel.briefPreview, request),
