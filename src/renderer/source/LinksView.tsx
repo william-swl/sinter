@@ -40,9 +40,17 @@ export function LinksView({ file }: { file: string }) {
     setBusy(true)
     void window.sinter.sources
       .fetchLinks(file, urls)
-      .then(() => reload())
+      .then((done) => {
+        // R-SRC-05: what was fetched is no longer selected, so another click cannot fetch it twice; failures stay selected for a retry.
+        const again = new Set(done.filter((r) => urls.includes(r.url) && (r.state === 'failed' || r.state === 'cancelled')).map((r) => r.url))
+        setSelected(again)
+        return reload()
+      })
       .finally(() => setBusy(false))
   }
+  // The first links, in the order of the report, that have not been fetched yet; never more than one request may carry.
+  const unfetched = links.filter((l) => results.get(l.url)?.state !== 'done').map((l) => l.url)
+  const firstBatch = unfetched.slice(0, MAX_LINKS_PER_FETCH)
 
   return (
     <div className="h-full overflow-y-auto p-4 space-y-3" data-testid="links-view">
@@ -93,6 +101,12 @@ export function LinksView({ file }: { file: string }) {
       <div className="flex items-center gap-3 text-meta text-fg-2">
         <span>{t('sources.links.limits')}</span>
         <span className="flex-1" />
+        <button className="l-btn l-btn-subtle h-7 px-3" disabled={running || !firstBatch.length} onClick={() => setSelected(new Set(firstBatch))}>
+          {t('sources.links.selectFirst', { count: firstBatch.length })}
+        </button>
+        <button className="l-btn l-btn-subtle h-7 px-3" disabled={running || !selected.size} onClick={() => setSelected(new Set())}>
+          {t('sources.links.clear')}
+        </button>
         {running && (
           <button className="l-btn l-btn-subtle h-7 px-3" onClick={() => void window.sinter.sources.cancelLinks()}>
             {t('sources.links.cancel')}

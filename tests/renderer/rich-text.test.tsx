@@ -75,3 +75,15 @@ it('[R-CTX-10] a code block has a copy button that copies exactly the code', asy
   await waitFor(() => expect(writeText).toHaveBeenCalledWith('def pair(h, l):\n    return h * l'))
   expect(await screen.findByText('Copied')).toBeInTheDocument()
 })
+
+it('[R-CTX-10] re-rendering an answer keeps its DOM, so a text selection made in it survives an update', () => {
+  const { container, rerender } = render(<RichText text={'Some **bold** text with `code`.'} citations={[]} />)
+  const before = container.querySelector('p')!
+  const strong = container.querySelector('strong')!
+  rerender(<RichText text={'Some **bold** text with `code`.'} citations={[citation]} onCitation={() => {}} />)
+  expect(container.querySelector('p')).toBe(before)
+  expect(container.querySelector('strong')).toBe(strong)
+  window.getSelection()!.selectAllChildren(before)
+  rerender(<RichText text={'Some **bold** text with `code`.'} citations={[]} />)
+  expect(window.getSelection()!.toString()).toBe('Some bold text with code.')
+})

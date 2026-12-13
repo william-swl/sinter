@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<!-- 状态：已确认（用户免确认，2026-12-13）。范围：v0.1.5 的界面状态——
+     设置：删除二次确认、新增类型（云端 API / 网关 / 命令行）、路由表「家族」列与任务可读名；
+     对话：代码块不转换引用且带复制按钮、http(s) 链接；
+     侧栏：进行中的资料行分两行；
+     图谱：控件、两行节点、改父级的高亮与撤销、新建概念的去向提示；
+     外链：选前 N 条 / 清空；历史：本地化时间、折叠的 hunk、取消恢复确认。
+     深浅主题、中英文。实现以 src/renderer 为准，本文件只是设计依据。 -->
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sinter · v0.1.5 polish (prototype)</title>
+<style>
+    :root {
+      /* ── Color channels (R G B) — used as rgb(var(--c-x) / alpha) ── */
+      --c-fg: 245 246 249;          /* primary text */
+      --c-fg-body: 209 213 219;     /* long-form body text */
+      --c-fg-2: 149 153 166;        /* secondary text */
+      --c-fg-3: 94 98 110;          /* tertiary / meta labels */
+      --c-accent: 94 106 210;       /* accent fills & borders */
+      --c-accent-fg: 129 140 248;   /* accent text & icons */
+      --c-accent-soft: 165 180 252; /* accent text on accent tint */
+      --c-mastered: 52 211 153;
+      --c-exploring: 245 158 11;
+      --c-review: 167 139 250;
+      --c-blind: 107 114 128;
+      --c-error: 248 113 113;
+      --c-ink: 255 255 255;         /* overlay ink: hover / borders / tints */
+
+      /* ── Surfaces ── */
+      --bg-app: #0C0D10;
+      --bg-sidebar: #101116;
+      --bg-canvas: #131419;
+      --bg-surface: #181A21;
+      --bg-elevated: #1E2028;
+      --bg-sunken: #0E0F12;
+      --bg-inset: rgba(0, 0, 0, 0.2);
+      --bg-hover: rgba(255, 255, 255, 0.055);
+      --bg-active: rgba(255, 255, 255, 0.09);
+      --bg-selected: rgba(108, 120, 232, 0.16);
+      --bg-modal-top: #21232C;
+      --bg-modal-bottom: #1A1C23;
+      --bg-toast: rgba(28, 30, 38, 0.88);
+      --bg-graph: #0F1015;
+      --backdrop: rgba(0, 0, 0, 0.58);
+      --mask-frozen: rgba(12, 13, 16, 0.50);
+
+      --border-subtle: rgba(255, 255, 255, 0.065);
+      --border-default: rgba(255, 255, 255, 0.105);
+      --border-strong: rgba(255, 255, 255, 0.17);
+      --border-accent: rgba(114, 126, 240, 0.48);
+
+      /* Soft Layered Shadows & Specular Highlights */
+      --shadow-soft: 0 2px 10px -2px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      --shadow-card: 0 4px 16px -4px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+      --shadow-card-hover: 0 10px 26px -6px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+      --shadow-modal: 0 24px 64px -12px rgba(0, 0, 0, 0.68), 0 8px 24px -6px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      --shadow-toast: 0 14px 36px -8px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      --shadow-accent: 0 1px 2px rgba(0, 0, 0, 0.18);
+
+      /* Typography Tokens (derived from channels) */
+      --text-primary: rgb(var(--c-fg));
+      --text-body: rgb(var(--c-fg-body));
+      --text-secondary: rgb(var(--c-fg-2));
+      --text-tertiary: rgb(var(--c-fg-3));
+      --text-accent: rgb(var(--c-accent-fg));
+      --text-on-accent: #FFFFFF;
+
+      /* Accent & Semantic Status */
+      --accent: rgb(var(--c-accent));
+      --accent-hover: #7480EE;
+      --status-mastered: rgb(var(--c-mastered));
+      --status-exploring: rgb(var(--c-exploring));
+      --status-blind: rgb(var(--c-blind));
+      --status-review: rgb(var(--c-review));
+      --status-error: rgb(var(--c-error));
+
+      /* Tactile Motion Curves */
+      --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+      --ease-snappy: cubic-bezier(0.2, 0.8, 0.2, 1);
+      --ease-spring: cubic-bezier(0.22, 1.24, 0.36, 1);
+      --dur-fast: 150ms;
+      --dur-med: 240ms;
+      --dur-slow: 360ms;
+
+      /* Typography Families */
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', sans-serif;
+      --font-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      color-scheme: dark;
+    }
+    :root[data-theme="light"] {
+      --c-fg: 23 25 33;
+      --c-fg-body: 52 56 70;
+      --c-fg-2: 82 86 100;
+      --c-fg-3: 104 108 122;
+      --c-accent: 79 91 213;
+      --c-accent-fg: 67 78 200;
+      --c-accent-soft: 66 74 184;
+      --c-mastered: 4 120 87;
+      --c-exploring: 160 72 8;
+      --c-review: 124 58 237;
+      --c-blind: 107 112 126;
+      --c-error: 196 30 30;
+      --c-ink: 17 20 34;
+
+      --bg-app: #F3F4F7;
+      --bg-sidebar: #EDEEF2;
+      --bg-canvas: #F8F9FB;
+      --bg-surface: #FFFFFF;
+      --bg-elevated: #FFFFFF;
+      --bg-sunken: #E8EAEF;
+      --bg-inset: rgba(17, 20, 34, 0.035);
+      --bg-hover: rgba(17, 20, 34, 0.05);
+      --bg-active: rgba(17, 20, 34, 0.08);
+      --bg-selected: rgba(79, 91, 213, 0.12);
+      --bg-modal-top: #FFFFFF;
+      --bg-modal-bottom: #F7F8FA;
+      --bg-toast: rgba(255, 255, 255, 0.94);
+      --bg-graph: #F6F7F9;
+      --backdrop: rgba(20, 22, 32, 0.28);
+      --mask-frozen: rgba(243, 244, 247, 0.55);
+
+      --border-subtle: rgba(17, 20, 34, 0.08);
+      --border-default: rgba(17, 20, 34, 0.12);
+      --border-strong: rgba(17, 20, 34, 0.2);
+      --border-accent: rgba(79, 91, 213, 0.5);
+
+      --shadow-soft: 0 1px 3px rgba(17, 20, 34, 0.06), 0 1px 2px rgba(17, 20, 34, 0.04);
+      --shadow-card: 0 2px 8px -2px rgba(17, 20, 34, 0.08), 0 1px 2px rgba(17, 20, 34, 0.05);
+      --shadow-card-hover: 0 8px 20px -6px rgba(17, 20, 34, 0.14), 0 2px 4px rgba(17, 20, 34, 0.06);
+      --shadow-modal: 0 24px 56px -12px rgba(17, 20, 34, 0.22), 0 6px 18px -6px rgba(17, 20, 34, 0.1);
+      --shadow-toast: 0 12px 30px -8px rgba(17, 20, 34, 0.18);
+      --shadow-accent: 0 1px 2px rgba(17, 20, 34, 0.08);
+
+      --accent-hover: #4350C8;
+      color-scheme: light;
+    }
+
+body{margin:0;background:var(--bg-app);color:rgb(var(--c-fg));font:13px/1.5 Inter,system-ui,sans-serif}
+.bar{display:flex;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--border-subtle);flex-wrap:wrap}
+button,input,select{font:inherit;color:inherit}.btn{background:var(--bg-surface);border:1px solid var(--border-default);border-radius:6px;padding:3px 10px;cursor:pointer}.btn[aria-pressed=true]{border-color:var(--border-accent);background:var(--bg-selected)}.btn.sm{padding:1px 8px;font-size:11px}.btn.q{background:none;border-color:transparent;color:rgb(var(--c-fg-2))}.btn.bad{border-color:rgb(var(--c-error));color:rgb(var(--c-error))}.btn.pri{background:rgb(var(--c-accent));border-color:rgb(var(--c-accent));color:var(--text-on-accent)}
+.stage{margin:12px;border:1px solid var(--border-subtle);border-radius:10px;background:var(--bg-canvas);padding:14px;max-width:720px}
+.card{border:1px solid var(--border-subtle);border-radius:8px;padding:9px 11px;margin-top:6px;background:var(--bg-surface)}.sub{color:rgb(var(--c-fg-3));font-size:11.5px}.mono{font-family:"JetBrains Mono",monospace;font-size:11px;color:rgb(var(--c-fg-2))}
+.warn{color:rgb(var(--c-error));font-size:11.5px}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:4px 6px;border-top:1px solid var(--border-subtle);font-size:12px;vertical-align:top}th{color:rgb(var(--c-fg-3));font-weight:500;border:0}
+pre{background:var(--bg-sunken);border:1px solid var(--border-subtle);border-radius:8px;padding:8px 10px;margin:0;font:11.5px/1.5 "JetBrains Mono",monospace;overflow:auto}.rel{position:relative}.rel .btn{position:absolute;top:6px;right:6px}
+.side{width:240px;background:var(--bg-sidebar);border:1px solid var(--border-subtle);border-radius:8px;padding:8px}.row{padding:4px 6px}.line{display:flex;gap:6px;align-items:center}.name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dot{width:7px;height:7px;border-radius:50%;background:rgb(var(--c-accent-fg))}
+.node{display:inline-block;border:1px solid var(--border-strong);border-radius:6px;padding:5px 9px;margin:6px;background:var(--bg-surface);max-width:200px}.node.claim{border-style:dashed}.node.hl{outline:2px solid rgb(var(--c-accent))}.badge{font-size:10.5px;color:rgb(var(--c-fg-2));display:flex;gap:6px;align-items:center}.lamp{width:8px;height:8px;border-radius:50%;background:rgb(var(--c-exploring))}
+.diffA{color:rgb(var(--c-mastered))}.diffD{color:rgb(var(--c-error))}
+</style></head><body>
+<div class="bar"><span id="scenes"></span><span style="flex:1"></span><button class="btn" id="th">Theme</button><button class="btn" id="lg">EN / 中文</button></div>
+<div class="stage" id="app"></div>
+<script>
+const L={en:{rm:'Remove',edit:'Edit',cancel:'Cancel',rmAsk:'Remove “openai”? Its API key saved in the keychain is deleted too.',rmGo:'Remove',type:'Type',tApi:'Hosted API (API key)',tGw:'Gateway (no key)',tCli:'Command-line tool',url:'Base URL',cmd:'Command',cmdHint:'The command name or full path. It must be installed; its arguments are chosen automatically.',task:'Task',prov:'Provider',model:'Model',family:'Family',testing:'Testing…',saving:'Saving…',test:'Test connection',save:'Save',names:[['Chat answers','Answers your questions in a session.'],['Concept notes','Writes and updates the concept notes.'],['Rigor check','Tries to break a claim; must be a different family from the concept-note model.']],
+ codeNote:'A citation inside code stays as written:',copy:'Copy',copied:'Copied',link:'Opens in the built-in browser · Alt/⌘-click: system browser',
+ pending:'Summarizing · 12s · Step 2 of 3',newUnder:'New concept under “Chain pairing”…',clear:'Create at the top level instead',tidy:'Tidy layout',mini:'Minimap',hint:'Release to move “Light chains” under “Chain pairing”',moved:'“Light chains” moved under “Chain pairing”',undo:'Undo',
+ selFirst:'Select first 20',clr:'Clear selection',fetch:'Fetch 20 selected',
+ now:'Just now',min:'12 min ago · 14:48',today:'Today 09:05',yest:'Yesterday 23:10',unch:'… 17 unchanged lines',whole:'Show the whole file',restore:'Confirm restore'},
+ zh:{rm:'移除',edit:'编辑',cancel:'取消',rmAsk:'移除「openai」？钥匙串里保存的 API Key 也会一并删除。',rmGo:'移除',type:'类型',tApi:'云端 API（API Key）',tGw:'网关（无需密钥）',tCli:'命令行工具',url:'接口地址',cmd:'命令',cmdHint:'命令名或完整路径。必须已安装；参数会自动选择。',task:'任务',prov:'Provider',model:'模型',family:'家族',testing:'测试中…',saving:'保存中…',test:'测试连接',save:'保存',names:[['对话回答','在会话里回答你的问题。'],['概念笔记','撰写和更新概念笔记。'],['抗压检查','尝试证伪论断；必须与概念笔记模型属于不同家族。']],
+ codeNote:'代码里的引用保持原样：',copy:'复制',copied:'已复制',link:'在内置浏览器打开 · Alt/⌘ 点击：系统浏览器',
+ pending:'生成摘要 · 12 秒 · 第 2/3 步',newUnder:'在「Chain pairing」下新建子概念…',clear:'改为新建顶层概念',tidy:'整理布局',mini:'缩略图',hint:'松手后将「Light chains」移入「Chain pairing」下',moved:'已将「Light chains」移入「Chain pairing」下',undo:'撤销',
+ selFirst:'选前 20 条',clr:'清空选择',fetch:'抓取已选 20 项',
+ now:'刚刚',min:'12 分钟前 · 14:48',today:'今天 09:05',yest:'昨天 23:10',unch:'…… 中间 17 行未改动',whole:'显示全文',restore:'确认恢复'}};
+const S=[['settings','Settings'],['chat','Chat'],['raw','Sidebar row'],['graph','Graph'],['links','Links & history']];let s='settings',lang='en';const $=id=>document.getElementById(id),t=k=>L[lang][k];
+const scene={
+ settings:()=>'<div class="card"><b>openai</b> <span class="mono">OpenAI-compatible · saved in keychain · ends …9xKd</span><div class="warn" style="margin:4px 0">'+t('rmAsk')+'</div><button class="btn sm bad">'+t('rmGo')+'</button> <button class="btn sm q">'+t('cancel')+'</button></div>'
+  +'<div class="card"><label class="sub">'+t('type')+'</label><br><select><option>'+t('tApi')+'</option><option>'+t('tGw')+'</option><option>'+t('tCli')+'</option></select> <span class="sub">'+t('tGw')+': '+t('url')+' http://127.0.0.1:8080/v1</span><br><label class="sub">'+t('cmd')+'</label> <input value="claude"> <span class="sub">'+t('cmdHint')+'</span><div style="margin-top:6px"><button class="btn sm" disabled>'+t('testing')+'</button> <button class="btn sm pri" disabled>'+t('saving')+'</button></div></div>'
+  +'<table style="margin-top:8px"><tr><th>'+t('task')+'</th><th>'+t('prov')+'</th><th>'+t('model')+'</th><th>'+t('family')+'</th></tr>'+t('names').map((n,i)=>'<tr><td>'+n[0]+'<div class="sub">'+n[1]+'</div><div class="mono">'+['chat_primary','wiki_compiler','adversarial_auditor'][i]+'</div></td><td><select><option>claude_cli</option></select></td><td><input value="'+['claude-opus-4-6','claude-sonnet-4-6','gpt-5-codex'][i]+'"></td><td><input value="'+['','claude','gpt'][i]+'" placeholder="–" style="width:80px"></td></tr>').join('')+'</table>',
+ chat:()=>'<div class="card">'+t('codeNote')+'<div class="rel"><pre>example: [^raw/paper.pdf#p3_chunk2]\ndef pair(h, l): return h*l</pre><button class="btn sm">'+t('copy')+'</button></div><p><a style="color:rgb(var(--c-accent-fg))" href="#">https://example.org/paper</a> <span class="sub">'+t('link')+'</span></p></div>',
+ raw:()=>'<div class="side"><div class="row"><div class="line"><span class="dot"></span><span class="name">a-very-long-file-name-that-would-be-squeezed.pdf</span><button class="btn sm q">✕</button></div><div class="sub" style="margin-left:14px;color:rgb(var(--c-accent-soft))">'+t('pending')+'</div></div></div>',
+ graph:()=>'<div style="display:flex;gap:6px;align-items:center"><input style="flex:1" placeholder="'+t('newUnder')+'"><button class="btn sm q" title="'+t('clear')+'">✕</button><button class="btn sm">+</button></div><div style="margin:6px 0"><button class="btn sm q">'+t('tidy')+'</button> <button class="btn sm q">'+t('mini')+'</button> <span style="color:rgb(var(--c-accent-soft))">'+t('hint')+'</span></div><div class="card"><div class="node hl"><b>Chain pairing</b><div class="badge">exploring</div></div><div class="node"><b>Light chains</b><div class="badge">blind spot</div></div><div class="node claim"><b>Knobs drive pairing</b><div class="badge">hypothesis <span class="lamp"></span> ⚠</div></div></div><div class="card">'+t('moved')+' <button class="btn sm">'+t('undo')+'</button></div>',
+ links:()=>'<div class="card"><button class="btn sm">'+t('selFirst')+'</button> <button class="btn sm q">'+t('clr')+'</button> <button class="btn sm pri">'+t('fetch')+'</button></div><div class="card"><div class="sub">'+t('now')+' · '+t('min')+' · '+t('today')+' · '+t('yest')+'</div><div style="margin-top:6px"><b>concepts/a.md</b> <span class="diffA">+1</span> <span class="diffD">−1</span> <button class="btn sm q">'+t('whole')+'</button></div><pre>'+t('unch')+'\n   line 20\n<span class="diffD">− line 21</span>\n<span class="diffA">+ line 21 CHANGED</span></pre><div style="margin-top:6px"><button class="btn sm pri">'+t('restore')+'</button> <button class="btn sm q">'+t('cancel')+'</button></div></div>'
+};
+function render(){$('scenes').innerHTML=S.map(([k,n])=>'<button class="btn" data-k="'+k+'" aria-pressed="'+(k===s)+'">'+n+'</button>').join(' ');$('app').innerHTML=scene[s]();document.documentElement.lang=lang;document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{s=b.dataset.k;render()})}
+$('th').onclick=()=>{const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'};$('lg').onclick=()=>{lang=lang==='en'?'zh':'en';render()};render();
+</script></body></html>

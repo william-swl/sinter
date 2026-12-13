@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { TabNode } from 'react-resizable-panels'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -81,20 +81,26 @@ it('[R-OBS-08] the details scroll inside the window instead of growing past it, 
   expect(within(dialog).getAllByTestId('cache-row').length).toBeGreaterThanOrEqual(40)
 })
 
-it('[R-OBS-08] numbers refresh when background work finishes, not only when a session changes', async () => {
+it('[R-OBS-08] while the details are open, finished background work refreshes the totals (once per burst); while closed it costs nothing', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   try {
     render(<CacheStatus />)
     await vi.waitFor(() => expect(fake().cacheStats).toHaveBeenCalledTimes(1))
-    vi.mocked(fake().cacheStats).mockResolvedValue({ ...stats, sessions: [{ ...stats.sessions[0]!, cacheRead: 300 }, stats.sessions[1]!] })
+    await act(async () => {
+      fake().emit('compiler:changed', { state: 'idle' })
+      await vi.advanceTimersByTimeAsync(1500)
+    })
+    expect(fake().cacheStats).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: /Cache/ }))
+    await vi.waitFor(() => expect(fake().cacheStats).toHaveBeenCalledTimes(2))
+    vi.mocked(fake().cacheStats).mockResolvedValue({ ...stats, background: [{ task: 'raw_router', calls: 13, input: 300, cacheRead: 250 }] })
     await act(async () => {
       fake().emit('compiler:changed', { state: 'idle' })
       fake().emit('ingest:changed', [])
       await vi.advanceTimersByTimeAsync(1000)
     })
-    // Two events in a burst fetch once.
-    expect(fake().cacheStats).toHaveBeenCalledTimes(2)
-    await vi.waitFor(() => expect(screen.getByTestId('cache-value')).toHaveTextContent('30%'))
+    expect(fake().cacheStats).toHaveBeenCalledTimes(3)
+    await vi.waitFor(() => expect(screen.getByText('83%')).toBeInTheDocument())
   } finally {
     vi.useRealTimers()
   }

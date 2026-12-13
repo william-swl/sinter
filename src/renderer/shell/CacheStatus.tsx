@@ -27,7 +27,14 @@ export function CacheStatus() {
   }, [])
   useEffect(() => {
     load()
-    // Background work (ingest, compiling) changes the numbers without any session changing, so those events refresh them too.
+    // The bar shows this session's own numbers, which only change with the session.
+    return window.sinter.on('session:changed', load)
+  }, [load])
+  useEffect(() => {
+    if (!open) return
+    load()
+    // While the details are open, background work (ingest, compiling) changes the task totals without any session
+    // changing, so those events refresh them too — at most about once a second, and not at all while the details are closed.
     let timer: ReturnType<typeof setTimeout> | null = null
     const soon = () => {
       if (timer) return
@@ -36,21 +43,15 @@ export function CacheStatus() {
         load()
       }, 800)
     }
-    const offs = [window.sinter.on('session:changed', load), window.sinter.on('compiler:changed', soon), window.sinter.on('ingest:changed', soon)]
-    return () => {
-      offs.forEach((off) => off())
-      if (timer) clearTimeout(timer)
-    }
-  }, [load])
-  useEffect(() => {
-    if (!open) return
-    load()
+    const offs = [window.sinter.on('compiler:changed', soon), window.sinter.on('ingest:changed', soon)]
     const close = (e: KeyboardEvent | MouseEvent) => {
       if (e instanceof KeyboardEvent ? e.key === 'Escape' : !root.current?.contains(e.target as Node)) setOpen(false)
     }
     document.addEventListener('keydown', close)
     document.addEventListener('mousedown', close)
     return () => {
+      offs.forEach((off) => off())
+      if (timer) clearTimeout(timer)
       document.removeEventListener('keydown', close)
       document.removeEventListener('mousedown', close)
     }

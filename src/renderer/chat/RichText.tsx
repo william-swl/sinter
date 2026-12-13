@@ -1,5 +1,5 @@
 import 'katex/dist/katex.min.css'
-import { Children, isValidElement, useState, type ComponentProps, type ReactNode } from 'react'
+import { Children, createContext, isValidElement, useContext, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
@@ -61,6 +61,81 @@ function CodeBlock({ children }: { children: ReactNode }) {
   )
 }
 
+/** What a link needs from the answer around it; read through context so the component map below can be one stable object. */
+const Cite = createContext<{ anchors: string[]; citations: Citation[]; onCitation?: (c: Citation) => void }>({ anchors: [], citations: [] })
+
+function Anchor({ href, children }: ComponentProps<'a'>) {
+  const { anchors, citations, onCitation } = useContext(Cite)
+  if (href?.startsWith(MARK)) {
+    const raw = anchors[Number(href.slice(MARK.length))] ?? ''
+    const citation = citations.find((c) => c.raw === raw)
+    if (!citation) return <span className="font-mono-num text-meta text-fg-3">{raw}</span>
+    const stale = citation.status !== 'valid'
+    return (
+      <button
+        type="button"
+        className={`font-mono-num text-meta underline decoration-dotted underline-offset-2 ${stale ? 'text-review hover:text-review' : 'text-accent-fg hover:text-accent-soft'}`}
+        title={stale ? citation.status : citation.source}
+        data-testid="citation"
+        onClick={() => onCitation?.(citation)}
+      >
+        {raw}
+      </button>
+    )
+  }
+  // http(s) links open in Sinter's own browser (it keeps your sign-ins and can ingest the page); Alt or ⌘ opens the
+  // system browser instead. The window itself never navigates away from the app, and other schemes are plain text.
+  return href && /^https?:\/\//i.test(href) ? (
+    <a
+      href={href}
+      rel="noreferrer noopener"
+      title={href}
+      className="text-accent-fg underline underline-offset-2"
+      onClick={(e) => {
+        e.preventDefault()
+        if (e.altKey || e.metaKey) window.open(href, '_blank', 'noopener')
+        else openWeb(href)
+      }}
+    >
+      {children}
+    </a>
+  ) : (
+    <span>{children}</span>
+  )
+}
+
+// One object for the life of the page: a new object (or new component types) per render would make React rebuild the whole
+// answer every time, losing the reader's text selection.
+const components: Components = {
+  a: Anchor,
+  h1: ({ children }) => <h3 className="mt-3 mb-1 text-[17px] font-semibold text-fg">{children}</h3>,
+  h2: ({ children }) => <h4 className="mt-3 mb-1 text-[15px] font-semibold text-fg">{children}</h4>,
+  h3: ({ children }) => <h5 className="mt-2 mb-1 text-[14px] font-semibold text-fg">{children}</h5>,
+  h4: ({ children }) => <h6 className="mt-2 mb-1 text-[13px] font-semibold text-fg">{children}</h6>,
+  p: ({ children }) => <p className="my-1.5">{children}</p>,
+  ul: ({ children }) => <ul className="my-1.5 pl-5 list-disc space-y-0.5">{children}</ul>,
+  ol: ({ children }) => <ol className="my-1.5 pl-5 list-decimal space-y-0.5">{children}</ol>,
+  blockquote: ({ children }) => <blockquote className="my-2 pl-3 border-l-2 border-line text-fg-body">{children}</blockquote>,
+  hr: () => <hr className="my-3 border-line-subtle" />,
+  strong: ({ children }) => <strong className="font-semibold text-fg">{children}</strong>,
+  table: ({ children }) => (
+    <div className="my-2 overflow-x-auto">
+      <table className="border-collapse text-dense">{children}</table>
+    </div>
+  ),
+  th: ({ children }) => <th className="px-2.5 py-1 border border-line-subtle bg-inset text-left font-medium">{children}</th>,
+  td: ({ children }) => <td className="px-2.5 py-1 border border-line-subtle align-top">{children}</td>,
+  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+  code({ className, children }) {
+    // Inside a fenced block the parent <pre> carries the look; inline code gets its own chip.
+    return isBlock(className, children) ? (
+      <code className={className}>{children}</code>
+    ) : (
+      <code className="font-mono-num text-dense px-1 py-0.5 rounded bg-ink/8 text-accent-soft">{children}</code>
+    )
+  }
+}
+
 /** R-CTX-06 / R-ING-14: Markdown (GitHub flavour) with LaTeX and clickable citations, rendered as React nodes — no HTML is ever injected. */
 export function RichText({
   text,
@@ -72,76 +147,12 @@ export function RichText({
   onCitation?: (citation: Citation) => void
 }) {
   const { text: marked, anchors } = markCitations(text)
-  const components: Components = {
-    a({ href, children }: ComponentProps<'a'>) {
-      if (href?.startsWith(MARK)) {
-        const raw = anchors[Number(href.slice(MARK.length))] ?? ''
-        const citation = citations.find((c) => c.raw === raw)
-        if (!citation) return <span className="font-mono-num text-meta text-fg-3">{raw}</span>
-        const stale = citation.status !== 'valid'
-        return (
-          <button
-            type="button"
-            className={`font-mono-num text-meta underline decoration-dotted underline-offset-2 ${stale ? 'text-review hover:text-review' : 'text-accent-fg hover:text-accent-soft'}`}
-            title={stale ? citation.status : citation.source}
-            data-testid="citation"
-            onClick={() => onCitation?.(citation)}
-          >
-            {raw}
-          </button>
-        )
-      }
-      // http(s) links open in Sinter's own browser (it keeps your sign-ins and can ingest the page); Alt or ⌘ opens the
-      // system browser instead. The window itself never navigates away from the app, and other schemes are plain text.
-      return href && /^https?:\/\//i.test(href) ? (
-        <a
-          href={href}
-          rel="noreferrer noopener"
-          title={href}
-          className="text-accent-fg underline underline-offset-2"
-          onClick={(e) => {
-            e.preventDefault()
-            if (e.altKey || e.metaKey) window.open(href, '_blank', 'noopener')
-            else openWeb(href)
-          }}
-        >
-          {children}
-        </a>
-      ) : (
-        <span>{children}</span>
-      )
-    },
-    h1: ({ children }) => <h3 className="mt-3 mb-1 text-[17px] font-semibold text-fg">{children}</h3>,
-    h2: ({ children }) => <h4 className="mt-3 mb-1 text-[15px] font-semibold text-fg">{children}</h4>,
-    h3: ({ children }) => <h5 className="mt-2 mb-1 text-[14px] font-semibold text-fg">{children}</h5>,
-    h4: ({ children }) => <h6 className="mt-2 mb-1 text-[13px] font-semibold text-fg">{children}</h6>,
-    p: ({ children }) => <p className="my-1.5">{children}</p>,
-    ul: ({ children }) => <ul className="my-1.5 pl-5 list-disc space-y-0.5">{children}</ul>,
-    ol: ({ children }) => <ol className="my-1.5 pl-5 list-decimal space-y-0.5">{children}</ol>,
-    blockquote: ({ children }) => <blockquote className="my-2 pl-3 border-l-2 border-line text-fg-body">{children}</blockquote>,
-    hr: () => <hr className="my-3 border-line-subtle" />,
-    strong: ({ children }) => <strong className="font-semibold text-fg">{children}</strong>,
-    table: ({ children }) => (
-      <div className="my-2 overflow-x-auto">
-        <table className="border-collapse text-dense">{children}</table>
-      </div>
-    ),
-    th: ({ children }) => <th className="px-2.5 py-1 border border-line-subtle bg-inset text-left font-medium">{children}</th>,
-    td: ({ children }) => <td className="px-2.5 py-1 border border-line-subtle align-top">{children}</td>,
-    pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
-    code({ className, children }) {
-      // Inside a fenced block the parent <pre> carries the look; inline code gets its own chip.
-      return isBlock(className, children) ? (
-        <code className={className}>{children}</code>
-      ) : (
-        <code className="font-mono-num text-dense px-1 py-0.5 rounded bg-ink/8 text-accent-soft">{children}</code>
-      )
-    }
-  }
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]} components={components}>
-      {marked}
-    </ReactMarkdown>
+    <Cite.Provider value={{ anchors, citations, ...(onCitation ? { onCitation } : {}) }}>
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]} components={components}>
+        {marked}
+      </ReactMarkdown>
+    </Cite.Provider>
   )
 }
 

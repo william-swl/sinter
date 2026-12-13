@@ -133,3 +133,36 @@ it('[R-SRC-05] progress shows readable, login wall, cross-site candidate and fai
   fireEvent.click(await screen.findByRole('button', { name: 'Cancel all' }))
   expect(fake().sources.cancelLinks).toHaveBeenCalled()
 })
+
+it('[R-SRC-05] “Select first N” picks the first links not fetched yet, never more than one request may carry; “Clear selection” empties it', async () => {
+  vi.mocked(fake().sources.info).mockRejectedValue(new Error('x'))
+  const urls = Array.from({ length: 25 }, (_, i) => `https://refs.example/${i}`)
+  vi.mocked(fake().sources.links).mockResolvedValue(urls.map((url) => ({ url, kind: 'web' as const, places: [{ type: 'reference' as const, index: '1' }] })))
+  render(<LinksView file="raw/report.md" />)
+  await screen.findAllByTestId('link-row')
+  fireEvent.click(screen.getByRole('button', { name: 'Select first 20' }))
+  expect(screen.getByRole('button', { name: 'Fetch 20 selected' })).toBeEnabled()
+  expect(screen.getByLabelText(urls[19]!)).toBeChecked()
+  expect(screen.getByLabelText(urls[20]!)).not.toBeChecked()
+  fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }))
+  expect(screen.getByRole('button', { name: 'Fetch selected' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Clear selection' })).toBeDisabled()
+})
+
+it('[R-SRC-05] after a fetch the fetched links are no longer selected, so the next click cannot fetch them again; failed ones stay selected', async () => {
+  vi.mocked(fake().sources.info).mockRejectedValue(new Error('x'))
+  const urls = ['https://a.example/ok', 'https://a.example/bad']
+  vi.mocked(fake().sources.links).mockResolvedValue(urls.map((url) => ({ url, kind: 'web' as const, places: [{ type: 'reference' as const, index: '1' }] })))
+  vi.mocked(fake().sources.fetchLinks).mockResolvedValue([
+    { url: urls[0]!, state: 'done', saved: 'raw/a-ok.md' },
+    { url: urls[1]!, state: 'failed', detail: '404' },
+    { url: 'https://earlier.example/', state: 'failed' }
+  ])
+  render(<LinksView file="raw/report.md" />)
+  await screen.findAllByTestId('link-row')
+  fireEvent.click(screen.getByRole('button', { name: 'Select first 2' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Fetch 2 selected' }))
+  await waitFor(() => expect(screen.getByLabelText(urls[0]!)).not.toBeChecked())
+  expect(screen.getByLabelText(urls[1]!)).toBeChecked()
+  expect(screen.getByRole('button', { name: 'Fetch 1 selected' })).toBeEnabled()
+})
