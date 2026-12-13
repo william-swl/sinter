@@ -1,3 +1,4 @@
+import { documentExtension } from '../ingest/detect'
 import { htmlToMarkdown } from '../ingest/html'
 import { extractPdf, pdfLines } from '../ingest/pdf'
 import type { WebContents } from 'electron'
@@ -27,8 +28,7 @@ export async function fetchDocument(guest: WebContents, url: string) {
   const response = await guest.session.fetch(url, { cache: 'force-cache' })
   if (!response.ok) throw new Error('Read failed')
   const bytes = Buffer.from(await response.arrayBuffer())
-  const pdf = bytes.subarray(0, 5).toString() === '%PDF-'
-  return { bytes, pdf }
+  return { bytes, extension: await documentExtension(bytes) }
 }
 export async function pdfText(bytes: Buffer) {
   const document = await extractPdf(new Uint8Array(bytes))

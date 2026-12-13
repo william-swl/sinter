@@ -161,9 +161,9 @@ export class BrowserOrchestrator {
     const url = webUrl(link ?? wc.getURL())
     if (!url) throw new Error('Invalid address')
     const name = slugify(link ? new URL(url).pathname : wc.getTitle())
-    if (link || g.pdf || /\.pdf($|[?#])/i.test(url)) {
-      const { pdf, bytes } = await fetchDocument(wc, url)
-      await this.downloads.save(g.ws.root, name + (pdf ? '.pdf' : '.html'), bytes)
+    if (link || g.pdf || /\.(pdf|docx|xlsx|pptx)($|[?#])/i.test(url)) {
+      const { extension, bytes } = await fetchDocument(wc, url)
+      await this.downloads.save(g.ws.root, name + extension, bytes)
     } else {
       const doc = await pageContent(wc)
       if (!doc.markdown_content.trim()) throw new Error('Empty page')

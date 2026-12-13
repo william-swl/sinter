@@ -4,6 +4,11 @@ import { bounds, webUrl } from '../../src/shared/browser'
 import { routeDownload } from '../../src/main/browser/session'
 import { clean, eventRefs, report } from '../../src/main/observability/diagnostic'
 import { htmlToMarkdown } from '../../src/main/ingest/html'
+import { documentExtension } from '../../src/main/ingest/detect'
+import { makeDocx } from '../fixtures/make-docx'
+import { makePdf, textPage } from '../fixtures/make-pdf'
+import { makePptx } from '../fixtures/make-pptx'
+import { makeXlsx } from '../fixtures/make-xlsx'
 import type { LogEvent } from '../../src/shared/schema'
 
 describe('guest', () => {
@@ -21,6 +26,14 @@ describe('guest', () => {
       expect(download.temp.endsWith('test.pdf.part')).toBe(true)
     }
     expect(routeDownload(undefined, true, 'a.pdf')).toBeNull()
+  })
+  it('[R-BRW-02] names a fetched link after its bytes, so Office files are not stored as HTML', async () => {
+    expect(await documentExtension(await makeDocx([{ text: 'x' }]))).toBe('.docx')
+    expect(await documentExtension(await makeXlsx([{ name: 'S', cells: { A1: { v: 'x' } } }]))).toBe('.xlsx')
+    expect(await documentExtension(await makePptx([{ objects: [{ type: 'text', text: 'x' }] }]))).toBe('.pptx')
+    expect(await documentExtension(Buffer.from(makePdf([textPage('Hello')])))).toBe('.pdf')
+    expect(await documentExtension(Buffer.from('<html><body>hi</body></html>'))).toBe('.html')
+    expect(await documentExtension(Buffer.from('PK\u0003\u0004 not really a zip'))).toBe('.html')
   })
   it('[R-BRW-03] extracts readable text from a local document', () => {
     const d = htmlToMarkdown('<html><head><title>Light</title></head><body><article><p>Visible light</p></article></body></html>', 'doc')

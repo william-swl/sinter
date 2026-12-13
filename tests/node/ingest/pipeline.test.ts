@@ -274,6 +274,21 @@ describe('ingest pipeline', () => {
     expect(statuses.at(-1)?.[0]).toMatchObject({ state: 'failed' })
   })
 
+  it('[R-ING-10] imported Office files (drop, picker) are copied into raw/ and indexed by their own parser', async () => {
+    const outside = join(dir, '..', `outside-${Date.now()}`)
+    await writeFiles(outside, {
+      'a.docx': await makeDocx([{ style: 'Heading1', text: 'D' }, { text: 'body' }]),
+      'b.xlsx': await makeXlsx([{ name: 'S', cells: { A1: { v: 'x' } } }]),
+      'c.pptx': await makePptx([{ objects: [{ type: 'text', text: 'x' }] }])
+    })
+    const { p } = pipeline({ raw_router: summaries })
+    const added = await p.importFiles(['a.docx', 'b.xlsx', 'c.pptx'].map((f) => join(outside, f)))
+    await p.whenIdle()
+    expect(added).toEqual(['raw/a.docx', 'raw/b.xlsx', 'raw/c.pptx'])
+    expect((await listMetas(dir)).map((m) => m.kind).sort()).toEqual(['docx', 'pptx', 'xlsx'])
+    expect(statuses.at(-1)).toEqual([])
+  })
+
   it('[R-ING-02] identical content under a new name reuses the cache and does not kick off again', async () => {
     await writeFiles(dir, { 'raw/a.md': '# Same\nbody', 'raw/b.md': '# Same\nbody' })
     const { p, calls } = pipeline({ raw_router: summaries })
