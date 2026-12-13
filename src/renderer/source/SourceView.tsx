@@ -19,6 +19,48 @@ function RiskList({ risk }: { risk: string[] }) {
   )
 }
 
+/** R-ING-17: split a chunk's Markdown rows into cells; `\|` stays inside its cell. */
+export function parseSheetRows(text: string): string[][] {
+  return text
+    .split('\n')
+    .filter((line) => line.startsWith('|'))
+    .map((line) => line.slice(1, line.endsWith('|') ? -1 : undefined).split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|')))
+    .filter((cells) => !cells.every((c) => /^-+$/.test(c)))
+}
+
+function SheetGrid({ text }: { text: string }) {
+  const rows = parseSheetRows(text)
+  const [head, body] = rows[0]?.[0] === '#' ? [rows[0], rows.slice(1)] : [null, rows]
+  return (
+    <div className="mt-6 overflow-x-auto" data-testid="source-grid">
+      <table className="w-full border-collapse text-dense font-mono-num">
+        {head && (
+          <thead>
+            <tr>
+              {head.map((c, i) => (
+                <th key={i} className="px-2 py-1 border border-line-subtle bg-sidebar text-left font-medium text-fg-2">
+                  {c}
+                </th>
+              ))}
+            </tr>
+          </thead>
+        )}
+        <tbody>
+          {body.map((r, i) => (
+            <tr key={i} className="bg-accent/20">
+              {r.map((c, j) => (
+                <td key={j} className={`px-2 py-1 border border-line-subtle text-fg align-top ${j === 0 ? 'text-fg-2' : ''}`}>
+                  {c}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 export function SourceView({ id }: { id: string }) {
   const { t } = useTranslation()
   const parsed = parseSourceTabId(id)
@@ -76,6 +118,7 @@ export function SourceView({ id }: { id: string }) {
           {passage.source}
         </span>
         {passage.page !== null && <span className="px-1.5 py-0.5 rounded bg-ink/5 border border-ink/10 text-fg-2">p.{passage.page}</span>}
+        {passage.range !== null && <span className="px-1.5 py-0.5 rounded bg-ink/5 border border-ink/10 text-fg-2 font-mono-num">{passage.range}</span>}
         <span className="px-1.5 py-0.5 rounded bg-ink/5 border border-ink/10 text-fg-2">{t(`source.extraction.${passage.extraction}`)}</span>
         {!stale && (
           <span className="ml-auto inline-flex items-center gap-1 text-mastered">
@@ -114,15 +157,19 @@ export function SourceView({ id }: { id: string }) {
             </div>
           )}
 
-          <article className="mt-6 text-body leading-[1.8] text-fg-body whitespace-pre-wrap select-text" data-testid="source-text">
-            {passage.before && <span className="text-fg-3">…{passage.before}</span>}
-            {stale ? (
-              <span className="text-fg-body">{passage.text}</span>
-            ) : (
-              <mark className="bg-accent/20 text-fg rounded-sm px-0.5">{passage.text}</mark>
-            )}
-            {passage.after && <span className="text-fg-3">{passage.after}…</span>}
-          </article>
+          {passage.extraction === 'xlsx' && passage.text ? (
+            <SheetGrid text={passage.text} />
+          ) : (
+            <article className="mt-6 text-body leading-[1.8] text-fg-body whitespace-pre-wrap select-text" data-testid="source-text">
+              {passage.before && <span className="text-fg-3">…{passage.before}</span>}
+              {stale ? (
+                <span className="text-fg-body">{passage.text}</span>
+              ) : (
+                <mark className="bg-accent/20 text-fg rounded-sm px-0.5">{passage.text}</mark>
+              )}
+              {passage.after && <span className="text-fg-3">{passage.after}…</span>}
+            </article>
+          )}
           <RiskList risk={passage.risk} />
         </div>
       </div>

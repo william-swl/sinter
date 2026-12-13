@@ -9,6 +9,7 @@ export function rawKind(file: string): RawKind {
   if (ext === '.pdf') return 'pdf'
   if (ext === '.html' || ext === '.htm') return 'web'
   if (ext === '.docx') return 'docx'
+  if (ext === '.xlsx') return 'xlsx'
   if (ext === '.md' || ext === '.txt') return 'text'
   if (CODE_EXT.has(ext)) return 'code'
   return 'other'

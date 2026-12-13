@@ -83,6 +83,13 @@ export async function resolveCitations(root: string, text: string): Promise<Cita
   return out
 }
 
+/** R-ING-15 / R-ING-17: risks that come from the file format rather than from a page route. */
+function formatRisk(mode: string, chunkText: string): string[] {
+  if (mode === 'docx') return ['no_pages', 'images_skipped']
+  if (mode === 'xlsx') return [...(chunkText.includes('{=') ? ['formula_cache'] : []), 'charts_skipped']
+  return []
+}
+
 /** R-ING-14: read-only passage for the side-by-side source view; never reads an arbitrary model-supplied path. */
 export async function readSourcePassage(root: string, source: string, chunkId: string): Promise<SourcePassage> {
   const resolution = (await resolveCitations(root, `[^${source}#${chunkId}]`))[0]
@@ -93,6 +100,7 @@ export async function readSourcePassage(root: string, source: string, chunkId: s
       source,
       chunkId,
       page: null,
+      range: null,
       title: basename(source),
       sectionTitle: '',
       anchor: `[^${source}#${chunkId}]`,
@@ -119,6 +127,7 @@ export async function readSourcePassage(root: string, source: string, chunkId: s
     source,
     chunkId,
     page: chunk?.page ?? null,
+    range: meta.mode === 'xlsx' ? (/_([A-Z]+\d+-[A-Z]+\d+)$/.exec(chunkId)?.[1]?.replace('-', ':') ?? null) : null,
     title: meta.title,
     sectionTitle: section?.title ?? '',
     anchor: chunkAnchor(source, { id: chunkId }),
@@ -128,6 +137,6 @@ export async function readSourcePassage(root: string, source: string, chunkId: s
     before: chunk ? text.slice(Math.max(0, chunk.start - 400), chunk.start) : '',
     after: chunk ? text.slice(chunk.end, Math.min(text.length, chunk.end + 400)) : '',
     extraction,
-    risk: pageRoute?.reasons ?? (meta.mode === 'docx' ? ['no_pages', 'images_skipped'] : [])
+    risk: pageRoute?.reasons ?? formatRisk(meta.mode, chunk ? text.slice(chunk.start, chunk.end) : '')
   }
 }

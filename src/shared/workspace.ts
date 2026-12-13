@@ -27,7 +27,7 @@ export interface ConceptRow {
   depth: number
 }
 
-export type RawKind = 'pdf' | 'docx' | 'web' | 'code' | 'text' | 'other'
+export type RawKind = 'pdf' | 'docx' | 'xlsx' | 'web' | 'code' | 'text' | 'other'
 
 export interface RecentWorkspace {
   root: string
@@ -112,6 +112,8 @@ export interface SourcePassage {
   source: string
   chunkId: string
   page: number | null
+  /** Sheet range such as `A41:C60` for XLSX citations, otherwise null. */
+  range: string | null
   title: string
   sectionTitle: string
   anchor: string
@@ -121,7 +123,7 @@ export interface SourcePassage {
   text: string
   before: string
   after: string
-  extraction: 'text' | 'vision' | 'mixed' | 'html' | 'docx' | 'plain' | 'code'
+  extraction: 'text' | 'vision' | 'mixed' | 'html' | 'docx' | 'xlsx' | 'plain' | 'code'
   /** Page-level parser risks from page_routes, localized by the renderer. */
   risk: string[]
 }

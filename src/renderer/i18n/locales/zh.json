@@ -129,6 +129,7 @@
       "mixed": "文本 + 视觉",
       "html": "网页正文",
       "docx": "DOCX 原生文本",
+      "xlsx": "XLSX 原生单元格",
       "plain": "纯文本",
       "code": "代码"
     },
@@ -142,7 +143,9 @@
       "images": "含图片",
       "vectors": "含矢量图形",
       "no_pages": "无页码",
-      "images_skipped": "图片未解读"
+      "images_skipped": "图片未解读",
+      "formula_cache": "公式缓存结果可能过期",
+      "charts_skipped": "图表与图片未解读"
     },
     "status": {
       "source_missing": {

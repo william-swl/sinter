@@ -17,6 +17,7 @@ import { buildChunks, type PageRange } from './chunks'
 import { rawKind } from './detect'
 import { htmlToMarkdown } from './html'
 import { docxToMarkdown } from './docx'
+import { xlsxToIndex } from './xlsx'
 import { assessPdf, extractPdf, pdfLines, renderPages } from './pdf'
 import { markdownSections, splitByHeadings, type Section, type SplitResult } from './sections'
 
@@ -241,6 +242,18 @@ export class IngestPipeline {
       return {
         text: split.text,
         meta: { kind, mode: 'docx', title: converted.title, vision_pages: [], page_routes: [], chunks: buildChunks(split.text, split.sections), sections: split.sections }
+      }
+    }
+    if (kind === 'xlsx') {
+      let index
+      try {
+        index = await xlsxToIndex(bytes)
+      } catch (e) {
+        throw new TaskError({ kind: 'unreadable', message: (e as Error).message })
+      }
+      return {
+        text: index.text,
+        meta: { kind, mode: 'xlsx', title: name, vision_pages: [], page_routes: [], chunks: index.chunks, sections: index.sections }
       }
     }
     if (kind === 'web') {

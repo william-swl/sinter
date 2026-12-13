@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useLearning } from '../store/learning'
 import { taskProblemText } from '../workspace/problems'
-import { BookOpen, File, FileCode, FileText, Globe, MessageSquare, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { BookOpen, File, FileCode, FileSpreadsheet, FileText, Globe, MessageSquare, TriangleAlert, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { RawKind } from '../../shared/workspace'
@@ -10,7 +10,7 @@ import { fileProblemText } from '../workspace/problems'
 import { ProviderPanel } from '../workspace/ProviderPanel'
 import { StatusIcon } from '../workspace/StatusIcon'
 
-const RAW_ICON: Record<RawKind, LucideIcon> = { pdf: FileText, docx: FileText, web: Globe, code: FileCode, text: File, other: File }
+const RAW_ICON: Record<RawKind, LucideIcon> = { pdf: FileText, docx: FileText, xlsx: FileSpreadsheet, web: Globe, code: FileCode, text: File, other: File }
 
 function SectionHeader({ label, count, extra }: { label: string; count: number; extra?: ReactNode }) {
   return (

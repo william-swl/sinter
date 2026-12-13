@@ -127,8 +127,8 @@ export const RawCacheMetaSchema = z.object({
   /** Other raw/ files with identical content (R-ING-02). */
   aliases: z.array(z.string()).default([]),
   sha256: z.string(),
-  kind: z.enum(['pdf', 'docx', 'web', 'text', 'code']),
-  mode: z.enum(['text', 'vision', 'mixed', 'html', 'docx', 'plain', 'code']),
+  kind: z.enum(['pdf', 'docx', 'xlsx', 'web', 'text', 'code']),
+  mode: z.enum(['text', 'vision', 'mixed', 'html', 'docx', 'xlsx', 'plain', 'code']),
   title: z.string(),
   pages: z.number().int().optional(),
   vision_pages: z.array(z.number().int()).default([]),

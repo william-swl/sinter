@@ -129,6 +129,7 @@
       "mixed": "Text + vision",
       "html": "Web article",
       "docx": "DOCX native text",
+      "xlsx": "XLSX native cells",
       "plain": "Plain text",
       "code": "Code"
     },
@@ -142,7 +143,9 @@
       "images": "Contains images",
       "vectors": "Drawn figures",
       "no_pages": "No page numbers",
-      "images_skipped": "Images not interpreted"
+      "images_skipped": "Images not interpreted",
+      "formula_cache": "Cached formula results may be stale",
+      "charts_skipped": "Charts and images not interpreted"
     },
     "status": {
       "source_missing": {

@@ -19,6 +19,7 @@ const passage: SourcePassage = {
   source: 'raw/paper.pdf',
   chunkId: 'p3_chunk2',
   page: 3,
+  range: null,
   title: 'Chain pairing',
   sectionTitle: 'Interface',
   anchor: citation.raw,
@@ -56,6 +57,29 @@ it('[R-DESK-04][R-ING-14] shows the cited passage with page, extraction and risk
   expect(screen.getByText('Two columns')).toBeVisible()
   expect(screen.getByText('The knob fits the cavity.')).toBeVisible()
   expect(fake().source.read).toHaveBeenCalledWith('raw/paper.pdf', 'p3_chunk2')
+})
+
+it('[R-ING-17] shows an XLSX range as a grid with the sheet range and format risks', async () => {
+  vi.mocked(fake().source.read).mockResolvedValue({
+    ...passage,
+    source: 'raw/kd.xlsx',
+    chunkId: 'sheet1_A1-C3',
+    page: null,
+    range: 'A1:C3',
+    extraction: 'xlsx',
+    text: '| # | A | B |\n| --- | --- | --- |\n| 1 | KiH | 12.5% (raw 0.125) {=B2/100} |\n| 2 | a\\|b |  |',
+    before: '',
+    after: '',
+    risk: ['formula_cache', 'charts_skipped']
+  })
+  render(<SourceView id={sourceTabId('raw/kd.xlsx', 'sheet1_A1-C3')} />)
+  expect(await screen.findByTestId('source-grid')).toBeVisible()
+  expect(screen.getByText('A1:C3')).toBeVisible()
+  expect(screen.getByText('XLSX native cells')).toBeVisible()
+  expect(screen.getByText('12.5% (raw 0.125) {=B2/100}')).toBeVisible()
+  expect(screen.getByText('a|b')).toBeVisible()
+  expect(screen.getByText('Cached formula results may be stale')).toBeVisible()
+  expect(screen.queryByText(/^p\./)).toBeNull()
 })
 
 it('[R-ING-14] offers re-ingest when the source bytes changed', async () => {

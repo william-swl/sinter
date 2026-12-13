@@ -11,6 +11,7 @@ import { listMetas, RAW_CACHE_DIR, readMeta } from '../../../src/main/ingest/cac
 import { IngestPipeline, splitVisionReply, uniqueRawName } from '../../../src/main/ingest/pipeline'
 import { readSourcePassage } from '../../../src/main/ingest/citations'
 import { makeDocx } from '../../fixtures/make-docx'
+import { makeXlsx } from '../../fixtures/make-xlsx'
 import { makePdf, textPage } from '../../fixtures/make-pdf'
 import { fakeRouter, tempDir, writeFiles, type Script } from '../helpers'
 
@@ -217,6 +218,31 @@ describe('ingest pipeline', () => {
     await p.whenIdle()
     expect(await listMetas(dir)).toEqual([])
     expect(kickoffs).toHaveLength(0)
+    expect(statuses.at(-1)?.[0]).toMatchObject({ state: 'failed' })
+  })
+
+  it('[R-ING-18] an XLSX is indexed by sheet, cited by range and flags cached formulas', async () => {
+    const xlsx = await makeXlsx([
+      { name: 'Sheet1', cells: { A1: { v: 'Variant' }, B1: { v: 'KD' }, A2: { v: 'KiH' }, B2: { v: 0.125, s: 1 }, A3: { v: 'calc' }, B3: { f: 'B2*2', v: 0.25 } } }
+    ])
+    await writeFiles(dir, { 'raw/kd.xlsx': xlsx })
+    const { p } = pipeline({ raw_router: summaries })
+    p.enqueue('raw/kd.xlsx')
+    await p.whenIdle()
+    const [meta] = await listMetas(dir)
+    expect(meta).toMatchObject({ kind: 'xlsx', mode: 'xlsx', title: 'kd.xlsx' })
+    expect(meta!.chunks.map((c) => c.id)).toEqual(['sheet1_A1-B3'])
+    const passage = await readSourcePassage(dir, 'raw/kd.xlsx', 'sheet1_A1-B3')
+    expect(passage).toMatchObject({ status: 'valid', page: null, range: 'A1:B3', extraction: 'xlsx', risk: ['formula_cache', 'charts_skipped'] })
+    expect(passage.text).toContain('| 2 | KiH | 12.5% (raw 0.125) |')
+  })
+
+  it('[R-ING-16] a corrupt XLSX fails with a readable reason and writes no cache', async () => {
+    await writeFiles(dir, { 'raw/bad.xlsx': 'not a zip' })
+    const { p } = pipeline({ raw_router: summaries })
+    p.enqueue('raw/bad.xlsx')
+    await p.whenIdle()
+    expect(await listMetas(dir)).toEqual([])
     expect(statuses.at(-1)?.[0]).toMatchObject({ state: 'failed' })
   })
 
