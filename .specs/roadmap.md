@@ -46,7 +46,7 @@ v0.1.x 不引入 Python Sidecar、浏览器插件、独立文档解析服务或�
 ## v0.1 实现基线
 
 - **模块位置**：`src/main/fs`（Frontmatter、概念树、INDEX 投影、内部写入表、唯一写盘入口 `Writer`、chokidar 监听）、`src/main/history`（快照）、`src/main/observability`（日志、脱敏、trace）、`src/main/providers`（CLI / HTTP 适配器、路由、login shell 环境）、`src/main/workspace`（配置、锁、骨架、`Workspace`、`WorkspaceManager`）、`src/main/services.ts`（IPC 背后的应用服务）。渲染层状态用 zustand（`src/renderer/store`）。
-- **写盘与刷新**：所有写盘经 `Writer.commit`（快照 → 登记哈希 → 原子写 → 通知刷新）。监听器只负责外部编辑；内部写入由 `Writer` 主动触发刷新，不依赖监听器。`INDEX.md` 不进快照，但用户自己写的 `INDEX.md` 首次被覆盖前会进快照（R-FS-11）。
+- **写盘与刷新**：所有写盘经 `Writer.commit`（快照 → 登记哈希 → 原子写 → 通知刷新）。监听器只负责外部编辑；内部写入由 `Writer` 主动触发刷新，不依赖监听器。原子写入的临时文件路径登记为内部临时路径，监听器忽略它的事件（R-FS-09）。`INDEX.md` 不进快照，但用户自己写的 `INDEX.md` 首次被覆盖前会进快照（R-FS-11）。
 - **双语与结构化错误**：无效文件、Provider 异常、熔断原因由主进程以结构化对象（`FileProblem` / `HealthProblem` / `CircuitCause`）传给界面翻译；`INDEX.md` 与日志保留英文原文。
 - **Provider**：`gateway` 与 `api_key` 共用一个 HTTP 适配器（`http.ts`）；CLI 与 API Key 都使用 login shell 完整环境（R-PROV-10）。CLI 协议有离线回放测试，Codex 文本调用已通过 v0.1 真实验收。API Key 的 `safeStorage` 持久化推迟到出现密钥输入界面时。
 - **熔断**：失败计数包含前台与后台调用，但熔断只拦截后台任务；Token 预算只统计后台调用。

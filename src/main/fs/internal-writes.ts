@@ -13,6 +13,7 @@ export function sha256(content: string | Buffer): string {
  */
 export class InternalWrites {
   private readonly pending = new Map<string, string[]>()
+  private readonly transient = new Set<string>()
 
   register(path: string, hash: string): void {
     this.pending.set(path, [...(this.pending.get(path) ?? []), hash])
@@ -26,5 +27,17 @@ export class InternalWrites {
     list.splice(i, 1)
     if (list.length === 0) this.pending.delete(path)
     return true
+  }
+
+  /**
+   * R-FS-09: a temporary file the app creates next to the target while writing atomically. Its events
+   * arrive after the rename, so the path stays marked for the rest of the session.
+   */
+  markTransient(path: string): void {
+    this.transient.add(path)
+  }
+
+  isTransient(path: string): boolean {
+    return this.transient.has(path)
   }
 }

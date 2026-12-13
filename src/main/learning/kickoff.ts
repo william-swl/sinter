@@ -99,7 +99,8 @@ export function planKickoff(output: KickoffOutput, existing: Concept[], source: 
   })
   for (const c of fresh) {
     const parentSlug = c.parent ? slugify(c.parent) : null
-    const parent = parentSlug && parentSlug !== c.slug ? idBySlug.get(parentSlug) : undefined
+    // R-KICK-03: a parent is a concept from this output or an existing one, even when the output does not repeat it.
+    const parent = parentSlug && parentSlug !== c.slug ? (idBySlug.get(parentSlug) ?? bySlug.get(parentSlug)?.id) : undefined
     const body = `## Summary\n\n${c.summary}\n\n## Sources\n\n- ${source}\n`
     creates.push({
       path: `concepts/${c.slug}.md`,

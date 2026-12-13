@@ -52,6 +52,12 @@ describe('kickoff planning', () => {
     expect(files['concepts/orphan.md']).toContain('parent_id: root\n')
   })
 
+  it('[R-KICK-03] a parent that is an existing concept the output does not repeat is still resolved', () => {
+    const plan = planKickoff({ concepts: [{ title: 'CrossMab', parent: 'Core', summary: 'Domain swap.' }], questions: [] }, [existing({})], 'raw/paper.pdf', NOW)
+    expect(plan.created).toEqual(['crossmab'])
+    expect(String(plan.creates[0]!.content)).toContain('parent_id: c_01\n')
+  })
+
   it('[R-KICK-03] a concept already linked to the document is left alone', () => {
     const plan = planKickoff({ concepts: [{ title: 'core', parent: null, summary: '' }], questions: [] }, [existing({ related_raw: ['raw/paper.pdf'] })], 'raw/paper.pdf', NOW)
     expect(plan).toMatchObject({ creates: [], links: [] })

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { InternalWrites } from '../../../src/main/fs/internal-writes'
@@ -49,6 +49,25 @@ describe('workspace watcher', () => {
     await settle()
     await writeFile(join(dir, 'concepts/a.md'), 'from obsidian')
     await eventually(() => expect(batches).toEqual([['concepts/a.md']]))
+  })
+
+  it('[R-FS-09] the temporary file of an atomic write is not reported', async () => {
+    // The temporary file stays long enough for the watcher to see it and for the debounce window to pass.
+    const slow = new Writer(dir, internal, () => {}, async (abs, content, opts) => {
+      const tmp = `${abs}.4242`
+      await writeFile(tmp, content)
+      opts?.tmpfileCreated?.(tmp)
+      await new Promise((r) => setTimeout(r, 400))
+      await rename(tmp, abs)
+    })
+    await slow.commit([{ path: 'concepts/a.md', content: 'from app' }], { actor: 'system', reason: 'test' })
+    await settle()
+    expect(batches).toEqual([])
+  })
+
+  it('[R-FS-09] a file that only looks like a temporary name is still an external edit', async () => {
+    await writeFile(join(dir, 'concepts/a.md.4242'), 'from outside')
+    await eventually(() => expect(batches).toEqual([['concepts/a.md.4242']]))
   })
 
   it('[R-FS-09] external deletes are reported, app deletes are not', async () => {

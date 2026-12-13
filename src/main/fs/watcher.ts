@@ -37,6 +37,8 @@ export class WorkspaceWatcher {
   }
 
   private async onEvent(path: string, kind: 'change' | 'unlink'): Promise<void> {
+    // R-FS-09: the app's own temporary files are never external edits.
+    if (this.opts.internal.isTransient(path)) return
     let hash = DELETED
     if (kind === 'change') {
       try {

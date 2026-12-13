@@ -1,5 +1,5 @@
 import { mkdir, unlink, readFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 import writeFileAtomic from 'write-file-atomic'
 import type { TimelineEntry } from '../../shared/schema'
 import { createSnapshot, listTimeline, restoreChanges } from '../history/snapshots'
@@ -27,6 +27,11 @@ export function isSnapshotted(path: string): boolean {
 
 export const GRAPH_FILE = '.workbench/graph.json'
 
+/** Atomic write with the temporary-file hook; tests replace it to control how long the temporary file lives. */
+export type AtomicWrite = (abs: string, content: string | Buffer, opts?: { tmpfileCreated?: (tmp: string) => void }) => Promise<void>
+
+export const atomicWrite: AtomicWrite = (abs, content, opts) => writeFileAtomic(abs, content, opts)
+
 /**
  * R-FS-08 / R-SNAP-04: the only way the app writes to a workspace.
  * Commits run strictly one after another: snapshot → register hashes → atomic write → onCommitted.
@@ -37,7 +42,8 @@ export class Writer {
   constructor(
     private readonly root: string,
     private readonly internal: InternalWrites,
-    private readonly onCommitted: (paths: string[]) => void = () => {}
+    private readonly onCommitted: (paths: string[]) => void = () => {},
+    private readonly write: AtomicWrite = atomicWrite
   ) {}
 
   idle() {
@@ -67,7 +73,10 @@ export class Writer {
         } else {
           this.internal.register(change.path, sha256(change.content))
           await mkdir(dirname(abs), { recursive: true })
-          await writeFileAtomic(abs, change.content)
+          // R-FS-09: the temporary file sits in a watched folder; its events are not external edits.
+          await this.write(abs, change.content, {
+            tmpfileCreated: (tmp) => this.internal.markTransient(relative(this.root, tmp).split(sep).join('/'))
+          })
         }
       }
       this.onCommitted(changes.map((c) => c.path))
