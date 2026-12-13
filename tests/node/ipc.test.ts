@@ -26,8 +26,11 @@ const sourcesApi = {
   cancelLinks: vi.fn()
 }
 
+const claimsApi = { read: vi.fn(async () => ({})), create: vi.fn(async () => ({})), update: vi.fn(async () => 'ok'), setStatus: vi.fn(async () => 'ok') }
+
 function fakeServices(): IpcDeps['services'] {
   return {
+    claims: vi.fn(() => claimsApi as never),
     sources: vi.fn(() => sourcesApi as never),
     ledgerState: vi.fn(() => ({ entries: [], problem: null, path: 'p' })),
     saveLedger: vi.fn(async () => undefined),
@@ -156,6 +159,16 @@ describe('IPC handlers', () => {
     await handlers[IpcChannel.sourceRead]('raw/my paper.pdf', 'p3_chunk2')
     expect(services.readSource).toHaveBeenCalledWith('raw/my paper.pdf', 'p3_chunk2')
     expect(() => handlers[IpcChannel.sourceRead]('raw/paper.pdf', '../chunk')).toThrow('Invalid chunk id')
+    await handlers[IpcChannel.claimRead]('cl_01ABC')
+    expect(claimsApi.read).toHaveBeenCalledWith('cl_01ABC')
+    expect(() => handlers[IpcChannel.claimRead]('c_01')).toThrow('Invalid claim id')
+    expect(() => handlers[IpcChannel.claimRead]('cl_../x')).toThrow('Invalid claim id')
+    await handlers[IpcChannel.claimCreate]({ title: 't' })
+    expect(claimsApi.create).toHaveBeenCalledWith({ title: 't' })
+    await handlers[IpcChannel.claimUpdate]({ id: 'cl_1' })
+    await handlers[IpcChannel.claimStatus]({ id: 'cl_1' })
+    expect(claimsApi.update).toHaveBeenCalled()
+    expect(claimsApi.setStatus).toHaveBeenCalled()
     expect(handlers[IpcChannel.sourcesLedger]()).toEqual({ entries: [], problem: null, path: 'p' })
     await handlers[IpcChannel.sourcesSaveLedger]([{ match: 'nature.com', tier: 'primary' }])
     expect(services.saveLedger).toHaveBeenCalledWith([{ match: 'nature.com', tier: 'primary', domains: [] }])

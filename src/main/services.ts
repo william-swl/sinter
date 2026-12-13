@@ -13,6 +13,7 @@ import type { IpcEventName, IpcEventPayloads, OpenResult } from '../shared/ipc'
 import type { CompilerState, IngestStatus, ProviderHealth, ProviderStatus, RecentWorkspace, SessionView, WorkspaceView } from '../shared/workspace'
 import { LearningEngine } from './learning/engine'
 import { uniqueRawName } from './ingest/pipeline'
+import { createClaim, readClaim, setClaimStatus, updateClaim } from './learning/claims'
 import { LedgerStore } from './sources/ledger'
 import { SourcesService } from './sources/service'
 import type { LedgerEntry, LedgerState } from '../shared/sources'
@@ -143,6 +144,17 @@ export class AppServices {
   /** Start background watchers that live as long as the app (the global ledger). */
   start(): Promise<void> {
     return this.ledger.watch()
+  }
+
+  /** R-CLM-04: claim documents of the open project. */
+  claims() {
+    const ws = this.workspace()
+    return {
+      read: (id: string) => readClaim(ws.root, id),
+      create: (input: unknown) => createClaim(ws.root, ws.writer, input),
+      update: (input: unknown) => updateClaim(ws.root, ws.writer, input),
+      setStatus: (input: unknown) => setClaimStatus(ws.root, ws.writer, input)
+    }
   }
 
   sources(): SourcesService {

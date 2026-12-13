@@ -48,6 +48,10 @@ export const IpcChannel = {
   ingestReingest: 'ingest:reingest',
   ingestStatus: 'ingest:status',
   sourceRead: 'source:read',
+  claimRead: 'claim:read',
+  claimCreate: 'claim:create',
+  claimUpdate: 'claim:update',
+  claimStatus: 'claim:status',
   sourcesLedger: 'sources:ledger',
   sourcesSaveLedger: 'sources:saveLedger',
   sourcesInfo: 'sources:info',
@@ -157,6 +161,15 @@ export interface SinterApi {
   source: {
     /** Read a cited passage through the current cache; arbitrary paths are never accepted. */
     read(source: string, chunkId: string): Promise<import('./workspace').SourcePassage>
+  }
+  claims: {
+    read(id: string): Promise<import('./claims').ClaimDoc>
+    /** Create a hypothesis from wording the person confirmed (R-CLM-04). */
+    create(input: import('./claims').ClaimCreateInput): Promise<{ id: string; file: string } | 'invalid'>
+    /** Save edited words; never changes the status or the lights. */
+    update(input: import('./claims').ClaimUpdateInput): Promise<import('./claims').ClaimOutcome>
+    /** The only way a claim's status changes. */
+    setStatus(input: import('./claims').ClaimStatusInput): Promise<import('./claims').ClaimOutcome>
   }
   sources: {
     /** The global ledger as in force (R-SRC-01). */

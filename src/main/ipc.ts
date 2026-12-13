@@ -38,6 +38,7 @@ export interface IpcDeps {
     | 'openSession'
     | 'readSource'
     | 'sources'
+    | 'claims'
     | 'ledgerState'
     | 'saveLedger'
     | 'reingest'
@@ -45,6 +46,7 @@ export interface IpcDeps {
   >
 }
 
+const CLAIM_ID = /^cl_[0-9A-Za-z]+$/
 const SNAPSHOT_ID = /^snap_[0-9A-HJKMNP-TV-Z]{26}$/
 const QUESTION_ID = /^q_[0-9a-z]{26}$/
 const SESSION_ID = /^sess_[0-9A-HJKMNP-TV-Z]{26}$/
@@ -130,6 +132,10 @@ export function createIpcHandlers(deps: IpcDeps) {
     [IpcChannel.ingestReingest]: (file: unknown) => s.reingest(rawFile(file)),
     [IpcChannel.ingestStatus]: () => s.ingestStatus(),
     [IpcChannel.sourceRead]: (source: unknown, id: unknown) => s.readSource(rawFile(source), chunkId(id)),
+    [IpcChannel.claimRead]: (id: unknown) => s.claims().read(matching(id, CLAIM_ID, 'claim id')),
+    [IpcChannel.claimCreate]: (input: unknown) => s.claims().create(input),
+    [IpcChannel.claimUpdate]: (input: unknown) => s.claims().update(input),
+    [IpcChannel.claimStatus]: (input: unknown) => s.claims().setStatus(input),
     [IpcChannel.sourcesLedger]: () => s.ledgerState(),
     [IpcChannel.sourcesSaveLedger]: (entries: unknown) => {
       if (!Array.isArray(entries) || entries.length > 500) throw new Error('Invalid ledger')
