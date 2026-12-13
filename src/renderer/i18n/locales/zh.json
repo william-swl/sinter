@@ -370,5 +370,57 @@
       "ledger": "信源名录",
       "links": "信源与链接"
     }
+  },
+  "claims": {
+    "label": "论断",
+    "evidence": "证据",
+    "rigor": "抗压",
+    "impact": "冲击",
+    "relatedConcepts": "关联概念（id，逗号分隔）",
+    "light": {
+      "pending": "待审",
+      "green": "绿",
+      "yellow": "黄",
+      "red": "红",
+      "untested": "未测",
+      "challenged": "有待处置",
+      "verified": "已完成"
+    },
+    "status": {
+      "label": "状态",
+      "onlyYou": "只有你能修改。灯值、警报和建议都不会改它。",
+      "hypothesis": "假说",
+      "contested": "有争议",
+      "supported_conditional": "有条件成立",
+      "falsified": "已证伪"
+    },
+    "outcome": {
+      "conflict": "文件已变化，请先重新加载再保存。",
+      "invalid": "不允许这样修改"
+    },
+    "list": {
+      "title": "claims/",
+      "open": "打开论断"
+    },
+    "draft": {
+      "title": "新建论断",
+      "help": "AI 只负责起草。确认措辞与下方条件之前不会保存任何内容。",
+      "loading": "起草中…",
+      "failed": "无法起草论断。请检查模型路由，或手动撰写。",
+      "titleField": "标题",
+      "claim": "论断措辞",
+      "scope": "范围与条件",
+      "failure": "失效条件（勾选你确认的）",
+      "noFailure": "没有建议。",
+      "evidence": "文本中找到的证据",
+      "noEvidence": "文本中没有有效引用。",
+      "unresolved": "不能作为证据（来源缺失或已变化）：",
+      "concepts": "关联概念",
+      "create": "建档（假说）",
+      "created": "论断已创建",
+      "invalid": "请检查措辞后重试",
+      "action": "起草论断",
+      "nothing": "还没有可起草的内容。请在 /claim 后写出要论证的陈述。"
+    }
   }
 }

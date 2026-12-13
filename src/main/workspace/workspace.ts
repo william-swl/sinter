@@ -194,7 +194,8 @@ export class Workspace {
         file: c.file,
         evidence_light: c.evidence_light,
         rigor_light: c.rigor_light,
-        impact_alert: c.impact_alert
+        impact_alert: c.impact_alert,
+        related_concepts: c.related_concepts
       })),
       masteredCount: this.tree.nodes.filter((n) => n.concept.status === 'mastered').length
     }

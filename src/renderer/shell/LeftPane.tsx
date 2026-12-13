@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useLearning } from '../store/learning'
 import { taskProblemText } from '../workspace/problems'
-import { BookMarked, BookOpen, File, Link2, FileCode, FileSpreadsheet, FileText, Globe, MessageSquare, Presentation, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { BookMarked, BookOpen, File, Link2, FileCode, FileSpreadsheet, FileText, Globe, MessageSquare, Presentation, Scale, TriangleAlert, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { RawKind } from '../../shared/workspace'
@@ -166,6 +166,27 @@ export function LeftPane() {
               })}
             </div>
           </div>
+
+          {view.claims.length > 0 && (
+            <div data-testid="claims-section">
+              <SectionHeader label={t('claims.list.title')} count={view.claims.length} />
+              <div className="space-y-0.5">
+                {view.claims.map((c) => (
+                  <button
+                    key={c.id}
+                    className="l-row w-full text-left"
+                    title={c.file}
+                    onClick={() => useLearning.getState().show({ id: c.id, title: c.title, data: 'claim' })}
+                  >
+                    <Scale className="w-3.5 h-3.5 text-accent-fg shrink-0" />
+                    <span className="truncate flex-1 text-ui">{c.title}</span>
+                    {c.impact_alert && <span className="text-meta text-danger shrink-0">⚠</span>}
+                    <span className="text-meta text-fg-3 shrink-0">{t(`claims.status.${c.status}`)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div>
             <SectionHeader label="sessions/" count={view.sessions.length} />

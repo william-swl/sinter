@@ -1,5 +1,6 @@
 import { guard, useDrafts } from './editor/drafts'
 import { Actions } from './overlays/Actions'
+import { ClaimDraftDialog } from './claims/ClaimDraftDialog'
 import { DraftPrompt } from './editor/ConceptEditor'
 import { useLearning } from './store/learning'
 import { Toasts } from './shell/Toasts'
@@ -93,6 +94,7 @@ export function App() {
     <div className="flex flex-col h-screen w-screen overflow-hidden select-none">
       <Toasts />
       <DraftPrompt />
+      <ClaimDraftDialog />
       <TopBar
         compiler={
           hasWorkspace && (

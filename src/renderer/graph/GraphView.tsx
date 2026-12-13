@@ -2,6 +2,7 @@ import { ReactFlow, Background, useNodesState, type Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Lamp } from '../claims/Lamp'
 import { useWorkspace } from '../store/workspace'
 import { useLearning } from '../store/learning'
 import { commit, guard } from '../editor/drafts'
@@ -16,12 +17,27 @@ export function GraphView() {
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([])
   const graph = view.graph
   const c = view.concepts.find((n) => n.id === selected)
+  const cl = view.claims.find((n) => n.id === selected)
   const refs = useLearning((s) => s.queue.filter((q) => q.parent_concept_id === selected).length)
   const children = view.concepts.filter((n) => n.parent_id === selected).length
   useEffect(() => {
     const hidden = new Set<string>()
-    setNodes(
-      view.concepts.map((n, i) => {
+    const claimNodes: Node[] = view.claims.map((c, i) => {
+      const point = graph?.nodes[c.id]
+      return {
+        id: c.id,
+        data: { label: `${c.title} · ${t(`claims.status.${c.status}`)} · ${t('claims.evidence')}: ${t(`claims.light.${c.evidence_light}`)}${c.impact_alert ? ' · ⚠' : ''}` },
+        position: point ? { x: point.x, y: point.y } : { x: 360, y: i * 85 + 10 },
+        style: {
+          background: 'var(--bg-surface)',
+          color: 'var(--text-primary)',
+          border: '1.5px dashed ' + (c.id === selected ? 'var(--accent)' : 'var(--border-strong)'),
+          borderRadius: 4
+        }
+      }
+    })
+    setNodes([
+      ...view.concepts.map((n, i) => {
         const point = graph?.nodes[n.id]
         if (n.parent_id && (hidden.has(n.parent_id) || graph?.nodes[n.parent_id]?.collapsed)) hidden.add(n.id)
         return {
@@ -35,8 +51,9 @@ export function GraphView() {
             border: '1px solid ' + (n.id === selected ? 'var(--accent)' : 'var(--border-strong)')
           }
         }
-      })
-    )
+      }),
+      ...claimNodes
+    ])
   }, [view, graph, setNodes, selected, t])
   async function edit(id: string, patch: { parent_id?: string; status?: ConceptStatus }) {
     const note = await window.sinter.note(view.root, id)
@@ -66,7 +83,10 @@ export function GraphView() {
       <div className="flex-1 min-h-0">
         <ReactFlow
           nodes={nodes}
-          edges={view.concepts.filter((n) => n.parent_id && n.parent_id !== 'root').map((n) => ({ id: n.id, source: n.parent_id!, target: n.id }))}
+          edges={[
+            ...view.concepts.filter((n) => n.parent_id && n.parent_id !== 'root').map((n) => ({ id: n.id, source: n.parent_id!, target: n.id })),
+            ...view.claims.flatMap((k) => (k.related_concepts ?? []).filter((id) => view.concepts.some((n) => n.id === id)).map((id) => ({ id: `${k.id}-${id}`, source: id, target: k.id, style: { strokeDasharray: '4 3' } })))
+          ]}
           onNodesChange={onNodesChange}
           nodesConnectable={false}
           deleteKeyCode={null}
@@ -82,23 +102,27 @@ export function GraphView() {
             select(n.id)
             remove(false)
           }}
-          onNodeDoubleClick={(_, n) =>
-            useLearning.getState().show({ id: n.id, title: view.concepts.find((x) => x.id === n.id)?.title, data: 'concept' })
-          }
+          onNodeDoubleClick={(_, n) => {
+            const claim = view.claims.find((x) => x.id === n.id)
+            if (claim) useLearning.getState().show({ id: claim.id, title: claim.title, data: 'claim' })
+            else useLearning.getState().show({ id: n.id, title: view.concepts.find((x) => x.id === n.id)?.title, data: 'concept' })
+          }}
           onNodeDrag={(_, node) =>
+            !node.id.startsWith('cl_') &&
             setNodes((prev) =>
               prev.map((n) => ({
                 ...n,
                 className:
-                  n.id !== node.id && Math.abs(n.position.x - node.position.x) < 90 && Math.abs(n.position.y - node.position.y) < 38
+                  n.id !== node.id && !n.id.startsWith('cl_') && Math.abs(n.position.x - node.position.x) < 90 && Math.abs(n.position.y - node.position.y) < 38
                     ? 'ring-2 ring-accent'
                     : ''
               }))
             )
           }
           onNodeDragStop={async (_, node) => {
+            if (node.id.startsWith('cl_')) return position(node.id, node.position)
             const target = nodes.find(
-              (n) => n.id !== node.id && Math.abs(n.position.x - node.position.x) < 90 && Math.abs(n.position.y - node.position.y) < 38
+              (n) => n.id !== node.id && !n.id.startsWith('cl_') && Math.abs(n.position.x - node.position.x) < 90 && Math.abs(n.position.y - node.position.y) < 38
             )
             if (target) {
               const old = graph?.nodes[node.id] ?? {
@@ -113,6 +137,19 @@ export function GraphView() {
           <Background />
         </ReactFlow>
       </div>
+      {cl && (
+        <div className="p-3 border-t border-line space-y-2" data-testid="claim-node-panel">
+          <b>{cl.title}</b>
+          <div className="flex gap-3 flex-wrap items-center text-meta text-fg-2">
+            <span>{t(`claims.status.${cl.status}`)}</span>
+            <Lamp kind="evidence" value={cl.evidence_light} />
+            <Lamp kind="rigor" value={cl.rigor_light} />
+            <button className="l-btn text-accent-soft" onClick={() => useLearning.getState().show({ id: cl.id, title: cl.title, data: 'claim' })}>
+              {t('claims.list.open')}
+            </button>
+          </div>
+        </div>
+      )}
       {c && (
         <div className="p-3 border-t border-line space-y-2">
           <b>{c.title}</b>

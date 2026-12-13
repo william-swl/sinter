@@ -1,0 +1,144 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { App } from '../../src/renderer/App'
+import { ClaimDraftDialog } from '../../src/renderer/claims/ClaimDraftDialog'
+import { useClaimDraft } from '../../src/renderer/claims/draft'
+import { ClaimEditor } from '../../src/renderer/claims/ClaimEditor'
+import { setLanguage } from '../../src/renderer/i18n'
+import { useLearning } from '../../src/renderer/store/learning'
+import { useWorkspace } from '../../src/renderer/store/workspace'
+import type { ClaimDoc, ClaimDraft } from '../../src/shared/claims'
+import { fake, sampleView } from './fake-sinter'
+
+const doc = (over: Partial<ClaimDoc> = {}): ClaimDoc => ({
+  id: 'cl_1',
+  title: 'Knobs drive pairing',
+  status: 'hypothesis',
+  related_concepts: ['c_02'],
+  related_raw: ['raw/01.pdf'],
+  evidence_light: 'yellow',
+  rigor_light: 'untested',
+  impact_alert: true,
+  updated_at: 't',
+  body: '## Claim\n\nKnobs.\n',
+  hash: 'h1',
+  ...over
+})
+const draft = (over: Partial<ClaimDraft> = {}): ClaimDraft => ({
+  title: 'Knob and cavity',
+  claim: 'The CH3 interface pairs by shape.',
+  scope: 'IgG1',
+  failure_conditions: ['A shape-blind design pairs as well.', 'Homodimer above 30%.'],
+  evidence: ['[^raw/a.md#s1_chunk2]'],
+  related_raw: ['raw/a.md'],
+  unresolved: ['[^raw/gone.pdf#p9_chunk1]'],
+  ...over
+})
+
+beforeEach(async () => {
+  await setLanguage('en')
+  useClaimDraft.setState({ request: null })
+  useWorkspace.setState({ ready: false, view: null, recent: [], providers: null, traceId: null })
+  useLearning.setState({ target: null, active: null })
+})
+
+describe('claim editor', () => {
+  it('[R-CLM-04] shows the lights in words, saves edited words with the read hash and changes status only by the person’s choice', async () => {
+    vi.mocked(fake().claims.read).mockResolvedValue(doc())
+    vi.mocked(fake().claims.update).mockResolvedValue('ok')
+    vi.mocked(fake().claims.setStatus).mockResolvedValue('ok')
+    render(<ClaimEditor id="cl_1" />)
+    expect(await screen.findByTestId('lamp-evidence')).toHaveTextContent('Evidence: yellow')
+    expect(screen.getByTestId('lamp-rigor')).toHaveTextContent('Rigor: untested')
+    expect(screen.getByText(/impact/)).toBeVisible()
+    expect(screen.getByText('Only you can change this. Lights, alerts and suggestions never do.')).toBeVisible()
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Knobs matter' } })
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }))
+    await waitFor(() =>
+      expect(fake().claims.update).toHaveBeenCalledWith({ id: 'cl_1', hash: 'h1', title: 'Knobs matter', body: '## Claim\n\nKnobs.\n', related_concepts: ['c_02'], related_raw: ['raw/01.pdf'] })
+    )
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'contested' } })
+    await waitFor(() => expect(fake().claims.setStatus).toHaveBeenCalledWith({ id: 'cl_1', hash: 'h1', status: 'contested' }))
+    const options = [...(screen.getByLabelText('Status') as HTMLSelectElement).options].map((o) => o.value)
+    expect(options).toEqual(['hypothesis', 'contested', 'supported_conditional', 'falsified'])
+  })
+
+  it('[R-CLM-04] a save the file rejects is reported and a changed file offers a reload instead of being merged', async () => {
+    vi.mocked(fake().claims.read).mockResolvedValue(doc({ impact_alert: false }))
+    vi.mocked(fake().claims.update).mockResolvedValue('conflict')
+    render(<ClaimEditor id="cl_1" />)
+    await screen.findByTestId('claim-editor')
+    fireEvent.change(screen.getByLabelText('Markdown'), { target: { value: 'my edit' } })
+    vi.mocked(fake().claims.read).mockResolvedValue(doc({ hash: 'h2', body: 'changed elsewhere', impact_alert: false }))
+    act(() => useWorkspace.setState({ view: sampleView() }))
+    expect(await screen.findByTestId('claim-conflict')).toBeVisible()
+    expect(screen.getByLabelText('Markdown')).toHaveValue('my edit')
+    expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Load disk version' }))
+    await waitFor(() => expect(screen.getByLabelText('Markdown')).toHaveValue('changed elsewhere'))
+  })
+})
+
+describe('claim draft dialog', () => {
+  it('[R-CLM-05] shows a suggestion, nothing is ticked, only ticked conditions are sent, evidence is what the text had', async () => {
+    vi.mocked(fake().claims.draft).mockResolvedValue(draft())
+    vi.mocked(fake().claims.create).mockResolvedValue({ id: 'cl_new', file: 'claims/knob.md' })
+    useWorkspace.setState({ view: sampleView() })
+    render(<ClaimDraftDialog />)
+    expect(screen.queryByTestId('claim-draft')).toBeNull()
+    act(() => useClaimDraft.getState().open({ origin: 'reply', text: 'answer' }))
+    expect(await screen.findByDisplayValue('Knob and cavity')).toBeVisible()
+    expect(fake().claims.draft).toHaveBeenCalledWith({ origin: 'reply', text: 'answer' })
+    const boxes = screen.getAllByRole('checkbox')
+    expect(boxes.slice(0, 2).every((b) => !(b as HTMLInputElement).checked)).toBe(true)
+    expect(screen.getByTestId('draft-evidence')).toHaveTextContent('[^raw/a.md#s1_chunk2]')
+    expect(screen.getByRole('alert')).toHaveTextContent('[^raw/gone.pdf#p9_chunk1]')
+    fireEvent.click(screen.getByLabelText('Homodimer above 30%.'))
+    fireEvent.change(screen.getByDisplayValue('Knob and cavity'), { target: { value: 'My title' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create claim (hypothesis)' }))
+    await waitFor(() =>
+      expect(fake().claims.create).toHaveBeenCalledWith({
+        title: 'My title',
+        claim: 'The CH3 interface pairs by shape.',
+        scope: 'IgG1',
+        evidence: ['[^raw/a.md#s1_chunk2]'],
+        failure_conditions: ['Homodimer above 30%.'],
+        related_concepts: [],
+        related_raw: ['raw/a.md']
+      })
+    )
+    await waitFor(() => expect(screen.queryByTestId('claim-draft')).toBeNull())
+  })
+
+  it('[R-CLM-05] a failed draft says so, can be cancelled, and creates nothing', async () => {
+    vi.mocked(fake().claims.draft).mockRejectedValue(new Error('no model'))
+    render(<ClaimDraftDialog />)
+    act(() => useClaimDraft.getState().open({ origin: 'command', text: 'x' }))
+    expect(await screen.findByText(/Could not draft a claim/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Create claim (hypothesis)' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByTestId('claim-draft')).toBeNull()
+    expect(fake().claims.create).not.toHaveBeenCalled()
+  })
+})
+
+describe('claims in the workbench', () => {
+  it('[R-CLM-01] the claims section is hidden with no claims and lists claims with their status once there are some', async () => {
+    fake().state.view = sampleView()
+    fake().state.recent = []
+    const { unmount } = render(<App />)
+    await screen.findByTestId('left-tree')
+    expect(screen.queryByTestId('claims-section')).toBeNull()
+    unmount()
+    useWorkspace.setState({ ready: false, view: null, recent: [], providers: null, traceId: null })
+    fake().state.view = sampleView({
+      claims: [{ id: 'cl_1', title: 'Knobs drive pairing', status: 'contested', slug: 'knobs', file: 'claims/knobs.md', evidence_light: 'yellow', rigor_light: 'untested', impact_alert: true, related_concepts: [] }]
+    })
+    render(<App />)
+    const section = await screen.findByTestId('claims-section')
+    expect(section).toHaveTextContent('Knobs drive pairing')
+    expect(section).toHaveTextContent('contested')
+    expect(section).toHaveTextContent('⚠')
+  })
+})

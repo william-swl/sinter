@@ -1,9 +1,10 @@
 import { usePage } from '../browser/BrowserTab'
 import { useWorkspace } from '../store/workspace'
-import { ArrowUp, Check, CircleAlert, CornerDownRight, PlusCircle, RotateCw, Sparkles } from 'lucide-react'
+import { ArrowUp, Check, CircleAlert, CornerDownRight, PlusCircle, RotateCw, Scale, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatMessage, Citation, SessionView } from '../../shared/workspace'
+import { useClaimDraft } from '../claims/draft'
 import { sourceTabId, sourceTabTitle } from '../source/tab'
 import { useLearning } from '../store/learning'
 import { toast } from '../store/toasts'
@@ -49,6 +50,16 @@ function AssistantMessage({ session, message }: { session: SessionView; message:
         <div className="text-body leading-[1.65] text-fg whitespace-pre-line select-text" data-source="session">
           <RichText text={message.text} citations={message.citations} onCitation={openCitation} />
         </div>
+      )}
+      {message.text && !message.error && (
+        <button
+          type="button"
+          className="l-btn l-btn-subtle h-6 px-2 text-meta"
+          onClick={() => useClaimDraft.getState().open({ origin: 'reply', text: message.text.slice(0, 8000) })}
+        >
+          <Scale className="w-3 h-3" />
+          {t('claims.draft.action')}
+        </button>
       )}
       {message.error && (
         <div className="p-2.5 rounded-lg border border-danger/30 bg-danger/5 flex items-start gap-2" role="alert">
@@ -168,6 +179,19 @@ function SelectionPill({ sessionId, scrollRef }: { sessionId: string; scrollRef:
         {t('chat.queueSelection')}
         <span className="kbd">⌘J</span>
       </button>
+      <button
+        type="button"
+        className="mt-1 flex items-center gap-1.5 text-dense font-medium text-fg hover:text-accent-soft"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          window.getSelection()?.removeAllRanges()
+          setPos(null)
+          useClaimDraft.getState().open({ origin: 'selection', text: pos.text.slice(0, 8000) })
+        }}
+      >
+        <Scale className="w-3 h-3 text-accent-fg" />
+        {t('claims.draft.action')}
+      </button>
     </div>
   )
 }
@@ -199,6 +223,14 @@ export function ChatView({ session }: { session: SessionView }) {
   const submit = async () => {
     const text = input.trim()
     if (!text || (session.busy && !isSlash)) return
+    const command = /^\/claim(?:\s+([\s\S]*))?$/i.exec(text)
+    if (command) {
+      // R-CLM-05: `/claim <text>` drafts from the text; `/claim` alone drafts from the latest answer.
+      const source = command[1]?.trim() || [...session.messages].reverse().find((m) => m.role === 'assistant')?.text.trim() || ''
+      if (!source) return toast({ tone: 'warn', title: t('claims.draft.nothing') })
+      setInput('')
+      return useClaimDraft.getState().open({ origin: 'command', text: source.slice(0, 8000) })
+    }
     setInput('')
     const queued = await send(session.id, text, isSlash ? undefined : attachment)
     if (!isSlash) attach('')

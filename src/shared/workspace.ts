@@ -28,6 +28,7 @@ export interface ClaimRow {
   evidence_light: EvidenceLight
   rigor_light: RigorLight
   impact_alert: boolean
+  related_concepts: string[]
 }
 
 export interface ConceptRow {

@@ -370,5 +370,57 @@
       "ledger": "Source ledger",
       "links": "Source and links"
     }
+  },
+  "claims": {
+    "label": "Claim",
+    "evidence": "Evidence",
+    "rigor": "Rigor",
+    "impact": "impact",
+    "relatedConcepts": "Related concepts (ids, comma separated)",
+    "light": {
+      "pending": "pending",
+      "green": "green",
+      "yellow": "yellow",
+      "red": "red",
+      "untested": "untested",
+      "challenged": "challenged",
+      "verified": "verified"
+    },
+    "status": {
+      "label": "Status",
+      "onlyYou": "Only you can change this. Lights, alerts and suggestions never do.",
+      "hypothesis": "hypothesis",
+      "contested": "contested",
+      "supported_conditional": "supported (conditions apply)",
+      "falsified": "falsified"
+    },
+    "outcome": {
+      "conflict": "The file changed. Reload before saving.",
+      "invalid": "That change is not allowed"
+    },
+    "list": {
+      "title": "claims/",
+      "open": "Open claim"
+    },
+    "draft": {
+      "title": "New claim",
+      "help": "AI only drafts. Nothing is saved until you confirm the wording and the conditions below.",
+      "loading": "Drafting…",
+      "failed": "Could not draft a claim. Check the model route, or write one by hand.",
+      "titleField": "Title",
+      "claim": "Claim wording",
+      "scope": "Scope and conditions",
+      "failure": "Failure conditions (tick the ones you confirm)",
+      "noFailure": "No suggestions.",
+      "evidence": "Evidence found in the text",
+      "noEvidence": "No valid citation in the text.",
+      "unresolved": "Not usable as evidence (source missing or changed):",
+      "concepts": "Related concepts",
+      "create": "Create claim (hypothesis)",
+      "created": "Claim created",
+      "invalid": "Check the wording and try again",
+      "action": "Draft claim",
+      "nothing": "Nothing to draft from yet. Write /claim followed by the statement."
+    }
   }
 }

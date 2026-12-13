@@ -2,6 +2,7 @@ import { openWeb } from '../browser/BrowserTab'
 import { nested } from './nesting'
 import { useTranslation } from 'react-i18next'
 import { Archive, ArchiveRestore, Pin, PinOff } from 'lucide-react'
+import { useClaimDraft } from '../claims/draft'
 import { useLearning } from '../store/learning'
 import { useWorkspace } from '../store/workspace'
 
@@ -100,6 +101,16 @@ export function QueueView() {
                     </button>
                     <button className="l-btn px-2" onClick={() => void api.reject(q.id)}>
                       {t('queue.reject')}
+                    </button>
+                  </div>
+                )}
+                {q.status === 'resolved' && (
+                  <div className="border-t border-line-subtle pt-1 text-meta">
+                    <button
+                      className="l-btn text-accent-soft"
+                      onClick={() => useClaimDraft.getState().open({ origin: 'question', text: [q.question, evidence?.draft_answer].filter(Boolean).join('\n\n').slice(0, 8000) })}
+                    >
+                      {t('claims.draft.action')}
                     </button>
                   </div>
                 )}
