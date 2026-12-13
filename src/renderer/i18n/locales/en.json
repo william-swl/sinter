@@ -337,7 +337,7 @@
     "links": {
       "title": "Links in this report",
       "noRequest": "No request has been made. Titles, icons and pages are not loaded until you select links and start a fetch. Links are extracted on this Mac.",
-      "fetchNote": "Only the links you selected are requested. No login cookies are sent. “Readable” means the page was obtained, not that it supports a claim.",
+      "fetchNote": "Only the links you selected are requested. No login cookies are sent. Fetched pages are saved to raw/ but not ingested; ingest the ones you need from the file list. “Readable” means the page was obtained, not that it supports a claim.",
       "empty": "No links were found in this file.",
       "kind": {
         "web": "Web page",
@@ -365,7 +365,7 @@
       "cancel": "Cancel all",
       "fetch": "Fetch selected",
       "fetchN": "Fetch {{count}} selected",
-      "limits": "No recursive fetching · 3 at a time · 5 MB per page"
+      "limits": "No recursive fetching · up to 20 per fetch · 3 at a time · 5 MB per page"
     },
     "open": {
       "ledger": "Source ledger",

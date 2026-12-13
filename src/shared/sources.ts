@@ -1,6 +1,9 @@
 import { z } from 'zod'
 
 /** R-SRC-01: how much weight a source can carry as evidence. */
+/** Most links one fetch request may carry. */
+export const MAX_LINKS_PER_FETCH = 20
+
 export const TIERS = ['primary', 'secondary', 'tertiary', 'synthetic_research', 'synthetic_dialogue'] as const
 export const TierSchema = z.enum(TIERS)
 export type Tier = z.infer<typeof TierSchema>

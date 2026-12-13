@@ -85,6 +85,18 @@ it('[R-SRC-04][R-SRC-05] links start unselected with no request, and only the se
   await waitFor(() => expect(fake().sources.fetchLinks).toHaveBeenCalledWith('raw/report.md', ['https://arxiv.example/a.pdf']))
 })
 
+it('[R-SRC-05] no more than 20 links can be selected for one fetch', async () => {
+  vi.mocked(fake().sources.info).mockRejectedValue(new Error('x'))
+  const urls = Array.from({ length: 21 }, (_, i) => `https://refs.example/${i}`)
+  vi.mocked(fake().sources.links).mockResolvedValue(urls.map((url) => ({ url, kind: 'web' as const, places: [{ type: 'reference' as const, index: '1' }] })))
+  render(<LinksView file="raw/report.md" />)
+  await screen.findAllByTestId('link-row')
+  for (const url of urls.slice(0, 20)) fireEvent.click(screen.getByLabelText(url))
+  expect(screen.getByLabelText(urls[20]!)).toBeDisabled()
+  expect(screen.getByLabelText(urls[0]!)).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Fetch 20 selected' })).toBeEnabled()
+})
+
 it('[R-SRC-05] progress shows readable, login wall, cross-site candidate and failure with retry; cancel is offered while running', async () => {
   vi.mocked(fake().sources.info).mockRejectedValue(new Error('x'))
   const links = [

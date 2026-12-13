@@ -12,14 +12,13 @@ import type { QueueItem, TimelineEntry } from '../shared/schema'
 import type { IpcEventName, IpcEventPayloads, OpenResult } from '../shared/ipc'
 import type { CompilerState, IngestStatus, ProviderHealth, ProviderStatus, RecentWorkspace, SessionView, WorkspaceView } from '../shared/workspace'
 import { LearningEngine } from './learning/engine'
-import { uniqueRawName } from './ingest/pipeline'
 import { createClaim, draftClaim, readClaim, setClaimStatus, updateClaim } from './learning/claims'
 import { handleChallenge, markRigorVerified, runRigor } from './audit/rigor'
 import { acknowledgeImpact, readImpacts } from './audit/impact'
 import { AuditService } from './audit/service'
 import { buildBrief } from './brief/brief'
 import { LedgerStore } from './sources/ledger'
-import { SourcesService } from './sources/service'
+import { saveFetchedRaw, SourcesService } from './sources/service'
 import type { LedgerEntry, LedgerState } from '../shared/sources'
 import { listTimeline, restoreChanges } from './history/snapshots'
 import { createProviders } from './providers/factory'
@@ -151,12 +150,7 @@ export class AppServices {
       writer: ws.writer,
       ledger: this.ledger,
       emitLinks: (payload) => emit('sources:linksProgress', payload),
-      saveRaw: async (name, bytes) => {
-        const path = await uniqueRawName(ws.root, name)
-        await ws.writer.commit([{ path, content: bytes, expected: null }], { actor: 'user', reason: 'link fetch' })
-        if (this.engine === engine) engine.ingest(path)
-        return path
-      }
+      saveRaw: (name, bytes) => saveFetchedRaw(ws.root, ws.writer, name, bytes)
     })
   }
 

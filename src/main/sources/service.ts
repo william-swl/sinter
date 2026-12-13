@@ -1,9 +1,11 @@
 import { listMetas, readCacheText } from '../ingest/cache'
+import { uniqueRawName } from '../ingest/pipeline'
 import { cacheIdFor } from '../ingest/cache'
 import { sha256 } from '../fs/internal-writes'
 import type { Writer } from '../fs/writer'
 import {
   JudgementPatchSchema,
+  MAX_LINKS_PER_FETCH,
   type LedgerEntry,
   type LedgerState,
   type LinkCandidate,
@@ -15,11 +17,18 @@ import { patchJudgement, readJudgements, resolveSource } from './judgements'
 import type { LedgerStore } from './ledger'
 import { extractLinks, normalizeUrl } from './links'
 
+/** R-SRC-05: write a fetched page into raw/ under a unique name. It only stores the bytes; ingesting is the person's choice. */
+export async function saveFetchedRaw(root: string, writer: Writer, name: string, bytes: Buffer): Promise<string> {
+  const path = await uniqueRawName(root, name)
+  await writer.commit([{ path, content: bytes, expected: null }], { actor: 'user', reason: 'link fetch' })
+  return path
+}
+
 export interface SourcesDeps {
   root: string
   writer: Writer
   ledger: LedgerStore
-  /** Store fetched bytes under raw/ (and queue them for ingest); returns the raw/ path. */
+  /** Store fetched bytes under raw/ and return the raw/ path. Fetched files are not ingested automatically (R-SRC-05). */
   saveRaw: (name: string, bytes: Buffer) => Promise<string>
   emitLinks: (payload: { file: string; results: LinkResult[] }) => void
   /** Tests inject a fake network. */
@@ -106,6 +115,7 @@ export class SourcesService {
   async fetchLinks(file: string, urls: string[]): Promise<LinkResult[]> {
     const allowed = new Set((await this.links(file)).map((l) => l.url))
     const chosen = [...new Set(urls.map((u) => normalizeUrl(u)))].filter((u): u is string => !!u && allowed.has(u))
+    if (new Set(urls).size > MAX_LINKS_PER_FETCH) throw new Error(`At most ${MAX_LINKS_PER_FETCH} links can be fetched at once`)
     if (!chosen.length || this.disposed) return this.fetcher?.list() ?? []
     return this.fetcherFor(file).fetch(chosen)
   }

@@ -4,10 +4,10 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { InternalWrites, sha256 } from '../../../src/main/fs/internal-writes'
 import { Writer } from '../../../src/main/fs/writer'
-import { cacheIdFor, cachePath } from '../../../src/main/ingest/cache'
+import { cacheIdFor, cachePath, listMetas } from '../../../src/main/ingest/cache'
 import { readJudgements } from '../../../src/main/sources/judgements'
 import { LedgerStore } from '../../../src/main/sources/ledger'
-import { SourcesService } from '../../../src/main/sources/service'
+import { saveFetchedRaw, SourcesService } from '../../../src/main/sources/service'
 import type { LinkResult } from '../../../src/shared/sources'
 import { tempDir } from '../helpers'
 
@@ -88,6 +88,16 @@ describe('sources service', () => {
     expect(out.map((r) => [r.url, r.state])).toEqual([['https://blog.example/knobs', 'done']])
     expect(await service.fetchLinks('raw/report.md', [])).toHaveLength(1)
     expect(requests).toHaveLength(1)
+  })
+
+  it('[R-SRC-05] one request carries at most 20 links, and saving a fetched page only stores the bytes', async () => {
+    const many = Array.from({ length: 21 }, (_, i) => `https://blog.example/${i}`)
+    await expect(service.fetchLinks('raw/report.md', many)).rejects.toThrow('At most 20')
+    expect(requests).toEqual([])
+    const w = new Writer(dir, new InternalWrites())
+    expect(await saveFetchedRaw(dir, w, 'p.html', Buffer.from('<p>x</p>'))).toBe('raw/p.html')
+    expect(await saveFetchedRaw(dir, w, 'p.html', Buffer.from('<p>y</p>'))).toBe('raw/p (2).html')
+    expect((await listMetas(dir)).map((m) => m.source)).not.toContain('raw/p.html')
   })
 
   it('[R-SRC-05] a fetched page is saved, remembers its origin and report, and is judged by the ledger entry for its site', async () => {
