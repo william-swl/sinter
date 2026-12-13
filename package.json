@@ -3,6 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "description": "State-driven AI learning workbench for macOS",
+  "license": "GPL-3.0-only",
   "main": "./out/main/index.js",
   "packageManager": "pnpm@11.20.0",
   "engines": {
