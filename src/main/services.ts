@@ -14,6 +14,7 @@ import type { CompilerState, IngestStatus, ProviderHealth, ProviderStatus, Recen
 import { LearningEngine } from './learning/engine'
 import { uniqueRawName } from './ingest/pipeline'
 import { createClaim, draftClaim, readClaim, setClaimStatus, updateClaim } from './learning/claims'
+import { handleChallenge, markRigorVerified, runRigor } from './audit/rigor'
 import { AuditService } from './audit/service'
 import { LedgerStore } from './sources/ledger'
 import { SourcesService } from './sources/service'
@@ -176,7 +177,10 @@ export class AppServices {
       },
       create: (input: unknown) => createClaim(ws.root, ws.writer, input),
       update: (input: unknown) => updateClaim(ws.root, ws.writer, input),
-      setStatus: (input: unknown) => setClaimStatus(ws.root, ws.writer, input)
+      setStatus: (input: unknown) => setClaimStatus(ws.root, ws.writer, input),
+      runRigor: (id: string, confirmEvidence: boolean) => runRigor({ root: ws.root, writer: ws.writer, router: this.router }, id, { confirmEvidence }),
+      handleChallenge: (input: unknown) => handleChallenge({ root: ws.root, writer: ws.writer, queue: this.learning().queue }, input),
+      markVerified: (input: { id: string; hash: string }) => markRigorVerified({ root: ws.root, writer: ws.writer }, input)
     }
   }
 

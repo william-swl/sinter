@@ -55,6 +55,9 @@ export const IpcChannel = {
   claimCreate: 'claim:create',
   claimUpdate: 'claim:update',
   claimStatus: 'claim:status',
+  claimRigor: 'claim:rigor',
+  claimChallenge: 'claim:challenge',
+  claimVerified: 'claim:verified',
   sourcesLedger: 'sources:ledger',
   sourcesSaveLedger: 'sources:saveLedger',
   sourcesInfo: 'sources:info',
@@ -179,6 +182,12 @@ export interface SinterApi {
     create(input: import('./claims').ClaimCreateInput): Promise<{ id: string; file: string } | 'invalid'>
     /** Save edited words; never changes the status or the lights. */
     update(input: import('./claims').ClaimUpdateInput): Promise<import('./claims').ClaimOutcome>
+    /** Run the adversarial check by hand (R-AUD-06). Blocked without a different declared model family. */
+    runRigor(id: string, confirmEvidence?: boolean): Promise<{ outcome: 'done' | 'blocked' | 'evidence_warning' | 'discarded' | 'failed' | 'missing'; block?: 'no_route' | 'family_missing' | 'compiler_family_unknown' | 'same_family'; added?: number }>
+    /** Your decision on one challenge: turn it into a question, archive a rebuttal, or ignore it. */
+    handleChallenge(input: { id: string; hash: string; challenge_id: string; action: 'question' | 'archive' | 'ignore'; note?: string }): Promise<'ok' | 'conflict' | 'invalid'>
+    /** Mark the rigor check finished; only possible when no challenge is open. */
+    markVerified(input: { id: string; hash: string }): Promise<'ok' | 'conflict' | 'open_challenges' | 'invalid'>
     /** The only way a claim's status changes. */
     setStatus(input: import('./claims').ClaimStatusInput): Promise<import('./claims').ClaimOutcome>
   }

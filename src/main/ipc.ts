@@ -141,6 +141,13 @@ export function createIpcHandlers(deps: IpcDeps) {
     [IpcChannel.claimCreate]: (input: unknown) => s.claims().create(input),
     [IpcChannel.claimUpdate]: (input: unknown) => s.claims().update(input),
     [IpcChannel.claimStatus]: (input: unknown) => s.claims().setStatus(input),
+    [IpcChannel.claimRigor]: (id: unknown, confirm?: unknown) => s.claims().runRigor(matching(id, CLAIM_ID, 'claim id'), confirm === true),
+    [IpcChannel.claimChallenge]: (input: unknown) => s.claims().handleChallenge(input),
+    [IpcChannel.claimVerified]: (input: unknown) => {
+      const v = input as { id?: unknown; hash?: unknown }
+      if (typeof v?.hash !== 'string') throw new Error('Invalid request')
+      return s.claims().markVerified({ id: matching(v.id, CLAIM_ID, 'claim id'), hash: v.hash })
+    },
     [IpcChannel.sourcesLedger]: () => s.ledgerState(),
     [IpcChannel.sourcesSaveLedger]: (entries: unknown) => {
       if (!Array.isArray(entries) || entries.length > 500) throw new Error('Invalid ledger')

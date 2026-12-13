@@ -9,6 +9,7 @@ import { VersionConflict, type Writer } from '../fs/writer'
 import { parseCitations, resolveCitations } from '../ingest/citations'
 import type { ProviderRouter } from '../providers/router'
 import { invokeJson } from './structured'
+import { rigorBasis } from '../audit/rigor'
 import { slugify } from './slug'
 import { z } from 'zod'
 
@@ -94,11 +95,16 @@ export async function updateClaim(root: string, writer: Writer, input: unknown, 
   try {
     const current = await readFile(join(root, file), 'utf-8')
     if (sha256(current) !== u.hash) return 'conflict'
+    // R-AUD-06: a rigor check belongs to the claim and failure conditions it was run against; changing them sends it back to untested.
+    const before = parseClaimFile(current)
+    const basis = before.ok ? (before.frontmatter as Record<string, unknown>)['rigor_basis'] : undefined
+    const reset = before.ok && before.frontmatter.rigor_light !== 'untested' && typeof basis === 'string' && basis !== rigorBasis(u.body)
     const updated = updateFrontmatter(current, {
       title: u.title,
       related_concepts: u.related_concepts,
       related_raw: u.related_raw.map((v) => v.trim()).filter(Boolean),
-      updated_at: now().toISOString()
+      updated_at: now().toISOString(),
+      ...(reset ? { rigor_light: 'untested' } : {})
     })
     const content = updated.slice(0, updated.length - splitFrontmatter(updated).body.length) + u.body
     await writer.commit([{ path: file, content, expected: u.hash }], { actor: 'user', reason: 'edit claim' })

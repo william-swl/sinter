@@ -65,3 +65,63 @@ it('[R-AUD-03] without an auditor the panel says so and cannot run; with one, ru
   await waitFor(() => expect(fake().audit.run).toHaveBeenCalledWith('cl_1'))
   expect(await screen.findByText('The check failed. Try again.')).toBeVisible()
 })
+
+import { RigorPanel } from '../../src/renderer/claims/RigorPanel'
+import type { ClaimDoc } from '../../src/shared/claims'
+
+const claim = (over: Partial<ClaimDoc> = {}): ClaimDoc => ({
+  id: 'cl_1',
+  title: 'Knobs',
+  status: 'hypothesis',
+  related_concepts: [],
+  related_raw: [],
+  evidence_light: 'green',
+  rigor_light: 'challenged',
+  impact_alert: false,
+  updated_at: 't',
+  hash: 'h1',
+  body: '## Claim\n\nA.\n\n## Pending challenges\n\n- [ ] ch_aaaaaaaa · hidden_variable · Expression differences.\n- [a] ch_bbbbbbbb · counterexample · A design without knobs. — rebuttal: Different isotype.\n',
+  ...over
+})
+
+it('[R-AUD-06] lists challenges with their state, offers the three decisions only on open ones and sends them with the read hash', async () => {
+  vi.mocked(fake().claims.handleChallenge).mockResolvedValue('ok')
+  const reload = vi.fn(async () => undefined)
+  render(<RigorPanel doc={claim()} reload={reload} />)
+  const items = screen.getAllByTestId('challenge')
+  expect(items[0]).toHaveTextContent('Hidden variable')
+  expect(items[0]).toHaveTextContent('Expression differences.')
+  expect(items[1]).toHaveTextContent('archived')
+  expect(items[1]).toHaveTextContent('Rebuttal: Different isotype.')
+  expect(items[1]).not.toHaveTextContent('Turn into question')
+  expect(screen.getByRole('button', { name: 'Mark verified' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Turn into question' }))
+  await waitFor(() => expect(fake().claims.handleChallenge).toHaveBeenCalledWith({ id: 'cl_1', hash: 'h1', challenge_id: 'ch_aaaaaaaa', action: 'question' }))
+  expect(reload).toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Ignore' }))
+  await waitFor(() => expect(fake().claims.handleChallenge).toHaveBeenLastCalledWith({ id: 'cl_1', hash: 'h1', challenge_id: 'ch_aaaaaaaa', action: 'ignore' }))
+})
+
+it('[R-AUD-06] marking verified is possible only when nothing is open, and only by pressing the button', async () => {
+  vi.mocked(fake().claims.markVerified).mockResolvedValue('ok')
+  render(<RigorPanel doc={claim({ body: '## Pending challenges\n\n- [i] ch_aaaaaaaa · alternative · Rival.\n' })} reload={async () => undefined} />)
+  const button = screen.getByRole('button', { name: 'Mark verified' })
+  expect(button).toBeEnabled()
+  fireEvent.click(button)
+  await waitFor(() => expect(fake().claims.markVerified).toHaveBeenCalledWith({ id: 'cl_1', hash: 'h1' }))
+})
+
+it('[R-AUD-06] a blocked run explains why in words, and an evidence warning needs an explicit go-ahead', async () => {
+  vi.mocked(fake().claims.runRigor).mockResolvedValueOnce({ outcome: 'blocked', block: 'same_family' })
+  render(<RigorPanel doc={claim({ body: '', rigor_light: 'untested' })} reload={async () => undefined} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Run rigor check' }))
+  expect(await screen.findByTestId('rigor-blocked')).toHaveTextContent('same model family as the compiler')
+  expect(fake().claims.runRigor).toHaveBeenCalledWith('cl_1', false)
+  vi.mocked(fake().claims.runRigor).mockResolvedValueOnce({ outcome: 'evidence_warning' })
+  fireEvent.click(screen.getByRole('button', { name: 'Run rigor check' }))
+  expect(await screen.findByTestId('rigor-warning')).toBeVisible()
+  expect(screen.queryByTestId('rigor-blocked')).toBeNull()
+  vi.mocked(fake().claims.runRigor).mockResolvedValueOnce({ outcome: 'done', added: 3 })
+  fireEvent.click(screen.getByRole('button', { name: 'Run anyway' }))
+  await waitFor(() => expect(fake().claims.runRigor).toHaveBeenLastCalledWith('cl_1', true))
+})

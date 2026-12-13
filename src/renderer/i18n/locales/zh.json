@@ -374,7 +374,46 @@
   "claims": {
     "label": "论断",
     "evidence": "证据",
-    "rigor": "抗压",
+    "rigor": {
+      "title": "抗压检查",
+      "run": "运行抗压检查",
+      "help": "手动运行。它寻找隐藏变量、替代解释、失败案例和临界值，并追加在下面。它不裁决论断是否为真。",
+      "evidenceWarning": "证据检查为黄或红。请先核对薄弱的引用，再运行此检查。",
+      "runAnyway": "仍然运行",
+      "verify": "标记完成",
+      "verifyHint": "只有你处置完所有质询后才能标记完成。",
+      "toQuestion": "转为问题",
+      "archive": "反驳归档",
+      "ignore": "忽略",
+      "rebuttal": "反驳",
+      "rebuttalPrompt": "写一句简短的反驳",
+      "kind": {
+        "hidden_variable": "隐藏变量",
+        "alternative": "替代解释",
+        "counterexample": "失败案例",
+        "critical_value": "临界切换值",
+        "blind_spot": "盲区"
+      },
+      "state": {
+        "open": "待处置",
+        "queued": "已转问题",
+        "archived": "已归档",
+        "ignored": "已忽略"
+      },
+      "block": {
+        "no_route": "未配置 adversarial_auditor 路由。",
+        "family_missing": "adversarial_auditor 路由没有声明模型家族。请在路由中添加 family。",
+        "compiler_family_unknown": "编译路由（wiki_compiler）没有声明模型家族，无法比较。请为它添加 family。",
+        "same_family": "adversarial_auditor 与编译模型同族。模型不应审查自己的产出。"
+      },
+      "outcome": {
+        "failed": "抗压检查失败，请重试。",
+        "discarded": "检查期间论断有变化，结果已丢弃。",
+        "open_challenges": "请先处置所有待处置的质询。",
+        "conflict": "文件已变化，请先重新加载再保存。",
+        "invalid": "不允许这样修改"
+      }
+    },
     "impact": "冲击",
     "relatedConcepts": "关联概念（id，逗号分隔）",
     "light": {

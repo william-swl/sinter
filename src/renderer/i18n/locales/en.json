@@ -374,7 +374,46 @@
   "claims": {
     "label": "Claim",
     "evidence": "Evidence",
-    "rigor": "Rigor",
+    "rigor": {
+      "title": "Rigor check",
+      "run": "Run rigor check",
+      "help": "Run by hand. It looks for hidden variables, rival explanations, counterexamples and critical values, and appends them below. It does not rule on whether the claim is true.",
+      "evidenceWarning": "The evidence check is yellow or red. Check the weak citations first, then run this.",
+      "runAnyway": "Run anyway",
+      "verify": "Mark verified",
+      "verifyHint": "Marked verified only when you have handled every challenge.",
+      "toQuestion": "Turn into question",
+      "archive": "Archive rebuttal",
+      "ignore": "Ignore",
+      "rebuttal": "Rebuttal",
+      "rebuttalPrompt": "Write a short rebuttal",
+      "kind": {
+        "hidden_variable": "Hidden variable",
+        "alternative": "Alternative explanation",
+        "counterexample": "Counterexample",
+        "critical_value": "Critical switch value",
+        "blind_spot": "Blind spot"
+      },
+      "state": {
+        "open": "open",
+        "queued": "queued",
+        "archived": "archived",
+        "ignored": "ignored"
+      },
+      "block": {
+        "no_route": "No adversarial_auditor route is configured.",
+        "family_missing": "The adversarial_auditor route does not declare a model family. Add family: to its route.",
+        "compiler_family_unknown": "The compiler route (wiki_compiler) does not declare a model family, so the two cannot be compared. Add family: to it.",
+        "same_family": "adversarial_auditor uses the same model family as the compiler. A model should not grade its own work."
+      },
+      "outcome": {
+        "failed": "The rigor check failed. Try again.",
+        "discarded": "The claim changed while checking; the result was dropped.",
+        "open_challenges": "Handle every open challenge first.",
+        "conflict": "The file changed. Reload before saving.",
+        "invalid": "That change is not allowed"
+      }
+    },
     "impact": "impact",
     "relatedConcepts": "Related concepts (ids, comma separated)",
     "light": {
