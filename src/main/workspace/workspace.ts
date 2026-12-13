@@ -104,7 +104,7 @@ export class Workspace {
       ws.logger.log('workspace.open', { root, created: Boolean(opts.create), config_errors: errors.length })
       return ws
     } catch (e) {
-      await releaseLock(root)
+      await releaseLock(root, opts.lock)
       throw e
     }
   }
@@ -206,6 +206,6 @@ export class Workspace {
     await this.refreshing
     await this.writer.idle()
     await this.logger.flush()
-    await releaseLock(this.root)
+    await releaseLock(this.root, this.opts.lock)
   }
 }

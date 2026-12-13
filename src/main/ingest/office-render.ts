@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url'
 import { spawn } from 'node:child_process'
 import { constants } from 'node:fs'
 import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -44,7 +45,7 @@ export async function renderPptxToPdf(bytes: Buffer, options: { soffice: string 
   try {
     const input = join(work, 'input.pptx')
     await writeFile(input, bytes, { mode: 0o600 })
-    const args = [`-env:UserInstallation=file://${join(work, 'profile')}`, '--headless', '--norestore', '--nolockcheck', '--convert-to', 'pdf', '--outdir', work, input]
+    const args = [`-env:UserInstallation=${pathToFileURL(join(work, 'profile'))}`, '--headless', '--norestore', '--nolockcheck', '--convert-to', 'pdf', '--outdir', work, input]
     await new Promise<void>((resolve, reject) => {
       const child = spawn(options.soffice!, args, { cwd: work, env: { PATH: process.env.PATH ?? '', HOME: work, LANG: 'en_US.UTF-8' }, stdio: 'ignore', detached: true })
       const timer = setTimeout(() => {

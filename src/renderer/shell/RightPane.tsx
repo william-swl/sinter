@@ -14,9 +14,15 @@ const TAB_LABEL_KEY: Record<RightTab, string> = {
   logs: 'right.tabLogs'
 }
 
-export function RightPane() {
+/** `queueRequest` increases each time the rest of the app asks to see the queue; the pane keeps its other state. */
+export function RightPane({ queueRequest = 0 }: { queueRequest?: number }) {
   const { t } = useTranslation()
   const [tab, setTab] = useState<RightTab>('queue')
+  const [seenRequest, setSeenRequest] = useState(queueRequest)
+  if (seenRequest !== queueRequest) {
+    setSeenRequest(queueRequest)
+    setTab('queue')
+  }
   const count = useLearning((s) => s.queue.filter((q) => !q.archived && q.status !== 'resolved').length)
   const index = TABS.indexOf(tab)
 

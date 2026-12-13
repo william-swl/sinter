@@ -60,7 +60,16 @@ describe('single-instance lock', () => {
   it('[R-FS-03] creates the lock and releases it', async () => {
     await acquireLock(dir, { pid: 10, hostname: 'mac', now: () => new Date('2026-12-12T00:00:00Z') })
     expect(JSON.parse(await readFile(join(dir, LOCK_FILE), 'utf-8'))).toEqual({ pid: 10, hostname: 'mac', started_at: '2026-12-12T00:00:00.000Z' })
-    await releaseLock(dir)
+    await releaseLock(dir, { pid: 10 })
+    await expect(stat(join(dir, LOCK_FILE))).rejects.toThrow()
+  })
+
+  it('[R-FS-03] releasing never removes a lock that another process has taken over since', async () => {
+    await acquireLock(dir, { pid: 10, hostname: 'mac' })
+    await acquireLock(dir, { pid: 20, hostname: 'mac', isAlive: alive([20]) })
+    await releaseLock(dir, { pid: 10 })
+    expect(JSON.parse(await readFile(join(dir, LOCK_FILE), 'utf-8')).pid).toBe(20)
+    await releaseLock(dir, { pid: 20 })
     await expect(stat(join(dir, LOCK_FILE))).rejects.toThrow()
   })
 

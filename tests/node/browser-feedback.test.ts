@@ -2,7 +2,7 @@
 import { it, expect, describe } from 'vitest'
 import { bounds, webUrl } from '../../src/shared/browser'
 import { fetchDocument, readLimited } from '../../src/main/browser/l1'
-import { routeDownload } from '../../src/main/browser/session'
+import { pendingName, routeDownload } from '../../src/main/browser/session'
 import { clean, eventRefs, report } from '../../src/main/observability/diagnostic'
 import { htmlToMarkdown } from '../../src/main/ingest/html'
 import { documentExtension } from '../../src/main/ingest/detect'
@@ -27,6 +27,11 @@ describe('guest', () => {
       expect(download.temp.endsWith('test.pdf.part')).toBe(true)
     }
     expect(routeDownload(undefined, true, 'a.pdf')).toBeNull()
+  })
+  it('[R-BRW-02] a finished download gets its own name back from the pending file name', () => {
+    const route = routeDownload('/ws', true, 'paper.pdf')!
+    expect(pendingName(route.pending.split('/').pop()!)).toBe('paper.pdf')
+    expect(pendingName('download-0123456789abcdef0123456789abcdef0123-.hidden.md')).toBe('.hidden.md')
   })
   it('[R-BRW-02] names a fetched link after its bytes, so Office files are not stored as HTML', async () => {
     expect(await documentExtension(await makeDocx([{ text: 'x' }]))).toBe('.docx')

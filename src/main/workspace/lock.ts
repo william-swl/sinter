@@ -50,8 +50,15 @@ export async function acquireLock(root: string, deps: LockDeps = {}): Promise<vo
     throw new WorkspaceLockedError(holder.pid)
   }
   await writeFile(path, body)
+  // Two instances may take over the same stale lock at once; the one whose write survived keeps it.
+  const now = await readFile(path, 'utf-8').then((t) => JSON.parse(t) as { pid?: unknown }, () => ({}) as { pid?: unknown })
+  if (typeof now.pid === 'number' && now.pid !== pid) throw new WorkspaceLockedError(now.pid)
 }
 
-export async function releaseLock(root: string): Promise<void> {
-  await unlink(join(root, LOCK_FILE)).catch(() => undefined)
+/** Only the holder removes the lock: a lock another live process has taken over since is left alone. */
+export async function releaseLock(root: string, deps: Pick<LockDeps, 'pid'> = {}): Promise<void> {
+  const path = join(root, LOCK_FILE)
+  const holder = await readFile(path, 'utf-8').then((t) => JSON.parse(t) as { pid?: unknown }, () => null)
+  if (holder && typeof holder.pid === 'number' && holder.pid !== (deps.pid ?? process.pid)) return
+  await unlink(path).catch(() => undefined)
 }

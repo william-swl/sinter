@@ -71,7 +71,13 @@ export class BrowserOrchestrator {
     const g = { view, ws, id, zh, pdf: false } as Guest
     this.guests.set(id, g)
     view.setVisible(false)
-    this.window()!.contentView.addChildView(view)
+    const win = this.window()
+    if (!win || win.isDestroyed()) {
+      view.webContents.close()
+      this.guests.delete(id)
+      throw new Error('No window to show the page in')
+    }
+    win.contentView.addChildView(view)
     const wc = view.webContents
     const allow = (e: Electron.Event, url: string) => {
       if (!webUrl(url)) {

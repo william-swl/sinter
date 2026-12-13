@@ -13,18 +13,24 @@ export function routeDownload(root: string | undefined, enabled: boolean, name: 
   const pending = join(root, '.workbench', 'download-' + randomUUID() + '-' + safe)
   return { root, pending, temp: pending + '.part' }
 }
+export const MAX_SAVE_ATTEMPTS = 5
+
+/** `download-<uuid>-<name>` → `<name>`. */
+export const pendingName = (file: string): string => file.replace(/^download-[a-f0-9-]{36}-/, '')
+
 export class Downloads {
   constructor(private services: AppServices) {}
   async save(root: string, name: string, content: Buffer) {
     const ws = this.services.workspace(root)
-    for (;;) {
+    // Another writer may take the chosen name first; try the next free one a few times, then give up.
+    for (let attempt = 1; ; attempt++) {
       const path = await uniqueRawName(root, basename(name))
       try {
         await ws.writer.commit([{ path, content, expected: null }], { actor: 'user', reason: 'browser ingest' })
         if (ws === this.services.manager.current) this.services.learning().ingest(path)
         return
       } catch (e) {
-        if (!(e instanceof VersionConflict)) throw e
+        if (!(e instanceof VersionConflict) || attempt >= MAX_SAVE_ATTEMPTS) throw e
       }
     }
   }
@@ -40,7 +46,7 @@ export class Downloads {
   private async finish(root: string, path: string) {
     if (this.services.manager.current?.root !== root) return
     const bytes = await readFile(path)
-    await this.save(root, basename(path).slice(46), bytes)
+    await this.save(root, pendingName(basename(path)), bytes)
     await unlink(path)
   }
   accept(item: DownloadItem, root: string, enabled: boolean, notify: (ok: boolean) => void) {

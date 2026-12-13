@@ -159,7 +159,7 @@ export function App() {
             groupResizeBehavior="preserve-pixel-size"
             onResize={() => layout.syncCollapsed('right')}
           >
-            {pane('right', <RightPane key={queueRequest} />)}
+            {pane('right', <RightPane queueRequest={queueRequest} />)}
           </Panel>
         </Group>
       )}
