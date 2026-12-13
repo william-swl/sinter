@@ -1,4 +1,5 @@
-import { CirclePause, Play } from 'lucide-react'
+import { ChevronDown, ChevronUp, CirclePause, Play } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSettingsDialog } from '../store/settings'
 import { useWorkspace } from '../store/workspace'
@@ -9,8 +10,21 @@ export function ProviderPanel() {
   const { t } = useTranslation()
   const status = useWorkspace((s) => s.providers)
   const resume = useWorkspace((s) => s.resume)
+  const [expanded, setExpanded] = useState(false)
   if (!status || (status.providers.length === 0 && status.configErrors.length === 0)) return null
   const open = status.circuit.open
+  // R-PROV-07: when everything works there is one quiet line; any problem opens the details by itself.
+  const healthy = !open && status.configErrors.length === 0 && status.providers.every((p) => p.ok === true)
+  if (healthy && !expanded)
+    return (
+      <div className="px-2.5 h-7 border-t border-line-subtle bg-inset text-meta shrink-0 flex items-center gap-2" data-testid="provider-summary">
+        <span className="w-1.5 h-1.5 rounded-full bg-mastered" />
+        <span className="text-fg-2 flex-1 truncate">{t('providers.allWorking', { count: status.providers.length })}</span>
+        <button type="button" className="l-btn l-btn-sm" aria-expanded={false} aria-label={t('providers.expand')} onClick={() => setExpanded(true)}>
+          <ChevronUp className="w-3 h-3" />
+        </button>
+      </div>
+    )
 
   return (
     <div className="p-2 border-t border-line-subtle bg-inset text-meta shrink-0 space-y-1" data-testid="provider-panel">
@@ -34,7 +48,12 @@ export function ProviderPanel() {
         </div>
       ))}
 
-      <div className="flex gap-1.5 pb-0.5">
+      <div className="flex gap-1.5 pb-0.5 items-center">
+        {healthy && (
+          <button type="button" className="l-btn l-btn-sm" aria-expanded aria-label={t('providers.collapse')} onClick={() => setExpanded(false)}>
+            <ChevronDown className="w-3 h-3" />
+          </button>
+        )}
         <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => void window.sinter.providers.recheck()}>
           {t('providers.recheck')}
         </button>

@@ -8,6 +8,9 @@ import { HistoryModal } from './HistoryModal'
 import { useWorkspace } from '../store/workspace'
 import { useLearning } from '../store/learning'
 import { toast } from '../store/toasts'
+import { openRawFile } from '../source/open'
+import { Modal } from '../ui/Modal'
+import { search, type Entry } from './search'
 
 const commands = ['history', 'pin', 'report', 'brief', 'browse', 'compile', 'open', 'settings', 'config']
 const tags = ['slow', 'wrong', 'miss', 'topic', 'lag', 'helpful']
@@ -25,6 +28,7 @@ function currentAnchor() {
 export function Actions() {
   const { t, i18n } = useTranslation()
   const [mode, set] = useState('')
+  const [copied, setCopied] = useState(false)
   const [value, input] = useState('')
   const [tag, choose] = useState('slow')
   const [pos, highlight] = useState(0)
@@ -85,8 +89,29 @@ export function Actions() {
     else if (cmd === 'browse') openWeb()
     else open(cmd)
   }
-  const list = commands.filter((c) => label(c).toLowerCase().includes(value.toLowerCase()))
   const view = useWorkspace((s) => s.view)!
+  const ingest = useLearning((s) => s.ingest)
+  // R-DESK-09: ⌘K reaches commands and everything in the project — concepts, claims, files and sessions.
+  type Target = { kind: 'command'; id: string } | { kind: 'concept'; id: string; slug: string; title: string } | { kind: 'claim'; id: string; title: string } | { kind: 'raw'; file: string; name: string; indexed: boolean } | { kind: 'session'; id: string }
+  const entries: Entry<Target>[] = [
+    ...commands.map((c) => ({ group: 'commands', label: label(c), value: { kind: 'command', id: c } as Target })),
+    ...view.concepts.map((c) => ({ group: 'concepts', label: c.title, detail: c.slug, value: { kind: 'concept', id: c.id, slug: c.slug, title: c.title } as Target })),
+    ...view.claims.map((c) => ({ group: 'claims', label: c.title, value: { kind: 'claim', id: c.id, title: c.title } as Target })),
+    ...view.raw.map((f) => ({ group: 'files', label: f.name, detail: f.file, value: { kind: 'raw', file: f.file, name: f.name, indexed: f.indexed } as Target })),
+    ...view.sessions.map((x) => ({ group: 'sessions', label: x.title, value: { kind: 'session', id: x.id } as Target }))
+  ]
+  const GROUPS = ['commands', 'concepts', 'claims', 'files', 'sessions']
+  // Nothing typed yet: the commands only. Typing searches everything.
+  const list = value.trim() ? search(value, entries, GROUPS) : entries.filter((e) => e.group === 'commands')
+  function go(target: Target) {
+    close()
+    if (target.kind === 'command') return run(target.id)
+    const learning = useLearning.getState()
+    if (target.kind === 'concept') learning.show({ id: target.id, title: target.slug + '.md', data: 'concept' })
+    else if (target.kind === 'claim') learning.show({ id: target.id, title: target.title, data: 'claim' })
+    else if (target.kind === 'session') void learning.openSession(target.id)
+    else void openRawFile(target.file, target.name, { indexed: target.indexed, busy: ingest.some((i) => i.file === target.file), t })
+  }
   async function submit() {
     try {
       await window.sinter.feedback(view.root, { ...anchor, tag, text: value })
@@ -98,39 +123,20 @@ export function Actions() {
   }
   return (
     <>
-      <button className="l-btn text-meta px-2" aria-label={label('command')} onClick={() => open('command')}>
+      <button className="l-btn l-btn-sm text-meta px-2" aria-label={label('command')} title={`${t('desk.searchTip')} (⌘K · ${t('desk.pin')} ⌘⇧F)`} onClick={() => open('command')}>
         ⌘K
       </button>
-      <button className="l-btn hidden lg:flex text-meta px-2" onClick={() => open('pin')}>
-        ⌘⇧F
-      </button>
       {mode && (
-        <div
-          className="fixed inset-0 z-40 grid place-items-center bg-[var(--backdrop)]"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) close()
-          }}
-          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-        >
-          <section
-            role="dialog"
-            aria-label={label(mode)}
-            className="w-[560px] max-w-[92vw] max-h-[82vh] overflow-auto rounded-xl border border-line bg-surface p-5 text-ui space-y-3"
-          >
-            <div className="flex justify-between">
-              <b>{label(mode)}</b>
-              <button className="l-btn" aria-label={t('desk.close')} onClick={close}>
-                ×
-              </button>
-            </div>
+        <Modal title={label(mode)} label={label(mode)} onClose={close} width={mode === 'command' ? 'w-[560px]' : 'w-[560px]'}>
+          <div className="space-y-3">
             {mode === 'history' && <HistoryModal close={close} />}
             {mode === 'brief' && <BriefDialog />}
             {mode === 'command' && (
               <>
                 <input
                   autoFocus
-                  className="w-full p-2 border border-line rounded"
-                  placeholder={label(mode)}
+                  className="l-input !mt-0"
+                  placeholder={t('desk.searchPlaceholder')}
                   value={value}
                   onChange={(e) => {
                     input(e.target.value)
@@ -140,7 +146,7 @@ export function Actions() {
                     if (!list.length || e.nativeEvent.isComposing) return
                     if (e.key === 'Enter') {
                       e.preventDefault()
-                      run(list[pos]!)
+                      go(list[pos]!.value)
                     }
                     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                       e.preventDefault()
@@ -148,16 +154,24 @@ export function Actions() {
                     }
                   }}
                 />
-                {list.map((c, i) => (
-                  <button
-                    key={c}
-                    onClick={() => run(c)}
-                    className="w-full text-left rounded p-2 aria-selected:bg-accent/20"
-                    aria-selected={pos === i}
-                  >
-                    {label(c)}
-                  </button>
-                ))}
+                <div role="listbox" className="mt-2 max-h-[50vh] overflow-auto" data-testid="palette">
+                  {list.map((e, i) => (
+                    <div key={`${e.group}:${i}`}>
+                      {(i === 0 || list[i - 1]!.group !== e.group) && <div className="px-2 pt-2 pb-0.5 text-xs text-fg-3">{t(`desk.group.${e.group}`)}</div>}
+                      <button
+                        role="option"
+                        aria-selected={pos === i}
+                        onClick={() => go(e.value)}
+                        onMouseMove={() => pos !== i && highlight(i)}
+                        className="w-full text-left rounded px-2 py-1.5 aria-selected:bg-[var(--bg-selected)] flex items-baseline gap-2"
+                      >
+                        <span className="truncate">{e.label}</span>
+                        {e.detail && e.detail !== e.label && <span className="truncate font-mono-num text-xs text-fg-3">{e.detail}</span>}
+                      </button>
+                    </div>
+                  ))}
+                  {value.trim() && list.length === 0 && <p className="px-2 py-3 text-fg-3">{t('desk.noResults')}</p>}
+                </div>
               </>
             )}
             {mode === 'pin' && (
@@ -172,7 +186,7 @@ export function Actions() {
                   autoFocus
                   required
                   maxLength={2000}
-                  className="w-full p-2 border border-line rounded"
+                  className="l-input !mt-0"
                   value={value}
                   placeholder={t('desk.what')}
                   onChange={(e) => input(e.target.value)}
@@ -190,8 +204,16 @@ export function Actions() {
             {mode === 'report' && (
               <>
                 <pre className="select-text whitespace-pre-wrap break-all max-h-[45vh] overflow-auto text-meta">{value}</pre>
-                <button className="l-btn px-2" onClick={() => void navigator.clipboard.writeText(value)}>
-                  {t('desk.copy')}
+                <button
+                  className="l-btn px-2"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(value).then(() => {
+                      setCopied(true)
+                      setTimeout(() => setCopied(false), 1500)
+                    })
+                  }}
+                >
+                  {copied ? t('chat.copied') : t('desk.copy')}
                 </button>
                 <button
                   className="l-btn px-2"
@@ -213,8 +235,8 @@ export function Actions() {
                 {result}
               </p>
             )}
-          </section>
-        </div>
+          </div>
+        </Modal>
       )}
     </>
   )

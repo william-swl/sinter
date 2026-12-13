@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { IngestState, IngestStatus, WorkspaceView } from '../../shared/workspace'
 import { useLearning } from '../store/learning'
-import { linksTabId, sourceTabId, sourceTabTitle } from '../source/tab'
-import { toast } from '../store/toasts'
+import { linksTabId } from '../source/tab'
+import { openRawFile } from '../source/open'
 import { taskProblemText } from '../workspace/problems'
 
 type RawFile = WorkspaceView['raw'][number]
@@ -26,7 +26,7 @@ function Elapsed() {
 }
 
 /** One raw/ file with its ingest state (prototype `raw-ingest-status`). */
-export function RawRow({ file, status, Icon }: { file: RawFile; status: IngestStatus | undefined; Icon: LucideIcon }) {
+export function RawRow({ file, status, Icon, active }: { file: RawFile; status: IngestStatus | undefined; Icon: LucideIcon; active?: boolean }) {
   const { t } = useTranslation()
   const running = !!status && status.state !== 'failed' && status.state !== 'queued'
   const step = status ? INGEST_STEP[status.state] : undefined
@@ -34,23 +34,14 @@ export function RawRow({ file, status, Icon }: { file: RawFile; status: IngestSt
   const tone = failed ? 'bg-danger' : running ? 'bg-accent-fg' : !status && file.indexed ? 'bg-mastered' : 'bg-blind'
   const ingest = () => void window.sinter.ingest.file(file.file)
   const cancel = () => void window.sinter.ingest.cancel(file.file)
-  // R-ING-26: the name opens the file at its first fragment; a file that is not ingested has nothing to read yet.
-  const open = async () => {
-    // A file that is not ingested yet offers to be ingested right there, instead of sending the reader back to the list.
-    const notYet = () => toast({ tone: 'warn', title: t('ingest.openHint'), detail: file.name, ...(status ? {} : { action: { label: t('ingest.now'), run: ingest } }) })
-    if (!file.indexed || status) return notYet()
-    const outline = await window.sinter.source.outline(file.file)
-    const first = outline?.chunks[0]
-    if (!outline || !first) return notYet()
-    useLearning.getState().show({ id: sourceTabId(file.file, first.id), title: sourceTabTitle(file.file, first.page), data: 'source' })
-  }
+  const open = () => openRawFile(file.file, file.name, { indexed: file.indexed, busy: !!status, t })
 
   return (
-    <div className="l-row !block" title={file.file} data-testid="raw-row">
+    <div className={`l-row !block ${active ? 'active' : ''}`} title={file.file} data-testid="raw-row">
       <div className="flex items-center gap-1.5">
         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${tone}`} data-testid="raw-dot" />
         <Icon className="w-3.5 h-3.5 text-fg-3 shrink-0" />
-        <button type="button" className="truncate flex-1 text-ui text-left" onClick={() => void open()}>
+        <button type="button" data-nav className="truncate flex-1 text-ui text-left" onClick={() => void open()}>
           {file.name}
         </button>
         {file.indexed && !failed && (

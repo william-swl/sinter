@@ -43,7 +43,7 @@ it('[R-Q-01] sends slash, bubble and selected text to the session bridge', async
   vi.mocked(api.session.queueBubble).mockResolvedValue(q)
   vi.mocked(api.session.queueSelection).mockResolvedValue(q)
   fireEvent.click(screen.getByText(/Explore ↗/))
-  const input = await screen.findByRole('textbox')
+  const input = await screen.findByPlaceholderText(/Ask a question/)
   fireEvent.change(input, { target: { value: '/q Next?' } })
   expect(screen.getByText('Queue only')).toBeVisible()
   await act(async () => {

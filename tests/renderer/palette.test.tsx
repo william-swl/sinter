@@ -1,0 +1,113 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { setLanguage } from '../../src/renderer/i18n'
+import { Actions } from '../../src/renderer/overlays/Actions'
+import { fuzzyScore, search } from '../../src/renderer/overlays/search'
+import { sourceTabId } from '../../src/renderer/source/tab'
+import { useLearning } from '../../src/renderer/store/learning'
+import { useToasts } from '../../src/renderer/store/toasts'
+import { useWorkspace } from '../../src/renderer/store/workspace'
+import { fake, sampleView } from './fake-sinter'
+
+beforeEach(async () => {
+  await setLanguage('en')
+  useToasts.setState({ toasts: [] })
+  useLearning.setState({ target: null, ingest: [] })
+  useWorkspace.setState({
+    view: sampleView({
+      claims: [{ id: 'cl_1', title: 'Knobs drive pairing', status: 'hypothesis', slug: 'knobs', file: 'claims/knobs.md', evidence_light: 'pending', rigor_light: 'untested', impact_alert: false, related_concepts: [] }],
+      raw: [
+        { file: 'raw/paper_2025.pdf', name: 'paper_2025.pdf', kind: 'pdf', indexed: true },
+        { file: 'raw/scan.pdf', name: 'scan.pdf', kind: 'pdf', indexed: false }
+      ]
+    })
+  })
+  vi.mocked(fake().source.outline).mockResolvedValue({ source: 'raw/paper_2025.pdf', title: 'P', sections: [{ id: 's1', title: 'Intro' }], chunks: [{ id: 'p1_chunk1', sectionId: 's1', page: 1 }] })
+})
+
+it('[R-DESK-09] fuzzy matching: a contained query beats scattered letters, earlier beats later, and no match is null', () => {
+  expect(fuzzyScore('kih', 'Chain pairing (KiH)')!).toBeGreaterThan(fuzzyScore('kih', 'k_i_h notes')!)
+  expect(fuzzyScore('pair', 'pairing')!).toBeGreaterThan(fuzzyScore('pair', 'chain pairing')!)
+  expect(fuzzyScore('cp', 'Chain pairing')).not.toBeNull()
+  expect(fuzzyScore('xyz', 'Chain pairing')).toBeNull()
+  expect(fuzzyScore('  ', 'anything')).toBe(0)
+  const hits = search('pair', [
+    { group: 'a', label: 'Pairing rules', value: 1 },
+    { group: 'b', label: 'Chain pairing', value: 2 },
+    { group: 'a', label: 'Unrelated', value: 3 },
+    { group: 'a', label: 'Mispairing', value: 4 }
+  ], ['b', 'a'])
+  expect(hits.map((h) => h.value)).toEqual([2, 1, 4])
+})
+
+it('[R-DESK-09] ⌘K searches commands and the whole project; arrow keys and Enter open the match', async () => {
+  const user = userEvent.setup()
+  render(<Actions />)
+  fireEvent.keyDown(window, { key: 'k', metaKey: true })
+  const box = await screen.findByPlaceholderText(/Search concepts, claims, files, sessions/)
+  expect(within(screen.getByTestId('palette')).getAllByRole('option').length).toBeGreaterThan(5)
+  await user.type(box, 'chain')
+  const options = within(screen.getByTestId('palette')).getAllByRole('option')
+  expect(options[0]).toHaveTextContent('Chain pairing')
+  expect(options.length).toBeLessThanOrEqual(5)
+  await user.keyboard('{Enter}')
+  expect(useLearning.getState().target).toMatchObject({ id: 'c_02', data: 'concept' })
+  fireEvent.keyDown(window, { key: 'k', metaKey: true })
+  await user.type(await screen.findByPlaceholderText(/Search concepts/), 'knobs')
+  expect(screen.getByText('Claims')).toBeInTheDocument()
+  await user.keyboard('{Enter}')
+  expect(useLearning.getState().target).toMatchObject({ id: 'cl_1', data: 'claim' })
+  fireEvent.keyDown(window, { key: 'k', metaKey: true })
+  await user.type(await screen.findByPlaceholderText(/Search concepts/), 'paper')
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(useLearning.getState().target).toMatchObject({ id: sourceTabId('raw/paper_2025.pdf', 'p1_chunk1'), data: 'source' }))
+})
+
+it('[R-DESK-09] a session is found by its title, a file that is not ingested offers to ingest, and no match says so', async () => {
+  const user = userEvent.setup()
+  vi.mocked(fake().session.open).mockResolvedValue({ id: 'sess_1', title: 'Explore: chain pairing', conceptId: 'c_02', questionId: null, parentSessionId: null, createdAt: 't', summary: '', summaryFinal: false, busy: false, messages: [], context: { indexChars: 0, parentSummary: 'none', parentPreview: '', routed: [], totalChars: 0 } })
+  render(<Actions />)
+  fireEvent.keyDown(window, { key: 'k', metaKey: true })
+  await user.type(await screen.findByPlaceholderText(/Search concepts/), 'explore')
+  expect(screen.getByText('Sessions')).toBeInTheDocument()
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(fake().session.open).toHaveBeenCalledWith('sess_1'))
+  fireEvent.keyDown(window, { key: 'k', metaKey: true })
+  await user.type(await screen.findByPlaceholderText(/Search concepts/), 'scan')
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(useToasts.getState().toasts[0]).toMatchObject({ title: 'Ingest it first to read it' }))
+  fireEvent.keyDown(window, { key: 'k', metaKey: true })
+  await user.type(await screen.findByPlaceholderText(/Search concepts/), 'zzzzzz')
+  expect(screen.getByText('Nothing matches.')).toBeInTheDocument()
+})
+
+it('[R-DESK-09] the arrow keys move through the results across groups and wrap', async () => {
+  const user = userEvent.setup()
+  render(<Actions />)
+  fireEvent.keyDown(window, { key: 'k', metaKey: true })
+  const box = await screen.findByPlaceholderText(/Search concepts/)
+  await user.type(box, 'pair')
+  const selected = () => within(screen.getByTestId('palette')).getAllByRole('option').findIndex((o) => o.getAttribute('aria-selected') === 'true')
+  expect(selected()).toBe(0)
+  await user.keyboard('{ArrowDown}')
+  expect(selected()).toBe(1)
+  await user.keyboard('{ArrowUp}{ArrowUp}')
+  expect(selected()).toBe(within(screen.getByTestId('palette')).getAllByRole('option').length - 1)
+})
+
+it('[R-DESK-09] the diagnostic report’s Copy button confirms with “Copied”; the top bar has no bare ⌘⇧F button', async () => {
+  const user = userEvent.setup()
+  const writeText = vi.fn(async () => {})
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  vi.mocked(fake().report).mockResolvedValue('REPORT TEXT')
+  render(<Actions />)
+  expect(screen.queryByRole('button', { name: '⌘⇧F' })).not.toBeInTheDocument()
+  fireEvent.keyDown(window, { key: 'k', metaKey: true })
+  await user.type(await screen.findByPlaceholderText(/Search concepts/), 'report')
+  await user.keyboard('{Enter}')
+  await screen.findByText('REPORT TEXT')
+  await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Copy' })))
+  expect(writeText).toHaveBeenCalledWith('REPORT TEXT')
+  expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
+})

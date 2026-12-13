@@ -1,12 +1,13 @@
 {
   "topbar": {
-    "toggleLeft": "切换知识库侧栏",
+    "toggleLeft": "切换知识库侧栏（⌘B）",
     "toggleRight": "切换队列与脑图侧栏",
     "switchTheme": "切换主题（浅色 / 深色）",
     "switchLanguage": "Switch Language (中文 / EN)",
     "languageLabel": "中文"
   },
   "left": {
+    "filter": "筛选…",
     "title": "本地知识库",
     "invalid": "无效",
     "invalidCount_one": "{{count}} 个文件未通过校验",
@@ -153,6 +154,9 @@
     "remove": "移除"
   },
   "providers": {
+    "allWorking": "{{count}} 个 Provider 正常",
+    "expand": "展开 Provider 详情",
+    "collapse": "收起 Provider 详情",
     "recheck": "重新检测",
     "openSettings": "打开设置",
     "checking": "检查中…",
@@ -344,6 +348,16 @@
     "compileNow": "立即编译"
   },
   "desk": {
+    "searchTip": "搜索与命令",
+    "searchPlaceholder": "搜索概念、论断、文件、会话，或输入命令…",
+    "noResults": "没有匹配项。",
+    "group": {
+        "commands": "命令",
+        "concepts": "概念",
+        "claims": "论断",
+        "files": "文件",
+        "sessions": "会话"
+    },
     "closeBusyTitle": "还在生成，仍要关闭？",
     "closeBusy": "这个会话还在生成回复。关闭会中止生成并保留已收到的部分，会话记录仍在 sessions/。",
     "changedOnly": "只看改动的行",

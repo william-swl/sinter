@@ -79,7 +79,9 @@ export function App() {
     },
     [expand]
   )
-  usePaneShortcuts(focusPane)
+  const { toggle: toggleSide } = layout
+  const toggleLeft = useCallback(() => toggleSide('left'), [toggleSide])
+  usePaneShortcuts(focusPane, hasWorkspace ? toggleLeft : undefined)
 
   const pane = (id: PaneId, children: ReactNode) => (
     <section
@@ -113,8 +115,8 @@ export function App() {
         }
         theme={theme}
         onToggleTheme={toggleTheme}
-        showLeftToggle={hasWorkspace && (layout.narrow || layout.collapsed.left)}
-        showRightToggle={hasWorkspace && (layout.narrow || layout.collapsed.right)}
+        showLeftToggle={hasWorkspace}
+        showRightToggle={hasWorkspace}
         onToggleLeft={() => layout.toggle('left')}
         onToggleRight={() => layout.toggle('right')}
       />

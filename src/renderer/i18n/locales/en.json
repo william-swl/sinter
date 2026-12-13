@@ -1,12 +1,13 @@
 {
   "topbar": {
-    "toggleLeft": "Toggle Explorer",
+    "toggleLeft": "Toggle Explorer (⌘B)",
     "toggleRight": "Toggle Queue & Graph",
     "switchTheme": "Switch Theme (Light / Dark)",
     "switchLanguage": "Switch Language (中文 / EN)",
     "languageLabel": "EN"
   },
   "left": {
+    "filter": "Filter…",
     "title": "Local Vault",
     "invalid": "invalid",
     "invalidCount_one": "{{count}} file failed validation",
@@ -153,6 +154,9 @@
     "remove": "Remove"
   },
   "providers": {
+    "allWorking": "{{count}} providers working",
+    "expand": "Show provider details",
+    "collapse": "Hide provider details",
     "recheck": "Re-check",
     "openSettings": "Open settings",
     "checking": "checking…",
@@ -344,6 +348,16 @@
     "compileNow": "Compile now"
   },
   "desk": {
+    "searchTip": "Search and commands",
+    "searchPlaceholder": "Search concepts, claims, files, sessions — or type a command…",
+    "noResults": "Nothing matches.",
+    "group": {
+        "commands": "Commands",
+        "concepts": "Concepts",
+        "claims": "Claims",
+        "files": "Files",
+        "sessions": "Sessions"
+    },
     "closeBusyTitle": "Close while it is still writing?",
     "closeBusy": "This session is still writing a reply. Closing it stops the reply and keeps what has arrived; the transcript stays in sessions/.",
     "changedOnly": "Changed lines only",

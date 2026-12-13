@@ -392,6 +392,18 @@ export class LearningEngine {
     return item
   }
 
+  /** R-Q-10 */
+  async rewordQuestion(id: string, question: string): Promise<QueueItem> {
+    const item = await this.queue.reword(id, question)
+    this.deps.logger?.log('ui.action', { action: 'queue.reword', question_id: id }, { actor: 'user' })
+    return item
+  }
+
+  async deleteQuestion(id: string): Promise<void> {
+    await this.queue.remove(id)
+    this.deps.logger?.log('ui.action', { action: 'queue.delete', question_id: id }, { actor: 'user' })
+  }
+
   /** Composer input: `/q …` goes to the queue (R-Q-01), anything else to the model. */
   send(id: string, input: string, attachment?: string): Promise<{ queued?: QueueItem }> {
     return withTrace(async () => {

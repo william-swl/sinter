@@ -24,7 +24,12 @@ describe('Workspace', () => {
     await ws?.close()
     await cleanup()
   })
-  const open = async (create = false) => (ws = await Workspace.open(dir, { create, onChange: (v) => views.push(v) }))
+  const open = async (create = false) => {
+    ws = await Workspace.open(dir, { create, onChange: (v) => views.push(v) })
+    // fsevents can drop events for files created the instant the watcher reports ready.
+    await new Promise((r) => setTimeout(r, 300))
+    return ws
+  }
 
   it('[R-FS-01] creating in a non-empty folder is refused', async () => {
     await writeFiles(dir, { 'note.md': 'x' })

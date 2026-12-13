@@ -67,11 +67,15 @@ export function useShellLayout(active = true) {
 
 const PANE_KEYS: Record<string, PaneId> = { '1': 'left', '2': 'center', '3': 'right' }
 
-/** Cmd+1 / 2 / 3 move focus to the left / center / right pane. */
-export function usePaneShortcuts(onFocusPane: (pane: PaneId) => void): void {
+/** Cmd+1 / 2 / 3 move focus to the left / center / right pane; Cmd+B and Cmd+\ fold the left one away and back. */
+export function usePaneShortcuts(onFocusPane: (pane: PaneId) => void, onToggleLeft?: () => void): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!e.metaKey || e.shiftKey || e.altKey || e.ctrlKey) return
+      if ((e.key.toLowerCase() === 'b' || e.key === '\\') && onToggleLeft) {
+        e.preventDefault()
+        return onToggleLeft()
+      }
       const pane = PANE_KEYS[e.key]
       if (!pane) return
       e.preventDefault()
@@ -79,5 +83,5 @@ export function usePaneShortcuts(onFocusPane: (pane: PaneId) => void): void {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onFocusPane])
+  }, [onFocusPane, onToggleLeft])
 }

@@ -64,6 +64,17 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
     } else dock.addTab(target, { select: true })
     select(target)
   }, [ref, target, select])
+  // ⇧⌘W closes the window; ⌘W (from the application menu) closes the tab being looked at.
+  useEffect(
+    () =>
+      window.sinter.on('desktop:closeTab', () => {
+        const active = useLearning.getState().active
+        if (active) requestClose(active)
+      }),
+    // requestClose only reaches state setters, refs and stores.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  )
   const isBusy = (id: string) => !!useLearning.getState().sessions[id]?.busy
   /** R-DESK-08: a chat tab asks before closing only while its reply is still being written; a saved, idle one just closes. */
   function requestClose(tab: { id: string; data?: Kind }) {

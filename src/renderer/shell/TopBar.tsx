@@ -44,7 +44,7 @@ export function TopBar({ compiler, theme, onToggleTheme, showLeftToggle, showRig
 
       {compiler}
       <div className="flex items-center gap-1">
-        <button type="button" className="l-btn px-2" title={t('settings.open')} aria-label={t('settings.open')} onClick={() => useSettingsDialog.getState().show()}>
+        <button type="button" className="l-btn px-2" title={`${t('settings.open')} (⌘,)`} aria-label={t('settings.open')} onClick={() => useSettingsDialog.getState().show()}>
           <Settings className="w-3.5 h-3.5" />
         </button>
         <button type="button" className="l-btn px-2" title={t('topbar.switchTheme')} aria-label={t('topbar.switchTheme')} onClick={onToggleTheme}>

@@ -85,6 +85,8 @@ export const IpcChannel = {
   queueConfirm: 'queue:confirm',
   queueReject: 'queue:reject',
   queueAdd: 'queue:add',
+  queueReword: 'queue:reword',
+  queueDelete: 'queue:delete',
   queueExplore: 'queue:explore',
   sessionOpen: 'session:open',
   sessionSend: 'session:send',
@@ -107,6 +109,7 @@ export const IpcEvent = {
   chatDelta: 'chat:delta',
   compilerChanged: 'compiler:changed',
   confirmExit: 'desktop:confirm-exit',
+  closeTab: 'desktop:closeTab',
   browserUpdate: 'browser:update',
   ledgerChanged: 'sources:ledgerChanged',
   linksProgress: 'sources:linksProgress',
@@ -119,6 +122,7 @@ export type Notice =
 
 export interface IpcEventPayloads {
   [IpcEvent.confirmExit]: undefined
+  [IpcEvent.closeTab]: undefined
   [IpcEvent.browserUpdate]: import('./browser').BrowserUpdate
   [IpcEvent.workspaceChanged]: WorkspaceView | null
   [IpcEvent.providersChanged]: ProviderStatus
@@ -248,6 +252,9 @@ export interface SinterApi {
     explore(id: string): Promise<SessionView>
     /** Add a question by hand (R-Q-01); an identical open one is returned instead of a duplicate (R-Q-02). */
     add(question: string): Promise<QueueItem>
+    /** Reword or delete a question you typed yourself that has not been explored (R-Q-10). */
+    reword(id: string, question: string): Promise<QueueItem>
+    delete(id: string): Promise<void>
   }
   /** R-PROV-17 / R-PROV-18: providers, routing and API keys. Keys can be written and tested, never read back. */
   settings: {

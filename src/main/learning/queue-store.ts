@@ -115,6 +115,33 @@ export class QueueStore {
     })
   }
 
+  /** R-Q-10: a question typed by hand and not yet explored may be reworded or deleted; nothing else may. */
+  private editable(id: string): QueueItem {
+    const item = this.items.find((i) => i.id === id)
+    if (!item) throw new Error(`Unknown question: ${id}`)
+    if (item.source !== 'manual' || item.status !== 'open') throw new Error('Only a question you typed yourself, not yet explored, can be changed or deleted')
+    return item
+  }
+
+  reword(id: string, question: string): Promise<QueueItem> {
+    return this.mutate(() => {
+      const item = this.editable(id)
+      const text = question.trim().slice(0, 500)
+      if (!text) throw new Error('The question is empty')
+      const key = normalizeQuestion(text)
+      if (this.items.some((i) => i.id !== id && i.status !== 'resolved' && normalizeQuestion(i.question) === key)) throw new Error('The same question is already in the queue')
+      item.question = text
+      return item
+    })
+  }
+
+  remove(id: string): Promise<void> {
+    return this.mutate(() => {
+      this.editable(id)
+      this.items = this.items.filter((i) => i.id !== id)
+    })
+  }
+
   updateMany(ids: string[], patch: Partial<Pick<QueueItem, 'parent_summary' | 'parent_summary_finalized'>>): Promise<void> {
     return this.mutate(() => {
       for (const item of this.items) if (ids.includes(item.id)) Object.assign(item, patch)

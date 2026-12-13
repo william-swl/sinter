@@ -1,9 +1,10 @@
 import { BrowserOrchestrator } from './browser/orchestrator'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, safeStorage, shell } from 'electron'
 import { IpcEvent, WINDOW_BACKGROUND, type IpcEventName, type IpcEventPayloads } from '../shared/ipc'
 import { createIpcHandlers, registerIpcHandlers } from './ipc'
+import { CLOSE_TAB_EVENT, menuTemplate } from './menu'
 import { isAppNavigation, rendererFileUrl } from './navigation'
 import { AppServices } from './services'
 
@@ -147,6 +148,11 @@ const services = new AppServices({
 })
 
 void app.whenReady().then(async () => {
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate(
+      menuTemplate({ isMac: process.platform === 'darwin', name: app.name, dev: !app.isPackaged, closeTab: () => mainWindow?.webContents.send(CLOSE_TAB_EVENT) })
+    )
+  )
   browser = new BrowserOrchestrator(services, () => mainWindow)
   registerIpcHandlers(
     ipcMain,

@@ -141,7 +141,8 @@ test('offline desktop learning loop', async ({ baseURL }, info) => {
     }
     const file = join(root, 'report.md')
     await page.keyboard.press('Meta+k')
-    await button('Export Test Diagnostic Report').click()
+    // R-DESK-09: the palette's results are options.
+    await page.getByRole('option', { name: 'Export Test Diagnostic Report' }).click()
     await app.evaluate(({ dialog }) => {
       dialog.showSaveDialog = async () => ({ canceled: true, filePath: '' })
     })

@@ -19,6 +19,10 @@ beforeEach(async () => {
 it('[R-PROV-07] the provider panel can re-check on demand and opens the settings', () => {
   useWorkspace.setState({ providers: { providers: [{ id: 'claude_cli', type: 'cli', ok: true, detail: 'v1' }], circuit: { open: false }, configErrors: [], models: {} } })
   render(<ProviderPanel />)
+  // Everything works, so the panel is one quiet line until asked to open.
+  expect(screen.getByTestId('provider-summary')).toHaveTextContent('1 providers working')
+  expect(screen.queryByRole('button', { name: 'Re-check' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Show provider details' }))
   fireEvent.click(screen.getByRole('button', { name: 'Re-check' }))
   expect(fake().providers.recheck).toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'Open settings' }))
@@ -37,4 +41,18 @@ it('[R-BRIEF-01] the research brief has its own button in the top bar, not only 
   await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Research Brief…' })))
   expect(await screen.findByRole('dialog', { name: 'Research Brief…' })).toBeInTheDocument()
   expect(useOverlayRequest.getState().request).toBeNull()
+})
+
+it('[R-PROV-07] a provider problem, a config error or an open circuit opens the details by itself; they close again when it is fixed', () => {
+  const healthy = { providers: [{ id: 'claude_cli', type: 'cli' as const, ok: true as const, detail: 'v1' }], circuit: { open: false as const }, configErrors: [], models: {} }
+  useWorkspace.setState({ providers: { ...healthy, providers: [{ id: 'claude_cli', type: 'cli', ok: false, detail: 'x' }] } })
+  const { rerender } = render(<ProviderPanel />)
+  expect(screen.queryByTestId('provider-summary')).not.toBeInTheDocument()
+  expect(screen.getByTestId('provider-panel')).toBeInTheDocument()
+  act(() => useWorkspace.setState({ providers: { ...healthy, configErrors: ['config.yaml: bad'] } }))
+  rerender(<ProviderPanel />)
+  expect(screen.getByTestId('provider-panel')).toHaveTextContent('config.yaml: bad')
+  act(() => useWorkspace.setState({ providers: healthy }))
+  rerender(<ProviderPanel />)
+  expect(screen.getByTestId('provider-summary')).toBeInTheDocument()
 })

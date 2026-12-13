@@ -23,6 +23,8 @@ describe('workspace watcher', () => {
     batches = []
     watcher = new WorkspaceWatcher({ root: dir, internal, debounceMs: 400, onExternalChange: (p) => batches.push(p) })
     await watcher.start()
+    // fsevents can drop events for files created the instant 'ready' fires.
+    await new Promise((r) => setTimeout(r, 300))
   })
   afterEach(async () => {
     await watcher.stop()

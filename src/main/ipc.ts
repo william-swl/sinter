@@ -199,6 +199,8 @@ export function createIpcHandlers(deps: IpcDeps) {
     },
     [IpcChannel.queueConfirm]: (id: unknown) => s.learning().confirm(matching(id, QUESTION_ID, 'question id')),
     [IpcChannel.queueReject]: (id: unknown) => s.learning().reject(matching(id, QUESTION_ID, 'question id')),
+    [IpcChannel.queueReword]: (id: unknown, question: unknown) => s.learning().rewordQuestion(matching(id, QUESTION_ID, 'question id'), text(question)),
+    [IpcChannel.queueDelete]: (id: unknown) => s.learning().deleteQuestion(matching(id, QUESTION_ID, 'question id')),
     [IpcChannel.queueAdd]: (question: unknown) => s.learning().addQuestion(text(question)),
     [IpcChannel.queueExplore]: (id: unknown) => s.learning().startFromQuestion(matching(id, QUESTION_ID, 'question id')),
     [IpcChannel.sessionOpen]: (id: unknown) => s.openSession(matching(id, SESSION_ID, 'session id')),
