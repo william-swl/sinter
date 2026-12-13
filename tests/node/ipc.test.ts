@@ -26,6 +26,7 @@ const sourcesApi = {
   cancelLinks: vi.fn()
 }
 
+const briefApi = { preview: vi.fn(async () => ({})), export: vi.fn(async () => ({ status: 'saved' })) }
 const auditApi = { status: vi.fn(async () => ({})), audit: vi.fn(async () => 'done') }
 const claimsApi = { impacts: vi.fn(async () => []), acknowledgeImpact: vi.fn(async () => 'ok'), runRigor: vi.fn(async () => ({ outcome: 'done' })), handleChallenge: vi.fn(async () => 'ok'), markVerified: vi.fn(async () => 'ok'), draft: vi.fn(async () => ({})), read: vi.fn(async () => ({})), create: vi.fn(async () => ({})), update: vi.fn(async () => 'ok'), setStatus: vi.fn(async () => 'ok') }
 
@@ -33,6 +34,7 @@ function fakeServices(): IpcDeps['services'] {
   return {
     claims: vi.fn(() => claimsApi as never),
     audit: vi.fn(() => auditApi as never),
+    brief: vi.fn(() => briefApi as never),
     sources: vi.fn(() => sourcesApi as never),
     ledgerState: vi.fn(() => ({ entries: [], problem: null, path: 'p' })),
     saveLedger: vi.fn(async () => undefined),
@@ -161,6 +163,11 @@ describe('IPC handlers', () => {
     await handlers[IpcChannel.sourceRead]('raw/my paper.pdf', 'p3_chunk2')
     expect(services.readSource).toHaveBeenCalledWith('raw/my paper.pdf', 'p3_chunk2')
     expect(() => handlers[IpcChannel.sourceRead]('raw/paper.pdf', '../chunk')).toThrow('Invalid chunk id')
+    await handlers[IpcChannel.briefPreview]({ concepts: [], claims: ['cl_1'], zh: false })
+    expect(briefApi.preview).toHaveBeenCalledWith({ concepts: [], claims: ['cl_1'], zh: false })
+    await handlers[IpcChannel.briefExport]({ concepts: [], claims: [], zh: true }, 'abcd1234abcd1234')
+    expect(briefApi.export).toHaveBeenCalledWith({ concepts: [], claims: [], zh: true }, 'abcd1234abcd1234')
+    expect(() => handlers[IpcChannel.briefExport]({}, 42)).toThrow('Invalid brief hash')
     await handlers[IpcChannel.auditStatus]('cl_01ABC')
     expect(auditApi.status).toHaveBeenCalledWith('cl_01ABC')
     await handlers[IpcChannel.auditRun]('c_01ABC')

@@ -89,6 +89,15 @@ const services = new AppServices({
   async config(path) {
     await shell.openPath(path)
   },
+  async saveBrief(body) {
+    const result = await dialog.showSaveDialog({
+      defaultPath: join(app.getPath('downloads'), 'Sinter-Brief-' + Date.now() + '.md'),
+      filters: [{ name: 'Markdown', extensions: ['md'] }]
+    })
+    if (result.canceled || !result.filePath) return null
+    await writeFile(result.filePath, body, 'utf8')
+    return result.filePath
+  },
   async saveReport(body) {
     const result = await dialog.showSaveDialog({
       defaultPath: join(app.getPath('downloads'), 'Sinter-' + Date.now() + '.md'),

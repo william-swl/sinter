@@ -48,6 +48,8 @@ export const IpcChannel = {
   ingestReingest: 'ingest:reingest',
   ingestStatus: 'ingest:status',
   sourceRead: 'source:read',
+  briefPreview: 'brief:preview',
+  briefExport: 'brief:export',
   auditStatus: 'audit:status',
   auditRun: 'audit:run',
   claimRead: 'claim:read',
@@ -169,6 +171,12 @@ export interface SinterApi {
   source: {
     /** Read a cited passage through the current cache; arbitrary paths are never accepted. */
     read(source: string, chunkId: string): Promise<import('./workspace').SourcePassage>
+  }
+  brief: {
+    /** The Markdown of a research brief for the chosen concepts and claims; built from the project alone (R-BRIEF-01). */
+    preview(request: { concepts: string[]; claims: string[]; zh: boolean }): Promise<{ title: string; markdown: string; hash: string; flagged: number }>
+    /** Save exactly what `preview` showed; `changed` if the project moved on since (R-BRIEF-02). */
+    export(request: { concepts: string[]; claims: string[]; zh: boolean }, hash: string): Promise<{ status: 'saved'; path: string } | { status: 'cancelled' | 'changed' }>
   }
   audit: {
     /** The stored evidence audit of a claim or concept and whether it still matches (R-AUD-04). */

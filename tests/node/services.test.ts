@@ -51,6 +51,36 @@ describe('AppServices', () => {
     expect(key).toMatchObject({ ok: false, problem: { kind: 'key_missing', env: 'ANTHROPIC_API_KEY' } })
   }, 20000)
 
+  it('[R-BRIEF-02] exports exactly the previewed brief to the chosen file, and refuses when the project changed in between', async () => {
+    const saved: string[] = []
+    let cancel = false
+    services = new AppServices({
+      userDataDir: data,
+      pickFolder: async () => picked,
+      showError,
+      emitWorkspace: () => {},
+      emitProviders: () => {},
+      emitTrace: () => {},
+      emit: () => {},
+      env: async () => ({ PATH: '/nonexistent' }),
+      saveBrief: async (body) => (cancel ? null : (saved.push(body), '/tmp/brief.md'))
+    })
+    await services.openDialog('create')
+    const made = await services.claims().create({ title: 'Knobs', claim: 'Knobs drive pairing.' })
+    if (made === 'invalid') throw new Error('claim')
+    const request = { concepts: [], claims: [made.id], zh: false }
+    const preview = await services.brief().preview(request)
+    expect(await services.brief().export(request, preview.hash)).toEqual({ status: 'saved', path: '/tmp/brief.md' })
+    expect(saved).toEqual([preview.markdown])
+    cancel = true
+    expect(await services.brief().export(request, preview.hash)).toEqual({ status: 'cancelled' })
+    cancel = false
+    const doc = await services.claims().read(made.id)
+    await services.claims().setStatus({ id: made.id, hash: doc.hash, status: 'contested' })
+    expect(await services.brief().export(request, preview.hash)).toEqual({ status: 'changed' })
+    expect(saved).toHaveLength(1)
+  })
+
   it('attaches a learning engine per open workspace and detaches it on close', async () => {
     expect(() => services.learning()).toThrow('No workspace is open')
     expect(services.queueItems()).toEqual([])

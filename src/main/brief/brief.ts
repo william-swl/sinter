@@ -1,0 +1,214 @@
+import { z } from 'zod'
+import { parseChallenges } from '../../shared/challenges'
+import { claimSections } from '../../shared/claim-text'
+import type { LedgerEntry } from '../../shared/sources'
+import { readImpacts } from '../audit/impact'
+import { readAudit } from '../audit/evidence'
+import { readClaimFiles, type Claim } from '../fs/claims'
+import { loadConceptTree } from '../fs/concepts'
+import { sha256 } from '../fs/internal-writes'
+import { listMetas } from '../ingest/cache'
+import { readSourcePassage, resolveCitations } from '../ingest/citations'
+import { readJudgements, resolveSource } from '../sources/judgements'
+
+export const BriefRequestSchema = z.object({ concepts: z.array(z.string().max(80)).max(100), claims: z.array(z.string().max(80)).max(100), zh: z.boolean().default(false) }).strict()
+export type BriefRequest = z.input<typeof BriefRequestSchema>
+export interface Brief {
+  title: string
+  markdown: string
+  /** Hash of the markdown; export refuses a hash the preview did not show. */
+  hash: string
+  /** How many places are marked unverified or need checking. */
+  flagged: number
+}
+
+const L = {
+  en: {
+    docTitle: (n: number, m: number) => `Research brief: ${m} claim(s), ${n} concept(s)`,
+    background: 'Background',
+    stakes: 'Stakes and scope',
+    core: 'Core claims',
+    evidence: 'Evidence',
+    limits: 'Limits and failure conditions',
+    disputes: 'Disputes and items to verify',
+    sources: 'Sources',
+    none: '_Nothing selected._',
+    notRecorded: '_Not recorded._',
+    statusLine: (s: string) => `Status (set by you): ${s}`,
+    lights: (e: string, r: string) => `Evidence check: ${e} · Rigor check: ${r}`,
+    status: { hypothesis: 'hypothesis', contested: 'contested', supported_conditional: 'supported (conditions apply)', falsified: 'falsified' } as Record<string, string>,
+    light: { pending: 'pending', green: 'green', yellow: 'yellow', red: 'red', untested: 'untested', challenged: 'challenged', verified: 'verified' } as Record<string, string>,
+    scope: 'Scope',
+    noEvidence: '_No evidence recorded._',
+    noCondition: '_No failure condition recorded._',
+    unverifiedMissing: '[unverified: source missing]',
+    unverifiedChanged: '[unverified: source changed]',
+    openChallenges: 'Open challenges',
+    impact: 'Unacknowledged impact alerts',
+    foot: 'Statuses are rulings you set. This brief does not decide whether the claims are true; sources shown are those recorded in the project.',
+    tier: { primary: 'primary', secondary: 'secondary', tertiary: 'tertiary', synthetic_research: 'AI report', synthetic_dialogue: 'AI chat' } as Record<string, string>,
+    undecided: 'source not yet judged',
+    risk: {
+      contradicted: 'a passage contradicts it or it overstates the source',
+      fabricated_anchor: 'a citation points to a source that does not exist',
+      unsupported: 'some statements are not fully supported',
+      stale_source: 'a cited source changed',
+      doubtful_source: 'a cited source is undecided, out of domain or doubted',
+      single_chain: 'only one non-primary source chain',
+      synthetic_only: 'only AI reports or chats cited',
+      no_primary: 'no primary source behind a supporting citation',
+      uncited: 'a statement has no citation'
+    } as Record<string, string>,
+    page: (n: number) => `p.${n}`,
+    uncheckedClaim: 'evidence not yet checked'
+  },
+  zh: {
+    docTitle: (n: number, m: number) => `研究简报：${m} 条论断，${n} 个概念`,
+    background: '背景',
+    stakes: '利害关系与适用范围',
+    core: '核心论点',
+    evidence: '证据',
+    limits: '限制与失效条件',
+    disputes: '争议与待核实项',
+    sources: '来源',
+    none: '_未选择内容。_',
+    notRecorded: '_未记录。_',
+    statusLine: (s: string) => `状态（由你设定）：${s}`,
+    lights: (e: string, r: string) => `证据检查：${e} · 抗压检查：${r}`,
+    status: { hypothesis: '假说', contested: '有争议', supported_conditional: '有条件成立', falsified: '已证伪' } as Record<string, string>,
+    light: { pending: '待审', green: '绿', yellow: '黄', red: '红', untested: '未测', challenged: '有待处置', verified: '已完成' } as Record<string, string>,
+    scope: '适用范围',
+    noEvidence: '_未记录证据。_',
+    noCondition: '_未记录失效条件。_',
+    unverifiedMissing: '[未核实：来源缺失]',
+    unverifiedChanged: '[未核实：来源已变化]',
+    openChallenges: '待处置的质询',
+    impact: '未处理的冲击提示',
+    foot: '状态是你设定的裁决。本简报不判断论断是否为真；所列来源均为项目中已记录的来源。',
+    tier: { primary: '一手', secondary: '二手', tertiary: '三手', synthetic_research: 'AI 报告', synthetic_dialogue: 'AI 对话' } as Record<string, string>,
+    undecided: '来源尚未判定',
+    risk: {
+      contradicted: '有原文与之矛盾，或夸大了来源',
+      fabricated_anchor: '有引用指向不存在的来源',
+      unsupported: '有陈述未获充分支持',
+      stale_source: '被引来源已变化',
+      doubtful_source: '被引来源待核验、跨领域或存疑',
+      single_chain: '只有一条非一手的来源链',
+      synthetic_only: '只引用了 AI 报告或对话',
+      no_primary: '支持性引用背后没有一手来源',
+      uncited: '有陈述没有引用'
+    } as Record<string, string>,
+    page: (n: number) => `第 ${n} 页`,
+    uncheckedClaim: '证据尚未检查'
+  }
+}
+
+const firstParagraph = (body: string) => body.split(/\n\s*\n/).map((p) => p.trim()).find((p) => p && !p.startsWith('#'))?.replace(/\s+/g, ' ').slice(0, 600) ?? ''
+const sentence = (text: string) => (/^(.+?[.!?。！？])(\s|$)/s.exec(text.trim())?.[1] ?? text.trim()).replace(/\s+/g, ' ')
+const ANCHOR = /\[\^[^\]]+?#[^\]\s]+\]/g
+
+/**
+ * R-BRIEF-01: a Markdown research brief of the chosen concepts and claims, built only from what the project holds:
+ * no model, no new citations. A citation that cannot be located says so instead of being filled in.
+ */
+export async function buildBrief(deps: { root: string; ledger: readonly LedgerEntry[] }, request: unknown): Promise<Brief> {
+  const req = BriefRequestSchema.parse(request)
+  const l = req.zh ? L.zh : L.en
+  const concepts = (await loadConceptTree(deps.root)).nodes.map((n) => n.concept).filter((c) => req.concepts.includes(c.id))
+  const claims = (await readClaimFiles(deps.root)).claims.filter((c) => req.claims.includes(c.id))
+  const metas = await listMetas(deps.root)
+  const judgements = (await readJudgements(deps.root)).items
+  let flagged = 0
+  const sourceRows = new Map<string, string>()
+
+  const describeSource = (file: string) => {
+    const meta = metas.find((m) => m.source === file || m.aliases.includes(file))
+    const resolved = resolveSource({ judgement: meta ? (judgements[meta.id] ?? null) : null, ledger: deps.ledger, identities: [meta?.title ?? '', file] })
+    const tier = resolved.tier ? l.tier[resolved.tier]! : l.undecided
+    const where = resolved.judgement?.origin_url ?? file
+    if (!sourceRows.has(file)) {
+      const extras = [...resolved.doubts.map((d) => d.replace(/_/g, ' ')), ...(resolved.out_of_domain ? ['out of domain'] : [])]
+      sourceRows.set(file, `- ${file} · ${tier} · ${where}${extras.length ? ` · ${extras.join(', ')}` : ''}`)
+    }
+    return { tier, where }
+  }
+
+  /** One evidence line with every anchor turned into a readable location, or flagged. */
+  const renderEvidence = async (line: string, statuses: Map<string, string>) => {
+    let out = line
+    for (const anchor of new Set(line.match(ANCHOR) ?? [])) {
+      const status = statuses.get(anchor) ?? 'source_missing'
+      if (status !== 'valid') {
+        flagged++
+        out = out.split(anchor).join(`${anchor} ${status === 'source_missing' || status === 'chunk_missing' ? l.unverifiedMissing : l.unverifiedChanged}`)
+        continue
+      }
+      const m = /^\[\^(.+?)#(\S+)\]$/.exec(anchor)!
+      const passage = await readSourcePassage(deps.root, m[1]!, m[2]!)
+      const place = passage.page !== null ? l.page(passage.page) : (passage.range ?? passage.sectionTitle)
+      const { tier, where } = describeSource(m[1]!)
+      out = out.split(anchor).join(`${anchor} (${[m[1], place, tier, where !== m[1] ? where : ''].filter(Boolean).join(' · ')})`)
+    }
+    return out
+  }
+
+  const background = concepts.length ? concepts.map((c) => `- **${c.title}** (${c.status}) — ${firstParagraph(c.body) || l.notRecorded}`).join('\n') : l.none
+  const stakes = claims.length
+    ? claims.map((c) => `- **${c.title}** — ${/^Scope:\s*(.+)$/m.exec(claimSections(c.body).Claim)?.[1]?.trim() ?? l.notRecorded}`).join('\n')
+    : l.none
+
+  const core: string[] = []
+  const evidence: string[] = []
+  const limits: string[] = []
+  const disputes: string[] = []
+  for (const c of claims as Claim[]) {
+    const s = claimSections(c.body)
+    const statement = s.Claim.replace(/\n*Scope:.*$/m, '').trim()
+    core.push(`- **${c.title}**: ${statement}\n  - ${l.statusLine(l.status[c.status] ?? c.status)}\n  - ${l.lights(l.light[c.evidence_light]!, l.light[c.rigor_light]!)}`)
+
+    const resolved = await resolveCitations(deps.root, s.Evidence)
+    const statuses = new Map(resolved.map((r) => [r.raw, r.status]))
+    const lines = s.Evidence.split('\n').filter((x) => x.trim())
+    const rendered = await Promise.all(lines.map((x) => renderEvidence(x, statuses)))
+    evidence.push(`### ${c.title}\n\n${rendered.length ? rendered.join('\n') : l.noEvidence}`)
+
+    const conditions = s['Failure conditions'].split('\n').filter((x) => x.trim())
+    limits.push(`### ${c.title}\n\n${conditions.length ? conditions.join('\n') : l.noCondition}`)
+
+    if (c.status === 'contested' || c.status === 'falsified') disputes.push(`- **${c.title}**: ${l.statusLine(l.status[c.status]!)}`)
+    if (c.evidence_light === 'pending') {
+      disputes.push(`- **${c.title}**: ${l.uncheckedClaim}`)
+      flagged++
+    }
+    else if (c.evidence_light !== 'green') {
+      const audit = await readAudit(deps.root, c.id)
+      const reasons = (audit?.risks ?? []).map((r) => l.risk[r] ?? r)
+      disputes.push(`- **${c.title}**: ${l.lights(l.light[c.evidence_light]!, l.light[c.rigor_light]!)}${reasons.length ? ` — ${reasons.join('; ')}` : ''}`)
+      flagged++
+    }
+    const open = parseChallenges(s['Pending challenges']).filter((x) => x.state === 'open')
+    if (open.length) disputes.push(`- **${c.title}**: ${l.openChallenges}\n${open.map((x) => `  - ${x.text}`).join('\n')}`)
+    const impacts = (await readImpacts(deps.root, c.id)).filter((r) => !r.acknowledged)
+    if (impacts.length) {
+      flagged += impacts.length
+      disputes.push(`- **${c.title}**: ${l.impact}\n${impacts.map((r) => `  - ${r.condition} → ${r.anchor}`).join('\n')}`)
+    }
+  }
+  for (const c of concepts) for (const f of c.related_raw) describeSource(f)
+
+  const title = claims.length === 1 && concepts.length === 0 ? sentence(claimSections(claims[0]!.body).Claim.replace(/\n*Scope:.*$/m, '')) || claims[0]!.title : l.docTitle(concepts.length, claims.length)
+  const section = (name: string, body: string) => `## ${name}\n\n${body}`
+  const markdown =
+    [
+      `# ${title}`,
+      section(l.background, background),
+      section(l.stakes, stakes),
+      section(l.core, core.length ? core.join('\n') : l.none),
+      section(l.evidence, evidence.length ? evidence.join('\n\n') : l.none),
+      section(l.limits, limits.length ? limits.join('\n\n') : l.none),
+      section(l.disputes, disputes.length ? disputes.join('\n') : l.notRecorded),
+      section(l.sources, sourceRows.size ? [...sourceRows.values()].sort().join('\n') : l.notRecorded),
+      `---\n\n${l.foot}`
+    ].join('\n\n') + '\n'
+  return { title, markdown, hash: sha256(markdown).slice(0, 16), flagged }
+}

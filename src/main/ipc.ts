@@ -40,6 +40,7 @@ export interface IpcDeps {
     | 'sources'
     | 'claims'
     | 'audit'
+    | 'brief'
     | 'ledgerState'
     | 'saveLedger'
     | 'reingest'
@@ -134,6 +135,11 @@ export function createIpcHandlers(deps: IpcDeps) {
     [IpcChannel.ingestReingest]: (file: unknown) => s.reingest(rawFile(file)),
     [IpcChannel.ingestStatus]: () => s.ingestStatus(),
     [IpcChannel.sourceRead]: (source: unknown, id: unknown) => s.readSource(rawFile(source), chunkId(id)),
+    [IpcChannel.briefPreview]: (request: unknown) => s.brief().preview(request),
+    [IpcChannel.briefExport]: (request: unknown, hash: unknown) => {
+      if (typeof hash !== 'string' || hash.length > 64) throw new Error('Invalid brief hash')
+      return s.brief().export(request, hash)
+    },
     [IpcChannel.auditStatus]: (id: unknown) => s.audit().status(matching(id, TARGET_ID, 'target id')),
     [IpcChannel.auditRun]: (id: unknown) => s.audit().audit(matching(id, TARGET_ID, 'target id'), true),
     [IpcChannel.claimRead]: (id: unknown) => s.claims().read(matching(id, CLAIM_ID, 'claim id')),

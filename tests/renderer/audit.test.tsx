@@ -152,3 +152,25 @@ it('[R-AUD-07] without an alert the panel is not shown', async () => {
   await waitFor(() => expect(fake().claims.impacts).toHaveBeenCalled())
   expect(screen.queryByTestId('impact-panel')).toBeNull()
 })
+
+import { BriefDialog } from '../../src/renderer/overlays/BriefDialog'
+import { useWorkspace } from '../../src/renderer/store/workspace'
+import { sampleView } from './fake-sinter'
+
+it('[R-BRIEF-02] previews the chosen items, exports the previewed text by hash and reports a changed project', async () => {
+  useWorkspace.setState({
+    view: sampleView({ claims: [{ id: 'cl_1', title: 'Knobs drive pairing', status: 'hypothesis', slug: 'k', file: 'claims/k.md', evidence_light: 'pending', rigor_light: 'untested', impact_alert: false, related_concepts: [] }] })
+  })
+  vi.mocked(fake().brief.preview).mockImplementation(async (r) => ({ title: 't', markdown: `# brief for ${r.claims.join(',') || 'nothing'}\n`, hash: `h-${r.claims.length}`, flagged: r.claims.length }))
+  vi.mocked(fake().brief.export).mockResolvedValueOnce({ status: 'changed' }).mockResolvedValueOnce({ status: 'saved', path: '/tmp/b.md' })
+  render(<BriefDialog />)
+  await waitFor(() => expect(screen.getByTestId('brief-preview')).toHaveTextContent('# brief for nothing'))
+  fireEvent.click(screen.getByLabelText('Knobs drive pairing'))
+  await waitFor(() => expect(screen.getByTestId('brief-preview')).toHaveTextContent('# brief for cl_1'))
+  expect(screen.getByText('1 place(s) marked unverified or needing a check')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Export Markdown' }))
+  await waitFor(() => expect(fake().brief.export).toHaveBeenCalledWith({ concepts: [], claims: ['cl_1'], zh: false }, 'h-1'))
+  expect(await screen.findByText(/The project changed since the preview/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Export Markdown' }))
+  expect(await screen.findByText('Saved to /tmp/b.md')).toBeVisible()
+})

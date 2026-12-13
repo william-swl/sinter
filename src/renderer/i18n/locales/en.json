@@ -269,7 +269,8 @@
     "retry": "Retry",
     "back": "Back",
     "forward": "Forward",
-    "reloadPage": "Reload page"
+    "reloadPage": "Reload page",
+    "brief": "Research Brief…"
   },
   "render": {
     "summary": "Slides {{pages}} were not read visually.",
@@ -517,5 +518,19 @@
       "no_primary": "No primary source behind a supporting citation",
       "uncited": "A statement has no citation"
     }
+  },
+  "brief": {
+    "title": "Research Brief",
+    "help": "Choose concepts and claims. The brief is built only from what this project holds; a citation that cannot be located is marked, never filled in. It is saved apart from the diagnostic report.",
+    "concepts": "Concepts",
+    "claims": "Claims",
+    "none": "Nothing to choose from yet.",
+    "preview": "Preview",
+    "flagged": "{{count}} place(s) marked unverified or needing a check",
+    "export": "Export Markdown",
+    "saved": "Saved to {{path}}",
+    "changed": "The project changed since the preview. Review the new preview, then export again.",
+    "cancelled": "Not saved",
+    "failed": "Could not build the brief"
   }
 }

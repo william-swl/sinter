@@ -17,6 +17,7 @@ import { createClaim, draftClaim, readClaim, setClaimStatus, updateClaim } from 
 import { handleChallenge, markRigorVerified, runRigor } from './audit/rigor'
 import { acknowledgeImpact, readImpacts } from './audit/impact'
 import { AuditService } from './audit/service'
+import { buildBrief } from './brief/brief'
 import { LedgerStore } from './sources/ledger'
 import { SourcesService } from './sources/service'
 import type { LedgerEntry, LedgerState } from '../shared/sources'
@@ -35,6 +36,8 @@ export interface ServiceHooks {
   guestClose?(): void
   browser?(input: unknown): Promise<string>
   saveReport?(body: string): Promise<string | null>
+  /** R-BRIEF-02: the research brief is saved separately from the diagnostic report. */
+  saveBrief?(body: string): Promise<string | null>
   config?(path: string): Promise<void>
   pickFolder(kind: 'open' | 'create'): Promise<string | null>
   showError(title: string, message: string): void
@@ -165,6 +168,22 @@ export class AppServices {
   audit(): AuditService {
     if (!this.auditService) throw new Error('No workspace is open')
     return this.auditService
+  }
+
+  /** R-BRIEF-01 / R-BRIEF-02 */
+  brief() {
+    const ws = this.workspace()
+    const ledger = () => this.ledger.state().entries
+    return {
+      preview: (request: unknown) => buildBrief({ root: ws.root, ledger: ledger() }, request),
+      export: async (request: unknown, hash: string): Promise<{ status: 'saved'; path: string } | { status: 'cancelled' | 'changed' }> => {
+        const brief = await buildBrief({ root: ws.root, ledger: ledger() }, request)
+        // The file saved is the text that was previewed; if the project moved on since, say so instead of saving something else.
+        if (brief.hash !== hash) return { status: 'changed' }
+        const path = (await this.hooks.saveBrief?.(brief.markdown)) ?? null
+        return path ? { status: 'saved', path } : { status: 'cancelled' }
+      }
+    }
   }
 
   /** R-CLM-04: claim documents of the open project. */

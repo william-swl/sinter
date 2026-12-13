@@ -1,12 +1,13 @@
 import { openWeb, usePage } from '../browser/BrowserTab'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { BriefDialog } from './BriefDialog'
 import { HistoryModal } from './HistoryModal'
 import { useWorkspace } from '../store/workspace'
 import { useLearning } from '../store/learning'
 import { toast } from '../store/toasts'
 
-const commands = ['history', 'pin', 'report', 'browse', 'compile', 'open', 'config']
+const commands = ['history', 'pin', 'report', 'brief', 'browse', 'compile', 'open', 'config']
 const tags = ['slow', 'wrong', 'miss', 'topic', 'lag', 'helpful']
 function currentAnchor() {
   const { active, sessions } = useLearning.getState()
@@ -109,6 +110,7 @@ export function Actions() {
               </button>
             </div>
             {mode === 'history' && <HistoryModal close={close} />}
+            {mode === 'brief' && <BriefDialog />}
             {mode === 'command' && (
               <>
                 <input

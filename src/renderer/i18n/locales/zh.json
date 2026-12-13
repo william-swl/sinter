@@ -269,7 +269,8 @@
     "retry": "重试",
     "back": "后退",
     "forward": "前进",
-    "reloadPage": "刷新网页"
+    "reloadPage": "刷新网页",
+    "brief": "研究简报…"
   },
   "render": {
     "summary": "第 {{pages}} 页未做视觉读取。",
@@ -517,5 +518,19 @@
       "no_primary": "支持性引用背后没有一手来源",
       "uncited": "有陈述没有引用"
     }
+  },
+  "brief": {
+    "title": "研究简报",
+    "help": "选择概念与论断。简报只用本项目已有的内容生成；无法定位的引用会被标出，绝不补齐。它与诊断包分开保存。",
+    "concepts": "概念",
+    "claims": "论断",
+    "none": "还没有可选内容。",
+    "preview": "预览",
+    "flagged": "有 {{count}} 处标为未核实或需要核对",
+    "export": "导出 Markdown",
+    "saved": "已保存到 {{path}}",
+    "changed": "预览之后项目发生了变化。请查看新的预览后再导出。",
+    "cancelled": "未保存",
+    "failed": "无法生成简报"
   }
 }
