@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<!-- 状态：待确认（2026-12-13）。范围：底部状态栏的「缓存命中」常驻项与点开后的明细浮层；深浅主题、中英文。
+     点状态栏中的「缓存」打开浮层；顶部切换场景、主题与语言。配色取自主原型 design tokens。 -->
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sinter · Cache hit status (prototype)</title>
+<style>
+    :root {
+      /* ── Color channels (R G B) — used as rgb(var(--c-x) / alpha) ── */
+      --c-fg: 245 246 249;          /* primary text */
+      --c-fg-body: 209 213 219;     /* long-form body text */
+      --c-fg-2: 149 153 166;        /* secondary text */
+      --c-fg-3: 94 98 110;          /* tertiary / meta labels */
+      --c-accent: 94 106 210;       /* accent fills & borders */
+      --c-accent-fg: 129 140 248;   /* accent text & icons */
+      --c-accent-soft: 165 180 252; /* accent text on accent tint */
+      --c-mastered: 52 211 153;
+      --c-exploring: 245 158 11;
+      --c-review: 167 139 250;
+      --c-blind: 107 114 128;
+      --c-error: 248 113 113;
+      --c-ink: 255 255 255;         /* overlay ink: hover / borders / tints */
+
+      /* ── Surfaces ── */
+      --bg-app: #0C0D10;
+      --bg-sidebar: #101116;
+      --bg-canvas: #131419;
+      --bg-surface: #181A21;
+      --bg-elevated: #1E2028;
+      --bg-sunken: #0E0F12;
+      --bg-inset: rgba(0, 0, 0, 0.2);
+      --bg-hover: rgba(255, 255, 255, 0.055);
+      --bg-active: rgba(255, 255, 255, 0.09);
+      --bg-selected: rgba(108, 120, 232, 0.16);
+      --bg-modal-top: #21232C;
+      --bg-modal-bottom: #1A1C23;
+      --bg-toast: rgba(28, 30, 38, 0.88);
+      --bg-graph: #0F1015;
+      --backdrop: rgba(0, 0, 0, 0.58);
+      --mask-frozen: rgba(12, 13, 16, 0.50);
+
+      --border-subtle: rgba(255, 255, 255, 0.065);
+      --border-default: rgba(255, 255, 255, 0.105);
+      --border-strong: rgba(255, 255, 255, 0.17);
+      --border-accent: rgba(114, 126, 240, 0.48);
+
+      /* Soft Layered Shadows & Specular Highlights */
+      --shadow-soft: 0 2px 10px -2px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      --shadow-card: 0 4px 16px -4px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+      --shadow-card-hover: 0 10px 26px -6px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+      --shadow-modal: 0 24px 64px -12px rgba(0, 0, 0, 0.68), 0 8px 24px -6px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      --shadow-toast: 0 14px 36px -8px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      --shadow-accent: 0 1px 2px rgba(0, 0, 0, 0.18);
+
+      /* Typography Tokens (derived from channels) */
+      --text-primary: rgb(var(--c-fg));
+      --text-body: rgb(var(--c-fg-body));
+      --text-secondary: rgb(var(--c-fg-2));
+      --text-tertiary: rgb(var(--c-fg-3));
+      --text-accent: rgb(var(--c-accent-fg));
+      --text-on-accent: #FFFFFF;
+
+      /* Accent & Semantic Status */
+      --accent: rgb(var(--c-accent));
+      --accent-hover: #7480EE;
+      --status-mastered: rgb(var(--c-mastered));
+      --status-exploring: rgb(var(--c-exploring));
+      --status-blind: rgb(var(--c-blind));
+      --status-review: rgb(var(--c-review));
+      --status-error: rgb(var(--c-error));
+
+      /* Tactile Motion Curves */
+      --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+      --ease-snappy: cubic-bezier(0.2, 0.8, 0.2, 1);
+      --ease-spring: cubic-bezier(0.22, 1.24, 0.36, 1);
+      --dur-fast: 150ms;
+      --dur-med: 240ms;
+      --dur-slow: 360ms;
+
+      /* Typography Families */
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', sans-serif;
+      --font-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      color-scheme: dark;
+    }
+    :root[data-theme="light"] {
+      --c-fg: 23 25 33;
+      --c-fg-body: 52 56 70;
+      --c-fg-2: 82 86 100;
+      --c-fg-3: 104 108 122;
+      --c-accent: 79 91 213;
+      --c-accent-fg: 67 78 200;
+      --c-accent-soft: 66 74 184;
+      --c-mastered: 4 120 87;
+      --c-exploring: 160 72 8;
+      --c-review: 124 58 237;
+      --c-blind: 107 112 126;
+      --c-error: 196 30 30;
+      --c-ink: 17 20 34;
+
+      --bg-app: #F3F4F7;
+      --bg-sidebar: #EDEEF2;
+      --bg-canvas: #F8F9FB;
+      --bg-surface: #FFFFFF;
+      --bg-elevated: #FFFFFF;
+      --bg-sunken: #E8EAEF;
+      --bg-inset: rgba(17, 20, 34, 0.035);
+      --bg-hover: rgba(17, 20, 34, 0.05);
+      --bg-active: rgba(17, 20, 34, 0.08);
+      --bg-selected: rgba(79, 91, 213, 0.12);
+      --bg-modal-top: #FFFFFF;
+      --bg-modal-bottom: #F7F8FA;
+      --bg-toast: rgba(255, 255, 255, 0.94);
+      --bg-graph: #F6F7F9;
+      --backdrop: rgba(20, 22, 32, 0.28);
+      --mask-frozen: rgba(243, 244, 247, 0.55);
+
+      --border-subtle: rgba(17, 20, 34, 0.08);
+      --border-default: rgba(17, 20, 34, 0.12);
+      --border-strong: rgba(17, 20, 34, 0.2);
+      --border-accent: rgba(79, 91, 213, 0.5);
+
+      --shadow-soft: 0 1px 3px rgba(17, 20, 34, 0.06), 0 1px 2px rgba(17, 20, 34, 0.04);
+      --shadow-card: 0 2px 8px -2px rgba(17, 20, 34, 0.08), 0 1px 2px rgba(17, 20, 34, 0.05);
+      --shadow-card-hover: 0 8px 20px -6px rgba(17, 20, 34, 0.14), 0 2px 4px rgba(17, 20, 34, 0.06);
+      --shadow-modal: 0 24px 56px -12px rgba(17, 20, 34, 0.22), 0 6px 18px -6px rgba(17, 20, 34, 0.1);
+      --shadow-toast: 0 12px 30px -8px rgba(17, 20, 34, 0.18);
+      --shadow-accent: 0 1px 2px rgba(17, 20, 34, 0.08);
+
+      --accent-hover: #4350C8;
+      color-scheme: light;
+    }
+
+body{margin:0;background:var(--bg-app);color:rgb(var(--c-fg));font:13px/1.45 Inter,system-ui,sans-serif}
+.bar{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--border-subtle);flex-wrap:wrap}
+.bar button,.chip{background:var(--bg-surface);color:rgb(var(--c-fg));border:1px solid var(--border-default);border-radius:6px;padding:3px 9px;font:inherit;cursor:pointer}
+.bar button[aria-pressed=true]{border-color:var(--border-accent);background:var(--bg-selected)}
+.stage{position:relative;height:420px;display:flex;flex-direction:column;background:var(--bg-canvas)}
+.main{flex:1;padding:16px;color:rgb(var(--c-fg-2))}
+footer{height:24px;flex:none;padding:0 12px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--border-subtle);background:var(--bg-app);font-size:11px;color:rgb(var(--c-fg-3))}
+footer .r{display:flex;gap:14px;align-items:center}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:10.5px}
+.cache{display:inline-flex;gap:6px;align-items:center;background:none;border:0;color:rgb(var(--c-fg-2));font:inherit;cursor:pointer;padding:2px 6px;border-radius:5px}
+.cache:hover,.cache[aria-expanded=true]{background:var(--bg-hover)}
+.dot{width:7px;height:7px;border-radius:50%;background:rgb(var(--c-blind))}
+.good .dot{background:rgb(var(--c-mastered))}.mid .dot{background:rgb(var(--c-exploring))}.low .dot{background:rgb(var(--c-error))}
+.pop{position:absolute;right:12px;bottom:30px;width:380px;max-width:calc(100% - 24px);background:var(--bg-elevated);border:1px solid var(--border-default);border-radius:10px;box-shadow:var(--shadow-modal);padding:12px;display:none}
+.pop.open{display:block}
+.pop h3{margin:0 0 6px;font-size:12px;font-weight:600}
+.pop section+section{margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle)}
+.row{display:grid;grid-template-columns:1fr auto auto;gap:10px;padding:3px 0;color:rgb(var(--c-fg-body))}
+.row.head{color:rgb(var(--c-fg-3));font-size:11px}
+.row.cur{background:var(--bg-selected);border-radius:5px;padding-left:4px}
+.note{color:rgb(var(--c-fg-3));font-size:11px;margin-top:6px}
+.num{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:11px;text-align:right;min-width:3.6em}
+.bartrack{height:4px;border-radius:2px;background:var(--bg-inset);margin:4px 0 2px}.bartrack i{display:block;height:100%;border-radius:2px;background:rgb(var(--c-accent-fg))}
+</style></head><body>
+<div class="bar" role="toolbar" aria-label="Scenes">
+ <button data-s="good" aria-pressed="true">High</button><button data-s="low">Low</button><button data-s="new">No data yet</button><button data-s="off">Counts unknown</button>
+ <span style="flex:1"></span><button id="th">Theme</button><button id="lg">EN / 中文</button>
+</div>
+<div class="stage"><div class="main" id="main"></div>
+ <div class="pop" id="pop" role="dialog" aria-label="Cache hit"></div>
+ <footer><span class="mono" id="path">~/Sinter/bispecific-antibodies</span>
+  <span class="r"><button class="cache" id="cache" aria-expanded="false" aria-haspopup="dialog"></button><span class="mono" id="ver">v0.0.1</span></span></footer></div>
+<script>
+const L={en:{cache:'Cache',none:'—',title:'Cache hit',cur:'This session',all:'All sessions',bg:'Background tasks (since launch)',turns:'turns',last:'last turn',cum:'overall',tok:'cached / prompt tokens',session:'Session',hit:'Hit',tk:'Tokens',total:'Total',hint:'Cache hit = cached prompt tokens ÷ all prompt tokens. The first turn of a session is normally 0%.',unk:'Token counts were not recorded for this session’s earlier turns.',empty:'No assistant reply yet in this session.',main:'Chat area (not part of this prototype)',tip:'Cache hit, this session'},
+ zh:{cache:'缓存',none:'—',title:'缓存命中',cur:'当前会话',all:'全部会话',bg:'后台任务（本次启动以来）',turns:'轮',last:'末轮',cum:'累计',tok:'命中 / 提示词 Token',session:'会话',hit:'命中',tk:'Token',total:'合计',hint:'缓存命中 = 命中缓存的提示词 Token ÷ 全部提示词 Token。会话第一轮通常为 0%。',unk:'该会话较早的轮次没有记录 Token 数。',empty:'当前会话还没有助手回复。',main:'对话区（不属于本原型）',tip:'当前会话缓存命中'}};
+const D={good:{cur:{n:6,cum:84,last:91,r:48200,i:57400},sess:[['Why does KiH need CrossMab?',6,84,1],['T366W 突变的作用',4,71,0],['Light chain mispairing',3,66,0]],bg:[['wiki_compiler',9,58],['raw_router',12,77],['queue_resolver',6,81],['session_summarizer',3,40]]},
+ low:{cur:{n:5,cum:12,last:0,r:6100,i:50900},sess:[['Why does KiH need CrossMab?',5,12,1],['T366W 突变的作用',4,9,0]],bg:[['wiki_compiler',4,3],['raw_router',7,5]]},
+ new:{cur:null,sess:[],bg:[]},off:{cur:{n:4,cum:62,last:70,r:31000,i:50000,unk:true},sess:[['Why does KiH need CrossMab?',4,62,1]],bg:[]}};
+let s='good',lang='en';const $=id=>document.getElementById(id),t=k=>L[lang][k];
+const cls=h=>h==null?'':h>=60?'good':h>=30?'mid':'low';
+function render(){const d=D[s],c=d.cur;$('main').textContent=t('main');
+ const h=c?c.cum:null,k=$('cache');k.className='cache '+(c&&c.n>=2?cls(h):'');k.title=t('tip');
+ k.innerHTML='<i class="dot"></i><span>'+t('cache')+'</span><span class="mono">'+(c?h+'%':t('none'))+'</span>';
+ let p='<h3>'+t('title')+'</h3><section><div class="row head"><span>'+t('cur')+'</span><span class="num">'+t('cum')+'</span><span class="num">'+t('last')+'</span></div>';
+ p+=c?'<div class="row"><span>'+c.n+' '+t('turns')+' · <span class="mono">'+c.r.toLocaleString()+' / '+c.i.toLocaleString()+'</span></span><span class="num">'+c.cum+'%</span><span class="num">'+c.last+'%</span></div><div class="bartrack"><i style="width:'+c.cum+'%"></i></div>'+(c.unk?'<div class="note">'+t('unk')+'</div>':''):'<div class="note">'+t('empty')+'</div>';
+ p+='<div class="note">'+t('hint')+'</div></section>';
+ if(d.sess.length){p+='<section><div class="row head"><span>'+t('all')+'</span><span class="num">'+t('turns')+'</span><span class="num">'+t('hit')+'</span></div>'+d.sess.map(x=>'<div class="row'+(x[3]?' cur':'')+'"><span>'+x[0]+'</span><span class="num">'+x[1]+'</span><span class="num">'+x[2]+'%</span></div>').join('')+'</section>'}
+ if(d.bg.length){p+='<section><div class="row head"><span>'+t('bg')+'</span><span class="num">#</span><span class="num">'+t('hit')+'</span></div>'+d.bg.map(x=>'<div class="row"><span class="mono">'+x[0]+'</span><span class="num">'+x[1]+'</span><span class="num">'+x[2]+'%</span></div>').join('')+'</section>'}
+ $('pop').innerHTML=p;document.documentElement.lang=lang}
+$('cache').onclick=()=>{const o=$('pop').classList.toggle('open');$('cache').setAttribute('aria-expanded',o)};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('pop').classList.remove('open');$('cache').setAttribute('aria-expanded',false)}});
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{s=b.dataset.s;document.querySelectorAll('[data-s]').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
+$('th').onclick=()=>{const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'};
+$('lg').onclick=()=>{lang=lang==='en'?'zh':'en';render()};render();
+</script></body></html>
