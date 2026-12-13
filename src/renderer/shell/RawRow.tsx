@@ -36,10 +36,12 @@ export function RawRow({ file, status, Icon }: { file: RawFile; status: IngestSt
   const cancel = () => void window.sinter.ingest.cancel(file.file)
   // R-ING-26: the name opens the file at its first fragment; a file that is not ingested has nothing to read yet.
   const open = async () => {
-    if (!file.indexed || status) return toast({ tone: 'warn', title: t('ingest.openHint'), detail: file.name })
+    // A file that is not ingested yet offers to be ingested right there, instead of sending the reader back to the list.
+    const notYet = () => toast({ tone: 'warn', title: t('ingest.openHint'), detail: file.name, ...(status ? {} : { action: { label: t('ingest.now'), run: ingest } }) })
+    if (!file.indexed || status) return notYet()
     const outline = await window.sinter.source.outline(file.file)
     const first = outline?.chunks[0]
-    if (!outline || !first) return toast({ tone: 'warn', title: t('ingest.openHint'), detail: file.name })
+    if (!outline || !first) return notYet()
     useLearning.getState().show({ id: sourceTabId(file.file, first.id), title: sourceTabTitle(file.file, first.page), data: 'source' })
   }
 
@@ -81,21 +83,9 @@ export function RawRow({ file, status, Icon }: { file: RawFile; status: IngestSt
           </span>
         )}
         {status && !failed && (
-          <button type="button" className="text-meta text-fg-3 hover:text-fg shrink-0" onClick={cancel} title={t('ingest.cancel')} data-testid="raw-cancel">
-            ✕ {t('ingest.cancel')}
+          <button type="button" className="text-meta text-fg-3 hover:text-fg shrink-0 px-1" onClick={cancel} title={t('ingest.cancel')} aria-label={t('ingest.cancel')} data-testid="raw-cancel">
+            ✕
           </button>
-        )}
-        {status && !failed && (
-          <span className={`text-meta shrink-0 ${running ? 'text-accent-soft' : 'text-fg-3'}`} data-testid="raw-state">
-            {t('ingest.' + status.state)}
-            {status.progress && ` ${status.progress.done}/${status.progress.total}`}
-            {running && (
-              <>
-                {' · '}
-                <Elapsed key={status.state} />
-              </>
-            )}
-          </span>
         )}
         {failed && (
           <button className="text-meta text-accent-soft shrink-0" onClick={ingest}>
@@ -103,6 +93,19 @@ export function RawRow({ file, status, Icon }: { file: RawFile; status: IngestSt
           </button>
         )}
       </div>
+      {status && !failed && (
+        <div className={`mt-0.5 ml-5 text-meta ${running ? 'text-accent-soft' : 'text-fg-3'}`} data-testid="raw-state">
+          {t('ingest.' + status.state)}
+          {status.progress && ` ${status.progress.done}/${status.progress.total}`}
+          {running && (
+            <>
+              {' · '}
+              <Elapsed key={status.state} />
+            </>
+          )}
+          {step && <span className="text-2xs text-fg-3"> · {t('ingest.step', { step })}</span>}
+        </div>
+      )}
       {status && !failed && step && (
         <>
           {status.progress && status.progress.total > 0 && (
@@ -115,7 +118,6 @@ export function RawRow({ file, status, Icon }: { file: RawFile; status: IngestSt
               <span key={i} className={`h-[3px] flex-1 rounded-sm ${i < step ? 'bg-accent-fg' : i === step ? 'bg-accent-soft animate-pulse' : 'bg-inset'}`} />
             ))}
           </div>
-          <div className="mt-0.5 ml-5 text-2xs text-fg-3">{t('ingest.step', { step })}</div>
         </>
       )}
       {failed && status?.problem && (

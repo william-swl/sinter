@@ -196,6 +196,7 @@
     }
   },
   "ingest": {
+    "now": "Ingest now",
     "openHint": "Ingest it first to read it",
     "cancel": "Cancel",
     "go": "Ingest",

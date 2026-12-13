@@ -29,15 +29,15 @@ it('[R-ING-24] each step shows its name, which of the three steps it is, and how
   vi.useFakeTimers()
   const { rerender } = row({ file: 'raw/a.pdf', state: 'parsing' })
   expect(screen.getByTestId('raw-state')).toHaveTextContent('Parsing · 0s')
-  expect(screen.getByText('Step 1 of 3')).toBeInTheDocument()
+  expect(screen.getByTestId('raw-state')).toHaveTextContent('Step 1 of 3')
   expect(screen.getByTestId('raw-dot')).toHaveClass('bg-accent-fg')
   act(() => void vi.advanceTimersByTime(3000))
   expect(screen.getByTestId('raw-state')).toHaveTextContent('Parsing · 3s')
   rerender(<RawRow file={file()} status={{ file: 'raw/a.pdf', state: 'summarizing' }} Icon={FileText} />)
   expect(screen.getByTestId('raw-state')).toHaveTextContent('Summarizing · 0s')
-  expect(screen.getByText('Step 2 of 3')).toBeInTheDocument()
+  expect(screen.getByTestId('raw-state')).toHaveTextContent('Step 2 of 3')
   rerender(<RawRow file={file()} status={{ file: 'raw/a.pdf', state: 'kickoff' }} Icon={FileText} />)
-  expect(screen.getByText('Step 3 of 3')).toBeInTheDocument()
+  expect(screen.getByTestId('raw-state')).toHaveTextContent('Step 3 of 3')
 })
 
 it('[R-ING-24] reading scanned pages shows n/m and a progress bar; a queued file is waiting, not running', () => {
@@ -80,4 +80,14 @@ it('[R-ING-24] the raw/ header offers “Ingest all” only when two or more fil
   act(() => useLearning.setState({ ingest: [{ file: 'raw/c.md', state: 'parsing' }, { file: 'raw/a.md', state: 'queued' }] }))
   expect(screen.queryByRole('button', { name: /Ingest all/ })).not.toBeInTheDocument()
   expect(within(screen.getAllByTestId('raw-row')[3]!).getByTestId('raw-done')).toBeInTheDocument()
+})
+
+it('[R-ING-24] while ingesting, the file name keeps its own line with the cancel button, and the stage, count and time sit on a second line', () => {
+  const { container } = row({ file: 'raw/a.pdf', state: 'vision', progress: { done: 3, total: 12 } }, file({ name: 'a-very-long-file-name-that-would-be-squeezed.pdf' }))
+  const first = container.querySelector('[data-testid="raw-row"] > div') as HTMLElement
+  expect(first).toContainElement(screen.getByRole('button', { name: 'a-very-long-file-name-that-would-be-squeezed.pdf' }))
+  expect(first).toContainElement(screen.getByTestId('raw-cancel'))
+  expect(first).not.toContainElement(screen.getByTestId('raw-state'))
+  expect(screen.getByTestId('raw-state')).toHaveTextContent('Reading pages 3/12')
+  expect(screen.getByTestId('raw-cancel')).toHaveAccessibleName('Cancel')
 })

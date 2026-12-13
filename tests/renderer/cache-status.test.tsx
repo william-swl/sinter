@@ -68,3 +68,34 @@ describe('cache status', () => {
     expect(document.querySelector('[data-level]')).toHaveAttribute('data-level', 'low')
   })
 })
+
+it('[R-OBS-08] the details scroll inside the window instead of growing past it, however many sessions there are', async () => {
+  const user = userEvent.setup()
+  const many = Array.from({ length: 40 }, (_, i) => ({ id: `sess_${i}`, title: `Session ${i}`, turns: 2, input: 100, cacheRead: 50, last: 0.5, unrecorded: 0 }))
+  vi.mocked(fake().cacheStats).mockResolvedValue({ sessions: many, background: [] })
+  render(<CacheStatus />)
+  await user.click(screen.getByRole('button', { name: /Cache/ }))
+  const dialog = await screen.findByRole('dialog', { name: 'Cache hit' })
+  expect(dialog.className).toContain('max-h-[70vh]')
+  expect(dialog.className).toContain('overflow-y-auto')
+  expect(within(dialog).getAllByTestId('cache-row').length).toBeGreaterThanOrEqual(40)
+})
+
+it('[R-OBS-08] numbers refresh when background work finishes, not only when a session changes', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    render(<CacheStatus />)
+    await vi.waitFor(() => expect(fake().cacheStats).toHaveBeenCalledTimes(1))
+    vi.mocked(fake().cacheStats).mockResolvedValue({ ...stats, sessions: [{ ...stats.sessions[0]!, cacheRead: 300 }, stats.sessions[1]!] })
+    await act(async () => {
+      fake().emit('compiler:changed', { state: 'idle' })
+      fake().emit('ingest:changed', [])
+      await vi.advanceTimersByTimeAsync(1000)
+    })
+    // Two events in a burst fetch once.
+    expect(fake().cacheStats).toHaveBeenCalledTimes(2)
+    await vi.waitFor(() => expect(screen.getByTestId('cache-value')).toHaveTextContent('30%'))
+  } finally {
+    vi.useRealTimers()
+  }
+})

@@ -77,7 +77,9 @@ it('[R-ING-26] clicking an ingested file opens it at its first fragment; one tha
   rerender(<RawRow file={{ file: 'raw/scan.pdf', name: 'scan.pdf', kind: 'pdf', indexed: false }} status={undefined} Icon={FileText} />)
   await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'scan.pdf' })))
   expect(useLearning.getState().target).toBeNull()
-  expect(useToasts.getState().toasts[0]).toMatchObject({ title: 'Ingest it first to read it' })
+  expect(useToasts.getState().toasts[0]).toMatchObject({ title: 'Ingest it first to read it', action: { label: 'Ingest now' } })
+  useToasts.getState().toasts[0]!.action!.run()
+  expect(fake().ingest.file).toHaveBeenCalledWith('raw/scan.pdf')
 })
 
 it('[R-ING-25] a queued or running file has a cancel button; one that is not being processed does not', () => {

@@ -1,19 +1,64 @@
 import 'katex/dist/katex.min.css'
-import { Children, type ComponentProps, type ReactNode } from 'react'
+import { Children, isValidElement, useState, type ComponentProps, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import type { Citation } from '../../shared/workspace'
+import { openWeb } from '../browser/BrowserTab'
+import { toast } from '../store/toasts'
 
 const CITATION = /\[\^[^\]\s]+#[^\]\s]+\]/g
 const MARK = '#sinter-cite-'
 
-/** Each readable anchor becomes a link to `#sinter-cite-<n>`, so Markdown never mistakes `[^…]` for a footnote. */
+// Code is left exactly as written: fenced blocks (an unclosed one, while the answer is still streaming, runs to the end) and `inline` spans.
+const CODE = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]+`)/g
+
+/** Each readable anchor outside code becomes a link to `#sinter-cite-<n>`, so Markdown never mistakes `[^…]` for a footnote. */
 export function markCitations(text: string): { text: string; anchors: string[] } {
   const anchors: string[] = []
-  const marked = text.replace(CITATION, (raw) => `[cite](${MARK}${anchors.push(raw) - 1})`)
+  const marked = text
+    .split(CODE)
+    .map((part, i) => (i % 2 === 1 ? part : part.replace(CITATION, (raw) => `[cite](${MARK}${anchors.push(raw) - 1})`)))
+    .join('')
   return { text: marked, anchors }
+}
+
+/** The plain text inside rendered children, for copying a code block. */
+function textOf(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(textOf).join('')
+  if (isValidElement(node)) return textOf((node.props as { children?: ReactNode }).children)
+  return ''
+}
+
+/** A code block with a copy button in its corner. */
+function CodeBlock({ children }: { children: ReactNode }) {
+  const { t } = useTranslation()
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(textOf(children).replace(/\n$/, ''))
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch {
+      toast({ tone: 'warn', title: t('chat.copyFailed') })
+    }
+  }
+  return (
+    <div className="relative group my-2">
+      <pre className="p-2.5 rounded-lg border border-line-subtle bg-sunken overflow-x-auto font-mono-num text-dense leading-[1.5]">{children}</pre>
+      <button
+        type="button"
+        className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded border border-line bg-elevated text-2xs text-fg-2 hover:text-fg opacity-70 group-hover:opacity-100 focus:opacity-100"
+        onClick={() => void copy()}
+        data-testid="copy-code"
+      >
+        {copied ? t('chat.copied') : t('chat.copy')}
+      </button>
+    </div>
+  )
 }
 
 /** R-CTX-06 / R-ING-14: Markdown (GitHub flavour) with LaTeX and clickable citations, rendered as React nodes — no HTML is ever injected. */
@@ -46,9 +91,20 @@ export function RichText({
           </button>
         )
       }
-      // Only https links open (in the system browser); the window never navigates away from the app.
-      return href?.startsWith('https://') ? (
-        <a href={href} target="_blank" rel="noreferrer noopener" className="text-accent-fg underline underline-offset-2">
+      // http(s) links open in Sinter's own browser (it keeps your sign-ins and can ingest the page); Alt or ⌘ opens the
+      // system browser instead. The window itself never navigates away from the app, and other schemes are plain text.
+      return href && /^https?:\/\//i.test(href) ? (
+        <a
+          href={href}
+          rel="noreferrer noopener"
+          title={href}
+          className="text-accent-fg underline underline-offset-2"
+          onClick={(e) => {
+            e.preventDefault()
+            if (e.altKey || e.metaKey) window.open(href, '_blank', 'noopener')
+            else openWeb(href)
+          }}
+        >
           {children}
         </a>
       ) : (
@@ -72,7 +128,7 @@ export function RichText({
     ),
     th: ({ children }) => <th className="px-2.5 py-1 border border-line-subtle bg-inset text-left font-medium">{children}</th>,
     td: ({ children }) => <td className="px-2.5 py-1 border border-line-subtle align-top">{children}</td>,
-    pre: ({ children }) => <pre className="my-2 p-2.5 rounded-lg border border-line-subtle bg-sunken overflow-x-auto font-mono-num text-dense leading-[1.5]">{children}</pre>,
+    pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
     code({ className, children }) {
       // Inside a fenced block the parent <pre> carries the look; inline code gets its own chip.
       return isBlock(className, children) ? (

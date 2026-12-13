@@ -27,7 +27,20 @@ export function CacheStatus() {
   }, [])
   useEffect(() => {
     load()
-    return window.sinter.on('session:changed', load)
+    // Background work (ingest, compiling) changes the numbers without any session changing, so those events refresh them too.
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const soon = () => {
+      if (timer) return
+      timer = setTimeout(() => {
+        timer = null
+        load()
+      }, 800)
+    }
+    const offs = [window.sinter.on('session:changed', load), window.sinter.on('compiler:changed', soon), window.sinter.on('ingest:changed', soon)]
+    return () => {
+      offs.forEach((off) => off())
+      if (timer) clearTimeout(timer)
+    }
   }, [load])
   useEffect(() => {
     if (!open) return
@@ -64,7 +77,7 @@ export function CacheStatus() {
         </span>
       </button>
       {open && (
-        <div role="dialog" aria-label={t('cache.title')} className="absolute right-0 bottom-7 w-[380px] max-w-[90vw] z-50 p-3 rounded-[10px] border border-line bg-elevated shadow-[var(--shadow-modal)] text-fg-body text-dense">
+        <div role="dialog" aria-label={t('cache.title')} className="absolute right-0 bottom-7 w-[380px] max-w-[90vw] max-h-[70vh] overflow-y-auto z-50 p-3 rounded-[10px] border border-line bg-elevated shadow-[var(--shadow-modal)] text-fg-body text-dense">
           <h3 className="m-0 mb-1.5 text-xs font-semibold text-fg">{t('cache.title')}</h3>
           <section>
             <Row head a={t('cache.current')} b={t('cache.overall')} c={t('cache.last')} />

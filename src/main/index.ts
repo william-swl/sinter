@@ -70,7 +70,7 @@ function createWindow(): BrowserWindow {
 
   // Workbench links are separate from navigation inside guest tabs.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) void shell.openExternal(url)
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
 

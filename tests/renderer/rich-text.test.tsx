@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { markCitations, RichText } from '../../src/renderer/chat/RichText'
+import { useLearning } from '../../src/renderer/store/learning'
 import type { Citation } from '../../src/shared/workspace'
 
 const citation: Citation = { raw: '[^raw/paper.pdf#p3_chunk2]', source: 'raw/paper.pdf', chunkId: 'p3_chunk2', page: 3, status: 'valid' }
@@ -34,13 +35,43 @@ it('[R-ING-14] readable citations stay clickable inside Markdown, and unknown on
   expect(markCitations('a [^x.pdf#c1] b [^y.pdf#c2]').anchors).toEqual(['[^x.pdf#c1]', '[^y.pdf#c2]'])
 })
 
-it('[R-CTX-06] never injects HTML, and only https links are links', () => {
-  const { container } = render(<RichText text={'<img src=x onerror=alert(1)> <script>alert(1)</script>\n\n[ok](https://a.example/p) [bad](javascript:alert(1)) [http](http://a.example)'} />)
+it('[R-CTX-06] never injects HTML; http and https links are links, anything else is plain text', () => {
+  const { container } = render(<RichText text={'<img src=x onerror=alert(1)> <script>alert(1)</script>\n\n[ok](https://a.example/p) [bad](javascript:alert(1)) [plain](http://a.example)'} />)
   expect(container.querySelector('img')).toBeNull()
   expect(container.querySelector('script')).toBeNull()
-  const links = container.querySelectorAll('a')
-  expect(links).toHaveLength(1)
-  expect(links[0]).toHaveAttribute('href', 'https://a.example/p')
-  expect(links[0]).toHaveAttribute('target', '_blank')
+  const links = [...container.querySelectorAll('a')]
+  expect(links.map((l) => l.getAttribute('href'))).toEqual(['https://a.example/p', 'http://a.example'])
   expect(container.textContent).toContain('bad')
+})
+
+it('[R-CTX-10] a link opens in the built-in browser; Alt or ⌘ opens the system browser', () => {
+  const open = vi.spyOn(window, 'open').mockReturnValue(null)
+  render(<RichText text="[site](https://a.example/p)" />)
+  const link = screen.getByRole('link', { name: 'site' })
+  fireEvent.click(link)
+  expect(open).not.toHaveBeenCalled()
+  expect(useLearning.getState().target).toMatchObject({ data: 'browser' })
+  fireEvent.click(link, { altKey: true })
+  expect(open).toHaveBeenCalledWith('https://a.example/p', '_blank', 'noopener')
+})
+
+it('[R-ING-14] a citation written inside a code block or inline code is left exactly as written; outside code it still links', () => {
+  const md = 'Real [^raw/paper.pdf#p3_chunk2].\n\n```\nexample: [^raw/paper.pdf#p3_chunk2]\n```\n\nand `[^raw/paper.pdf#p3_chunk2]` inline'
+  const { container } = render(<RichText text={md} citations={[citation]} />)
+  expect(screen.getAllByTestId('citation')).toHaveLength(1)
+  expect(container.querySelector('pre')!.textContent).toContain('example: [^raw/paper.pdf#p3_chunk2]')
+  expect([...container.querySelectorAll('code')].some((c) => c.textContent === '[^raw/paper.pdf#p3_chunk2]')).toBe(true)
+  const marked = markCitations('a [^x.pdf#c1]\n```\n[^y.pdf#c2]\n```\n`[^z.pdf#c3]` [^w.pdf#c4]')
+  expect(marked.anchors).toEqual(['[^x.pdf#c1]', '[^w.pdf#c4]'])
+  // An unclosed fence (the answer is still streaming) is code up to the end.
+  expect(markCitations('ok [^a.pdf#c1]\n```py\n[^b.pdf#c2]').anchors).toEqual(['[^a.pdf#c1]'])
+})
+
+it('[R-CTX-10] a code block has a copy button that copies exactly the code', async () => {
+  const writeText = vi.fn(async () => {})
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  render(<RichText text={'```py\ndef pair(h, l):\n    return h * l\n```'} />)
+  fireEvent.click(screen.getByTestId('copy-code'))
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith('def pair(h, l):\n    return h * l'))
+  expect(await screen.findByText('Copied')).toBeInTheDocument()
 })
