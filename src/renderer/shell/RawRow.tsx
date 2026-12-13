@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { IngestState, IngestStatus, WorkspaceView } from '../../shared/workspace'
 import { useLearning } from '../store/learning'
-import { linksTabId } from '../source/tab'
+import { linksTabId, sourceTabId, sourceTabTitle } from '../source/tab'
+import { toast } from '../store/toasts'
 import { taskProblemText } from '../workspace/problems'
 
 type RawFile = WorkspaceView['raw'][number]
@@ -32,13 +33,24 @@ export function RawRow({ file, status, Icon }: { file: RawFile; status: IngestSt
   const failed = status?.state === 'failed'
   const tone = failed ? 'bg-danger' : running ? 'bg-accent-fg' : !status && file.indexed ? 'bg-mastered' : 'bg-blind'
   const ingest = () => void window.sinter.ingest.file(file.file)
+  const cancel = () => void window.sinter.ingest.cancel(file.file)
+  // R-ING-26: the name opens the file at its first fragment; a file that is not ingested has nothing to read yet.
+  const open = async () => {
+    if (!file.indexed || status) return toast({ tone: 'warn', title: t('ingest.openHint'), detail: file.name })
+    const outline = await window.sinter.source.outline(file.file)
+    const first = outline?.chunks[0]
+    if (!outline || !first) return toast({ tone: 'warn', title: t('ingest.openHint'), detail: file.name })
+    useLearning.getState().show({ id: sourceTabId(file.file, first.id), title: sourceTabTitle(file.file, first.page), data: 'source' })
+  }
 
   return (
     <div className="l-row !block" title={file.file} data-testid="raw-row">
       <div className="flex items-center gap-1.5">
         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${tone}`} data-testid="raw-dot" />
         <Icon className="w-3.5 h-3.5 text-fg-3 shrink-0" />
-        <span className="truncate flex-1 text-ui">{file.name}</span>
+        <button type="button" className="truncate flex-1 text-ui text-left" onClick={() => void open()}>
+          {file.name}
+        </button>
         {file.indexed && !failed && (
           <button
             className="text-fg-3 hover:text-fg shrink-0"
@@ -67,6 +79,11 @@ export function RawRow({ file, status, Icon }: { file: RawFile; status: IngestSt
           <span className="text-meta text-mastered shrink-0" data-testid="raw-done" title={t('ingest.doneTip', { sections: file.sections ?? 0 })}>
             ✓ {t('ingest.ingested')}
           </span>
+        )}
+        {status && !failed && (
+          <button type="button" className="text-meta text-fg-3 hover:text-fg shrink-0" onClick={cancel} title={t('ingest.cancel')} data-testid="raw-cancel">
+            ✕ {t('ingest.cancel')}
+          </button>
         )}
         {status && !failed && (
           <span className={`text-meta shrink-0 ${running ? 'text-accent-soft' : 'text-fg-3'}`} data-testid="raw-state">

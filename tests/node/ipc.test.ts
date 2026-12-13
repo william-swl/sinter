@@ -64,6 +64,7 @@ function fakeServices(): IpcDeps['services'] {
     removeRecent: vi.fn(async () => undefined),
     settings: {} as never,
     cancelIngest: vi.fn(),
+    readOutline: vi.fn(),
     providerStatus: vi.fn(() => ({ providers: [], circuit: { open: false }, configErrors: [], models: {} })),
     resume: vi.fn(),
     history: vi.fn(async () => []),

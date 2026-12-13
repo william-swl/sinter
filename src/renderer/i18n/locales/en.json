@@ -142,6 +142,8 @@
     }
   },
   "ingest": {
+    "openHint": "Ingest it first to read it",
+    "cancel": "Cancel",
     "go": "Ingest",
     "all": "Ingest all ({{count}})",
     "ingested": "Ingested",
@@ -181,6 +183,9 @@
     "send": "Send"
   },
   "source": {
+    "section": "Section",
+    "prev": "‹ Previous",
+    "next": "Next ›",
     "loading": "Loading cited passage…",
     "loadFailed": "Could not read this citation.",
     "verified": "Verified against cache",

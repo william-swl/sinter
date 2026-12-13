@@ -144,6 +144,14 @@ export interface SourcePassage {
   render: RenderProblem | null
 }
 
+/** R-ING-26: the reading order of an ingested source, for stepping through it and jumping between sections. */
+export interface SourceOutline {
+  source: string
+  title: string
+  sections: { id: string; title: string }[]
+  chunks: { id: string; sectionId: string; page: number | null }[]
+}
+
 /** One chat message as shown in the UI (R-CTX-07). */
 export interface ChatMessage {
   id: string

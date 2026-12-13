@@ -55,6 +55,7 @@ export const IpcChannel = {
   ingestReingest: 'ingest:reingest',
   ingestCancel: 'ingest:cancel',
   ingestStatus: 'ingest:status',
+  sourceOutline: 'source:outline',
   sourceRead: 'source:read',
   briefPreview: 'brief:preview',
   briefExport: 'brief:export',
@@ -183,6 +184,8 @@ export interface SinterApi {
   source: {
     /** Read a cited passage through the current cache; arbitrary paths are never accepted. */
     read(source: string, chunkId: string): Promise<import('./workspace').SourcePassage>
+    /** Sections and chunks of an ingested file, or null when it has not been ingested (R-ING-26). */
+    outline(source: string): Promise<import('./workspace').SourceOutline | null>
   }
   brief: {
     /** The Markdown of a research brief for the chosen concepts and claims; built from the project alone (R-BRIEF-01). */

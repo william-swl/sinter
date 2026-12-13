@@ -142,6 +142,8 @@
     }
   },
   "ingest": {
+    "openHint": "先摄入才能阅读",
+    "cancel": "取消",
     "go": "摄入",
     "all": "全部摄入（{{count}}）",
     "ingested": "已摄入",
@@ -181,6 +183,9 @@
     "send": "发送"
   },
   "source": {
+    "section": "章节",
+    "prev": "‹ 上一片段",
+    "next": "下一片段 ›",
     "loading": "正在读取引用原文…",
     "loadFailed": "无法读取这条引用。",
     "verified": "已与缓存核对",

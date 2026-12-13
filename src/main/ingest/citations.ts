@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import type { Citation, SourcePassage } from '../../shared/workspace'
+import type { Citation, SourceOutline, SourcePassage } from '../../shared/workspace'
 import { sha256 } from '../fs/internal-writes'
 import { listMetas, readCacheText } from './cache'
 import { chunkAnchor } from './chunks'
@@ -91,6 +91,18 @@ function formatRisk(mode: string, chunkText: string): string[] {
 }
 
 /** R-ING-14: read-only passage for the side-by-side source view; never reads an arbitrary model-supplied path. */
+/** R-ING-26: sections and chunks of an ingested file in reading order, or null when it is not ingested. */
+export async function readSourceOutline(root: string, source: string): Promise<SourceOutline | null> {
+  const meta = (await listMetas(root)).find((m) => m.source === source || m.aliases.includes(source))
+  if (!meta) return null
+  return {
+    source: meta.source,
+    title: meta.title,
+    sections: meta.sections.map((s) => ({ id: s.id, title: s.title })),
+    chunks: meta.chunks.map((c) => ({ id: c.id, sectionId: c.section_id, page: c.page }))
+  }
+}
+
 export async function readSourcePassage(root: string, source: string, chunkId: string): Promise<SourcePassage> {
   const resolution = (await resolveCitations(root, `[^${source}#${chunkId}]`))[0]
   const metas = await listMetas(root)

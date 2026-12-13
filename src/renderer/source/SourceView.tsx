@@ -1,7 +1,7 @@
 import { CircleAlert, FileSearch, RotateCw, ShieldCheck } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { SourcePassage } from '../../shared/workspace'
+import type { SourceOutline, SourcePassage } from '../../shared/workspace'
 import { toast } from '../store/toasts'
 import { SourcePanel } from './SourcePanel'
 import { parseSourceTabId } from './tab'
@@ -98,25 +98,74 @@ function RenderBanner({ passage }: { passage: SourcePassage }) {
   )
 }
 
+/** R-ING-26: previous / next fragment, the fragment's place in the file, and a jump to any section. */
+export function Stepper({ outline, chunkId, go }: { outline: SourceOutline; chunkId: string; go: (id: string) => void }) {
+  const { t } = useTranslation()
+  const index = outline.chunks.findIndex((c) => c.id === chunkId)
+  const current = outline.chunks[index]
+  return (
+    <span className="ml-auto flex items-center gap-1.5" data-testid="source-stepper">
+      <select
+        className="settings-input !mt-0 !w-auto max-w-[200px] !py-0.5"
+        aria-label={t('source.section')}
+        value={current?.sectionId ?? ''}
+        onChange={(e) => {
+          const first = outline.chunks.find((c) => c.sectionId === e.target.value)
+          if (first) go(first.id)
+        }}
+      >
+        {outline.sections
+          .filter((s) => outline.chunks.some((c) => c.sectionId === s.id))
+          .map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.title}
+            </option>
+          ))}
+      </select>
+      <button type="button" className="l-btn h-6 px-2 text-meta" disabled={index <= 0} onClick={() => go(outline.chunks[index - 1]!.id)}>
+        {t('source.prev')}
+      </button>
+      <span className="font-mono-num text-fg-2" data-testid="source-position">
+        {index >= 0 ? index + 1 : '–'} / {outline.chunks.length}
+      </span>
+      <button type="button" className="l-btn h-6 px-2 text-meta" disabled={index < 0 || index >= outline.chunks.length - 1} onClick={() => go(outline.chunks[index + 1]!.id)}>
+        {t('source.next')}
+      </button>
+    </span>
+  )
+}
+
 export function SourceView({ id }: { id: string }) {
   const { t } = useTranslation()
   const parsed = parseSourceTabId(id)
   const [passage, setPassage] = useState<SourcePassage | null>(null)
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(false)
+  // Stepping through the source keeps the tab; the tab id only says where reading started.
+  const [chunkId, setChunkId] = useState(parsed?.chunkId ?? '')
+  const [outline, setOutline] = useState<SourceOutline | null>(null)
+  const source = parsed?.source
 
   useEffect(() => {
-    const target = parseSourceTabId(id)
-    if (!target) return
+    if (!source) return
+    let live = true
+    void window.sinter.source.outline(source).then((o) => live && setOutline(o))
+    return () => {
+      live = false
+    }
+  }, [source])
+
+  useEffect(() => {
+    if (!source) return
     let live = true
     window.sinter.source
-      .read(target.source, target.chunkId)
+      .read(source, chunkId)
       .then((p) => live && setPassage(p))
       .catch(() => live && setFailed(true))
     return () => {
       live = false
     }
-  }, [id])
+  }, [source, chunkId])
 
   if (failed || !parsed) {
     return (
@@ -159,8 +208,9 @@ export function SourceView({ id }: { id: string }) {
         )}
         {passage.range !== null && <span className="px-1.5 py-0.5 rounded bg-ink/5 border border-ink/10 text-fg-2 font-mono-num">{passage.range}</span>}
         <span className="px-1.5 py-0.5 rounded bg-ink/5 border border-ink/10 text-fg-2">{t(`source.extraction.${passage.extraction}`)}</span>
+        {outline && outline.chunks.length > 1 && <Stepper outline={outline} chunkId={chunkId} go={setChunkId} />}
         {!stale && (
-          <span className="ml-auto inline-flex items-center gap-1 text-mastered">
+          <span className={`inline-flex items-center gap-1 text-mastered ${outline && outline.chunks.length > 1 ? '' : 'ml-auto'}`}>
             <ShieldCheck className="w-3.5 h-3.5" />
             {t('source.verified')}
           </span>

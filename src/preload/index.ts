@@ -49,7 +49,8 @@ const api: SinterApi = {
     status: () => invoke(IpcChannel.ingestStatus)
   },
   source: {
-    read: (source, chunkId) => invoke(IpcChannel.sourceRead, source, chunkId)
+    read: (source, chunkId) => invoke(IpcChannel.sourceRead, source, chunkId),
+    outline: (source) => invoke(IpcChannel.sourceOutline, source)
   },
   brief: {
     preview: (request) => invoke(IpcChannel.briefPreview, request),

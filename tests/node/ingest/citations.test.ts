@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { RawCacheMeta } from '../../../src/shared/schema'
 import { sha256 } from '../../../src/main/fs/internal-writes'
-import { parseCitations, readSourcePassage, resolveCitations } from '../../../src/main/ingest/citations'
+import { parseCitations, readSourceOutline, readSourcePassage, resolveCitations } from '../../../src/main/ingest/citations'
 import { tempDir, writeFiles } from '../helpers'
 
 describe('citations', () => {
@@ -89,6 +89,8 @@ describe('citations', () => {
       chunks: [chunk, { ...chunk, id: 'p11_chunk1', page: 11 }]
     })
     expect(await readSourcePassage(dir, source, 'p12_chunk3')).toMatchObject({ page: 12, extraction: 'text', status: 'valid', risk: ['columns'] })
+    expect(await readSourceOutline(dir, source)).toMatchObject({ source, chunks: [{ id: 'p12_chunk3', page: 12 }, { id: 'p11_chunk1', page: 11 }] })
+    expect(await readSourceOutline(dir, 'raw/none.pdf')).toBeNull()
     expect(await readSourcePassage(dir, source, 'p11_chunk1')).toMatchObject({ page: 11, extraction: 'vision', status: 'valid', risk: ['missing_text', 'images'] })
   })
 })
