@@ -335,6 +335,14 @@
     "compileNow": "立即编译"
   },
   "desk": {
+    "newUnder": "在「{{title}}」下新建子概念…",
+    "newRoot": "新建顶层概念…",
+    "clearParent": "改为新建顶层概念",
+    "autoLayout": "整理布局",
+    "minimap": "缩略图",
+    "moveHint": "松手后将「{{a}}」移入「{{b}}」下",
+    "moved": "已将「{{a}}」移入「{{b}}」下",
+    "undoMove": "撤销",
     "pickConcepts": "选择概念…",
     "filterConcepts": "筛选概念",
     "noConcepts": "没有匹配的概念。",

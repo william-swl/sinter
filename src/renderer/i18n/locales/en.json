@@ -335,6 +335,14 @@
     "compileNow": "Compile now"
   },
   "desk": {
+    "newUnder": "New concept under “{{title}}”…",
+    "newRoot": "New top-level concept…",
+    "clearParent": "Create at the top level instead",
+    "autoLayout": "Tidy layout",
+    "minimap": "Minimap",
+    "moveHint": "Release to move “{{a}}” under “{{b}}”",
+    "moved": "“{{a}}” moved under “{{b}}”",
+    "undoMove": "Undo",
     "pickConcepts": "Choose concepts…",
     "filterConcepts": "Filter concepts",
     "noConcepts": "No matching concepts.",
