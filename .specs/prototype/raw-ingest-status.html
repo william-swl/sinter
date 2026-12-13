@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<!-- 状态：待确认（2026-12-13）。范围：左栏 raw/ 文件行的摄入状态——未摄入（带「摄入」按钮）、排队、解析、读图 n/m、摘要、提取概念、已摄入、失败（原因 + 重试），以及「全部摄入」；深浅主题、中英文。
+     顶部切换场景、主题与语言。配色取自主原型 design tokens。 -->
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sinter · raw/ ingest status (prototype)</title>
+<style>
+    :root {
+      /* ── Color channels (R G B) — used as rgb(var(--c-x) / alpha) ── */
+      --c-fg: 245 246 249;          /* primary text */
+      --c-fg-body: 209 213 219;     /* long-form body text */
+      --c-fg-2: 149 153 166;        /* secondary text */
+      --c-fg-3: 94 98 110;          /* tertiary / meta labels */
+      --c-accent: 94 106 210;       /* accent fills & borders */
+      --c-accent-fg: 129 140 248;   /* accent text & icons */
+      --c-accent-soft: 165 180 252; /* accent text on accent tint */
+      --c-mastered: 52 211 153;
+      --c-exploring: 245 158 11;
+      --c-review: 167 139 250;
+      --c-blind: 107 114 128;
+      --c-error: 248 113 113;
+      --c-ink: 255 255 255;         /* overlay ink: hover / borders / tints */
+
+      /* ── Surfaces ── */
+      --bg-app: #0C0D10;
+      --bg-sidebar: #101116;
+      --bg-canvas: #131419;
+      --bg-surface: #181A21;
+      --bg-elevated: #1E2028;
+      --bg-sunken: #0E0F12;
+      --bg-inset: rgba(0, 0, 0, 0.2);
+      --bg-hover: rgba(255, 255, 255, 0.055);
+      --bg-active: rgba(255, 255, 255, 0.09);
+      --bg-selected: rgba(108, 120, 232, 0.16);
+      --bg-modal-top: #21232C;
+      --bg-modal-bottom: #1A1C23;
+      --bg-toast: rgba(28, 30, 38, 0.88);
+      --bg-graph: #0F1015;
+      --backdrop: rgba(0, 0, 0, 0.58);
+      --mask-frozen: rgba(12, 13, 16, 0.50);
+
+      --border-subtle: rgba(255, 255, 255, 0.065);
+      --border-default: rgba(255, 255, 255, 0.105);
+      --border-strong: rgba(255, 255, 255, 0.17);
+      --border-accent: rgba(114, 126, 240, 0.48);
+
+      /* Soft Layered Shadows & Specular Highlights */
+      --shadow-soft: 0 2px 10px -2px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      --shadow-card: 0 4px 16px -4px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+      --shadow-card-hover: 0 10px 26px -6px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+      --shadow-modal: 0 24px 64px -12px rgba(0, 0, 0, 0.68), 0 8px 24px -6px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      --shadow-toast: 0 14px 36px -8px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      --shadow-accent: 0 1px 2px rgba(0, 0, 0, 0.18);
+
+      /* Typography Tokens (derived from channels) */
+      --text-primary: rgb(var(--c-fg));
+      --text-body: rgb(var(--c-fg-body));
+      --text-secondary: rgb(var(--c-fg-2));
+      --text-tertiary: rgb(var(--c-fg-3));
+      --text-accent: rgb(var(--c-accent-fg));
+      --text-on-accent: #FFFFFF;
+
+      /* Accent & Semantic Status */
+      --accent: rgb(var(--c-accent));
+      --accent-hover: #7480EE;
+      --status-mastered: rgb(var(--c-mastered));
+      --status-exploring: rgb(var(--c-exploring));
+      --status-blind: rgb(var(--c-blind));
+      --status-review: rgb(var(--c-review));
+      --status-error: rgb(var(--c-error));
+
+      /* Tactile Motion Curves */
+      --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+      --ease-snappy: cubic-bezier(0.2, 0.8, 0.2, 1);
+      --ease-spring: cubic-bezier(0.22, 1.24, 0.36, 1);
+      --dur-fast: 150ms;
+      --dur-med: 240ms;
+      --dur-slow: 360ms;
+
+      /* Typography Families */
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', sans-serif;
+      --font-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      color-scheme: dark;
+    }
+    :root[data-theme="light"] {
+      --c-fg: 23 25 33;
+      --c-fg-body: 52 56 70;
+      --c-fg-2: 82 86 100;
+      --c-fg-3: 104 108 122;
+      --c-accent: 79 91 213;
+      --c-accent-fg: 67 78 200;
+      --c-accent-soft: 66 74 184;
+      --c-mastered: 4 120 87;
+      --c-exploring: 160 72 8;
+      --c-review: 124 58 237;
+      --c-blind: 107 112 126;
+      --c-error: 196 30 30;
+      --c-ink: 17 20 34;
+
+      --bg-app: #F3F4F7;
+      --bg-sidebar: #EDEEF2;
+      --bg-canvas: #F8F9FB;
+      --bg-surface: #FFFFFF;
+      --bg-elevated: #FFFFFF;
+      --bg-sunken: #E8EAEF;
+      --bg-inset: rgba(17, 20, 34, 0.035);
+      --bg-hover: rgba(17, 20, 34, 0.05);
+      --bg-active: rgba(17, 20, 34, 0.08);
+      --bg-selected: rgba(79, 91, 213, 0.12);
+      --bg-modal-top: #FFFFFF;
+      --bg-modal-bottom: #F7F8FA;
+      --bg-toast: rgba(255, 255, 255, 0.94);
+      --bg-graph: #F6F7F9;
+      --backdrop: rgba(20, 22, 32, 0.28);
+      --mask-frozen: rgba(243, 244, 247, 0.55);
+
+      --border-subtle: rgba(17, 20, 34, 0.08);
+      --border-default: rgba(17, 20, 34, 0.12);
+      --border-strong: rgba(17, 20, 34, 0.2);
+      --border-accent: rgba(79, 91, 213, 0.5);
+
+      --shadow-soft: 0 1px 3px rgba(17, 20, 34, 0.06), 0 1px 2px rgba(17, 20, 34, 0.04);
+      --shadow-card: 0 2px 8px -2px rgba(17, 20, 34, 0.08), 0 1px 2px rgba(17, 20, 34, 0.05);
+      --shadow-card-hover: 0 8px 20px -6px rgba(17, 20, 34, 0.14), 0 2px 4px rgba(17, 20, 34, 0.06);
+      --shadow-modal: 0 24px 56px -12px rgba(17, 20, 34, 0.22), 0 6px 18px -6px rgba(17, 20, 34, 0.1);
+      --shadow-toast: 0 12px 30px -8px rgba(17, 20, 34, 0.18);
+      --shadow-accent: 0 1px 2px rgba(17, 20, 34, 0.08);
+
+      --accent-hover: #4350C8;
+      color-scheme: light;
+    }
+
+body{margin:0;background:var(--bg-app);color:rgb(var(--c-fg));font:13px/1.45 Inter,system-ui,sans-serif}
+.bar{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--border-subtle);flex-wrap:wrap}
+button{font:inherit;color:inherit}
+.btn{background:var(--bg-surface);border:1px solid var(--border-default);border-radius:6px;padding:3px 10px;cursor:pointer}
+.btn[aria-pressed=true]{border-color:var(--border-accent);background:var(--bg-selected)}
+.side{width:300px;max-width:100%;margin:20px auto;background:var(--bg-sidebar);border:1px solid var(--border-subtle);border-radius:10px;padding:10px}
+.head{display:flex;align-items:center;gap:8px;font:600 11px/1 "JetBrains Mono",monospace;color:rgb(var(--c-fg-3));padding:2px 4px 8px}
+.head .grow{flex:1}.link{background:none;border:0;color:rgb(var(--c-accent-soft));cursor:pointer;font-size:11px;padding:0}
+.row{padding:5px 6px;border-radius:6px}.row:hover{background:var(--bg-hover)}
+.line{display:flex;align-items:center;gap:6px}
+.name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag{font-size:11px;color:rgb(var(--c-fg-3));white-space:nowrap}.tag.run{color:rgb(var(--c-accent-soft))}.tag.ok{color:rgb(var(--c-mastered))}.tag.bad{color:rgb(var(--c-error))}
+.go{font-size:11px;padding:1px 8px;border-radius:5px;border:1px solid var(--border-default);background:var(--bg-surface);cursor:pointer}
+.sub{margin:3px 0 0 20px;font-size:11px;color:rgb(var(--c-fg-3))}.sub.bad{color:rgb(var(--c-error))}
+.track{height:3px;border-radius:2px;background:var(--bg-inset);margin:4px 0 0 20px;overflow:hidden}.track i{display:block;height:100%;background:rgb(var(--c-accent-fg));border-radius:2px}
+.steps{display:flex;gap:4px;margin:4px 0 0 20px}.steps b{height:3px;flex:1;border-radius:2px;background:var(--bg-inset)}.steps b.on{background:rgb(var(--c-accent-fg))}.steps b.cur{background:rgb(var(--c-accent-soft));animation:p 1.2s infinite}
+@keyframes p{50%{opacity:.4}}
+.dot{width:7px;height:7px;border-radius:50%;background:rgb(var(--c-blind));flex:none}.run .dot,.dot.run{background:rgb(var(--c-accent-fg))}.dot.ok{background:rgb(var(--c-mastered))}.dot.bad{background:rgb(var(--c-error))}
+</style></head><body>
+<div class="bar"><button class="btn" data-s="mixed" aria-pressed="true">Mixed list</button><button class="btn" data-s="vision">Reading pages</button><button class="btn" data-s="failed">Failed</button><span style="flex:1"></span><button class="btn" id="th">Theme</button><button class="btn" id="lg">EN / 中文</button></div>
+<div class="side" id="side" aria-label="raw"></div>
+<script>
+const L={en:{none:'Not ingested',go:'Ingest',all:'Ingest all ({n})',q:'Queued',parse:'Parsing',vision:'Reading pages',sum:'Summarizing',kick:'Extracting concepts',done:'Ingested',fail:'Failed',retry:'Retry',step:'Step {a} of 3',el:'{s}s',why:'Model call failed: HTTP 401 invalid API key',doneTip:'12 sections · 0 pages need review'},
+ zh:{none:'未摄入',go:'摄入',all:'全部摄入（{n}）',q:'排队中',parse:'解析中',vision:'读图中',sum:'生成摘要',kick:'提取概念',done:'已摄入',fail:'失败',retry:'重试',step:'第 {a}/3 步',el:'{s} 秒',why:'模型调用失败：HTTP 401，API Key 无效',doneTip:'12 个章节 · 0 页需要复核'}};
+const F={mixed:[['paper.pdf','done'],['blog-example-knobs.html','none'],['journal-pairing.html','none'],['notes.md','sum'],['slides.pptx','q']],vision:[['scan.pdf','vision']],failed:[['report.docx','fail'],['b.md','kick']]};
+let s='mixed',lang='en';const $=id=>document.getElementById(id),t=(k,o={})=>L[lang][k].replace(/\{(\w+)\}/g,(_,x)=>o[x]);
+const STEP={parse:1,vision:1,sum:2,kick:3};
+function row([n,st]){let right='',extra='';
+ if(st==='none')right='<button class="go">'+t('go')+'</button>';
+ else if(st==='done')right='<span class="tag ok" title="'+t('doneTip')+'">✓ '+t('done')+'</span>';
+ else if(st==='q')right='<span class="tag">'+t('q')+'</span>';
+ else if(st==='fail'){right='<button class="go">'+t('retry')+'</button>';extra='<div class="sub bad">'+t('why')+'</div>'}
+ else{const k=STEP[st];right='<span class="tag run">'+t(st)+(st==='vision'?' 7/24':'')+' · '+t('el',{s:34})+'</span>';
+  extra=(st==='vision'?'<div class="track"><i style="width:29%"></i></div>':'')+'<div class="steps">'+[1,2,3].map(i=>'<b class="'+(i<k?'on':i===k?'cur':'')+'"></b>').join('')+'</div><div class="sub">'+t('step',{a:k})+'</div>'}
+ const cls=st==='done'?'ok':st==='fail'?'bad':['none','q'].includes(st)?'':'run';
+ return '<div class="row"><div class="line"><span class="dot '+cls+'"></span><span class="name">'+n+'</span>'+right+'</div>'+extra+'</div>'}
+function render(){const list=F[s],n=list.filter(x=>x[1]==='none').length;
+ $('side').innerHTML='<div class="head"><span>raw/</span><span>'+list.length+'</span><span class="grow"></span>'+(n>1?'<button class="link">'+t('all',{n})+'</button>':'')+'</div>'+list.map(row).join('');document.documentElement.lang=lang}
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{s=b.dataset.s;document.querySelectorAll('[data-s]').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
+$('th').onclick=()=>{const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'};
+$('lg').onclick=()=>{lang=lang==='en'?'zh':'en';render()};render();
+</script></body></html>
