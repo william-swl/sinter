@@ -22,6 +22,7 @@
     "tabLogs": "Logs",
     "queueEmpty": "Queue is empty"
   },
+  "toast": {"dismiss": "Dismiss"},
   "settings": {
     "type": "Type",
     "typeApi": "Hosted API (API key)",
@@ -133,6 +134,7 @@
     "empty": "No assistant reply yet in this session."
   },
   "status": {
+    "copyTrace": "Copy the current trace id (for bug reports)",
     "version": "v{{version}}"
   },
   "workspace": {
@@ -317,6 +319,9 @@
     }
   },
   "queue": {
+    "edit": "Edit",
+    "delete": "Delete",
+    "deleteAsk": "Delete this question? It cannot be brought back.",
     "newQuestion": "+ New question",
     "newPlaceholder": "Type a question…",
     "addQuestion": "Add",

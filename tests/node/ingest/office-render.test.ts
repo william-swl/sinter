@@ -66,6 +66,13 @@ describe('LibreOffice rendering', () => {
       expect(Date.now() - started).toBeLessThan(3000)
       expect(await exists(await workDir(hung.log))).toBe(false)
       await expect(renderPptxToPdf(Buffer.from('x'), { soffice: hung.path, signal: AbortSignal.abort() })).rejects.toThrow()
+      // Aborted a moment after the call began (while the temp files are written): still stops at once.
+      const late = new AbortController()
+      const started2 = Date.now()
+      const lateRun = renderPptxToPdf(Buffer.from('x'), { soffice: hung.path, timeoutMs: 20_000, signal: late.signal })
+      late.abort()
+      await expect(lateRun).rejects.toMatchObject({ message: 'cancelled' })
+      expect(Date.now() - started2).toBeLessThan(3000)
     } finally {
       await cleanup()
     }

@@ -1,0 +1,96 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { setLanguage } from '../../src/renderer/i18n'
+import { QueueView } from '../../src/renderer/queue/QueueView'
+import { Toasts } from '../../src/renderer/shell/Toasts'
+import { useLearning } from '../../src/renderer/store/learning'
+import { toast, useToasts } from '../../src/renderer/store/toasts'
+import { useWorkspace } from '../../src/renderer/store/workspace'
+import { QueueItemSchema } from '../../src/shared/schema'
+import { fake, sampleView } from './fake-sinter'
+
+const item = (over: Record<string, unknown>) => QueueItemSchema.parse({ id: 'q_1', question: 'Q', source: 'kickoff', status: 'open', created_at: '2026-12-13', parent_concept_id: null, ...over })
+
+beforeEach(async () => {
+  await setLanguage('en')
+  useToasts.setState({ toasts: [] })
+  useLearning.setState({ target: null, queueFilter: 'active' })
+  useWorkspace.setState({
+    view: sampleView({ claims: [{ id: 'cl_9', title: 'Knobs drive pairing', status: 'hypothesis', slug: 'k', file: 'claims/k.md', evidence_light: 'pending', rigor_light: 'untested', impact_alert: false, related_concepts: [] }] })
+  })
+})
+
+it('[R-Q-10] a question you typed can be reworded in place (Enter saves, Esc cancels) and deleted after a confirmation', async () => {
+  const user = userEvent.setup()
+  useLearning.setState({ queue: [item({ id: 'q_m', question: 'How do knobs pair?', source: 'manual' }), item({ id: 'q_k', question: 'From the model', source: 'kickoff' })] })
+  vi.mocked(fake().queue.reword).mockResolvedValue(item({ id: 'q_m', question: 'x', source: 'manual' }))
+  render(<QueueView />)
+  const cards = screen.getAllByRole('article')
+  expect(within(cards[1]!).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+  await user.click(within(cards[0]!).getByRole('button', { name: 'Edit' }))
+  const box = within(screen.getByTestId('question-edit')).getByRole('textbox')
+  await user.clear(box)
+  await user.type(box, '{Enter}')
+  expect(fake().queue.reword).not.toHaveBeenCalled()
+  await user.type(box, 'How do knobs and holes pair?{Enter}')
+  await waitFor(() => expect(fake().queue.reword).toHaveBeenCalledWith('q_m', 'How do knobs and holes pair?'))
+  expect(screen.queryByTestId('question-edit')).not.toBeInTheDocument()
+  await user.click(within(screen.getAllByRole('article')[0]!).getByRole('button', { name: 'Edit' }))
+  await user.keyboard('{Escape}')
+  expect(screen.queryByTestId('question-edit')).not.toBeInTheDocument()
+  await user.click(within(screen.getAllByRole('article')[0]!).getByRole('button', { name: 'Delete' }))
+  expect(screen.getByTestId('question-delete')).toHaveTextContent('cannot be brought back')
+  expect(fake().queue.delete).not.toHaveBeenCalled()
+  await user.click(within(screen.getByTestId('question-delete')).getByRole('button', { name: 'Cancel' }))
+  await user.click(within(screen.getAllByRole('article')[0]!).getByRole('button', { name: 'Delete' }))
+  await user.click(within(screen.getByTestId('question-delete')).getByRole('button', { name: 'Delete' }))
+  await waitFor(() => expect(fake().queue.delete).toHaveBeenCalledWith('q_m'))
+})
+
+it('[R-Q-10] a manual question that has been explored is no longer editable', () => {
+  useLearning.setState({ queue: [item({ id: 'q_m', question: 'Done', source: 'manual', status: 'exploring' })] })
+  render(<QueueView />)
+  expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+})
+
+it('[R-Q-08] a claim challenge opens its claim under the claim’s real title, not its id', async () => {
+  const user = userEvent.setup()
+  useLearning.setState({ queue: [item({ id: 'q_c', question: 'Is it?', source: 'claim_challenge', source_ref: { type: 'claim', id_or_url: 'cl_9', excerpt: '' } })] })
+  render(<QueueView />)
+  await user.click(screen.getByRole('button', { name: /Open/ }))
+  expect(useLearning.getState().target).toMatchObject({ id: 'cl_9', title: 'Knobs drive pairing', data: 'claim' })
+})
+
+it('[R-DESK-11] secondary actions are revealed on hover or focus: they carry the reveal class, the pinned state stays visible', () => {
+  useLearning.setState({ queue: [item({ id: 'q_a', question: 'A' }), item({ id: 'q_p', question: 'P', pinned: true })] })
+  render(<QueueView />)
+  // Pinned questions are listed first.
+  const [pinned, plain] = screen.getAllByRole('article')
+  expect(plain).toHaveClass('reveal-host')
+  expect(within(plain!).getByRole('button', { name: 'Pin' })).toHaveClass('reveal')
+  expect(within(plain!).getByRole('button', { name: 'Archive' })).toHaveClass('reveal')
+  expect(within(pinned!).getByRole('button', { name: 'Unpin' })).not.toHaveClass('reveal')
+})
+
+it('[R-DESK-11] a toast can be dismissed by hand, and it stays while the pointer or focus is on it', () => {
+  vi.useFakeTimers()
+  try {
+    render(<Toasts />)
+    act(() => void toast({ tone: 'success', title: 'Saved' }))
+    expect(screen.getByText('Saved')).toBeInTheDocument()
+    act(() => void vi.advanceTimersByTime(2000))
+    fireEvent.mouseEnter(screen.getByRole('status'))
+    act(() => void vi.advanceTimersByTime(10_000))
+    expect(screen.getByText('Saved')).toBeInTheDocument()
+    fireEvent.mouseLeave(screen.getByRole('status'))
+    act(() => void vi.advanceTimersByTime(3300))
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
+    act(() => void toast({ tone: 'warn', title: 'Look' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByText('Look')).not.toBeInTheDocument()
+  } finally {
+    vi.useRealTimers()
+  }
+})

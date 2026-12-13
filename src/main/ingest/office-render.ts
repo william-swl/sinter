@@ -68,6 +68,8 @@ export async function renderPptxToPdf(bytes: Buffer, options: { soffice: string 
         kill()
         reject(new RenderError('timeout', `LibreOffice did not finish within ${Math.round((options.timeoutMs ?? RENDER_TIMEOUT_MS) / 1000)} seconds`))
       }, options.timeoutMs ?? RENDER_TIMEOUT_MS)
+      // A cancel that arrived while the input was being written has no event left to deliver.
+      if (options.signal?.aborted) onAbort()
       child.on('error', (e) => {
         options.signal?.removeEventListener('abort', onAbort)
         clearTimeout(timer)

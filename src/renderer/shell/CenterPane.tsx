@@ -164,14 +164,14 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
           return false
         }}
         renderTab={(tab, props) => (
-          <div {...props}>
+          <div {...props} className={`${props.className ?? ''} reveal-host`}>
             <span className="truncate max-w-44">
               {tab.title}
               {dirty[tab.id] ? ' •' : ''}
             </span>
             <button
               aria-label={t('desk.close') + ' ' + tab.title}
-              className="l-btn"
+              className="l-btn reveal"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation()

@@ -307,6 +307,23 @@
     border-color: rgb(var(--c-ink) / 0.14);
   }
 
+  /* Secondary actions show when the row or card is pointed at, focused, selected or active; without hover (touch) they always show. */
+  .reveal-host .reveal {
+    opacity: 0;
+    transition: opacity var(--dur-fast) ease;
+  }
+  .reveal-host:hover .reveal,
+  .reveal-host:focus-within .reveal,
+  .reveal-host[aria-selected='true'] .reveal,
+  .reveal-host.active .reveal {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    .reveal-host .reveal {
+      opacity: 1;
+    }
+  }
+
   .soft-modal {
     border-radius: var(--radius-modal);
     box-shadow: var(--shadow-modal);

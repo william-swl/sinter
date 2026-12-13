@@ -74,6 +74,26 @@ export function QueueView() {
   const queue = useLearning((s) => s.queue)
   const filter = useLearning((s) => s.queueFilter)
   const concepts = useWorkspace((s) => s.view?.concepts)
+  const claims = useWorkspace((s) => s.view?.claims)
+  // R-Q-10: the question being reworded, and the one asking to be deleted.
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null)
+  const [deleting, setDeleting] = useState<string | null>(null)
+  const saveEdit = async (id: string, text: string) => {
+    try {
+      await window.sinter.queue.reword(id, text)
+      setEditing(null)
+    } catch (e) {
+      toast({ tone: 'warn', title: (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') })
+    }
+  }
+  const removeQuestion = async (id: string) => {
+    setDeleting(null)
+    try {
+      await window.sinter.queue.delete(id)
+    } catch (e) {
+      toast({ tone: 'warn', title: (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') })
+    }
+  }
   const groups = new Map<string | null, typeof queue>()
   for (const q of queue) {
     if (q.archived !== (filter === 'archived')) continue
@@ -136,26 +156,74 @@ export function QueueView() {
                     void explore()
                   }
                 }}
-                className="rounded-lg border border-line bg-canvas p-2.5 space-y-2 break-words"
+                className="reveal-host rounded-lg border border-line bg-canvas p-2.5 space-y-2 break-words"
               >
                 <div className="flex items-center gap-1">
                   <span className="text-meta mr-auto rounded bg-ink/5 px-1.5">{t('queue.' + q.status)}</span>
+                  {q.source === 'manual' && q.status === 'open' && !editing && (
+                    <>
+                      <button className="l-btn l-btn-sm reveal" onClick={() => (setEditing({ id: q.id, text: q.question }), setDeleting(null))}>
+                        {t('queue.edit')}
+                      </button>
+                      <button className="l-btn l-btn-sm reveal" onClick={() => setDeleting(q.id)}>
+                        {t('queue.delete')}
+                      </button>
+                    </>
+                  )}
                   <button
-                    className="l-btn"
+                    className={`l-btn ${q.pinned ? '' : 'reveal'}`}
                     aria-label={t(q.pinned ? 'queue.unpin' : 'queue.pin')}
                     onClick={() => void api.setFlags(q.id, { pinned: !q.pinned })}
                   >
                     <PinIcon size={13} />
                   </button>
                   <button
-                    className="l-btn"
+                    className={`l-btn ${q.archived ? '' : 'reveal'}`}
                     aria-label={t(q.archived ? 'queue.restore' : 'queue.archive')}
                     onClick={() => void api.setFlags(q.id, { archived: !q.archived })}
                   >
                     <ArchiveIcon size={13} />
                   </button>
                 </div>
-                <p className="select-text">{q.question}</p>
+                {editing?.id === q.id ? (
+                  <div className="space-y-1.5" data-testid="question-edit">
+                    <input
+                      autoFocus
+                      className="l-input !mt-0"
+                      aria-label={t('queue.edit')}
+                      value={editing.text}
+                      maxLength={500}
+                      onChange={(e) => setEditing({ id: q.id, text: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') setEditing(null)
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing && editing.text.trim()) void saveEdit(q.id, editing.text)
+                      }}
+                    />
+                    <div className="flex justify-end gap-1.5">
+                      <button className="l-btn l-btn-subtle l-btn-sm" onClick={() => setEditing(null)}>
+                        {t('settings.cancel')}
+                      </button>
+                      <button className="l-btn l-btn-primary l-btn-sm" disabled={!editing.text.trim()} onClick={() => void saveEdit(q.id, editing.text)}>
+                        {t('desk.save')}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="select-text">{q.question}</p>
+                )}
+                {deleting === q.id && (
+                  <div className="flex items-center justify-between gap-2 text-meta text-danger" role="alert" data-testid="question-delete">
+                    <span>{t('queue.deleteAsk')}</span>
+                    <span className="flex gap-1.5">
+                      <button className="l-btn l-btn-danger l-btn-sm" onClick={() => void removeQuestion(q.id)}>
+                        {t('queue.delete')}
+                      </button>
+                      <button className="l-btn l-btn-subtle l-btn-sm" onClick={() => setDeleting(null)}>
+                        {t('settings.cancel')}
+                      </button>
+                    </span>
+                  </div>
+                )}
                 {q.source === 'claim_challenge' && q.source_ref && (
                   <div className="flex flex-wrap items-center gap-2 text-meta" data-testid="challenge-badge">
                     <span className="px-1.5 rounded bg-ink/5 border border-ink/10">{t('claims.queue.challenge')}</span>
@@ -163,7 +231,10 @@ export function QueueView() {
                     {q.conflict_flag && <span className="text-review">{t('claims.queue.conflict')}</span>}
                     <button
                       className="text-accent-soft"
-                      onClick={() => useLearning.getState().show({ id: q.source_ref!.id_or_url, title: q.source_ref!.id_or_url, data: 'claim' })}
+                      onClick={() => {
+                        const id = q.source_ref!.id_or_url
+                        useLearning.getState().show({ id, title: claims?.find((c) => c.id === id)?.title ?? id, data: 'claim' })
+                      }}
                     >
                       {t('claims.list.open')} ↗
                     </button>

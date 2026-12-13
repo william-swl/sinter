@@ -532,6 +532,24 @@ describe('learning engine', () => {
     expect(calls).toHaveLength(0)
   })
 
+  it('[R-Q-10] only a question you typed yourself and have not explored can be reworded or deleted', async () => {
+    const { e } = await engine()
+    const mine = await e.addQuestion('How do knobs pair?')
+    expect((await e.rewordQuestion(mine.id, '  How do knobs and holes pair?  ')).question).toBe('How do knobs and holes pair?')
+    await expect(e.rewordQuestion(mine.id, '   ')).rejects.toThrow('empty')
+    const other = await e.addQuestion('Something else?')
+    await expect(e.rewordQuestion(other.id, 'how do knobs and holes pair?')).rejects.toThrow('already in the queue')
+    await e.deleteQuestion(other.id)
+    expect(e.queue.get(other.id)).toBeUndefined()
+    // A question from anywhere else, or one already being explored, is archived instead.
+    const kick = (await e.queue.add({ question: 'From the model?', source: 'kickoff', parent_concept_id: 'c_02' })).item
+    await expect(e.rewordQuestion(kick.id, 'x')).rejects.toThrow('typed yourself')
+    await expect(e.deleteQuestion(kick.id)).rejects.toThrow('typed yourself')
+    await e.startFromQuestion(mine.id)
+    await expect(e.deleteQuestion(mine.id)).rejects.toThrow('typed yourself')
+    await expect(e.deleteQuestion('q_unknown')).rejects.toThrow('Unknown question')
+  })
+
   it('[R-Q-01] /q queues without calling the model; bubbles and selections are queued with session context', async () => {
     const { e, calls } = await engine()
     const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })

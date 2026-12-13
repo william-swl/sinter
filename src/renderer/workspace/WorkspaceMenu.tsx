@@ -1,4 +1,4 @@
-import { ChevronsUpDown, FolderOpen, FolderPlus } from 'lucide-react'
+import { ChevronsUpDown, FolderOpen, FolderPlus, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useWorkspace } from '../store/workspace'
@@ -8,7 +8,7 @@ export function WorkspaceMenu() {
   const { t } = useTranslation()
   const view = useWorkspace((s) => s.view)
   const recent = useWorkspace((s) => s.recent)
-  const { openFolder, newWorkspace, openRecent } = useWorkspace.getState()
+  const { openFolder, newWorkspace, openRecent, removeRecent } = useWorkspace.getState()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -40,12 +40,23 @@ export function WorkspaceMenu() {
       </button>
 
       {open && (
-        <div role="menu" className="absolute left-0 top-9 w-64 rounded-xl p-1.5 z-50 animate-modal soft-modal border border-line">
+        <div
+          role="menu"
+          className="absolute left-0 top-9 w-64 rounded-xl p-1.5 z-50 animate-modal soft-modal border border-line"
+          onKeyDown={(e) => {
+            // ↑ / ↓ move through the entries; Enter opens the one in focus (every entry is a button).
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+            const items = [...(ref.current?.querySelectorAll<HTMLElement>('[role=menuitem]') ?? [])]
+            if (!items.length) return
+            e.preventDefault()
+            const at = items.indexOf(document.activeElement as HTMLElement)
+            items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]!.focus()
+          }}
+        >
           <div className="px-2 py-1 text-2xs font-medium uppercase tracking-wider text-fg-3">{t('workspace.menuTitle')}</div>
           <div className="space-y-0.5 mt-0.5">
-            {recent
-              .filter((r) => r.exists)
-              .map((r) => (
+            {recent.map((r) =>
+              r.exists ? (
                 <button
                   key={r.root}
                   type="button"
@@ -57,7 +68,16 @@ export function WorkspaceMenu() {
                   <span className="truncate text-ui">{r.name}</span>
                   <span className="font-mono-num text-2xs text-fg-3">{t('workspace.conceptCountShort', { count: r.conceptCount })}</span>
                 </button>
-              ))}
+              ) : (
+                // A folder that is gone: shown struck through, and can be dropped from the list right here.
+                <div key={r.root} className="l-row justify-between" title={r.displayPath} data-testid="missing-workspace">
+                  <span className="truncate text-ui text-fg-3 line-through">{r.name}</span>
+                  <button type="button" role="menuitem" className="l-btn l-btn-sm !px-1.5" aria-label={`${t('empty.remove')} ${r.name}`} onClick={() => void removeRecent(r.root)}>
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              )
+            )}
           </div>
           <div className="my-1.5 border-t border-line-subtle" />
           <button type="button" role="menuitem" className="l-row justify-between" onClick={run(openFolder)}>

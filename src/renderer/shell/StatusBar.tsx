@@ -9,6 +9,7 @@ export function StatusBar() {
   const view = useWorkspace((s) => s.view)
   const traceId = useWorkspace((s) => s.traceId)
   const [version, setVersion] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -32,12 +33,21 @@ export function StatusBar() {
         {view && traceId && (
           <>
             <span className="hidden sm:inline text-ink/10">|</span>
-            <span className="hidden sm:flex items-center gap-1.5">
-              <span>trace_id:</span>
-              <span className="font-mono-num text-xs text-fg-2 select-text" data-testid="trace-id">
-                {traceId}
-              </span>
-            </span>
+            <button
+              type="button"
+              className="hidden sm:flex items-center gap-1.5 hover:text-fg-2 rounded px-1"
+              title={t('status.copyTrace')}
+              aria-label={`${t('status.copyTrace')}: ${traceId}`}
+              data-testid="trace-id"
+              onClick={() => {
+                void navigator.clipboard.writeText(traceId).then(() => {
+                  setCopied(true)
+                  setTimeout(() => setCopied(false), 1500)
+                })
+              }}
+            >
+              <span className="font-mono-num text-xs">{copied ? t('chat.copied') : traceId}</span>
+            </button>
           </>
         )}
       </div>

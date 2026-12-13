@@ -1,17 +1,32 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useToasts, type Toast } from '../store/toasts'
 
 const DOT: Record<Toast['tone'], string> = { success: 'bg-mastered', warn: 'bg-exploring', accent: 'bg-accent-fg' }
 
 function ToastCard({ toast }: { toast: Toast }) {
+  const { t } = useTranslation()
   const dismiss = useToasts((s) => s.dismiss)
+  // R-DESK-11: the countdown stops while the pointer or the keyboard focus is on the toast, and starts over when it leaves.
+  const [paused, setPaused] = useState(false)
   useEffect(() => {
+    if (paused) return
     const timer = setTimeout(() => dismiss(toast.id), toast.action ? 8000 : 3200)
     return () => clearTimeout(timer)
-  }, [toast.id, toast.action, dismiss])
+  }, [toast.id, toast.action, dismiss, paused])
 
   return (
-    <div role="status" className="pointer-events-auto relative overflow-hidden flex items-start gap-2.5 px-3.5 py-3 rounded-xl border border-line max-w-[330px] animate-modal bg-[var(--bg-toast)] shadow-[var(--shadow-toast)] backdrop-blur-md">
+    <div
+      role="status"
+      className="pointer-events-auto relative overflow-hidden flex items-start gap-2.5 pl-3.5 pr-8 py-3 rounded-xl border border-line max-w-[330px] animate-modal bg-[var(--bg-toast)] shadow-[var(--shadow-toast)] backdrop-blur-md"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+    >
+      <button type="button" className="absolute top-1.5 right-1.5 l-btn l-btn-sm !px-1.5 text-fg-3" aria-label={t('toast.dismiss')} onClick={() => dismiss(toast.id)}>
+        ×
+      </button>
       <span className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${DOT[toast.tone]}`} />
       <div className="min-w-0">
         <div className="text-ui font-medium text-fg leading-snug">{toast.title}</div>
@@ -19,7 +34,7 @@ function ToastCard({ toast }: { toast: Toast }) {
         {toast.action && (
           <button
             type="button"
-            className="mt-1.5 l-btn l-btn-subtle h-6 px-2 text-meta"
+            className="mt-1.5 l-btn l-btn-subtle l-btn-sm"
             onClick={() => {
               toast.action!.run()
               dismiss(toast.id)

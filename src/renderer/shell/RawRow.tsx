@@ -37,7 +37,7 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
   const open = () => openRawFile(file.file, file.name, { indexed: file.indexed, busy: !!status, t })
 
   return (
-    <div className={`l-row !block ${active ? 'active' : ''}`} title={file.file} data-testid="raw-row">
+    <div className={`l-row reveal-host !block ${active ? 'active' : ''}`} title={file.file} data-testid="raw-row">
       <div className="flex items-center gap-1.5">
         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${tone}`} data-testid="raw-dot" />
         <Icon className="w-3.5 h-3.5 text-fg-3 shrink-0" />
@@ -46,7 +46,7 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
         </button>
         {file.indexed && !failed && (
           <button
-            className="text-fg-3 hover:text-fg shrink-0"
+            className="reveal text-fg-3 hover:text-fg shrink-0"
             title={t('sources.open.links')}
             aria-label={`${t('sources.open.links')} · ${file.name}`}
             onClick={() => useLearning.getState().show({ id: linksTabId(file.file), title: file.name, data: 'links' })}

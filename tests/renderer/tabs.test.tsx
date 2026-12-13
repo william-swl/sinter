@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { App } from '../../src/renderer/App'
+import { usePaneShortcuts } from '../../src/renderer/shell/layout'
 import { setLanguage } from '../../src/renderer/i18n'
 import { useWorkspace } from '../../src/renderer/store/workspace'
 import { QueueItemSchema } from '../../src/shared/schema'
@@ -68,4 +69,32 @@ it('[R-DESK-08] the INDEX.md tab is rendered as Markdown, not shown as source', 
   expect(view.querySelector('h3')).toHaveTextContent('INDEX')
   expect(view.querySelector('strong')).toHaveTextContent('KiH')
   expect(view.querySelector('table')).not.toBeNull()
+})
+
+it('[R-DESK-09] ⌘W (sent from the application menu) closes the tab being looked at', async () => {
+  await openSession()
+  act(() => fake().emit('desktop:closeTab', undefined))
+  await waitFor(() => expect(screen.queryByText('Sample answer')).not.toBeInTheDocument())
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+function Shortcuts({ onFocus, onToggle }: { onFocus: (p: string) => void; onToggle?: () => void }) {
+  usePaneShortcuts(onFocus, onToggle)
+  return null
+}
+
+it('[R-DESK-09] ⌘B and ⌘\\ fold the left pane away and back, ⌘1/2/3 still move focus, and without a project the keys do nothing', () => {
+  const onFocus = vi.fn()
+  const onToggle = vi.fn()
+  const { rerender } = render(<Shortcuts onFocus={onFocus} onToggle={onToggle} />)
+  fireEvent.keyDown(window, { key: 'b', metaKey: true })
+  fireEvent.keyDown(window, { key: '\\', metaKey: true })
+  fireEvent.keyDown(window, { key: 'b', metaKey: true, shiftKey: true })
+  fireEvent.keyDown(window, { key: 'b' })
+  expect(onToggle).toHaveBeenCalledTimes(2)
+  fireEvent.keyDown(window, { key: '2', metaKey: true })
+  expect(onFocus).toHaveBeenCalledWith('center')
+  rerender(<Shortcuts onFocus={onFocus} />)
+  fireEvent.keyDown(window, { key: 'b', metaKey: true })
+  expect(onToggle).toHaveBeenCalledTimes(2)
 })

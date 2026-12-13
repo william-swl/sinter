@@ -1,6 +1,6 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../../src/renderer/App'
 import { setLanguage } from '../../src/renderer/i18n'
 import { useWorkspace } from '../../src/renderer/store/workspace'
@@ -119,7 +119,7 @@ describe('workbench with a workspace', () => {
     await screen.findByTestId('left-tree')
     await user.click(screen.getByRole('button', { name: /bispecific-antibodies/ }))
     const menu = screen.getByRole('menu')
-    expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['bispecific-antibodies4c', 'Open Folder…⌘O', 'New Workspace…'])
+    expect(within(menu).getAllByRole('menuitem').map((i) => i.getAttribute('aria-label') ?? i.textContent)).toEqual(['bispecific-antibodies4c', expect.stringMatching(/^Remove /), 'Open Folder…⌘O', 'New Workspace…'])
     expect(within(menu).getAllByRole('menuitem')[0]).toHaveClass('active')
     await user.click(within(menu).getByRole('menuitem', { name: /New Workspace/ }))
     expect(fake().workspace.createDialog).toHaveBeenCalled()
@@ -128,6 +128,36 @@ describe('workbench with a workspace', () => {
     await user.click(screen.getByRole('button', { name: /bispecific-antibodies/ }))
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('[R-DESK-11] the workspace menu is driven from the keyboard, and a folder that is gone can be dropped from the list right there', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByTestId('left-tree')
+    await user.click(screen.getByRole('button', { name: /bispecific-antibodies/ }))
+    const menu = screen.getByRole('menu')
+    const items = within(menu).getAllByRole('menuitem')
+    items[0]!.focus()
+    await user.keyboard('{ArrowDown}')
+    expect(document.activeElement).toBe(items[1])
+    await user.keyboard('{ArrowUp}{ArrowUp}')
+    expect(document.activeElement).toBe(items.at(-1))
+    expect(within(menu).getByTestId('missing-workspace')).toBeInTheDocument()
+    await user.click(within(menu).getByRole('menuitem', { name: /^Remove / }))
+    expect(fake().workspace.removeRecent).toHaveBeenCalled()
+  })
+
+  it('[R-DESK-11] the trace id is a quiet button that copies it', async () => {
+    const writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    render(<App />)
+    await screen.findByTestId('left-tree')
+    act(() => fake().emit('trace:changed', 'tr_01JFX9A2K8M4'))
+    const button = screen.getByTestId('trace-id')
+    expect(button.tagName).toBe('BUTTON')
+    await act(async () => void fireEvent.click(button))
+    expect(writeText).toHaveBeenCalledWith('tr_01JFX9A2K8M4')
+    expect(button).toHaveTextContent('Copied')
   })
 
   it('shows the latest trace id in the status bar', async () => {
