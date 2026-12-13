@@ -1,6 +1,6 @@
 # v0.1.4 核心体验打磨与收尾
 
-状态：待确认。来源：`Downloads/sinter_hardening_cache_and_ux_plan.md`。该文档的 Phase 1、Phase 2 和 Phase 4 的离线项已在「代码审查整改」里完成，下面只列还没做的部分（逐项对照过代码）。
+状态：依赖、顺序、简报入口已确认（2026-12-13）。不涉及界面的部分已完成（`e3dc87b`：取消摄入后端、`soffice` 的 `PATH`、锁原子接管）。界面部分的原型 `.specs/prototype/ux-polish.html` 待确认。来源：`Downloads/sinter_hardening_cache_and_ux_plan.md`。该文档的 Phase 1、Phase 2 和 Phase 4 的离线项已在「代码审查整改」里完成，下面只列还没做的部分（逐项对照过代码）。
 
 ## Goal
 把日常学习链路补完整：对话能写多行、能渲染完整 Markdown 与公式；raw/ 里的资料能直接打开、连续读、能取消摄入；能手动提问；概念能阅读与安全地编辑；并清掉 Phase 4 剩下的两个小项。每个子阶段可单独验收。
@@ -45,7 +45,9 @@ Markdown 与公式：`react-markdown`、`remark-gfm`、`remark-math`、`rehype-k
 3a–3d 与简报入口都是新界面状态，每个子阶段动手前先在 `.specs/prototype/` 补原型（中英、深浅）并由你确认；顺序：3b → 3a → 3c → 3d（3b 解决「点了没反应」的日常痛点，3a 依赖新依赖最重）。
 
 ## Steps
-- [ ] 确认范围、依赖与顺序
+- [x] 确认范围、依赖与顺序
+- [x] 非界面部分：取消摄入后端（R-ING-25）、`soffice` 的 `PATH`、锁原子接管
+- [ ] 确认原型 `ux-polish.html`（3a–3d、顶栏简报入口、Provider 面板按钮）
 - [ ] 3b：原型 → 确认 → 实现与测试 → `pnpm check`、build、e2e → roadmap
 - [ ] 3a：同上（含依赖安装与包体记录）
 - [ ] 3c：同上

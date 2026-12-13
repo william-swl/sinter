@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<!-- 状态：待确认（2026-12-13）。范围：v0.1.4 的新界面状态——
+     3b 资料与摄入（raw/ 行可点击打开、行内「取消」、原文片段上一/下一与章节跳转）；
+     3a 对话（多行输入、Markdown 渲染含表格/代码/公式、上滚暂停吸底的「回到最新」、复制、发送失败恢复文本）；
+     3c 问题队列（＋新建问题、探索进行中）；
+     3d 概念（阅读/编辑切换、related_raw 多选、版本冲突的对比与强制覆盖）；
+     顶栏简报入口与 Provider 面板按钮。深浅主题、中英文。公式在原型里用等宽斜体示意，实现时用 KaTeX 渲染。 -->
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sinter · v0.1.4 experience polish (prototype)</title>
+<style>
+    :root {
+      /* ── Color channels (R G B) — used as rgb(var(--c-x) / alpha) ── */
+      --c-fg: 245 246 249;          /* primary text */
+      --c-fg-body: 209 213 219;     /* long-form body text */
+      --c-fg-2: 149 153 166;        /* secondary text */
+      --c-fg-3: 94 98 110;          /* tertiary / meta labels */
+      --c-accent: 94 106 210;       /* accent fills & borders */
+      --c-accent-fg: 129 140 248;   /* accent text & icons */
+      --c-accent-soft: 165 180 252; /* accent text on accent tint */
+      --c-mastered: 52 211 153;
+      --c-exploring: 245 158 11;
+      --c-review: 167 139 250;
+      --c-blind: 107 114 128;
+      --c-error: 248 113 113;
+      --c-ink: 255 255 255;         /* overlay ink: hover / borders / tints */
+
+      /* ── Surfaces ── */
+      --bg-app: #0C0D10;
+      --bg-sidebar: #101116;
+      --bg-canvas: #131419;
+      --bg-surface: #181A21;
+      --bg-elevated: #1E2028;
+      --bg-sunken: #0E0F12;
+      --bg-inset: rgba(0, 0, 0, 0.2);
+      --bg-hover: rgba(255, 255, 255, 0.055);
+      --bg-active: rgba(255, 255, 255, 0.09);
+      --bg-selected: rgba(108, 120, 232, 0.16);
+      --bg-modal-top: #21232C;
+      --bg-modal-bottom: #1A1C23;
+      --bg-toast: rgba(28, 30, 38, 0.88);
+      --bg-graph: #0F1015;
+      --backdrop: rgba(0, 0, 0, 0.58);
+      --mask-frozen: rgba(12, 13, 16, 0.50);
+
+      --border-subtle: rgba(255, 255, 255, 0.065);
+      --border-default: rgba(255, 255, 255, 0.105);
+      --border-strong: rgba(255, 255, 255, 0.17);
+      --border-accent: rgba(114, 126, 240, 0.48);
+
+      /* Soft Layered Shadows & Specular Highlights */
+      --shadow-soft: 0 2px 10px -2px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      --shadow-card: 0 4px 16px -4px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+      --shadow-card-hover: 0 10px 26px -6px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+      --shadow-modal: 0 24px 64px -12px rgba(0, 0, 0, 0.68), 0 8px 24px -6px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      --shadow-toast: 0 14px 36px -8px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      --shadow-accent: 0 1px 2px rgba(0, 0, 0, 0.18);
+
+      /* Typography Tokens (derived from channels) */
+      --text-primary: rgb(var(--c-fg));
+      --text-body: rgb(var(--c-fg-body));
+      --text-secondary: rgb(var(--c-fg-2));
+      --text-tertiary: rgb(var(--c-fg-3));
+      --text-accent: rgb(var(--c-accent-fg));
+      --text-on-accent: #FFFFFF;
+
+      /* Accent & Semantic Status */
+      --accent: rgb(var(--c-accent));
+      --accent-hover: #7480EE;
+      --status-mastered: rgb(var(--c-mastered));
+      --status-exploring: rgb(var(--c-exploring));
+      --status-blind: rgb(var(--c-blind));
+      --status-review: rgb(var(--c-review));
+      --status-error: rgb(var(--c-error));
+
+      /* Tactile Motion Curves */
+      --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+      --ease-snappy: cubic-bezier(0.2, 0.8, 0.2, 1);
+      --ease-spring: cubic-bezier(0.22, 1.24, 0.36, 1);
+      --dur-fast: 150ms;
+      --dur-med: 240ms;
+      --dur-slow: 360ms;
+
+      /* Typography Families */
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', sans-serif;
+      --font-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      color-scheme: dark;
+    }
+    :root[data-theme="light"] {
+      --c-fg: 23 25 33;
+      --c-fg-body: 52 56 70;
+      --c-fg-2: 82 86 100;
+      --c-fg-3: 104 108 122;
+      --c-accent: 79 91 213;
+      --c-accent-fg: 67 78 200;
+      --c-accent-soft: 66 74 184;
+      --c-mastered: 4 120 87;
+      --c-exploring: 160 72 8;
+      --c-review: 124 58 237;
+      --c-blind: 107 112 126;
+      --c-error: 196 30 30;
+      --c-ink: 17 20 34;
+
+      --bg-app: #F3F4F7;
+      --bg-sidebar: #EDEEF2;
+      --bg-canvas: #F8F9FB;
+      --bg-surface: #FFFFFF;
+      --bg-elevated: #FFFFFF;
+      --bg-sunken: #E8EAEF;
+      --bg-inset: rgba(17, 20, 34, 0.035);
+      --bg-hover: rgba(17, 20, 34, 0.05);
+      --bg-active: rgba(17, 20, 34, 0.08);
+      --bg-selected: rgba(79, 91, 213, 0.12);
+      --bg-modal-top: #FFFFFF;
+      --bg-modal-bottom: #F7F8FA;
+      --bg-toast: rgba(255, 255, 255, 0.94);
+      --bg-graph: #F6F7F9;
+      --backdrop: rgba(20, 22, 32, 0.28);
+      --mask-frozen: rgba(243, 244, 247, 0.55);
+
+      --border-subtle: rgba(17, 20, 34, 0.08);
+      --border-default: rgba(17, 20, 34, 0.12);
+      --border-strong: rgba(17, 20, 34, 0.2);
+      --border-accent: rgba(79, 91, 213, 0.5);
+
+      --shadow-soft: 0 1px 3px rgba(17, 20, 34, 0.06), 0 1px 2px rgba(17, 20, 34, 0.04);
+      --shadow-card: 0 2px 8px -2px rgba(17, 20, 34, 0.08), 0 1px 2px rgba(17, 20, 34, 0.05);
+      --shadow-card-hover: 0 8px 20px -6px rgba(17, 20, 34, 0.14), 0 2px 4px rgba(17, 20, 34, 0.06);
+      --shadow-modal: 0 24px 56px -12px rgba(17, 20, 34, 0.22), 0 6px 18px -6px rgba(17, 20, 34, 0.1);
+      --shadow-toast: 0 12px 30px -8px rgba(17, 20, 34, 0.18);
+      --shadow-accent: 0 1px 2px rgba(17, 20, 34, 0.08);
+
+      --accent-hover: #4350C8;
+      color-scheme: light;
+    }
+
+body{margin:0;background:var(--bg-app);color:rgb(var(--c-fg));font:13px/1.5 Inter,system-ui,sans-serif}
+.bar{display:flex;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--border-subtle);flex-wrap:wrap}
+button,input,textarea,select{font:inherit;color:inherit}
+.btn{background:var(--bg-surface);border:1px solid var(--border-default);border-radius:6px;padding:3px 10px;cursor:pointer}
+.btn[aria-pressed=true]{border-color:var(--border-accent);background:var(--bg-selected)}
+.btn.sm{padding:1px 8px;font-size:11px}.btn.pri{background:rgb(var(--c-accent));border-color:rgb(var(--c-accent));color:var(--text-on-accent)}.btn.q{background:none;border-color:transparent;color:rgb(var(--c-fg-2))}
+.stage{display:grid;grid-template-columns:260px 1fr;min-height:560px;border:1px solid var(--border-subtle);margin:12px;border-radius:10px;overflow:hidden;background:var(--bg-canvas)}
+.side{background:var(--bg-sidebar);padding:10px;border-right:1px solid var(--border-subtle)}.main{padding:14px 18px;position:relative;overflow:hidden}
+.head{font:600 11px "JetBrains Mono",monospace;color:rgb(var(--c-fg-3));padding:2px 4px 6px}
+.row{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:6px;cursor:pointer}.row:hover,.row.sel{background:var(--bg-hover)}.row.sel{background:var(--bg-selected)}
+.tag{font-size:11px;color:rgb(var(--c-fg-3));white-space:nowrap}.run{color:rgb(var(--c-accent-soft))}.name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;background:rgb(var(--c-blind));flex:none}.dot.run{background:rgb(var(--c-accent-fg))}.dot.ok{background:rgb(var(--c-mastered))}
+.mono{font-family:"JetBrains Mono",monospace;font-size:11px;color:rgb(var(--c-fg-2))}.sub{color:rgb(var(--c-fg-3));font-size:11.5px}
+.card{border:1px solid var(--border-subtle);border-radius:8px;padding:10px 12px;background:var(--bg-surface);margin:8px 0}
+.msg{max-width:640px}.msg h4{margin:8px 0 4px;font-size:14px}.msg ul{margin:4px 0 4px 18px;padding:0}.msg code{background:var(--bg-inset);padding:0 4px;border-radius:4px;font-family:"JetBrains Mono",monospace;font-size:11.5px;color:rgb(var(--c-accent-soft))}
+pre{background:var(--bg-sunken);border:1px solid var(--border-subtle);border-radius:8px;padding:8px 10px;overflow:auto;font:11.5px/1.5 "JetBrains Mono",monospace;margin:6px 0}
+table{border-collapse:collapse;margin:6px 0}th,td{border:1px solid var(--border-subtle);padding:3px 9px;font-size:12px}th{background:var(--bg-inset)}
+.math{font-family:"JetBrains Mono",monospace;font-style:italic;background:var(--bg-inset);padding:1px 6px;border-radius:4px}
+.cite{color:rgb(var(--c-accent-fg));text-decoration:underline dotted;font-family:"JetBrains Mono",monospace;font-size:11px}
+.composer{position:absolute;left:18px;right:18px;bottom:14px;display:flex;gap:8px;align-items:flex-end}
+textarea{flex:1;resize:none;background:var(--bg-surface);border:1px solid var(--border-default);border-radius:8px;padding:7px 10px;line-height:1.5}
+.pill{position:absolute;left:50%;transform:translateX(-50%);bottom:84px;background:var(--bg-elevated);border:1px solid var(--border-accent);border-radius:999px;padding:3px 12px;font-size:11.5px;box-shadow:var(--shadow-soft);cursor:pointer}
+.err{color:rgb(var(--c-error));font-size:11.5px}.warn{border-left:3px solid rgb(var(--c-exploring));background:var(--bg-inset);padding:8px 10px;border-radius:6px;margin:8px 0;display:flex;gap:10px;align-items:center;justify-content:space-between}
+input.t{width:100%;box-sizing:border-box;background:var(--bg-sunken);border:1px solid var(--border-default);border-radius:6px;padding:5px 8px}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.chip{background:var(--bg-selected);border-radius:999px;padding:1px 8px;font-size:11px}
+.opts{border:1px solid var(--border-default);border-radius:8px;background:var(--bg-elevated);margin-top:4px;max-width:340px}.opts div{padding:4px 8px;display:flex;gap:6px}
+.diffA{background:rgba(52,211,153,.12)}.diffD{background:rgba(248,113,113,.12)}
+.top{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--border-subtle);background:var(--bg-app)}
+.sp{flex:1}.seg{display:inline-flex;border:1px solid var(--border-default);border-radius:6px;overflow:hidden}.seg button{border:0;background:none;padding:2px 10px;cursor:pointer}.seg button[aria-pressed=true]{background:var(--bg-selected)}
+</style></head><body>
+<div class="bar"><span id="scenes"></span><span style="flex:1"></span><button class="btn" id="th">Theme</button><button class="btn" id="lg">EN / 中文</button></div>
+<div id="app"></div>
+<script>
+const L={en:{
+ raw:'raw/',cancel:'Cancel',ingest:'Ingest',notIn:'Not ingested',openHint:'Ingest first to read it',prev:'‹ Previous',next:'Next ›',section:'Section',frag:'Fragment',of:'of',
+ youAsk:'Why does KiH need CrossMab?',answer:'Short answer',reasons:'Three reasons',r1:'Knob-into-hole pairs the heavy chains only.',r2:'Light chains still mispair.',r3:'CrossMab swaps CH1/CL on one arm.',tbl:['Option','Heavy pairing','Light pairing'],rows:[['KiH','✓','✗'],['KiH + CrossMab','✓','✓']],pairs:'Pairing probability',
+ latest:'↓ Jump to latest',copy:'Copy',copied:'Copied',ph:'Ask a question, or type /q to queue it. Shift+Enter for a new line.',send:'Send',failed:'Could not send. Your text was restored.',retry:'Retry',
+ queue:'Queue',newQ:'+ New question',qPh:'Type a question…',add:'Add',explore:'Explore ↗',exploring:'Opening…',
+ read:'Read',edit:'Edit',related:'Related raw files',pick:'Choose files…',conflict:'This file changed on disk while you were editing.',compare:'Compare',overwrite:'Overwrite with my version',reload:'Discard mine',mine:'Mine',disk:'On disk',
+ save:'Save',brief:'Research brief',settings:'Settings',recheck:'Re-check',openSettings:'Open settings',provider:'Providers',paused:'ok',health:'claude_cli ok · direct_api: no API key'},
+ zh:{raw:'raw/',cancel:'取消',ingest:'摄入',notIn:'未摄入',openHint:'先摄入才能阅读',prev:'‹ 上一片段',next:'下一片段 ›',section:'章节',frag:'片段',of:'/',
+ youAsk:'KiH 为什么还需要 CrossMab？',answer:'简短回答',reasons:'三点原因',r1:'旋钮入孔只让重链正确配对。',r2:'轻链仍会错配。',r3:'CrossMab 在一条臂上交换 CH1/CL。',tbl:['方案','重链配对','轻链配对'],rows:[['KiH','✓','✗'],['KiH + CrossMab','✓','✓']],pairs:'配对概率',
+ latest:'↓ 回到最新',copy:'复制',copied:'已复制',ph:'提问，或输入 /q 入队。Shift+Enter 换行。',send:'发送',failed:'发送失败，已恢复你输入的文字。',retry:'重试',
+ queue:'队列',newQ:'＋ 新建问题',qPh:'输入一个问题…',add:'添加',explore:'探索 ↗',exploring:'打开中…',
+ read:'阅读',edit:'编辑',related:'关联的 raw 文件',pick:'选择文件…',conflict:'编辑期间，磁盘上的这个文件已经改变。',compare:'对比',overwrite:'用我的版本覆盖',reload:'放弃我的修改',mine:'我的',disk:'磁盘上的',
+ save:'保存',brief:'研究简报',settings:'设置',recheck:'重新检测',openSettings:'打开设置',provider:'Provider',paused:'正常',health:'claude_cli 正常 · direct_api：没有 API Key'}};
+const S=[['rawopen','3b raw/ → open'],['source','3b Source reader'],['chat','3a Chat'],['chatup','3a Scrolled up'],['chatfail','3a Send failed'],['queue','3c Queue'],['read','3d Concept: read'],['edit','3d Concept: edit'],['conflict','3d Conflict'],['top','Top bar & providers']];
+let s='rawopen',lang='en';const $=id=>document.getElementById(id),t=k=>L[lang][k];
+const side=(sel)=>'<div class="side"><div class="head">'+t('raw')+' · 5</div>'
+ +[['paper.pdf','ok','✓'],['blog-knobs.md','run','…'],['notes.docx','q','·'],['slides.pptx','q','·'],['scan.pdf','none','']].map(([n,st],i)=>{
+  const state=st==='ok'?'<span class="tag" style="color:rgb(var(--c-mastered))">✓</span>':st==='run'?'<span class="tag run">Summarizing · 12s</span><button class="btn sm q" title="'+t('cancel')+'">✕ '+t('cancel')+'</button>':st==='q'?'<span class="tag">Queued</span><button class="btn sm q">✕</button>':'<button class="btn sm">'+t('ingest')+'</button>';
+  return '<div class="row'+(sel===i?' sel':'')+'"><span class="dot '+(st==='ok'?'ok':st==='run'?'run':'')+'"></span><span class="name">'+n+'</span>'+state+'</div>'}).join('')+'<div class="sub" style="padding:6px">'+t('openHint')+' ↑ scan.pdf</div></div>';
+const sourceView=()=>'<div class="main"><div class="top" style="margin:-14px -18px 10px"><span class="mono">raw/paper.pdf</span><span class="sp"></span><select><option>'+t('section')+': 2. Methods</option><option>1. Introduction</option><option>3. Results</option></select><button class="btn sm">'+t('prev')+'</button><span class="mono">'+t('frag')+' 4 '+t('of')+' 31</span><button class="btn sm">'+t('next')+'</button></div><div class="card"><div class="sub">p.3 · valid</div>Knob-into-hole engineering introduces a T366W knob in CH3 of one heavy chain and a Y407A hole in the other…</div></div>';
+const msg=(withCopy=true)=>'<div class="msg"><div class="sub" style="margin-bottom:4px">'+t('youAsk')+'</div><div class="card"><h4>'+t('answer')+'</h4><p style="margin:0">KiH fixes heavy-chain pairing <span class="cite">[^raw/paper.pdf#p3_chunk2]</span>, so p<sub>correct</sub> ≈ <span class="math">p_h · p_l</span>.</p><h4>'+t('reasons')+'</h4><ul><li>'+t('r1')+'</li><li>'+t('r2')+'</li><li>'+t('r3')+'</li></ul><table><tr>'+t('tbl').map(x=>'<th>'+x+'</th>').join('')+'</tr>'+t('rows').map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</table><pre>def pair(h, l):\n    return h * l</pre><div class="mono">$$ P = \\frac{n_{ok}}{n} $$ → <span class="math">P = n_ok / n</span></div>'+(withCopy?'<div style="margin-top:8px"><button class="btn sm q">⧉ '+t('copy')+'</button></div>':'')+'</div></div>';
+const composer=(txt='',err=false)=>(err?'<div class="err" style="position:absolute;left:18px;bottom:78px">'+t('failed')+' <button class="btn sm">'+t('retry')+'</button></div>':'')+'<div class="composer"><textarea rows="'+(txt.includes('\n')?3:1)+'" placeholder="'+t('ph')+'">'+txt+'</textarea><button class="btn pri">'+t('send')+'</button></div>';
+const scene={
+ rawopen:()=>'<div class="stage">'+side(0)+'<div class="main"><div class="sub">'+t('openHint')+'</div></div></div>',
+ source:()=>'<div class="stage">'+side(0)+sourceView()+'</div>',
+ chat:()=>'<div class="stage">'+side(-1)+'<div class="main">'+msg()+composer()+'</div></div>',
+ chatup:()=>'<div class="stage">'+side(-1)+'<div class="main">'+msg()+'<div class="pill">'+t('latest')+'</div>'+composer('Line one\nLine two')+'</div></div>',
+ chatfail:()=>'<div class="stage">'+side(-1)+'<div class="main">'+msg(false)+composer('Why is the second chain still unstable?',true)+'</div></div>',
+ queue:()=>'<div class="stage"><div class="side"><div class="head">'+t('queue')+' · 3</div><button class="btn sm" style="width:100%;margin-bottom:6px">'+t('newQ')+'</button><div class="card"><input class="t" placeholder="'+t('qPh')+'"><div style="margin-top:6px;text-align:right"><button class="btn sm q">'+t('cancel')+'</button> <button class="btn sm pri">'+t('add')+'</button></div></div><div class="card">Why CrossMab?<div style="margin-top:6px"><button class="btn sm" disabled>'+t('exploring')+'</button></div></div><div class="card">T366W mutation?<div style="margin-top:6px"><button class="btn sm">'+t('explore')+'</button></div></div></div><div class="main"></div></div>',
+ read:()=>'<div class="stage">'+side(-1)+'<div class="main"><div class="top" style="margin:-14px -18px 10px"><b>Chain pairing</b><span class="sp"></span><span class="seg"><button aria-pressed="true">'+t('read')+'</button><button>'+t('edit')+'</button></span></div><div class="msg"><h4>Chain pairing</h4><p>KiH fixes heavy-chain pairing <span class="cite">[^raw/paper.pdf#p3_chunk2]</span>.</p><ul><li>T366W / Y407A</li></ul></div></div></div>',
+ edit:()=>'<div class="stage">'+side(-1)+'<div class="main"><div class="top" style="margin:-14px -18px 10px"><b>Chain pairing</b><span class="sp"></span><span class="seg"><button>'+t('read')+'</button><button aria-pressed="true">'+t('edit')+'</button></span></div><textarea rows="5" style="width:100%;box-sizing:border-box">KiH fixes heavy-chain pairing…</textarea><label class="sub">'+t('related')+'</label><div class="chips"><span class="chip">raw/paper.pdf ✕</span><span class="chip">raw/blog-knobs.md ✕</span></div><div class="opts"><div>☑ paper.pdf</div><div>☑ blog-knobs.md</div><div>☐ notes.docx</div><div>☐ slides.pptx</div></div><div style="margin-top:8px;text-align:right"><button class="btn pri">'+t('save')+'</button></div></div></div>',
+ conflict:()=>'<div class="stage">'+side(-1)+'<div class="main"><div class="top" style="margin:-14px -18px 10px"><b>Chain pairing</b></div><div class="warn"><span>'+t('conflict')+'</span><span><button class="btn sm">'+t('compare')+'</button> <button class="btn sm pri">'+t('overwrite')+'</button> <button class="btn sm q">'+t('reload')+'</button></span></div><div class="card"><div class="sub">'+t('disk')+' → '+t('mine')+'</div><pre><span class="diffD">− KiH fixes pairing.</span>\n<span class="diffA">+ KiH fixes heavy-chain pairing.</span></pre></div></div></div>',
+ top:()=>'<div class="stage" style="grid-template-columns:1fr"><div><div class="top"><b>Sinter</b><span class="sp"></span><button class="btn sm" title="'+t('brief')+'">▤ '+t('brief')+'</button><button class="btn sm">🌐</button><button class="btn sm" title="'+t('settings')+'">⚙</button></div><div style="padding:14px;max-width:320px"><div class="card"><div class="head">'+t('provider')+'</div><div class="sub">'+t('health')+'</div><div style="margin-top:6px"><button class="btn sm">'+t('recheck')+'</button> <button class="btn sm">'+t('openSettings')+'</button></div></div></div></div></div>'
+};
+function render(){$('scenes').innerHTML=S.map(([k,n])=>'<button class="btn" data-k="'+k+'" aria-pressed="'+(k===s)+'">'+n+'</button>').join(' ');$('app').innerHTML=scene[s]();document.documentElement.lang=lang;document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{s=b.dataset.k;render()})}
+$('th').onclick=()=>{const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'};
+$('lg').onclick=()=>{lang=lang==='en'?'zh':'en';render()};render();
+</script></body></html>
