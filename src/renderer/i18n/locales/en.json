@@ -101,6 +101,8 @@
     "remove": "Remove"
   },
   "providers": {
+    "recheck": "Re-check",
+    "openSettings": "Open settings",
     "checking": "checking…",
     "unreachable": "unreachable",
     "paused": "Background tasks paused",

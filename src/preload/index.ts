@@ -32,7 +32,8 @@ const api: SinterApi = {
   },
   providers: {
     status: () => invoke(IpcChannel.providersStatus),
-    resume: () => invoke(IpcChannel.providersResume)
+    resume: () => invoke(IpcChannel.providersResume),
+    recheck: () => invoke(IpcChannel.providersRecheck)
   },
   history: {
     list: () => invoke(IpcChannel.historyList),

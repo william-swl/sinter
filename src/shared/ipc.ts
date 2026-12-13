@@ -46,6 +46,7 @@ export const IpcChannel = {
   workspaceRemoveRecent: 'workspace:removeRecent',
   providersStatus: 'providers:status',
   providersResume: 'providers:resume',
+  providersRecheck: 'providers:recheck',
   historyList: 'history:list',
   historyRestore: 'history:restore',
   logUiAction: 'log:uiAction',
@@ -164,6 +165,8 @@ export interface SinterApi {
   providers: {
     status(): Promise<ProviderStatus>
     resume(): Promise<void>
+    /** Check every provider again and re-read the login shell's environment (R-PROV-07, R-PROV-10). */
+    recheck(): Promise<void>
   }
   history: {
     list(): Promise<TimelineEntry[]>

@@ -65,6 +65,7 @@ function fakeServices(): IpcDeps['services'] {
     settings: {} as never,
     cancelIngest: vi.fn(),
     readOutline: vi.fn(),
+    recheck: vi.fn(),
     citationsIn: vi.fn(),
     providerStatus: vi.fn(() => ({ providers: [], circuit: { open: false }, configErrors: [], models: {} })),
     resume: vi.fn(),

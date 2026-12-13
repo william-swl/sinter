@@ -27,6 +27,7 @@ export interface IpcDeps {
     | 'removeRecent'
     | 'providerStatus'
     | 'resume'
+    | 'recheck'
     | 'history'
     | 'restore'
     | 'uiAction'
@@ -131,6 +132,7 @@ export function createIpcHandlers(deps: IpcDeps) {
     [IpcChannel.workspaceRemoveRecent]: (root: unknown) => s.removeRecent(absolutePath(root)),
     [IpcChannel.providersStatus]: () => s.providerStatus(),
     [IpcChannel.providersResume]: () => s.resume(),
+    [IpcChannel.providersRecheck]: () => s.recheck(),
     [IpcChannel.historyList]: () => s.history(),
     [IpcChannel.historyRestore]: (id: unknown) => s.restore(matching(id, SNAPSHOT_ID, 'snapshot id')),
     [IpcChannel.logUiAction]: (action: unknown, detail: unknown) => {

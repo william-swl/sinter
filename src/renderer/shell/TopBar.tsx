@@ -1,7 +1,8 @@
+import { useOverlayRequest } from '../store/overlay'
 import { useSettingsDialog } from '../store/settings'
 import { openWeb } from '../browser/BrowserTab'
 import { Globe } from 'lucide-react'
-import { Moon, PanelLeft, PanelRight, Settings, Sun } from 'lucide-react'
+import { FileText, Moon, PanelLeft, PanelRight, Settings, Sun } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { currentLanguage, setLanguage } from '../i18n'
 import { WorkspaceMenu } from '../workspace/WorkspaceMenu'
@@ -32,6 +33,11 @@ export function TopBar({ compiler, theme, onToggleTheme, showLeftToggle, showRig
         {compiler && (
           <button className="l-btn" aria-label={t('desk.browse')} title={t('desk.browse')} onClick={() => openWeb()}>
             <Globe size={14} />
+          </button>
+        )}
+        {compiler && (
+          <button className="l-btn" aria-label={t('desk.brief')} title={t('desk.brief')} onClick={() => useOverlayRequest.getState().ask('brief')}>
+            <FileText size={14} />
           </button>
         )}
       </div>

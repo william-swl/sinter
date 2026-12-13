@@ -1,5 +1,6 @@
 import { CirclePause, Play } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { useSettingsDialog } from '../store/settings'
 import { useWorkspace } from '../store/workspace'
 import { circuitCauseText, healthProblemText } from './problems'
 
@@ -32,6 +33,15 @@ export function ProviderPanel() {
           <span className="font-medium">{t('providers.configError')}</span> <span className="text-fg-2 break-words">{e}</span>
         </div>
       ))}
+
+      <div className="flex gap-1.5 pb-0.5">
+        <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => void window.sinter.providers.recheck()}>
+          {t('providers.recheck')}
+        </button>
+        <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => useSettingsDialog.getState().show()}>
+          {t('providers.openSettings')}
+        </button>
+      </div>
 
       {status.providers.map((p) => {
         const problem = p.ok === false ? (p.problem ? healthProblemText(t, p.problem) : (p.detail ?? '')) : ''

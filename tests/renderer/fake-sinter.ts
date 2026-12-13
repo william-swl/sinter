@@ -44,7 +44,7 @@ export function createFakeSinter(): FakeSinter {
         state.recent = state.recent.filter((r) => r.root !== root)
       })
     },
-    providers: { status: vi.fn(async () => state.providers), resume: vi.fn(async () => undefined) },
+    providers: { status: vi.fn(async () => state.providers), resume: vi.fn(async () => undefined), recheck: vi.fn(async () => undefined) },
     ingest: { pick: vi.fn(), importFiles: vi.fn(), file: vi.fn(), reingest: vi.fn(), cancel: vi.fn(async () => {}), status: vi.fn(async () => []) },
     source: { read: vi.fn(), outline: vi.fn(async () => null), citations: vi.fn(async () => []) },
     brief: { preview: vi.fn(), export: vi.fn() },

@@ -1,3 +1,4 @@
+import { useOverlayRequest } from '../store/overlay'
 import { useSettingsDialog } from '../store/settings'
 import { openWeb, usePage } from '../browser/BrowserTab'
 import { useEffect, useState } from 'react'
@@ -38,6 +39,17 @@ export function Actions() {
     if (next === 'pin') capture(currentAnchor())
   }
   const close = () => open('')
+  // The top bar asks for a dialog through a small store; the request is consumed as it arrives.
+  useEffect(
+    () =>
+      useOverlayRequest.subscribe((s) => {
+        if (!s.request) return
+        const mode = s.request
+        s.clear()
+        open(mode)
+      }),
+    []
+  )
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.key === 'Escape') return set('')

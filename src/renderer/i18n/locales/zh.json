@@ -101,6 +101,8 @@
     "remove": "移除"
   },
   "providers": {
+    "recheck": "重新检测",
+    "openSettings": "打开设置",
     "checking": "检查中…",
     "unreachable": "不可用",
     "paused": "后台任务已暂停",

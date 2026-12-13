@@ -93,10 +93,15 @@ v0.1.x 不引入 Python Sidecar、浏览器插件、独立文档解析服务或�
   - 原链抓取（后续调整）：抓到的文件只存入 `raw/`，不自动摄入（不烧摘要与冷启动额度），由人在文件列表手动摄入；单次抓取最多 20 项（界面禁用其余勾选框，服务端拒绝超限请求）。未做：抓取文件分子目录、入库前预览。
   - UX-05 杂项已清：右栏改受控 prop、不再靠 `key` 重建；下载落盘重试上限 5 次、文件名改正则提取；浏览器挂载无窗口时报错而非 `!` 断言；LibreOffice 用 `pathToFileURL`；锁文件只由持有者释放、接管后回读防双写。未做：TOK-06（单轮网页附件不入历史，属取舍）；LibreOffice 的 `PATH` 不透传登录 shell（用绝对路径启动，已够用）。
   - 待用户实测：真实模型下的 `cacheHit` 提升、网关兼容、真实 Office 文件、公开网页 403 与重定向，清单见 `~/Downloads/sinter_real_env_verification.md`。
-- [ ] D · v0.1.4 核心体验打磨（计划见 `.specs/plans/ux-polish.md`，待确认）。
-  - 来源：`Downloads/sinter_hardening_cache_and_ux_plan.md`。其中 Phase 1、2 及 Phase 4 的离线项已随「代码审查整改」完成；Provider 就地配置以设置对话框实现。
-  - 待做：对话多行输入与完整 Markdown/公式渲染（3a）；raw/ 直开原文、片段连续阅读、可取消摄入（3b）；手动新建问题与探索防连点（3c）；概念阅读/编辑切换、`related_raw` 多选、冲突对比与强制覆盖（3d）；`soffice` 透传 `PATH`、锁原子接管、Provider 面板「重新检测」、简报入口。
-  - 真实环境验收由用户执行，清单见 `~/Downloads/sinter_real_env_verification.md`。
+- [x] D · v0.1.4 核心体验打磨（离线部分）：`pnpm check`、build、离线 e2e 通过；真实环境验收待用户执行。
+  - 来源：`Downloads/sinter_hardening_cache_and_ux_plan.md`；Phase 1、2 及 Phase 4 的离线项随「代码审查整改」完成，Provider 就地配置以设置对话框实现。
+  - 资料与摄入（R-ING-25/26）：点击 raw/ 文件在来源标签页打开，逐片段「上一/下一」与章节下拉；摄入可按文件取消（排队直接移出，进行中只中止该文件，LibreOffice 进程组被终止，不算失败、不写半成品缓存）；LibreOffice 用登录 shell 的 `PATH`。
+  - 对话（R-CTX-10）：多行输入（Enter 发送、Shift+Enter 换行）；完整 Markdown（GFM）与 KaTeX 公式，引用仍可点击，不渲染原始 HTML，仅 https 链接可点；上滚暂停吸底并有「回到最新」；发送失败恢复文本；复制按钮；划词浮窗随滚动消失并限制在窗口内。新增依赖 `react-markdown`、`remark-gfm`、`remark-math`、`rehype-katex`、`katex`；包体增量：KaTeX 字体约 1.1 MB，渲染进程主 JS 约 2.97 MB。
+  - 队列（R-Q-09）：手动新建问题（`manual`），探索进行中显示「打开中…」并防连点。
+  - 概念（R-DESK-06）：默认阅读视图，可切编辑；关联资料改为 raw/ 复选框与标签；版本冲突可逐行对比、用我的版本覆盖（对磁盘当前哈希保存）或载入磁盘版本。
+  - 其他：Provider 面板「重新检测」「打开设置」；顶栏简报图标；锁文件接管用原子替换。
+  - 已知限制：e2e 中拖拽拆分与「全部疑似核销」等步骤依赖真实时序，约 1/8 的运行会偶发失败，重跑通过；全量测试里文件监听用例在机器繁忙时偶发超时（已把默认超时调到 15 秒）。
+  - 待用户实测：长对话里的公式与表格渲染、取消一个正在读图的 PDF，另见 `~/Downloads/sinter_real_env_verification.md`。
 - [ ] v0.2 实现 L1.5 共驾、标签休眠、问题去重与聚类、快照可视化 Diff，范围见 §7.4。
 
 ## 1. 系统总览与 Electron 进程拓扑

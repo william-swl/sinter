@@ -46,6 +46,8 @@
 
 异常时给出人能读懂的原因（例如「无法连接 http://127.0.0.1:8080/v1（连接被拒绝）」）。
 
+Provider 面板有「重新检测」按钮：立刻重新检查全部 Provider，并让登录 shell 环境重新读取（R-PROV-10），所以刚装的命令或刚加的密钥不必重启就能生效；旁边的「打开设置」打开设置对话框（R-PROV-17）。
+
 ### R-PROV-08 Claude CLI 输出解析
 
 以 `claude -p --output-format stream-json --verbose --include-partial-messages --no-session-persistence --model <model> --system-prompt <system>` 启动，提示词从标准输入写入。逐行解析 JSON：
