@@ -26,11 +26,13 @@ const sourcesApi = {
   cancelLinks: vi.fn()
 }
 
+const auditApi = { status: vi.fn(async () => ({})), audit: vi.fn(async () => 'done') }
 const claimsApi = { draft: vi.fn(async () => ({})), read: vi.fn(async () => ({})), create: vi.fn(async () => ({})), update: vi.fn(async () => 'ok'), setStatus: vi.fn(async () => 'ok') }
 
 function fakeServices(): IpcDeps['services'] {
   return {
     claims: vi.fn(() => claimsApi as never),
+    audit: vi.fn(() => auditApi as never),
     sources: vi.fn(() => sourcesApi as never),
     ledgerState: vi.fn(() => ({ entries: [], problem: null, path: 'p' })),
     saveLedger: vi.fn(async () => undefined),
@@ -159,6 +161,11 @@ describe('IPC handlers', () => {
     await handlers[IpcChannel.sourceRead]('raw/my paper.pdf', 'p3_chunk2')
     expect(services.readSource).toHaveBeenCalledWith('raw/my paper.pdf', 'p3_chunk2')
     expect(() => handlers[IpcChannel.sourceRead]('raw/paper.pdf', '../chunk')).toThrow('Invalid chunk id')
+    await handlers[IpcChannel.auditStatus]('cl_01ABC')
+    expect(auditApi.status).toHaveBeenCalledWith('cl_01ABC')
+    await handlers[IpcChannel.auditRun]('c_01ABC')
+    expect(auditApi.audit).toHaveBeenCalledWith('c_01ABC', true)
+    expect(() => handlers[IpcChannel.auditRun]('../etc')).toThrow('Invalid target id')
     await handlers[IpcChannel.claimRead]('cl_01ABC')
     expect(claimsApi.read).toHaveBeenCalledWith('cl_01ABC')
     expect(() => handlers[IpcChannel.claimRead]('c_01')).toThrow('Invalid claim id')

@@ -14,6 +14,7 @@ import type { CompilerState, IngestStatus, ProviderHealth, ProviderStatus, Recen
 import { LearningEngine } from './learning/engine'
 import { uniqueRawName } from './ingest/pipeline'
 import { createClaim, draftClaim, readClaim, setClaimStatus, updateClaim } from './learning/claims'
+import { AuditService } from './audit/service'
 import { LedgerStore } from './sources/ledger'
 import { SourcesService } from './sources/service'
 import type { LedgerEntry, LedgerState } from '../shared/sources'
@@ -55,6 +56,7 @@ export class AppServices {
   private engine: LearningEngine | null = null
   private status: ProviderStatus = EMPTY_STATUS
   private sourcesService: SourcesService | null = null
+  private auditService: AuditService | null = null
   readonly ledger: LedgerStore
 
   constructor(private readonly hooks: ServiceHooks) {
@@ -62,7 +64,10 @@ export class AppServices {
     this.ledger.onChange((state) => hooks.emit('sources:ledgerChanged', state))
     this.manager = new WorkspaceManager({
       userDataDir: hooks.userDataDir,
-      onChange: (view) => hooks.emitWorkspace(view),
+      onChange: (view) => {
+        hooks.emitWorkspace(view)
+        this.auditService?.schedule()
+      },
       onLog: (e) => hooks.emitTrace(e.trace_id),
       onExternal: (paths) => void this.engine?.onExternalChange(paths),
       onOpened: async (ws) => {
@@ -74,6 +79,8 @@ export class AppServices {
         hooks.guestClose?.()
         this.sourcesService?.dispose()
         this.sourcesService = null
+        this.auditService?.dispose()
+        this.auditService = null
         await this.engine?.dispose()
         this.previewText = null
         this.engine = null
@@ -127,6 +134,13 @@ export class AppServices {
     })
     await engine.init()
     this.engine = engine
+    this.auditService = new AuditService({
+      root: ws.root,
+      writer: ws.writer,
+      router: () => this.router,
+      ledger: () => this.ledger.state().entries,
+      logger: ws.logger
+    })
     this.sourcesService = new SourcesService({
       root: ws.root,
       writer: ws.writer,
@@ -144,6 +158,11 @@ export class AppServices {
   /** Start background watchers that live as long as the app (the global ledger). */
   start(): Promise<void> {
     return this.ledger.watch()
+  }
+
+  audit(): AuditService {
+    if (!this.auditService) throw new Error('No workspace is open')
+    return this.auditService
   }
 
   /** R-CLM-04: claim documents of the open project. */

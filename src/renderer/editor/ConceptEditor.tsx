@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Note } from '../../shared/desktop'
 import { CONCEPT_STATUSES } from '../../shared/schema'
+import { EvidencePanel } from '../claims/EvidencePanel'
 import { useWorkspace } from '../store/workspace'
 import { commit, discard, useDrafts } from './drafts'
 
@@ -88,6 +89,7 @@ export function ConceptEditor({ id }: { id: string }) {
           </button>
         </div>
       )}
+      <EvidencePanel id={id} />
       <input className="font-semibold text-body" aria-label={t('desk.title')} value={note.title} onChange={(e) => patch({ title: e.target.value })} />
       <div className="flex gap-2 flex-wrap">
         <select aria-label={t('desk.parentId')} value={note.parent_id} onChange={(e) => patch({ parent_id: e.target.value })}>

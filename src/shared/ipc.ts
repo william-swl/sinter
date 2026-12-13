@@ -48,6 +48,8 @@ export const IpcChannel = {
   ingestReingest: 'ingest:reingest',
   ingestStatus: 'ingest:status',
   sourceRead: 'source:read',
+  auditStatus: 'audit:status',
+  auditRun: 'audit:run',
   claimRead: 'claim:read',
   claimDraft: 'claim:draft',
   claimCreate: 'claim:create',
@@ -162,6 +164,12 @@ export interface SinterApi {
   source: {
     /** Read a cited passage through the current cache; arbitrary paths are never accepted. */
     read(source: string, chunkId: string): Promise<import('./workspace').SourcePassage>
+  }
+  audit: {
+    /** The stored evidence audit of a claim or concept and whether it still matches (R-AUD-04). */
+    status(id: string): Promise<{ audit: import('./audit').EvidenceAudit | null; current: boolean; configured: boolean }>
+    /** Run it now, even if the stored result is current. */
+    run(id: string): Promise<import('./audit').AuditOutcome>
   }
   claims: {
     read(id: string): Promise<import('./claims').ClaimDoc>

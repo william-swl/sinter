@@ -432,5 +432,42 @@
         "high": "高"
       }
     }
+  },
+  "audit": {
+    "title": "证据检查",
+    "run": "运行证据检查",
+    "running": "检查中…",
+    "unconfigured": "未配置证据审计模型，灯保持待审。学习、对话与编译不受影响。在项目配置中添加 evidence_auditor 路由后即可检查。",
+    "stale": "此结果已过期：自检查以来，文本、被引原文或信源判定有变化。",
+    "coverage": "覆盖率",
+    "accuracy": "引用准确率",
+    "outcome": {
+      "unavailable": "没有可用的审计模型。",
+      "unchanged": "已是最新。",
+      "discarded": "检查期间文件有变化，结果已丢弃。",
+      "failed": "检查失败，请重试。"
+    },
+    "verdict": {
+      "supported": "获支持",
+      "partial": "仅部分获支持",
+      "unsupported": "未获支持",
+      "contradicted": "被反驳或夸大"
+    },
+    "pair": {
+      "supports": "支持该陈述",
+      "doesNot": "不支持该陈述",
+      "invalid": "无法使用（{{status}}）"
+    },
+    "risk": {
+      "contradicted": "有原文与之矛盾，或论断夸大了原文",
+      "fabricated_anchor": "有引用指向不存在的来源或片段",
+      "unsupported": "有陈述未获充分支持",
+      "stale_source": "被引来源在入库后已变化",
+      "doubtful_source": "被引来源待核验、跨领域或存疑",
+      "single_chain": "只有一条非一手的来源链",
+      "synthetic_only": "只引用了 AI 报告或对话",
+      "no_primary": "支持性引用背后没有一手来源",
+      "uncited": "有陈述没有引用"
+    }
   }
 }

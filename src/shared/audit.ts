@@ -48,3 +48,5 @@ export const EvidenceAuditSchema = z.object({
   light: z.enum(EVIDENCE_LIGHTS)
 })
 export type EvidenceAudit = z.infer<typeof EvidenceAuditSchema>
+
+export type AuditOutcome = 'done' | 'unavailable' | 'unchanged' | 'discarded' | 'failed'

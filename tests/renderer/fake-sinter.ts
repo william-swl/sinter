@@ -45,6 +45,7 @@ export function createFakeSinter(): FakeSinter {
     providers: { status: vi.fn(async () => state.providers), resume: vi.fn(async () => undefined) },
     ingest: { pick: vi.fn(), importFiles: vi.fn(), file: vi.fn(), reingest: vi.fn(), status: vi.fn(async () => []) },
     source: { read: vi.fn() },
+    audit: { status: vi.fn(async () => ({ audit: null, current: false, configured: false })), run: vi.fn(async () => 'unavailable' as const) },
     claims: { read: vi.fn(), draft: vi.fn(), create: vi.fn(), update: vi.fn(), setStatus: vi.fn() },
     sources: {
       ledger: vi.fn(async () => ({ entries: [], problem: null, path: '~/.workbench/sources.yaml' })),

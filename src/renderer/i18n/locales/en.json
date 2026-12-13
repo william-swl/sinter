@@ -432,5 +432,42 @@
         "high": "high"
       }
     }
+  },
+  "audit": {
+    "title": "Evidence check",
+    "run": "Run evidence check",
+    "running": "Checking…",
+    "unconfigured": "No evidence auditor is configured, so the light stays pending. Learning, chat and compiling are not affected. Add an evidence_auditor route in the project config to check it.",
+    "stale": "This result is out of date: the text, a cited passage or a source judgement changed since it was checked.",
+    "coverage": "Coverage",
+    "accuracy": "Citation accuracy",
+    "outcome": {
+      "unavailable": "No auditor is available.",
+      "unchanged": "Already up to date.",
+      "discarded": "The file changed while checking; the result was dropped.",
+      "failed": "The check failed. Try again."
+    },
+    "verdict": {
+      "supported": "Supported",
+      "partial": "Only partly supported",
+      "unsupported": "Not supported",
+      "contradicted": "Contradicted or overstated"
+    },
+    "pair": {
+      "supports": "supports it",
+      "doesNot": "does not support it",
+      "invalid": "cannot be used ({{status}})"
+    },
+    "risk": {
+      "contradicted": "A passage contradicts or the claim overstates it",
+      "fabricated_anchor": "A citation points to a source or passage that does not exist",
+      "unsupported": "Some statements are not fully supported",
+      "stale_source": "A cited source changed since it was indexed",
+      "doubtful_source": "A cited source is undecided, out of domain or doubted",
+      "single_chain": "Only one non-primary source chain",
+      "synthetic_only": "Only AI reports or chats are cited",
+      "no_primary": "No primary source behind a supporting citation",
+      "uncited": "A statement has no citation"
+    }
   }
 }

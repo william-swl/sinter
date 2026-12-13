@@ -1,0 +1,162 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { AuditOutcome, EvidenceAudit } from '../../shared/audit'
+import type { LedgerEntry } from '../../shared/sources'
+import { claimSections } from '../fs/claims'
+import { loadConceptTree } from '../fs/concepts'
+import { readClaimFiles } from '../fs/claims'
+import { parseClaimFile, updateFrontmatter } from '../fs/frontmatter'
+import { sha256 } from '../fs/internal-writes'
+import { VersionConflict, type Writer } from '../fs/writer'
+import type { Logger } from '../observability/logger'
+import type { ProviderRouter } from '../providers/router'
+import { auditKey, readAudit, runEvidenceAudit, writeAudit, type AuditTarget } from './evidence'
+
+export interface AuditServiceDeps {
+  root: string
+  writer: Writer
+  router: () => ProviderRouter | null
+  ledger: () => readonly LedgerEntry[]
+  logger?: Logger
+  now?: () => Date
+  /** How long to wait after a change before checking what became stale. */
+  debounceMs?: number
+}
+
+export type { AuditOutcome } from '../../shared/audit'
+
+/** The text of a claim an audit looks at: what it asserts and the evidence it lists. */
+export function claimAuditText(body: string): string {
+  const s = claimSections(body)
+  return [s.Claim, s.Evidence].filter(Boolean).join('\n\n')
+}
+
+/**
+ * R-AUD-05: keeps evidence lights honest. It re-checks only what changed (by version key), never loops on its
+ * own writes, drops a result whose file moved on while the model was working, and marks outdated results pending.
+ */
+export class AuditService {
+  private chain: Promise<unknown> = Promise.resolve()
+  private timer: NodeJS.Timeout | null = null
+  private disposed = false
+  /** Keys that already failed this session; retried only on an explicit run. */
+  private readonly failed = new Set<string>()
+
+  constructor(private readonly deps: AuditServiceDeps) {}
+
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = () => fn()
+    const p = this.chain.then(run, run)
+    this.chain = p.catch(() => undefined)
+    return p
+  }
+
+  /** Targets with the text the audit reads. Invalid files never appear. */
+  private async targets(): Promise<{ target: AuditTarget; file: string }[]> {
+    const out: { target: AuditTarget; file: string }[] = []
+    for (const c of (await readClaimFiles(this.deps.root)).claims) out.push({ target: { kind: 'claim', id: c.id, text: claimAuditText(c.body) }, file: c.file })
+    for (const n of (await loadConceptTree(this.deps.root)).nodes) out.push({ target: { kind: 'concept', id: n.concept.id, text: n.concept.body }, file: n.concept.file })
+    return out
+  }
+
+  private auditDeps(router: ProviderRouter) {
+    return { root: this.deps.root, router, ledger: this.deps.ledger(), ...(this.deps.now ? { now: this.deps.now } : {}) }
+  }
+
+  /** Writes the light into the claim's own file, only if the file is still the one the audit was based on. */
+  private async setClaimLight(file: string, light: EvidenceAudit['light'], expectedHash: string): Promise<boolean> {
+    try {
+      const current = await readFile(join(this.deps.root, file), 'utf-8')
+      if (sha256(current) !== expectedHash) return false
+      const parsed = parseClaimFile(current)
+      if (parsed.ok && parsed.frontmatter.evidence_light === light) return true
+      await this.deps.writer.commit([{ path: file, content: updateFrontmatter(current, { evidence_light: light }), expected: expectedHash }], { actor: 'system', reason: `evidence light ${light}` })
+      return true
+    } catch (e) {
+      if (e instanceof VersionConflict) return false
+      throw e
+    }
+  }
+
+  /** Run (or skip) the audit of one claim or concept. `force` re-runs even when the stored result is current. */
+  audit(id: string, force = false): Promise<AuditOutcome> {
+    return this.serial(async () => {
+      const router = this.deps.router()
+      if (!router || !router.hasRoute('evidence_auditor')) return 'unavailable'
+      const entry = (await this.targets()).find((t) => t.target.id === id)
+      if (!entry || this.disposed) return 'discarded'
+      return this.auditEntry(router, entry, force)
+    })
+  }
+
+  private async auditEntry(router: ProviderRouter, { target, file }: { target: AuditTarget; file: string }, force: boolean): Promise<AuditOutcome> {
+    const deps = this.auditDeps(router)
+    const startHash = sha256(await readFile(join(this.deps.root, file), 'utf-8'))
+    const key = await auditKey(deps, target)
+    const stored = await readAudit(this.deps.root, target.id)
+    if (!force && stored?.key === key) return 'unchanged'
+    if (!force && this.failed.has(key)) return 'failed'
+    let result
+    try {
+      result = await runEvidenceAudit(deps, target)
+    } catch (e) {
+      this.failed.add(key)
+      this.deps.logger?.log('error.caught', { where: 'audit.evidence', id: target.id, error: e as Error })
+      return 'failed'
+    }
+    if (result === 'unavailable') return 'unavailable'
+    // The file or what it cites may have moved while the model worked; such a result is out of date on arrival.
+    const now = (await this.targets()).find((t) => t.target.id === target.id)
+    if (this.disposed || !now || (await auditKey(deps, now.target)) !== result.key || sha256(await readFile(join(this.deps.root, file), 'utf-8')) !== startHash) return 'discarded'
+    await writeAudit(this.deps.writer, result)
+    if (target.kind === 'claim' && !(await this.setClaimLight(file, result.light, startHash))) return 'discarded'
+    return 'done'
+  }
+
+  /** Audits whatever is out of date, and sets lights whose result is outdated back to pending. Calls no model for unchanged targets. */
+  checkAll(): Promise<void> {
+    return this.serial(async () => {
+      const router = this.deps.router()
+      if (!router) return
+      for (const entry of await this.targets()) {
+        if (this.disposed) return
+        const { target, file } = entry
+        const stored = await readAudit(this.deps.root, target.id)
+        // Concepts are audited in the background only once the person has audited them; claims always.
+        if (target.kind === 'concept' && !stored) continue
+        const key = await auditKey(this.auditDeps(router), target)
+        if (stored?.key === key) continue
+        if (router.hasRoute('evidence_auditor') && !this.failed.has(key)) {
+          await this.auditEntry(router, entry, false)
+        } else if (target.kind === 'claim') {
+          // Cannot re-check now: an outdated result must not keep showing as current.
+          await this.setClaimLight(file, 'pending', sha256(await readFile(join(this.deps.root, file), 'utf-8')))
+        }
+      }
+    })
+  }
+
+  /** What the interface needs: the stored audit, whether it still matches, and whether an auditor exists. */
+  async status(id: string): Promise<{ audit: EvidenceAudit | null; current: boolean; configured: boolean }> {
+    const router = this.deps.router()
+    const audit = await readAudit(this.deps.root, id)
+    const entry = (await this.targets()).find((t) => t.target.id === id)
+    const current = !!(router && audit && entry && (await auditKey(this.auditDeps(router), entry.target)) === audit.key)
+    return { audit, current, configured: !!router?.hasRoute('evidence_auditor') }
+  }
+
+  /** Debounced `checkAll`, called after any workspace change. Its own writes change nothing the keys depend on. */
+  schedule(): void {
+    if (this.disposed) return
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = setTimeout(() => {
+      this.timer = null
+      void this.checkAll().catch((e) => this.deps.logger?.log('error.caught', { where: 'audit.check', error: e as Error }))
+    }, this.deps.debounceMs ?? 3000)
+  }
+
+  dispose(): void {
+    this.disposed = true
+    if (this.timer) clearTimeout(this.timer)
+  }
+}

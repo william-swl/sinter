@@ -4,6 +4,7 @@ import type { ClaimDoc } from '../../shared/claims'
 import { CLAIM_STATUSES, type ClaimStatus } from '../../shared/schema'
 import { toast } from '../store/toasts'
 import { useWorkspace } from '../store/workspace'
+import { EvidencePanel } from './EvidencePanel'
 import { Lamp } from './Lamp'
 
 /** R-CLM-04: edit a claim's words. Its status is changed here by you, and nowhere else. */
@@ -87,6 +88,7 @@ export function ClaimEditor({ id }: { id: string }) {
         <Lamp kind="rigor" value={disk.rigor_light} />
         {disk.impact_alert && <span className="px-2 rounded-full border border-danger/40 text-meta text-danger">⚠ {t('claims.impact')}</span>}
       </div>
+      <EvidencePanel id={id} />
       <div className="flex flex-wrap items-center gap-2">
         <label className="inline-flex items-center gap-2">
           <span className="text-meta text-fg-3">{t('claims.status.label')}</span>

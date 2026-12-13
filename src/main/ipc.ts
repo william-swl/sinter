@@ -39,6 +39,7 @@ export interface IpcDeps {
     | 'readSource'
     | 'sources'
     | 'claims'
+    | 'audit'
     | 'ledgerState'
     | 'saveLedger'
     | 'reingest'
@@ -46,6 +47,7 @@ export interface IpcDeps {
   >
 }
 
+const TARGET_ID = /^(cl|c)_[0-9A-Za-z_-]{1,60}$/
 const CLAIM_ID = /^cl_[0-9A-Za-z]+$/
 const SNAPSHOT_ID = /^snap_[0-9A-HJKMNP-TV-Z]{26}$/
 const QUESTION_ID = /^q_[0-9a-z]{26}$/
@@ -132,6 +134,8 @@ export function createIpcHandlers(deps: IpcDeps) {
     [IpcChannel.ingestReingest]: (file: unknown) => s.reingest(rawFile(file)),
     [IpcChannel.ingestStatus]: () => s.ingestStatus(),
     [IpcChannel.sourceRead]: (source: unknown, id: unknown) => s.readSource(rawFile(source), chunkId(id)),
+    [IpcChannel.auditStatus]: (id: unknown) => s.audit().status(matching(id, TARGET_ID, 'target id')),
+    [IpcChannel.auditRun]: (id: unknown) => s.audit().audit(matching(id, TARGET_ID, 'target id'), true),
     [IpcChannel.claimRead]: (id: unknown) => s.claims().read(matching(id, CLAIM_ID, 'claim id')),
     [IpcChannel.claimDraft]: (input: unknown) => s.claims().draft(input),
     [IpcChannel.claimCreate]: (input: unknown) => s.claims().create(input),
