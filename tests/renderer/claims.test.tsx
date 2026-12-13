@@ -64,7 +64,7 @@ describe('claim editor', () => {
     expect(options).toEqual(['hypothesis', 'contested', 'supported_conditional', 'falsified'])
   })
 
-  it('[R-CLM-04] a save the file rejects is reported and a changed file offers a reload instead of being merged', async () => {
+  it('[R-CLM-04][R-CLM-06] a save the file rejects is reported and a changed file offers a reload instead of being merged', async () => {
     vi.mocked(fake().claims.read).mockResolvedValue(doc({ impact_alert: false }))
     vi.mocked(fake().claims.update).mockResolvedValue('conflict')
     render(<ClaimEditor id="cl_1" />)
@@ -124,7 +124,7 @@ describe('claim draft dialog', () => {
 })
 
 describe('claims in the workbench', () => {
-  it('[R-CLM-01] the claims section is hidden with no claims and lists claims with their status once there are some', async () => {
+  it('[R-CLM-01][R-CLM-06] the claims section is hidden with no claims and lists claims with their status once there are some', async () => {
     fake().state.view = sampleView()
     fake().state.recent = []
     const { unmount } = render(<App />)
