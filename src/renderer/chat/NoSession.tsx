@@ -1,5 +1,6 @@
 import { FilePlus, ListChecks, MessagesSquare } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { useNewQuestion } from '../store/newQuestion'
 
 /** Center pane when no session is open (prototype, confirmed for 1B). */
 export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
@@ -12,10 +13,20 @@ export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
         </div>
         <h2 className="text-[14px] font-semibold text-fg">{t('chat.noSessionTitle')}</h2>
         <p className="mt-1.5 text-ui text-fg-2 leading-relaxed">{t('chat.noSessionBody')}</p>
-        <div className="mt-4 flex items-center justify-center gap-2">
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
           <button type="button" className="l-btn bg-accent text-on-accent hover:bg-[var(--accent-hover)] hover:text-on-accent h-7 px-3 text-ui" onClick={onOpenQueue}>
             <ListChecks className="w-3.5 h-3.5" />
             {t('chat.openQueue')}
+          </button>
+          <button
+            type="button"
+            className="l-btn l-btn-subtle h-7 px-3 text-ui"
+            onClick={() => {
+              useNewQuestion.getState().setOpen(true)
+              onOpenQueue()
+            }}
+          >
+            {t('queue.newQuestion')}
           </button>
           <button type="button" className="l-btn l-btn-subtle h-7 px-3 text-ui" onClick={() => void window.sinter.ingest.pick()}>
             <FilePlus className="w-3.5 h-3.5" />

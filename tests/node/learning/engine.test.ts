@@ -521,6 +521,17 @@ describe('learning engine', () => {
     })
   })
 
+  it('[R-Q-09] a question added by hand is trimmed, capped, deduplicated and tied to no session or concept', async () => {
+    const { e, calls } = await engine()
+    const first = await e.addQuestion('  How do knobs pair?  ')
+    expect(first).toMatchObject({ question: 'How do knobs pair?', source: 'manual', status: 'open', parent_session_id: null, parent_concept_id: null })
+    expect((await e.addQuestion('how do   knobs pair?')).id).toBe(first.id)
+    expect(e.queue.all().filter((q) => q.source === 'manual')).toHaveLength(1)
+    expect((await e.addQuestion('x'.repeat(600))).question).toHaveLength(500)
+    await expect(e.addQuestion('   ')).rejects.toThrow('empty')
+    expect(calls).toHaveLength(0)
+  })
+
   it('[R-Q-01] /q queues without calling the model; bubbles and selections are queued with session context', async () => {
     const { e, calls } = await engine()
     const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })

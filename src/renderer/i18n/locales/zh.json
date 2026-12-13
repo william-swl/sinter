@@ -249,6 +249,11 @@
     }
   },
   "queue": {
+    "newQuestion": "＋ 新建问题",
+    "newPlaceholder": "输入一个问题…",
+    "addQuestion": "添加",
+    "addFailed": "添加问题失败",
+    "opening": "打开中…",
     "added": "问题已入队",
     "active": "当前",
     "archived": "已归档",

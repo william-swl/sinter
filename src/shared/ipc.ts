@@ -82,6 +82,7 @@ export const IpcChannel = {
   queueFlags: 'queue:flags',
   queueConfirm: 'queue:confirm',
   queueReject: 'queue:reject',
+  queueAdd: 'queue:add',
   queueExplore: 'queue:explore',
   sessionOpen: 'session:open',
   sessionSend: 'session:send',
@@ -239,6 +240,8 @@ export interface SinterApi {
     confirm(id: string): Promise<void>
     reject(id: string): Promise<void>
     explore(id: string): Promise<SessionView>
+    /** Add a question by hand (R-Q-01); an identical open one is returned instead of a duplicate (R-Q-02). */
+    add(question: string): Promise<QueueItem>
   }
   /** R-PROV-17 / R-PROV-18: providers, routing and API keys. Keys can be written and tested, never read back. */
   settings: {

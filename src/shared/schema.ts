@@ -201,7 +201,7 @@ export type QuestionStatus = (typeof QUESTION_STATUSES)[number]
 export const QueueItemSchema = z.object({
   id: z.string(),
   question: z.string().min(1),
-  source: z.enum(['slash', 'selection', 'bubble', 'kickoff', 'claim_challenge']),
+  source: z.enum(['slash', 'selection', 'bubble', 'kickoff', 'claim_challenge', 'manual']),
   source_ref: z.object({ type: z.enum(['session', 'browser', 'raw', 'claim']), id_or_url: z.string(), excerpt: z.string() }).nullable().default(null),
   parent_concept_id: z.string().nullable().default(null),
   parent_session_id: z.string().nullable().default(null),

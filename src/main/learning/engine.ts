@@ -383,6 +383,15 @@ export class LearningEngine {
     this.deps.logger?.log('session.finalized', { session_id: id, children: children.length })
   }
 
+  /** R-Q-01: a question typed straight into the queue, outside any session. */
+  async addQuestion(question: string): Promise<QueueItem> {
+    const text = question.trim().slice(0, 500)
+    if (!text) throw new Error('The question is empty')
+    const { item } = await this.queue.add({ question: text, source: 'manual' })
+    this.deps.logger?.log('ui.action', { action: 'queue.manual', question_id: item.id }, { actor: 'user' })
+    return item
+  }
+
   /** Composer input: `/q …` goes to the queue (R-Q-01), anything else to the model. */
   send(id: string, input: string, attachment?: string): Promise<{ queued?: QueueItem }> {
     return withTrace(async () => {

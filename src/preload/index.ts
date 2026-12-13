@@ -86,7 +86,8 @@ const api: SinterApi = {
     setFlags: (id, flags) => invoke(IpcChannel.queueFlags, id, flags),
     confirm: (id) => invoke(IpcChannel.queueConfirm, id),
     reject: (id) => invoke(IpcChannel.queueReject, id),
-    explore: (id) => invoke(IpcChannel.queueExplore, id)
+    explore: (id) => invoke(IpcChannel.queueExplore, id),
+    add: (question) => invoke(IpcChannel.queueAdd, question)
   },
   settings: {
     get: () => invoke(IpcChannel.settingsGet),

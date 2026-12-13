@@ -5,9 +5,72 @@ import { Archive, ArchiveRestore, Pin, PinOff } from 'lucide-react'
 import { useClaimDraft } from '../claims/draft'
 import { useLearning } from '../store/learning'
 import { useWorkspace } from '../store/workspace'
+import { toast } from '../store/toasts'
+import { useNewQuestion } from '../store/newQuestion'
+import { useState } from 'react'
+
+/** R-Q-09: type a question straight into the queue. */
+function NewQuestion() {
+  const { t } = useTranslation()
+  const open = useNewQuestion((s) => s.open)
+  const setOpen = useNewQuestion((s) => s.setOpen)
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const submit = async () => {
+    const question = text.trim()
+    if (!question || busy) return
+    setBusy(true)
+    try {
+      const item = await window.sinter.queue.add(question)
+      toast({ tone: 'success', title: t('queue.added'), detail: item.question })
+      setText('')
+      setOpen(false)
+    } catch {
+      toast({ tone: 'warn', title: t('queue.addFailed') })
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (!open)
+    return (
+      <button className="l-btn w-full justify-center" onClick={() => setOpen(true)}>
+        {t('queue.newQuestion')}
+      </button>
+    )
+  return (
+    <div className="rounded-lg border border-line-accent bg-canvas p-2.5 space-y-2" data-testid="new-question">
+      <input
+        autoFocus
+        aria-label={t('queue.newPlaceholder')}
+        placeholder={t('queue.newPlaceholder')}
+        value={text}
+        maxLength={500}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            void submit()
+          }
+          if (e.key === 'Escape') setOpen(false)
+        }}
+        className="w-full bg-transparent text-fg placeholder:text-fg-2 outline-none"
+      />
+      <div className="flex justify-end gap-1.5">
+        <button className="l-btn l-btn-subtle px-2" onClick={() => setOpen(false)}>
+          {t('settings.cancel')}
+        </button>
+        <button className="l-btn bg-accent text-on-accent px-3" disabled={!text.trim() || busy} onClick={() => void submit()}>
+          {t('queue.addQuestion')}
+        </button>
+      </div>
+    </div>
+  )
+}
 
 export function QueueView() {
   const { t } = useTranslation()
+  // Questions whose session is being opened: a second click on the same one does nothing (R-Q-09).
+  const [opening, setOpening] = useState<Set<string>>(new Set())
   const queue = useLearning((s) => s.queue)
   const filter = useLearning((s) => s.queueFilter)
   const concepts = useWorkspace((s) => s.view?.concepts)
@@ -21,6 +84,7 @@ export function QueueView() {
   const api = window.sinter.queue
   return (
     <div className="p-2 space-y-3 text-ui">
+      <NewQuestion />
       <div className="flex gap-1">
         {(['active', 'archived'] as const).map((f) => (
           <button
@@ -47,7 +111,20 @@ export function QueueView() {
             const PinIcon = q.pinned ? PinOff : Pin
             const ArchiveIcon = q.archived ? ArchiveRestore : Archive
             const evidence = q.suspected_evidence
-            const explore = () => useLearning.getState().explore(q.id)
+            const isOpening = opening.has(q.id)
+            const explore = async () => {
+              if (opening.has(q.id)) return
+              setOpening((s) => new Set(s).add(q.id))
+              try {
+                await useLearning.getState().explore(q.id)
+              } finally {
+                setOpening((s) => {
+                  const next = new Set(s)
+                  next.delete(q.id)
+                  return next
+                })
+              }
+            }
             return (
               <article
                 key={q.id}
@@ -130,8 +207,8 @@ export function QueueView() {
                 {q.status !== 'resolved' && (
                   <div className="flex items-center justify-between border-t border-line-subtle pt-1 text-meta">
                     <span title={q.parent_summary}>{q.parent_session_id && t(q.parent_summary_finalized ? 'queue.final' : 'queue.temp')}</span>
-                    <button className="l-btn text-accent-soft" onClick={() => void explore()}>
-                      {t('queue.explore')} ↗
+                    <button className="l-btn text-accent-soft" disabled={isOpening} aria-busy={isOpening} onClick={() => void explore()}>
+                      {isOpening ? t('queue.opening') : `${t('queue.explore')} ↗`}
                     </button>
                   </div>
                 )}

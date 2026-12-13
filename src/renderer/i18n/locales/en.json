@@ -249,6 +249,11 @@
     }
   },
   "queue": {
+    "newQuestion": "+ New question",
+    "newPlaceholder": "Type a question…",
+    "addQuestion": "Add",
+    "addFailed": "Could not add the question",
+    "opening": "Opening…",
     "added": "Question queued",
     "active": "Active",
     "archived": "Archived",
