@@ -128,6 +128,6 @@ export async function readSourcePassage(root: string, source: string, chunkId: s
     before: chunk ? text.slice(Math.max(0, chunk.start - 400), chunk.start) : '',
     after: chunk ? text.slice(chunk.end, Math.min(text.length, chunk.end + 400)) : '',
     extraction,
-    risk: pageRoute?.reasons ?? []
+    risk: pageRoute?.reasons ?? (meta.mode === 'docx' ? ['no_pages', 'images_skipped'] : [])
   }
 }

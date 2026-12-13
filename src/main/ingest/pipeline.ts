@@ -16,6 +16,7 @@ import { cacheIdFor, cachePath, readMeta } from './cache'
 import { buildChunks, type PageRange } from './chunks'
 import { rawKind } from './detect'
 import { htmlToMarkdown } from './html'
+import { docxToMarkdown } from './docx'
 import { assessPdf, extractPdf, pdfLines, renderPages } from './pdf'
 import { markdownSections, splitByHeadings, type Section, type SplitResult } from './sections'
 
@@ -227,6 +228,19 @@ export class IngestPipeline {
       return {
         text: split.text,
         meta: { kind, mode: 'plain', title: name, vision_pages: [], page_routes: [], chunks: buildChunks(split.text, split.sections), sections: split.sections }
+      }
+    }
+    if (kind === 'docx') {
+      let converted
+      try {
+        converted = await docxToMarkdown(bytes, name)
+      } catch (e) {
+        throw new TaskError({ kind: 'unreadable', message: (e as Error).message })
+      }
+      const split = markdownSections(converted.markdown, converted.title, 6)
+      return {
+        text: split.text,
+        meta: { kind, mode: 'docx', title: converted.title, vision_pages: [], page_routes: [], chunks: buildChunks(split.text, split.sections), sections: split.sections }
       }
     }
     if (kind === 'web') {

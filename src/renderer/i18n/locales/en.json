@@ -128,6 +128,7 @@
       "vision": "Vision transcription",
       "mixed": "Text + vision",
       "html": "Web article",
+      "docx": "DOCX native text",
       "plain": "Plain text",
       "code": "Code"
     },
@@ -139,7 +140,9 @@
       "math": "Formula-heavy",
       "columns": "Two columns",
       "images": "Contains images",
-      "vectors": "Drawn figures"
+      "vectors": "Drawn figures",
+      "no_pages": "No page numbers",
+      "images_skipped": "Images not interpreted"
     },
     "status": {
       "source_missing": {

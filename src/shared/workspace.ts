@@ -27,7 +27,7 @@ export interface ConceptRow {
   depth: number
 }
 
-export type RawKind = 'pdf' | 'web' | 'code' | 'text' | 'other'
+export type RawKind = 'pdf' | 'docx' | 'web' | 'code' | 'text' | 'other'
 
 export interface RecentWorkspace {
   root: string
@@ -121,7 +121,7 @@ export interface SourcePassage {
   text: string
   before: string
   after: string
-  extraction: 'text' | 'vision' | 'mixed' | 'html' | 'plain' | 'code'
+  extraction: 'text' | 'vision' | 'mixed' | 'html' | 'docx' | 'plain' | 'code'
   /** Page-level parser risks from page_routes, localized by the renderer. */
   risk: string[]
 }

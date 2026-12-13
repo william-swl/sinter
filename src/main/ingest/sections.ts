@@ -143,7 +143,7 @@ export function splitByHeadings(lines: SourceLine[]): SplitResult {
   for (const line of lines) {
     if (line.heading) {
       close(Math.max(0, offset - 1))
-      const title = line.text.replace(/^#{1,3}\s+/, '').trim()
+      const title = line.text.replace(/^#{1,6}\s+/, '').trim()
       current = { title: /^abstract[.:]?(\s|$)/i.test(title) ? 'Abstract' : title, start: offset }
     } else if (!current && line.text.trim()) {
       current = { title: FRONT_MATTER, start: offset }
@@ -155,8 +155,9 @@ export function splitByHeadings(lines: SourceLine[]): SplitResult {
 }
 
 /** Markdown / plain text / converted web pages. */
-export function markdownSections(markdown: string, title: string): SplitResult {
-  const lines = markdown.split('\n').map((text) => ({ text, heading: /^#{1,3}\s+\S/.test(text) }))
+export function markdownSections(markdown: string, title: string, maxLevel = 3): SplitResult {
+  const heading = new RegExp(`^#{1,${maxLevel}}\\s+\\S`)
+  const lines = markdown.split('\n').map((text) => ({ text, heading: heading.test(text) }))
   const split = splitByHeadings(lines)
   if (split.sections.length) return split
   return { text: split.text, sections: [{ id: 's1', title, start: 0, end: split.text.length, summary: '' }] }

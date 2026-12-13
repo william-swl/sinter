@@ -10,7 +10,7 @@ import { fileProblemText } from '../workspace/problems'
 import { ProviderPanel } from '../workspace/ProviderPanel'
 import { StatusIcon } from '../workspace/StatusIcon'
 
-const RAW_ICON: Record<RawKind, LucideIcon> = { pdf: FileText, web: Globe, code: FileCode, text: File, other: File }
+const RAW_ICON: Record<RawKind, LucideIcon> = { pdf: FileText, docx: FileText, web: Globe, code: FileCode, text: File, other: File }
 
 function SectionHeader({ label, count, extra }: { label: string; count: number; extra?: ReactNode }) {
   return (

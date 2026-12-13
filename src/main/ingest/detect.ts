@@ -8,6 +8,7 @@ export function rawKind(file: string): RawKind {
   const ext = extname(file).toLowerCase()
   if (ext === '.pdf') return 'pdf'
   if (ext === '.html' || ext === '.htm') return 'web'
+  if (ext === '.docx') return 'docx'
   if (ext === '.md' || ext === '.txt') return 'text'
   if (CODE_EXT.has(ext)) return 'code'
   return 'other'

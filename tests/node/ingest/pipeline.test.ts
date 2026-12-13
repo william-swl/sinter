@@ -9,6 +9,8 @@ import { Writer } from '../../../src/main/fs/writer'
 import type { KickoffOutput } from '../../../src/main/learning/kickoff'
 import { listMetas, RAW_CACHE_DIR, readMeta } from '../../../src/main/ingest/cache'
 import { IngestPipeline, splitVisionReply, uniqueRawName } from '../../../src/main/ingest/pipeline'
+import { readSourcePassage } from '../../../src/main/ingest/citations'
+import { makeDocx } from '../../fixtures/make-docx'
 import { makePdf, textPage } from '../../fixtures/make-pdf'
 import { fakeRouter, tempDir, writeFiles, type Script } from '../helpers'
 
@@ -182,6 +184,40 @@ describe('ingest pipeline', () => {
     expect(rebuilt).toMatchObject({ parser_version: 2, aliases: ['raw/alias.md'], kickoff_done: true })
     expect(rebuilt!.chunks.length).toBeGreaterThan(0)
     expect(kickoffs).toHaveLength(1)
+  })
+
+  it('[R-ING-15] a DOCX is indexed by section, cited without a page and flagged as page-less', async () => {
+    const docx = await makeDocx(
+      [
+        { style: 'Heading1', text: 'Assembly' },
+        { text: 'Intro.' },
+        { style: 'Heading2', text: 'Heavy chains' },
+        { text: 'A protrusion fits the cavity.' }
+      ],
+      [['Variant', 'KD'], ['KiH', '12.5']]
+    )
+    await writeFiles(dir, { 'raw/a.docx': docx })
+    const { p } = pipeline({ raw_router: summaries })
+    p.enqueue('raw/a.docx')
+    await p.whenIdle()
+    const [meta] = await listMetas(dir)
+    expect(meta).toMatchObject({ kind: 'docx', mode: 'docx', title: 'Assembly' })
+    expect(meta!.sections.map((s) => s.title)).toEqual(['Assembly', 'Heavy chains'])
+    const chunk = meta!.chunks.find((c) => c.id === 's2_chunk2')!
+    expect(chunk.page).toBeNull()
+    const passage = await readSourcePassage(dir, 'raw/a.docx', chunk.id)
+    expect(passage).toMatchObject({ status: 'valid', page: null, sectionTitle: 'Heavy chains', extraction: 'docx', risk: ['no_pages', 'images_skipped'] })
+    expect(passage.text).toContain('A protrusion fits the cavity.')
+  })
+
+  it('[R-ING-16] a corrupt DOCX fails with a readable reason and writes no cache', async () => {
+    await writeFiles(dir, { 'raw/bad.docx': 'not a zip' })
+    const { p } = pipeline({ raw_router: summaries })
+    p.enqueue('raw/bad.docx')
+    await p.whenIdle()
+    expect(await listMetas(dir)).toEqual([])
+    expect(kickoffs).toHaveLength(0)
+    expect(statuses.at(-1)?.[0]).toMatchObject({ state: 'failed' })
   })
 
   it('[R-ING-02] identical content under a new name reuses the cache and does not kick off again', async () => {

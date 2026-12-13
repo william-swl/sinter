@@ -128,6 +128,7 @@
       "vision": "视觉转录",
       "mixed": "文本 + 视觉",
       "html": "网页正文",
+      "docx": "DOCX 原生文本",
       "plain": "纯文本",
       "code": "代码"
     },
@@ -139,7 +140,9 @@
       "math": "公式密集",
       "columns": "双栏",
       "images": "含图片",
-      "vectors": "含矢量图形"
+      "vectors": "含矢量图形",
+      "no_pages": "无页码",
+      "images_skipped": "图片未解读"
     },
     "status": {
       "source_missing": {

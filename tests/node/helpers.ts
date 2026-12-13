@@ -7,7 +7,7 @@ export async function tempDir(prefix = 'sinter-test-'): Promise<{ dir: string; c
   return { dir, cleanup: () => rm(dir, { recursive: true, force: true }) }
 }
 
-export async function writeFiles(root: string, files: Record<string, string>): Promise<void> {
+export async function writeFiles(root: string, files: Record<string, string | Uint8Array>): Promise<void> {
   for (const [rel, content] of Object.entries(files)) {
     await mkdir(dirname(join(root, rel)), { recursive: true })
     await writeFile(join(root, rel), content)
