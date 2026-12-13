@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { RawCacheMeta } from '../../../src/shared/schema'
@@ -261,6 +261,139 @@ describe('learning engine', () => {
     expect(view.context.routed.map((r) => `${r.cacheId}/${r.sectionId}`)).toEqual(['a/s1', 'a/s2'])
     const system = JSON.parse(await readFile(join(dir, SESSION_CONTEXT_DIR, `${view.id}.json`), 'utf-8')).system as string
     expect(system).not.toContain('TAIL-A')
+  })
+
+  it('[R-CTX-09] two starts at the same moment share one session and one routing', async () => {
+    const { e, calls } = await engine()
+    const { item } = await e.queue.add({ question: 'Why does KiH need CrossMab?', source: 'kickoff', parent_concept_id: 'c_02' })
+    const [a, b] = await Promise.all([e.startFromQuestion(item.id), e.startFromQuestion(item.id)])
+    expect(a.id).toBe(b.id)
+    expect(calls.filter((c) => c.taskType === 'raw_router')).toHaveLength(1)
+    expect(await readdir(join(dir, 'sessions'))).toEqual([`${a.id}.md`])
+
+    const again = await e.startFromQuestion(item.id)
+    expect(again.id).toBe(a.id)
+    expect(calls.filter((c) => c.taskType === 'raw_router')).toHaveLength(1)
+  })
+
+  it('[R-CTX-09] a second start while the first is still routing waits for it', async () => {
+    let entered!: () => void
+    let release!: () => void
+    const routing = new Promise<void>((r) => (entered = r))
+    const gate = new Promise<void>((r) => (release = r))
+    const { e, calls } = await engine({
+      raw_router: async () => {
+        entered()
+        await gate
+        return JSON.stringify({ picks: [{ cache_id: 'a', section_id: 's1' }] })
+      }
+    })
+    const { item } = await e.queue.add({ question: 'Why does KiH need CrossMab?', source: 'kickoff', parent_concept_id: 'c_02' })
+    const first = e.startFromQuestion(item.id)
+    await routing
+    const second = e.startFromQuestion(item.id)
+    release()
+    const [a, b] = await Promise.all([first, second])
+    expect(a.id).toBe(b.id)
+    expect(calls.filter((c) => c.taskType === 'raw_router')).toHaveLength(1)
+    expect(logs.filter((l) => l.event === 'context.assembled')).toHaveLength(1)
+    expect(await readdir(join(dir, 'sessions'))).toEqual([`${a.id}.md`])
+    expect(e.queue.get(item.id)!.session_id).toBe(a.id)
+  })
+
+  it('[R-CTX-09] a start that failed can be started again', async () => {
+    let fail = true
+    const { e, calls } = await engine({
+      raw_router: () => {
+        if (fail) throw new Error('router down')
+        return JSON.stringify({ picks: [] })
+      }
+    })
+    const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })
+    await expect(e.startFromQuestion(item.id)).rejects.toThrow('router down')
+    expect(e.queue.get(item.id)).toMatchObject({ status: 'exploring', session_id: null })
+    fail = false
+    const view = await e.startFromQuestion(item.id)
+    expect(view.messages).toEqual([])
+    expect(calls.filter((c) => c.taskType === 'raw_router')).toHaveLength(2)
+  })
+
+  it('[R-CTX-03] picks the only matching chunk locally, without calling the model', async () => {
+    const body = 'The T366W mutation stabilizes the CH3 interface.'
+    await writeFiles(dir, {
+      'raw/c.pdf': 'PDF-CONTENT',
+      '.workbench/raw_cache/c/meta.json': JSON.stringify({
+        ...meta('c', 'raw/c.pdf', [['s1', 'Interface', 0, body.length]]),
+        sha256: sha256('PDF-CONTENT'),
+        chunks: [{ id: 'p1_chunk1', section_id: 's1', page: 1, start: 0, end: body.length, kind: 'paragraph', fingerprint: sha256(body).slice(0, 16) }]
+      }),
+      '.workbench/raw_cache/c/text.md': body
+    })
+    const { e, calls } = await engine({
+      raw_router: () => {
+        throw new Error('the router must not be called')
+      }
+    })
+    const { item } = await e.queue.add({ question: 'What does the T366W mutation stabilize?', source: 'kickoff', parent_concept_id: 'c_02' })
+    const view = await e.startFromQuestion(item.id)
+    expect(calls.filter((c) => c.taskType === 'raw_router')).toHaveLength(0)
+    expect(view.context.routed).toEqual([expect.objectContaining({ cacheId: 'c', chunkId: 'p1_chunk1', anchor: '[^raw/c.pdf#p1_chunk1]', chars: body.length })])
+    const system = JSON.parse(await readFile(join(dir, SESSION_CONTEXT_DIR, `${view.id}.json`), 'utf-8')).system as string
+    expect(system).toContain(body)
+    expect(logs.find((l) => l.event === 'context.assembled')!.payload).toMatchObject({ route: 'local' })
+  })
+
+  it('[R-CTX-03] asks the model when several chunks match, when none match and when the only match does not fit', async () => {
+    const { e, calls } = await engine({ raw_router: () => JSON.stringify({ picks: [] }) })
+    const ambiguous = (await e.queue.add({ question: 'What about the chains?', source: 'kickoff', parent_concept_id: 'c_02' })).item
+    await e.startFromQuestion(ambiguous.id)
+    const unrelated = (await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })).item
+    await e.startFromQuestion(unrelated.id)
+    // The only section mentioning "Heavy" is 5006 characters long, so it cannot be injected whole.
+    const tooLong = (await e.queue.add({ question: 'Heavy?', source: 'kickoff', parent_concept_id: 'c_02' })).item
+    await e.startFromQuestion(tooLong.id)
+    expect(calls.filter((c) => c.taskType === 'raw_router')).toHaveLength(3)
+    expect(logs.filter((l) => l.event === 'context.assembled').map((l) => l.payload.route)).toEqual(['model', 'model', 'model'])
+  })
+
+  it('[R-CTX-03] no cached material means no routing call at all', async () => {
+    await rm(join(dir, '.workbench/raw_cache'), { recursive: true, force: true })
+    const { e, calls } = await engine()
+    const { item } = await e.queue.add({ question: 'Anything?', source: 'kickoff', parent_concept_id: 'c_02' })
+    const view = await e.startFromQuestion(item.id)
+    expect(calls.filter((c) => c.taskType === 'raw_router')).toHaveLength(0)
+    expect(view.context.routed).toEqual([])
+    expect(logs.find((l) => l.event === 'context.assembled')!.payload).toMatchObject({ route: 'none' })
+  })
+
+  it('[R-KICK-05] tail evidence of a long document is still retrievable', async () => {
+    const head = 'B'.repeat(12000)
+    const tail = 'The T366W mutation stabilizes the CH3 interface.'
+    const text = `${head}\n\n${tail}`
+    await writeFiles(dir, {
+      'raw/c.pdf': 'PDF-CONTENT',
+      '.workbench/raw_cache/c/meta.json': JSON.stringify({
+        ...meta('c', 'raw/c.pdf', [['s1', 'Results', 0, text.length]]),
+        sha256: sha256('PDF-CONTENT'),
+        chunks: [
+          { id: 'p1_chunk1', section_id: 's1', page: 1, start: 0, end: head.length, kind: 'paragraph', fingerprint: sha256(head).slice(0, 16) },
+          { id: 'p16_chunk1', section_id: 's1', page: 16, start: head.length + 2, end: text.length, kind: 'paragraph', fingerprint: sha256(tail).slice(0, 16) }
+        ]
+      }),
+      '.workbench/raw_cache/c/text.md': text
+    })
+    const { e, calls } = await engine({
+      raw_router: () => {
+        throw new Error('the router must not be called')
+      }
+    })
+    const { item } = await e.queue.add({ question: 'What does the T366W mutation stabilize?', source: 'kickoff', parent_concept_id: 'c_02' })
+    const view = await e.startFromQuestion(item.id)
+    expect(calls.filter((c) => c.taskType === 'raw_router')).toHaveLength(0)
+    expect(view.context.routed.map((r) => [r.chunkId, r.anchor])).toEqual([['p16_chunk1', '[^raw/c.pdf#p16_chunk1]']])
+    const system = JSON.parse(await readFile(join(dir, SESSION_CONTEXT_DIR, `${view.id}.json`), 'utf-8')).system as string
+    expect(system).toContain(tail)
+    expect(system).not.toContain('BBBB')
   })
 
   it('[R-Q-06] starting a question moves its blind-spot concept to exploring', async () => {

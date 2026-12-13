@@ -5,6 +5,7 @@ import type { RawCacheMeta } from '../../shared/schema'
 import type { IngestStatus } from '../../shared/workspace'
 import type { FileChange, Writer } from '../fs/writer'
 import { sha256 } from '../fs/internal-writes'
+import { extractShortDoc, SHORT_DOC_CHARS, type KickoffOutput } from '../learning/kickoff'
 import { invokeJson } from '../learning/structured'
 import { TaskError, toTaskProblem } from '../learning/problems'
 import type { Logger } from '../observability/logger'
@@ -27,8 +28,8 @@ export interface PipelineDeps {
   writer: Writer
   router: () => ProviderRouter | null
   logger?: Logger
-  /** R-KICK: run cold-start extraction for a freshly indexed document. */
-  kickoff: (meta: RawCacheMeta, text: string) => Promise<void>
+  /** R-KICK: run cold-start extraction for a freshly indexed document; a short document may bring its own plan. */
+  kickoff: (meta: RawCacheMeta, text: string, output?: KickoffOutput) => Promise<void>
   onStatus: (statuses: IngestStatus[]) => void
   /** A file finished (cache written / reused); refresh views. */
   onIndexed: () => void
@@ -42,6 +43,9 @@ const VISION_SYSTEM = [
   'Preserve headings (#, ##, ###), lists, tables (GitHub Markdown) and math (LaTeX in $…$ or $$…$$).',
   'Output only the transcription. Start each page with a line `<!-- page N -->` using the page numbers given.'
 ].join(' ')
+
+// Only reuse PNGs generated with the configured scan decoders.
+const PAGE_IMAGE_DIR = 'pages-v2'
 
 /**
  * R-ING-07: a vision reply must contain exactly one non-empty marker per requested page, in request order.
@@ -147,6 +151,7 @@ export class IngestPipeline {
       const existing = await readMeta(root, id)
       let meta = existing
       let text: string
+      let kickoffOutput: KickoffOutput | null = null
       if (meta && !reingest) {
         // R-ING-02: same content already indexed; remember the alias, skip parsing.
         if (meta.source !== file && !meta.aliases.includes(file)) {
@@ -169,7 +174,8 @@ export class IngestPipeline {
         }
         text = parsed.text
         this.set(file, { state: 'summarizing' })
-        meta = { ...meta, sections: await this.summarize(meta, text) }
+        const prepared = await this.summarize(meta, text, !meta.kickoff_done)
+        meta = { ...meta, sections: prepared.sections }
         // Parse and summarise first; the old cache stays readable until this commit succeeds.
         await this.deps.writer.commit(
           [
@@ -178,10 +184,11 @@ export class IngestPipeline {
           ],
           { actor: 'system', reason: `${reingest ? 'reingest' : 'ingest'} ${file}` }
         )
+        kickoffOutput = prepared.kickoff
       }
       if (!meta.kickoff_done) {
         this.set(file, { state: 'kickoff' })
-        await this.deps.kickoff(meta, text)
+        await this.deps.kickoff(meta, text, kickoffOutput ?? undefined)
         meta = { ...meta, kickoff_done: true }
         await this.writeMeta(meta)
       }
@@ -267,25 +274,25 @@ export class IngestPipeline {
     if (!router) throw new TaskError({ kind: 'no_route', task: 'pdf_vision' })
     const total = numbers.length
     this.set(file, { state: 'vision', progress: { done: 0, total } })
-    const images = new Map<number, Buffer>()
-    const missing: number[] = []
-    for (const n of numbers) {
-      const cached = await readFile(join(this.deps.root, cachePath(id, `pages/p-${n}.png`))).catch(() => null)
-      if (cached) images.set(n, cached)
-      else missing.push(n)
-    }
-    if (missing.length) {
-      const rendered = await renderPages(new Uint8Array(bytes), missing)
-      const writes: FileChange[] = []
-      for (const [n, png] of rendered) {
-        images.set(n, png)
-        writes.push({ path: cachePath(id, `pages/p-${n}.png`), content: png })
-      }
-      await this.deps.writer.commit(writes, { actor: 'system', reason: `render pages ${file}` })
-    }
     const transcripts = new Map<number, string>()
     for (let i = 0; i < numbers.length; i += VISION_BATCH) {
       const batch = numbers.slice(i, i + VISION_BATCH)
+      const images = new Map<number, Buffer>()
+      const missing: number[] = []
+      for (const n of batch) {
+        const cached = await readFile(join(this.deps.root, cachePath(id, `${PAGE_IMAGE_DIR}/p-${n}.png`))).catch(() => null)
+        if (cached) images.set(n, cached)
+        else missing.push(n)
+      }
+      if (missing.length) {
+        const rendered = await renderPages(bytes, missing)
+        const writes: FileChange[] = []
+        for (const [n, png] of rendered) {
+          images.set(n, png)
+          writes.push({ path: cachePath(id, `${PAGE_IMAGE_DIR}/p-${n}.png`), content: png })
+        }
+        await this.deps.writer.commit(writes, { actor: 'system', reason: `render pages ${file}` })
+      }
       const content: ContentBlock[] = [
         { type: 'text', text: `Pages ${batch.join(', ')} of ${basename(file)}.` },
         ...batch.map((n) => ({ type: 'image' as const, mediaType: 'image/png', dataBase64: images.get(n)!.toString('base64') }))
@@ -297,29 +304,45 @@ export class IngestPipeline {
     return transcripts
   }
 
-  /** R-ING-08: one-sentence summaries per section; falls back to the first 200 characters. */
-  private async summarize(meta: Pick<RawCacheMeta, 'title' | 'sections'>, text: string): Promise<Section[]> {
+  /** R-ING-08 / R-KICK-05: section summaries, plus the cold-start plan when a short document is seen whole. */
+  private async summarize(
+    meta: RawCacheMeta,
+    text: string,
+    needsKickoff: boolean
+  ): Promise<{ sections: Section[]; kickoff: KickoffOutput | null }> {
     const fallback = (s: Section) => text.slice(s.start, s.end).replace(/\s+/g, ' ').trim().slice(0, SUMMARY_FALLBACK_CHARS)
+    const withSummaries = (summaries: Map<string, string>) => meta.sections.map((s) => ({ ...s, summary: summaries.get(s.id) || fallback(s) }))
     const router = this.deps.router()
-    let summaries = new Map<string, string>()
-    if (router) {
+    if (!router) return { sections: withSummaries(new Map()), kickoff: null }
+    if (needsKickoff && text.length <= SHORT_DOC_CHARS) {
       try {
-        const input = meta.sections.map((s) => `[${s.id}] ${s.title}\n${text.slice(s.start, s.end).slice(0, SUMMARY_INPUT_CHARS)}`).join('\n\n---\n\n')
-        const out = await invokeJson(
-          router,
-          'raw_router',
-          {
-            systemPrompt: 'Summarize each section of the document in one sentence, in the language of the section. Return {"summaries":[{"id","summary"}]}.',
-            messages: [{ role: 'user', content: `Document: ${meta.title}\n\n${input}` }]
-          },
-          SummariesSchema
-        )
-        summaries = new Map(out.summaries.map((s) => [s.id, s.summary.trim()]))
+        const out = await extractShortDoc(this.deps.root, router, meta, text)
+        return {
+          sections: withSummaries(new Map(out.summaries.map((s) => [s.id, s.summary.trim()]))),
+          kickoff: { concepts: out.concepts, questions: out.questions }
+        }
       } catch (e) {
-        this.deps.logger?.log('error.caught', { where: 'ingest.summaries', problem: toTaskProblem(e) })
+        // The two separate calls below still produce a complete ingest.
+        this.deps.logger?.log('error.caught', { where: 'ingest.short_doc', problem: toTaskProblem(e) })
       }
     }
-    return meta.sections.map((s) => ({ ...s, summary: summaries.get(s.id) || fallback(s) }))
+    let summaries = new Map<string, string>()
+    try {
+      const input = meta.sections.map((s) => `[${s.id}] ${s.title}\n${text.slice(s.start, s.end).slice(0, SUMMARY_INPUT_CHARS)}`).join('\n\n---\n\n')
+      const out = await invokeJson(
+        router,
+        'raw_router',
+        {
+          systemPrompt: 'Summarize each section of the document in one sentence, in the language of the section. Return {"summaries":[{"id","summary"}]}.',
+          messages: [{ role: 'user', content: `Document: ${meta.title}\n\n${input}` }]
+        },
+        SummariesSchema
+      )
+      summaries = new Map(out.summaries.map((s) => [s.id, s.summary.trim()]))
+    } catch (e) {
+      this.deps.logger?.log('error.caught', { where: 'ingest.summaries', problem: toTaskProblem(e) })
+    }
+    return { sections: withSummaries(summaries), kickoff: null }
   }
 }
 

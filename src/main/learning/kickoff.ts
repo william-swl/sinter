@@ -14,6 +14,8 @@ import { invokeJson } from './structured'
 export const KICKOFF_TEXT_CHARS = 12000
 export const MAX_KICKOFF_CONCEPTS = 12
 export const MAX_KICKOFF_QUESTIONS = 5
+/** R-KICK-05: a document this short is seen whole by one call, so summaries, concepts and questions come together. */
+export const SHORT_DOC_CHARS = KICKOFF_TEXT_CHARS
 
 export const KickoffSchema = z.object({
   concepts: z.array(z.object({ title: z.string().min(1), parent: z.string().nullable(), summary: z.string() })),
@@ -21,11 +23,35 @@ export const KickoffSchema = z.object({
 })
 export type KickoffOutput = z.infer<typeof KickoffSchema>
 
+export const ShortDocSchema = KickoffSchema.extend({
+  summaries: z.array(z.object({ id: z.string(), summary: z.string() }))
+})
+export type ShortDocOutput = z.infer<typeof ShortDocSchema>
+
 const SYSTEM = [
   'You build the concept skeleton of a learning workspace from a newly added document.',
   'Extract the core concepts as a shallow tree (reuse existing concept titles when they match), and 3 to 5 starter questions a learner should explore first.',
   'Write in the language of the document.'
 ].join(' ')
+
+const SHORT_SYSTEM = [
+  SYSTEM,
+  'Also summarize every listed section in one sentence, keyed by its id.',
+  'Return {"summaries":[{"id","summary"}],"concepts":[{"title","parent","summary"}],"questions":[{"question","concept"}]}.'
+].join(' ')
+
+/** R-KICK-05: one call that returns section summaries, concepts and starter questions for a short document. */
+export async function extractShortDoc(root: string, router: ProviderRouter, meta: RawCacheMeta, text: string): Promise<ShortDocOutput> {
+  const { concepts: existing } = await readConceptFiles(root)
+  const outline = meta.sections.map((s) => `[${s.id}] ${s.title}`).join('\n')
+  const prompt = [
+    `Document: ${meta.title} (${meta.source})`,
+    `Existing concepts: ${existing.map((c) => c.title).join('; ') || '(none)'}`,
+    `Sections:\n${outline}`,
+    `Text:\n${text.slice(0, SHORT_DOC_CHARS)}`
+  ].join('\n\n')
+  return invokeJson(router, 'wiki_compiler', { systemPrompt: SHORT_SYSTEM, messages: [{ role: 'user', content: prompt }] }, ShortDocSchema)
+}
 
 /** R-KICK-03: next `c_NN` id after the highest existing numeric id. */
 export function nextConceptId(existing: string[]): () => string {
@@ -95,19 +121,27 @@ export interface KickoffDeps {
   now?: () => Date
 }
 
-/** R-KICK-01 .. R-KICK-04 */
-export async function runKickoff(deps: KickoffDeps, meta: RawCacheMeta, text: string): Promise<KickoffPlan> {
+/** R-KICK-01 .. R-KICK-05: `output` skips the model call when the plan was already produced (short documents). */
+export async function runKickoff(deps: KickoffDeps, meta: RawCacheMeta, text: string, output?: KickoffOutput): Promise<KickoffPlan> {
   const { concepts: existing } = await readConceptFiles(deps.root)
-  const outline = meta.sections.map((s) => `- ${s.title}: ${s.summary}`).join('\n')
-  const prompt = [
-    `Document: ${meta.title} (${meta.source})`,
-    `Existing concepts: ${existing.map((c) => c.title).join('; ') || '(none)'}`,
-    `Sections:\n${outline}`,
-    `Text:\n${text.slice(0, KICKOFF_TEXT_CHARS)}`
-  ].join('\n\n')
-  const output = await invokeJson(deps.router, 'wiki_compiler', { systemPrompt: SYSTEM, messages: [{ role: 'user', content: prompt }] }, KickoffSchema)
   const now = deps.now?.() ?? new Date()
-  const plan = planKickoff(output, existing, meta.source, now)
+  let plan: KickoffPlan
+  let questions: KickoffOutput['questions']
+  if (output) {
+    plan = planKickoff(output, existing, meta.source, now)
+    questions = output.questions
+  } else {
+    const outline = meta.sections.map((s) => `- ${s.title}: ${s.summary}`).join('\n')
+    const prompt = [
+      `Document: ${meta.title} (${meta.source})`,
+      `Existing concepts: ${existing.map((c) => c.title).join('; ') || '(none)'}`,
+      `Sections:\n${outline}`,
+      `Text:\n${text.slice(0, KICKOFF_TEXT_CHARS)}`
+    ].join('\n\n')
+    const generated = await invokeJson(deps.router, 'wiki_compiler', { systemPrompt: SYSTEM, messages: [{ role: 'user', content: prompt }] }, KickoffSchema)
+    plan = planKickoff(generated, existing, meta.source, now)
+    questions = generated.questions
+  }
 
   // Linked concepts: add the source to related_raw without touching anything else (R-FS-05).
   const changes: FileChange[] = [...plan.creates]
@@ -117,10 +151,10 @@ export async function runKickoff(deps: KickoffDeps, meta: RawCacheMeta, text: st
   }
   if (changes.length) await deps.writer.commit(changes, { actor: 'system', reason: `kickoff ${meta.source}` })
 
-  for (const q of output.questions.slice(0, MAX_KICKOFF_QUESTIONS)) {
+  for (const q of questions.slice(0, MAX_KICKOFF_QUESTIONS)) {
     const conceptId = q.concept ? (plan.idBySlug.get(slugify(q.concept)) ?? existing.find((c) => c.slug === slugify(q.concept!))?.id ?? null) : null
     await deps.queue.add({ question: q.question, source: 'kickoff', parent_concept_id: conceptId, source_ref: { type: 'raw', id_or_url: meta.source, excerpt: '' } })
   }
-  deps.logger?.log('kickoff.done', { source: meta.source, created: plan.created, linked: plan.linked, questions: Math.min(output.questions.length, MAX_KICKOFF_QUESTIONS) })
+  deps.logger?.log('kickoff.done', { source: meta.source, created: plan.created, linked: plan.linked, questions: Math.min(questions.length, MAX_KICKOFF_QUESTIONS) })
   return plan
 }

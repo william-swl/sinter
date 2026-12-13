@@ -4,8 +4,9 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { RawCacheMeta } from '../../../src/shared/schema'
 import type { IngestStatus } from '../../../src/shared/workspace'
-import { InternalWrites } from '../../../src/main/fs/internal-writes'
+import { InternalWrites, sha256 } from '../../../src/main/fs/internal-writes'
 import { Writer } from '../../../src/main/fs/writer'
+import type { KickoffOutput } from '../../../src/main/learning/kickoff'
 import { listMetas, RAW_CACHE_DIR, readMeta } from '../../../src/main/ingest/cache'
 import { IngestPipeline, splitVisionReply, uniqueRawName } from '../../../src/main/ingest/pipeline'
 import { makePdf, textPage } from '../../fixtures/make-pdf'
@@ -15,7 +16,7 @@ describe('ingest pipeline', () => {
   let dir: string
   let cleanup: () => Promise<void>
   let statuses: IngestStatus[][]
-  let kickoffs: { meta: RawCacheMeta; text: string }[]
+  let kickoffs: { meta: RawCacheMeta; text: string; output?: KickoffOutput }[]
   let kickoffError: Error | null
   let indexed: number
 
@@ -34,9 +35,9 @@ describe('ingest pipeline', () => {
       root: dir,
       writer: new Writer(dir, new InternalWrites()),
       router: () => router,
-      kickoff: async (meta, text) => {
+      kickoff: async (meta, text, output) => {
         if (kickoffError) throw kickoffError
-        kickoffs.push({ meta, text })
+        kickoffs.push({ meta, text, output })
       },
       onStatus: (s) => statuses.push(s),
       onIndexed: () => indexed++,
@@ -48,6 +49,15 @@ describe('ingest pipeline', () => {
   const summaries: Script = (req) => {
     const ids = [...String(req.messages[0]!.content).matchAll(/\[(s\d+)\]/g)].map((m) => m[1])
     return JSON.stringify({ summaries: ids.map((id) => ({ id, summary: `Summary of ${id}` })) })
+  }
+
+  const shortDoc: Script = (req) => {
+    const ids = [...String(req.messages[0]!.content).matchAll(/\[(s\d+)\]/g)].map((m) => m[1])
+    return JSON.stringify({
+      summaries: ids.map((id) => ({ id, summary: `Summary of ${id}` })),
+      concepts: [{ title: 'KiH', parent: null, summary: 'Knobs into holes.' }],
+      questions: [{ question: 'Why KiH?', concept: 'KiH' }]
+    })
   }
 
   it('[R-ING-09] writes meta.json and text.md with sections and summaries, then kicks off', async () => {
@@ -76,6 +86,61 @@ describe('ingest pipeline', () => {
     expect(kickoffs).toHaveLength(1)
     expect(statuses.map((s) => s[0]?.state ?? 'done')).toEqual(['queued', 'parsing', 'summarizing', 'kickoff', 'done'])
     expect(indexed).toBe(1)
+  })
+
+  it('[R-KICK-05] a short document is summarized and kicked off in a single call', async () => {
+    await writeFiles(dir, { 'raw/notes.md': '# KiH\nheavy chains\n## Light chains\nmispairing\n' })
+    const { p, calls } = pipeline({ wiki_compiler: shortDoc })
+    p.enqueue('raw/notes.md')
+    await p.whenIdle()
+    expect(calls.map((c) => c.taskType)).toEqual(['wiki_compiler'])
+    expect(String(calls[0]!.messages[0]!.content)).toContain('Text:\n# KiH\nheavy chains')
+    const [meta] = await listMetas(dir)
+    expect(meta!.sections.map((s) => s.summary)).toEqual(['Summary of s1', 'Summary of s2'])
+    expect(kickoffs).toEqual([
+      expect.objectContaining({
+        output: { concepts: [{ title: 'KiH', parent: null, summary: 'Knobs into holes.' }], questions: [{ question: 'Why KiH?', concept: 'KiH' }] }
+      })
+    ])
+    expect(statuses.map((s) => s[0]?.state ?? 'done')).toEqual(['queued', 'parsing', 'summarizing', 'kickoff', 'done'])
+  })
+
+  it('[R-KICK-05] a long document keeps the summary call and the kickoff call separate', async () => {
+    await writeFiles(dir, { 'raw/long.md': `# One\n${'word '.repeat(3000)}\nTAIL` })
+    const { p, calls } = pipeline({ raw_router: summaries, wiki_compiler: () => JSON.stringify({ concepts: [], questions: [] }) })
+    p.enqueue('raw/long.md')
+    await p.whenIdle()
+    expect(calls.map((c) => c.taskType)).toEqual(['raw_router'])
+    expect(kickoffs).toHaveLength(1)
+    expect(kickoffs[0]!.output).toBeUndefined()
+    expect(kickoffs[0]!.text.endsWith('TAIL')).toBe(true)
+  })
+
+  it('[R-KICK-05] a failed combined call falls back to the two separate calls', async () => {
+    await writeFiles(dir, { 'raw/notes.md': '# KiH\nheavy chains\n' })
+    let attempts = 0
+    const { p, calls } = pipeline({
+      raw_router: summaries,
+      wiki_compiler: () => (++attempts <= 2 ? 'not json' : JSON.stringify({ concepts: [], questions: [] }))
+    })
+    p.enqueue('raw/notes.md')
+    await p.whenIdle()
+    expect(calls.map((c) => c.taskType)).toEqual(['wiki_compiler', 'wiki_compiler', 'raw_router'])
+    expect((await listMetas(dir))[0]).toMatchObject({ kickoff_done: true, sections: [{ summary: 'Summary of s1' }] })
+    expect(kickoffs[0]!.output).toBeUndefined()
+  })
+
+  it('[R-KICK-05] reingesting a document whose kickoff is done only summarizes', async () => {
+    await writeFiles(dir, { 'raw/notes.md': '# KiH\nheavy chains\n' })
+    const { p, calls } = pipeline({ raw_router: summaries, wiki_compiler: shortDoc })
+    p.enqueue('raw/notes.md')
+    await p.whenIdle()
+    expect(calls.map((c) => c.taskType)).toEqual(['wiki_compiler'])
+    calls.length = 0
+    p.enqueue('raw/notes.md', { reingest: true })
+    await p.whenIdle()
+    expect(calls.map((c) => c.taskType)).toEqual(['raw_router'])
+    expect(kickoffs).toHaveLength(1)
   })
 
   it('[R-ING-13] old cache metadata gets safe defaults and is not rewritten on read', async () => {
@@ -154,9 +219,8 @@ describe('ingest pipeline', () => {
       textPage('Discussion', 18),
       textPage('Refs', 18)
     ])
-    await writeFiles(dir, {})
-    await writeFile(join(dir, 'scan.pdf'), pdf)
-    await import('node:fs/promises').then((fs) => fs.mkdir(join(dir, 'raw'), { recursive: true }))
+    const cacheId = sha256(Buffer.from(pdf)).slice(0, 16)
+    await writeFiles(dir, { 'raw/.keep': '', [`${RAW_CACHE_DIR}/${cacheId}/pages/p-2.png`]: 'obsolete render' })
     await writeFile(join(dir, 'raw/scan.pdf'), pdf)
     let fail = true
     const vision: Script = (req) => {
@@ -170,9 +234,8 @@ describe('ingest pipeline', () => {
     expect(statuses.at(-1)![0]).toMatchObject({ file: 'raw/scan.pdf', state: 'failed', problem: { kind: 'unreadable', message: 'vision down' } })
     expect(await listMetas(dir)).toEqual([])
     expect(kickoffs).toEqual([])
-    const [cacheId] = await readdir(join(dir, RAW_CACHE_DIR))
-    const pagesDir = join(dir, RAW_CACHE_DIR, cacheId!, 'pages')
-    expect((await readdir(pagesDir)).sort()).toEqual(['p-2.png', 'p-3.png', 'p-4.png', 'p-5.png', 'p-6.png'])
+    const pagesDir = join(dir, RAW_CACHE_DIR, cacheId, 'pages-v2')
+    expect((await readdir(pagesDir)).sort()).toEqual(['p-2.png', 'p-3.png', 'p-4.png', 'p-5.png'])
     const firstRender = (await stat(join(pagesDir, 'p-2.png'))).mtimeMs
 
     // Five low-text pages go to vision independently (R-ING-06), in batches of 4 + 1.
@@ -183,6 +246,7 @@ describe('ingest pipeline', () => {
     const visionCalls = calls.filter((c) => c.taskType === 'pdf_vision')
     expect(visionCalls.map((c) => (c.messages[0]!.content as unknown[]).length - 1)).toEqual([4, 1])
     expect((await stat(join(pagesDir, 'p-2.png'))).mtimeMs).toBe(firstRender)
+    expect((await readdir(pagesDir)).sort()).toEqual(['p-2.png', 'p-3.png', 'p-4.png', 'p-5.png', 'p-6.png'])
     const [meta] = await listMetas(dir)
     expect(meta).toMatchObject({ mode: 'mixed', pages: 10, vision_pages: [2, 3, 4, 5, 6] })
     expect(meta!.page_routes.map((r) => r.route)).toEqual(['text', 'vision', 'vision', 'vision', 'vision', 'vision', 'text', 'text', 'text', 'text'])
@@ -195,7 +259,7 @@ describe('ingest pipeline', () => {
     const pages = Array.from({ length: 11 }, (_, i) => (i % 2 === 0 ? textPage(`Scan ${i + 1}`, 1) : textPage(`Body ${i + 1}`, 18)))
     await writeFiles(dir, {})
     await import('node:fs/promises').then((fs) => fs.mkdir(join(dir, 'raw'), { recursive: true }))
-    await writeFile(join(dir, 'raw/my scan.pdf'), makePdf(pages))
+    await writeFile(join(dir, 'raw/my scan.pdf'), makePdf(['raster', 'blank', ...pages.slice(2)]))
     const seen: number[][] = []
     const vision: Script = (req) => {
       const batch = String((req.messages[0]!.content as { type: string; text?: string }[])[0]!.text).match(/\d+/g)!.map(Number)
@@ -208,6 +272,9 @@ describe('ingest pipeline', () => {
     expect(seen).toEqual([[1, 3, 5, 7], [9, 11]])
     const [meta] = await listMetas(dir)
     expect(meta).toMatchObject({ source: 'raw/my scan.pdf', vision_pages: [1, 3, 5, 7, 9, 11] })
+    expect(meta!.page_routes[0]).toMatchObject({ page: 1, route: 'vision', reasons: ['missing_text', 'images'] })
+    expect(meta!.page_routes[1]).toMatchObject({ page: 2, route: 'skip' })
+    expect(meta!.chunks.some((c) => c.page === 2)).toBe(false)
     expect(meta!.chunks.find((c) => c.page === 9)).toMatchObject({ id: 'p9_chunk1' })
   })
 

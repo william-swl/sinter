@@ -7,7 +7,7 @@ import { readConceptFiles, type Concept } from '../../../src/main/fs/concepts'
 import { InternalWrites } from '../../../src/main/fs/internal-writes'
 import { Writer } from '../../../src/main/fs/writer'
 import { listTimeline } from '../../../src/main/history/snapshots'
-import { nextConceptId, planKickoff, runKickoff, type KickoffOutput } from '../../../src/main/learning/kickoff'
+import { extractShortDoc, nextConceptId, planKickoff, runKickoff, type KickoffOutput } from '../../../src/main/learning/kickoff'
 import { QueueStore } from '../../../src/main/learning/queue-store'
 import { slugify } from '../../../src/main/learning/slug'
 import { conceptText, fakeRouter, tempDir, writeFiles } from '../helpers'
@@ -112,5 +112,38 @@ describe('runKickoff', () => {
       ['Question 4?', 'kickoff', 'c_01'],
       ['Question 5?', 'kickoff', 'c_01']
     ])
+  })
+
+  it('[R-KICK-05] the combined prompt lists section ids, existing concepts and the whole text', async () => {
+    await writeFiles(dir, { 'concepts/core.md': conceptText({ id: 'c_01', title: 'Core' }) })
+    const { router, calls } = fakeRouter({ wiki_compiler: () => JSON.stringify({ summaries: [], concepts: [], questions: [] }) })
+    const out = await extractShortDoc(dir, router, meta, 'x'.repeat(11000))
+    expect(out).toEqual({ summaries: [], concepts: [], questions: [] })
+    const prompt = String(calls[0]!.messages[0]!.content)
+    expect(prompt).toContain('Document: Engineering BsAbs (raw/paper.pdf)')
+    expect(prompt).toContain('Existing concepts: Core')
+    expect(prompt).toContain('[s1] Intro')
+    expect(prompt.match(/x+$/)![0]).toHaveLength(11000)
+    expect(calls[0]!.jsonSchema).toBeTruthy()
+  })
+
+  it('[R-KICK-05] a prepared output is applied without calling the model', async () => {
+    await writeFiles(dir, { 'concepts/core.md': conceptText({ id: 'c_01', title: 'Core' }) })
+    const writer = new Writer(dir, new InternalWrites())
+    const queue = new QueueStore(dir, writer)
+    await queue.load()
+    const { router, calls } = fakeRouter({})
+    const output: KickoffOutput = {
+      concepts: [
+        { title: 'Core', parent: null, summary: 'Core idea.' },
+        { title: 'CrossMab', parent: 'Core', summary: 'Domain swap.' }
+      ],
+      questions: [{ question: 'Why CrossMab?', concept: 'CrossMab' }]
+    }
+    await runKickoff({ root: dir, writer, router, queue, now: () => NOW }, meta, 'text', output)
+    expect(calls).toEqual([])
+    const { concepts } = await readConceptFiles(dir)
+    expect(concepts.find((c) => c.slug === 'crossmab')).toMatchObject({ id: 'c_02', parent_id: 'c_01', status: 'blind_spot' })
+    expect(queue.all().map((q) => [q.question, q.source, q.parent_concept_id])).toEqual([['Why CrossMab?', 'kickoff', 'c_02']])
   })
 })

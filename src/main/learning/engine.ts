@@ -67,6 +67,8 @@ export class LearningEngine {
   private readonly busy = new Set<string>()
   private readonly controllers = new Map<string, AbortController>()
   private readonly background = new Set<Promise<unknown>>()
+  /** R-CTX-09: one start per question at a time; later callers wait for the same session. */
+  private readonly starting = new Map<string, Promise<SessionView>>()
 
   constructor(private readonly deps: EngineDeps) {
     const { root, writer, logger, events } = deps
@@ -93,10 +95,10 @@ export class LearningEngine {
       router: deps.router,
       logger,
       now: () => this.now(),
-      kickoff: async (meta, text) => {
+      kickoff: async (meta, text, output) => {
         const router = this.requireRouter('wiki_compiler')
         const before = this.queue.all().length
-        const plan = await runKickoff({ root, writer, router, queue: this.queue, logger, now: () => this.now() }, meta, text)
+        const plan = await runKickoff({ root, writer, router, queue: this.queue, logger, now: () => this.now() }, meta, text, output)
         events.notice({ kind: 'kickoff_done', file: meta.source, concepts: plan.created.length, questions: this.queue.all().length - before })
       },
       onStatus: (statuses) => {
@@ -264,56 +266,65 @@ export class LearningEngine {
     return { text, source: 'temp' }
   }
 
-  /** Start (or reopen) the isolated session for a question (R-CTX-01, R-Q-06). */
+  /** R-CTX-09: start (or reopen) the isolated session for a question (R-CTX-01, R-Q-06). */
   startFromQuestion(questionId: string): Promise<SessionView> {
-    return withTrace(async () => {
-      const item = this.queue.get(questionId)
-      if (!item) throw new Error(`Unknown question: ${questionId}`)
-      if (item.session_id) {
-        const exists = await readFile(join(this.deps.root, sessionPath(item.session_id))).then(
-          () => true,
-          () => false
-        )
-        if (exists) return this.open(item.session_id)
-      }
-      if (item.status === 'open') await this.queue.apply(item.id, 'start')
-      const { concepts } = await readConceptFiles(this.deps.root)
-      const concept = item.parent_concept_id ? concepts.find((c) => c.id === item.parent_concept_id) : undefined
-      if (concept?.status === 'blind_spot') this.compiler.setStatus(concept.id, 'exploring', 'blind_spot')
-
-      const parent = await this.parentSummary(item)
-      const { system, info } = await assembleContext(
-        { root: this.deps.root, router: this.requireRouter('raw_router'), ...(this.deps.logger ? { logger: this.deps.logger } : {}) },
-        {
-          question: item.question,
-          relatedRaw: concept?.related_raw ?? [],
-          parent,
-          selection: item.source_ref?.type === 'browser' ? item.source_ref.excerpt : undefined
-        }
-      )
-      const id = `sess_${ulid(this.now().getTime())}`
-      const meta: SessionMeta = {
-        id,
-        title: item.question,
-        concept_id: concept?.id ?? item.parent_concept_id,
-        question_id: item.id,
-        parent_session_id: item.parent_session_id,
-        created_at: this.now().toISOString(),
-        summary: '',
-        summary_final: false,
-        summary_upto: null
-      }
-      await this.deps.writer.commit(
-        [
-          { path: contextPath(id), content: `${JSON.stringify({ system, info } satisfies StoredContext, null, 2)}\n` },
-          { path: sessionPath(id), content: serializeSession({ meta, messages: [] }) }
-        ],
-        { actor: 'system', reason: `start session ${id}` }
-      )
-      await this.queue.update(item.id, { session_id: id })
-      this.deps.logger?.log('ui.action', { action: 'session.start', session_id: id, question_id: item.id }, { actor: 'user' })
-      return this.open(id)
+    const pending = this.starting.get(questionId)
+    if (pending) return pending
+    const job = withTrace(() => this.beginSession(questionId)).finally(() => {
+      if (this.starting.get(questionId) === job) this.starting.delete(questionId)
     })
+    this.starting.set(questionId, job)
+    return job
+  }
+
+  private async beginSession(questionId: string): Promise<SessionView> {
+    const item = this.queue.get(questionId)
+    if (!item) throw new Error(`Unknown question: ${questionId}`)
+    if (item.session_id) {
+      const exists = await readFile(join(this.deps.root, sessionPath(item.session_id))).then(
+        () => true,
+        () => false
+      )
+      if (exists) return this.open(item.session_id)
+    }
+    // An earlier start that failed leaves the question exploring without a session; it can be started again.
+    if (item.status === 'open') await this.queue.apply(item.id, 'start')
+    const { concepts } = await readConceptFiles(this.deps.root)
+    const concept = item.parent_concept_id ? concepts.find((c) => c.id === item.parent_concept_id) : undefined
+    if (concept?.status === 'blind_spot') this.compiler.setStatus(concept.id, 'exploring', 'blind_spot')
+
+    const parent = await this.parentSummary(item)
+    const { system, info } = await assembleContext(
+      { root: this.deps.root, router: this.requireRouter('raw_router'), ...(this.deps.logger ? { logger: this.deps.logger } : {}) },
+      {
+        question: item.question,
+        relatedRaw: concept?.related_raw ?? [],
+        parent,
+        selection: item.source_ref?.type === 'browser' ? item.source_ref.excerpt : undefined
+      }
+    )
+    const id = `sess_${ulid(this.now().getTime())}`
+    const meta: SessionMeta = {
+      id,
+      title: item.question,
+      concept_id: concept?.id ?? item.parent_concept_id,
+      question_id: item.id,
+      parent_session_id: item.parent_session_id,
+      created_at: this.now().toISOString(),
+      summary: '',
+      summary_final: false,
+      summary_upto: null
+    }
+    await this.deps.writer.commit(
+      [
+        { path: contextPath(id), content: `${JSON.stringify({ system, info } satisfies StoredContext, null, 2)}\n` },
+        { path: sessionPath(id), content: serializeSession({ meta, messages: [] }) }
+      ],
+      { actor: 'system', reason: `start session ${id}` }
+    )
+    await this.queue.update(item.id, { session_id: id })
+    this.deps.logger?.log('ui.action', { action: 'session.start', session_id: id, question_id: item.id }, { actor: 'user' })
+    return this.open(id)
   }
 
   /** R-CTX-05 */

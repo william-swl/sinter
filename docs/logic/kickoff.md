@@ -32,3 +32,22 @@
 ### R-KICK-04 一次快照，随后入队
 
 本次所有概念文件的新增和修改放在**同一次**写盘提交里（时间轴上只有一条 `kickoff <文档>` 记录），随后刷新 `INDEX.md`。切入问题以 `source: kickoff` 入队，`parent_concept_id` 为它所属概念（解析不到时为 null）。
+
+### R-KICK-05 短文档一次生成
+
+正文不超过 12,000 个字符（等于 R-KICK-01 的全文预算，一次调用能看完全文）的文档，摄入时只调用**一次** `wiki_compiler`，同时得到三样东西：
+
+```json
+{
+  "summaries": [{ "id": "s1", "summary": "一句话" }],
+  "concepts": [{ "title": "…", "parent": "父概念标题或 null", "summary": "一两句话" }],
+  "questions": [{ "question": "…", "concept": "所属概念标题" }]
+}
+```
+
+输入：文档标题、已有概念标题、带 id 的章节标题列表、全文。
+
+- 摘要缺某个章节时，该章节退回正文前 200 个字符（R-ING-08）。
+- 概念和问题的合并、写盘、入队规则与 R-KICK-01 ~ R-KICK-04 完全相同，不调用第二次模型。
+- 这次调用失败（报错或输出不符合 Schema）时记录 `error.caught`（`where: ingest.short_doc`），回退到「`raw_router` 摘要 + `wiki_compiler` Kickoff」两次调用，摄入不因此失败。
+- 正文超过 12,000 个字符，或 Kickoff 已完成的重摄入：保持 R-KICK-01 的单独调用。长文档的尾部不在 Kickoff 输入里，但仍作为检索片段参与 R-CTX-03 的路由。
