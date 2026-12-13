@@ -1,4 +1,4 @@
-import type { ConceptStatus } from './schema'
+import type { ConceptStatus, RenderProblem } from './schema'
 
 /** Read-only view of an open workspace, pushed to the renderer. */
 export interface WorkspaceView {
@@ -12,7 +12,7 @@ export interface WorkspaceView {
   concepts: ConceptRow[]
   invalid: { file: string; reason: string; problem: FileProblem }[]
   /** `indexed`: a raw_cache entry exists for this file's content (R-ING-02). */
-  raw: { file: string; name: string; kind: RawKind; indexed: boolean }[]
+  raw: { file: string; name: string; kind: RawKind; indexed: boolean; /** R-ING-21 */ render?: RenderProblem | null }[]
   sessions: { file: string; id: string; title: string }[]
   masteredCount: number
 }
@@ -88,7 +88,7 @@ export type TaskProblem =
   | { kind: 'provider'; message: string; health?: HealthProblem }
   | { kind: 'invalid_output'; message: string }
 
-export type IngestState = 'queued' | 'parsing' | 'vision' | 'summarizing' | 'kickoff' | 'failed'
+export type IngestState = 'queued' | 'parsing' | 'rendering' | 'vision' | 'summarizing' | 'kickoff' | 'failed'
 
 /** Live state of a raw/ file that is being (or failed to be) ingested. Done files have no status. */
 export interface IngestStatus {
@@ -126,6 +126,8 @@ export interface SourcePassage {
   extraction: 'text' | 'vision' | 'mixed' | 'html' | 'docx' | 'xlsx' | 'pptx' | 'plain' | 'code'
   /** Page-level parser risks from page_routes, localized by the renderer. */
   risk: string[]
+  /** R-ING-21: why some slides of this deck were not read visually, if any. */
+  render: RenderProblem | null
 }
 
 /** One chat message as shown in the UI (R-CTX-07). */

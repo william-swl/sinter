@@ -91,7 +91,8 @@
     "failed": "Failed · Retry",
     "done": "{{concepts}} concepts · {{questions}} questions",
     "paused": "Background tasks paused",
-    "resume": "Resume background tasks"
+    "resume": "Resume background tasks",
+    "rendering": "Rendering slides"
   },
   "chat": {
     "typing": "Generating reply",
@@ -150,7 +151,8 @@
       "charts_skipped": "Charts and images not interpreted",
       "smartart": "SmartArt not recovered",
       "connectors": "Connectors not recovered",
-      "pictures": "Images not interpreted"
+      "pictures": "Images not interpreted",
+      "no_render": "No page image"
     },
     "status": {
       "source_missing": {
@@ -268,5 +270,23 @@
     "back": "Back",
     "forward": "Forward",
     "reloadPage": "Reload page"
+  },
+  "render": {
+    "summary": "Slides {{pages}} were not read visually.",
+    "cause": {
+      "unavailable": "LibreOffice was not found on this Mac. Install it and re-ingest, or add a PDF export of the deck.",
+      "timeout": "LibreOffice did not finish in time. Retry, or add a PDF export of the deck.",
+      "mapping": "The rendered PDF has {{pdf_pages}} pages but the deck has {{slides}} visible slides, so pages cannot be matched to slides safely. Add a PDF export of the deck.",
+      "failed": "LibreOffice could not convert this file. Check that it opens in PowerPoint or Keynote, or add a PDF export."
+    },
+    "affected": "Affected slides",
+    "available": "Still available",
+    "availableBody": "Native text, tables, chart values and notes",
+    "unavailable": "Not available",
+    "unavailableBody": "SmartArt, connectors and image content on those slides",
+    "addPdf": "Add PDF",
+    "retry": "Retry",
+    "dismiss": "Dismiss",
+    "chip": "{{count}} unread"
   }
 }

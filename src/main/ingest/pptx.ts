@@ -10,12 +10,22 @@ const SOFT_SPLIT = 0.6
 
 export interface PptxOptions {
   maxUncompressedBytes?: number
+  /** R-ING-21: vision transcripts by slide number, added to the slide as a `Visual:` object. */
+  visual?: ReadonlyMap<number, string>
+  /** R-ING-21: slides whose visual content could not be read; they get a `no_render` risk. */
+  notRendered?: readonly number[]
+}
+export interface PptxSlideInfo {
+  number: number
+  hidden: boolean
+  risks: string[]
 }
 export interface PptxIndex {
   text: string
   sections: Section[]
   chunks: RawChunk[]
   page_routes: PageRouteEntry[]
+  slides: PptxSlideInfo[]
 }
 
 const parser = new XMLParser({
@@ -67,7 +77,7 @@ const mdTable = (rows: string[][]): string => {
 }
 
 interface SlideObject {
-  label: 'Title' | 'Text' | 'Table' | 'Chart' | 'Notes'
+  label: 'Title' | 'Text' | 'Table' | 'Chart' | 'Notes' | 'Visual'
   text: string
   kind: RawChunk['kind']
 }
@@ -209,7 +219,7 @@ function pieces(text: string): string[] {
 
 /**
  * R-ING-19 / R-ING-20: native PPTX objects, one section per slide with text and one chunk per object.
- * Pictures, connectors and SmartArt are not interpreted; they are recorded as per-slide risks.
+ * Pictures, connectors and SmartArt are not interpreted here; they are recorded as per-slide risks (R-ING-21 may add a visual transcript).
  */
 export async function pptxToIndex(bytes: Buffer, options: PptxOptions = {}): Promise<PptxIndex> {
   const zip = await openOoxml(bytes, { label: 'PPTX', mainPart: 'ppt/presentation.xml', ...(options.maxUncompressedBytes ? { maxUncompressedBytes: options.maxUncompressedBytes } : {}) })
@@ -224,13 +234,16 @@ export async function pptxToIndex(bytes: Buffer, options: PptxOptions = {}): Pro
   const sections: Section[] = []
   const chunks: RawChunk[] = []
   const page_routes: PageRouteEntry[] = []
+  const slides: PptxSlideInfo[] = []
   for (const [index, path] of slidePaths.entries()) {
     const number = index + 1
     const { content, hidden } = await readSlide(zip, path)
-    if (content.risks.size) {
-      const order = ['smartart', 'connectors', 'pictures']
-      page_routes.push({ page: number, route: 'text', reasons: order.filter((r) => content.risks.has(r)) })
-    }
+    const risks = ['smartart', 'connectors', 'pictures'].filter((r) => content.risks.has(r))
+    slides.push({ number, hidden, risks })
+    const visual = options.visual?.get(number)
+    if (visual) content.objects.push({ label: 'Visual', text: visual, kind: 'paragraph' })
+    const reasons = [...risks, ...(options.notRendered?.includes(number) ? ['no_render'] : [])]
+    if (reasons.length) page_routes.push({ page: number, route: visual ? 'vision' : 'text', reasons })
     if (!content.objects.length) continue
     const first = content.objects.find((o) => o.label === 'Title')?.text.split('\n')[0]
     const title = `Slide ${number}${first ? ` · ${first}` : ''}${hidden ? ' (hidden)' : ''}`
@@ -249,5 +262,5 @@ export async function pptxToIndex(bytes: Buffer, options: PptxOptions = {}): Pro
     sections.push({ id: sectionId, title, start: sectionStart, end: text.length, summary: '' })
   }
   if (!sections.length) throw new Error('PPTX contains no native text')
-  return { text, sections, chunks, page_routes }
+  return { text, sections, chunks, page_routes, slides }
 }

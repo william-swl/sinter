@@ -110,7 +110,8 @@ export async function readSourcePassage(root: string, source: string, chunkId: s
       before: '',
       after: '',
       extraction: 'text',
-      risk: []
+      risk: [],
+      render: null
     }
   }
   const chunk = meta.chunks.find((c) => c.id === chunkId)
@@ -137,6 +138,7 @@ export async function readSourcePassage(root: string, source: string, chunkId: s
     before: chunk ? text.slice(Math.max(0, chunk.start - 400), chunk.start) : '',
     after: chunk ? text.slice(chunk.end, Math.min(text.length, chunk.end + 400)) : '',
     extraction,
-    risk: pageRoute?.reasons ?? formatRisk(meta.mode, chunk ? text.slice(chunk.start, chunk.end) : '')
+    risk: pageRoute?.reasons ?? formatRisk(meta.mode, chunk ? text.slice(chunk.start, chunk.end) : ''),
+    render: meta.render_problem ?? null
   }
 }

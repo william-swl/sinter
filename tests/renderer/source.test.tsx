@@ -29,7 +29,8 @@ const passage: SourcePassage = {
   before: 'Before. ',
   after: ' After.',
   extraction: 'text',
-  risk: ['columns']
+  risk: ['columns'],
+  render: null
 }
 
 beforeEach(async () => {
@@ -98,6 +99,25 @@ it('[R-ING-20] labels a PPTX citation with its slide number and visual risks', a
   expect(screen.getByText('SmartArt not recovered')).toBeVisible()
   expect(screen.getByText('Connectors not recovered')).toBeVisible()
   expect(screen.queryByText('p.12')).toBeNull()
+})
+
+it('[R-ING-21] explains unread slides, offers a PDF and retries only when a retry can help', async () => {
+  const deck = { ...passage, source: 'raw/deck.pptx', chunkId: 'slide1_chunk1', page: 1, extraction: 'pptx' as const, risk: ['smartart', 'no_render'] }
+  vi.mocked(fake().source.read).mockResolvedValue({ ...deck, render: { cause: 'mapping', pages: [12, 15], pdf_pages: 22, slides: 23 } })
+  const view = render(<SourceView id={sourceTabId('raw/deck.pptx', 'slide1_chunk1')} />)
+  expect(await screen.findByTestId('render-banner')).toHaveTextContent('Slides 12, 15 were not read visually.')
+  expect(screen.getByTestId('render-banner')).toHaveTextContent('22 pages but the deck has 23 visible slides')
+  expect(screen.getByText('No page image')).toBeVisible()
+  expect(screen.queryByText('Retry')).toBeNull()
+  fireEvent.click(screen.getByText('Add PDF'))
+  expect(fake().ingest.pick).toHaveBeenCalled()
+  fireEvent.click(screen.getByText('Dismiss'))
+  expect(screen.queryByTestId('render-banner')).toBeNull()
+  view.unmount()
+  vi.mocked(fake().source.read).mockResolvedValue({ ...deck, render: { cause: 'timeout', pages: [12] } })
+  render(<SourceView id={sourceTabId('raw/deck.pptx', 'slide1_chunk1')} />)
+  fireEvent.click(await screen.findByText('Retry'))
+  expect(fake().ingest.reingest).toHaveBeenCalledWith('raw/deck.pptx')
 })
 
 it('[R-ING-14] offers re-ingest when the source bytes changed', async () => {

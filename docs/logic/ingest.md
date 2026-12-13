@@ -9,7 +9,7 @@
 | `.pdf` | pdf | R-ING-04 ~ R-ING-07 |
 | `.docx` | docx | R-ING-15、R-ING-16 |
 | `.xlsx` | xlsx | R-ING-16 ~ R-ING-18（旧版 `.xls` 不支持） |
-| `.pptx` | pptx | R-ING-16、R-ING-19、R-ING-20（旧版 `.ppt` 不支持） |
+| `.pptx` | pptx | R-ING-16、R-ING-19 ~ R-ING-21（旧版 `.ppt` 不支持） |
 | `.html` `.htm` | web | R-ING-03 |
 | `.md` `.txt` | text | 原文即正文 |
 | 常见代码扩展名（`.py` `.ts` `.js` `.go` `.rs` `.java` `.c` `.cpp` `.sql` `.json` `.yaml` 等） | code | 原文即正文，整个文件一个章节，标题为文件名 |
@@ -175,3 +175,16 @@ DOCX、XLSX 与 PPTX 共用同一套检查（`ooxml.ts`）。
 
 - 每个对象是一个片段，片段 `page` 为幻灯片号，id 为 `slide<页号>_chunk<序号>`，锚点如 `[^raw/deck.pptx#slide7_chunk2]`。表格和图表片段类型为 `table`。超过 4000 字符的对象在 2400–4000 字符间的空白处切开，不丢失文字。
 - 幻灯片含 SmartArt、连线或图片时，在 `page_routes` 写入 `{ page, route: "text", reasons }`，原因按 `smartart`、`connectors`、`pictures` 排序；来源页显示这些风险与「第 N 页」，提取方式为 `pptx`。没有风险的幻灯片不写记录。
+
+### R-ING-21 PPTX 的 LibreOffice 辅助渲染与降级
+
+只对 PPTX 生效。含 SmartArt、连线或图片的**可见**幻灯片才送去渲染；隐藏页不导出，不渲染，仍只保留 R-ING-20 的风险标记。
+
+- **查找**：环境变量 `SINTER_SOFFICE`，然后 `/Applications/LibreOffice.app/Contents/MacOS/soffice`，最后 `PATH` 中的 `soffice`，取第一个可执行的。
+- **隔离**：每次转换在一个仅当前用户可读写的临时目录里完成，输入文件、一次性的 `-env:UserInstallation` 用户配置和输出都在其中，参数为 `--headless --norestore --convert-to pdf`，环境变量只带 `PATH`、临时 `HOME` 和 `LANG`。不使用用户自己的 LibreOffice 配置，不读 `raw/` 以外的文件，不联网，不执行宏。超过 90 秒杀掉整个进程组；无论成功失败，目录都会删除。辅助 PDF 不写入项目。
+- **页映射**：LibreOffice 不导出隐藏页，因此 PDF 第 k 页对应第 k 张可见幻灯片。PDF 页数与可见幻灯片数不等时，不猜测，整份降级为 `mapping`。
+- **视觉转录**：映射成立后，用 R-ING-07 的批次、页图缓存和 `pdf_vision` 转录风险页，结果作为该页的 `Visual:` 对象加入（一个片段，类型 `paragraph`，id 接在原生对象之后），该页路由记为 `vision`。原生文本、表格与图表数值不被覆盖。原本没有原生文字的页因此也能被引用。
+- **降级**：未找到（`unavailable`）、超时（`timeout`）、页映射不明（`mapping`）、转换或转录失败（`failed`）时，保留原生文本，文件照常入库并冷启动，不算失败。元数据 `render_problem` 记录原因与受影响页（`mapping` 另记两个页数），这些页的风险追加 `no_render`，日志写 `ingest.degraded`。文件列表的该行显示「⚠ N 页未读」，来源页顶部显示原因、受影响页、仍可用与不可用的内容，并提供「补导 PDF」（作为普通 PDF 摄入，不自动关联）；超时与转换失败另有「重试」。
+- 重新摄入会重新判断，成功后 `render_problem` 清空。没有风险页的演示文稿不会启动 LibreOffice。
+
+示例：4 张幻灯片，第 2 张隐藏，第 1、4 张有图。可见幻灯片是 1、3、4，渲染得到 3 页：第 1 张对应 PDF 第 1 页，第 4 张对应 PDF 第 3 页。若只渲染出 2 页，则 `mapping`，受影响页 1、4。

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { RawCacheMeta } from '../../../src/shared/schema'
@@ -8,11 +8,12 @@ import { InternalWrites, sha256 } from '../../../src/main/fs/internal-writes'
 import { Writer } from '../../../src/main/fs/writer'
 import type { KickoffOutput } from '../../../src/main/learning/kickoff'
 import { listMetas, RAW_CACHE_DIR, readMeta } from '../../../src/main/ingest/cache'
-import { IngestPipeline, splitVisionReply, uniqueRawName } from '../../../src/main/ingest/pipeline'
+import { IngestPipeline, splitVisionReply, uniqueRawName, type PipelineDeps } from '../../../src/main/ingest/pipeline'
 import { readSourcePassage } from '../../../src/main/ingest/citations'
 import { makeDocx } from '../../fixtures/make-docx'
 import { makePptx } from '../../fixtures/make-pptx'
 import { makeXlsx } from '../../fixtures/make-xlsx'
+import { fakeSoffice } from '../../fixtures/fake-soffice'
 import { makePdf, textPage } from '../../fixtures/make-pdf'
 import { fakeRouter, tempDir, writeFiles, type Script } from '../helpers'
 
@@ -33,7 +34,7 @@ describe('ingest pipeline', () => {
   })
   afterEach(() => cleanup())
 
-  function pipeline(scripts: Parameters<typeof fakeRouter>[0] = {}) {
+  function pipeline(scripts: Parameters<typeof fakeRouter>[0] = {}, extra: Partial<PipelineDeps> = {}) {
     const { router, calls } = fakeRouter(scripts)
     const p = new IngestPipeline({
       root: dir,
@@ -45,7 +46,10 @@ describe('ingest pipeline', () => {
       },
       onStatus: (s) => statuses.push(s),
       onIndexed: () => indexed++,
-      now: () => new Date('2026-12-12T08:00:00Z')
+      now: () => new Date('2026-12-12T08:00:00Z'),
+      // Tests never start a real LibreOffice unless they pass a fake one.
+      office: { soffice: null },
+      ...extra
     })
     return { p, calls }
   }
@@ -262,7 +266,7 @@ describe('ingest pipeline', () => {
     const ok = await readSourcePassage(dir, 'raw/deck.pptx', 'slide1_chunk2')
     expect(ok).toMatchObject({ status: 'valid', page: 1, extraction: 'pptx', risk: [], text: 'Text: Pilot then launch.' })
     const risky = await readSourcePassage(dir, 'raw/deck.pptx', 'slide2_chunk1')
-    expect(risky).toMatchObject({ page: 2, risk: ['smartart', 'connectors'] })
+    expect(risky).toMatchObject({ page: 2, risk: ['smartart', 'connectors', 'no_render'] })
   })
 
   it('[R-ING-16] a corrupt PPTX fails with a readable reason and writes no cache', async () => {
@@ -287,6 +291,101 @@ describe('ingest pipeline', () => {
     expect(added).toEqual(['raw/a.docx', 'raw/b.xlsx', 'raw/c.pptx'])
     expect((await listMetas(dir)).map((m) => m.kind).sort()).toEqual(['docx', 'pptx', 'xlsx'])
     expect(statuses.at(-1)).toEqual([])
+  })
+
+  describe('PPTX visual rendering (R-ING-21)', () => {
+    const slides = () =>
+      makePptx([
+        { objects: [{ type: 'title', text: 'Flow' }, { type: 'smartart' }] },
+        { objects: [{ type: 'title', text: 'Hidden' }, { type: 'picture' }], hidden: true },
+        { objects: [{ type: 'title', text: 'Plain' }] },
+        { objects: [{ type: 'title', text: 'Photo' }, { type: 'picture' }] }
+      ])
+    const visionOf = (seen: number[][]): Script => (req) => {
+      const content = req.messages[0]!.content as { type: string; text?: string }[]
+      const pages = [...String(content[0]!.text).matchAll(/\d+/g)].map((m) => Number(m[0]))
+      seen.push(pages)
+      return pages.map((n) => `<!-- page ${n} -->\nDiagram on pdf page ${n}`).join('\n')
+    }
+    async function pdfFile(pages: number) {
+      const path = join(dir, `render-${pages}.pdf`)
+      await writeFile(path, makePdf(Array.from({ length: pages }, (_, i) => textPage(`Page ${i + 1}`))))
+      return path
+    }
+    async function ingest(extra: Partial<PipelineDeps>, scripts: Parameters<typeof fakeRouter>[0] = {}) {
+      await writeFiles(dir, { 'raw/deck.pptx': await slides() })
+      const out = pipeline({ raw_router: summaries, ...scripts }, extra)
+      out.p.enqueue('raw/deck.pptx')
+      await out.p.whenIdle()
+      return { ...out, meta: (await listMetas(dir))[0]! }
+    }
+
+    it('[R-ING-21] renders only visible risky slides, maps PDF pages to slides and merges the transcript', async () => {
+      const fake = await fakeSoffice({ copy: await pdfFile(3) })
+      const seen: number[][] = []
+      const { meta, calls } = await ingest({ office: { soffice: fake.path } }, { pdf_vision: visionOf(seen) })
+      expect(seen).toEqual([[1, 3]])
+      expect(calls.filter((c) => c.taskType === 'pdf_vision')).toHaveLength(1)
+      expect(meta.render_problem).toBeNull()
+      expect(meta.vision_pages).toEqual([1, 4])
+      const text = await readFile(join(dir, RAW_CACHE_DIR, meta.id, 'text.md'), 'utf-8')
+      expect(text).toContain('Visual: Diagram on pdf page 1')
+      expect(text).toContain('Visual: Diagram on pdf page 3')
+      expect(meta.chunks.map((c) => c.id)).toContain('slide4_chunk2')
+      expect(meta.page_routes).toEqual([
+        { page: 1, route: 'vision', reasons: ['smartart'] },
+        { page: 2, route: 'text', reasons: ['pictures'] },
+        { page: 4, route: 'vision', reasons: ['pictures'] }
+      ])
+      expect(statuses.flat().map((s) => s.state)).toContain('rendering')
+      expect(await listMetas(dir)).toHaveLength(1)
+      expect((await readdir(join(dir, RAW_CACHE_DIR))).sort()).toEqual([meta.id])
+    })
+
+    it('[R-ING-21] without LibreOffice the native text is kept and the affected slides are listed', async () => {
+      const { meta, calls } = await ingest({ office: { soffice: null } }, { pdf_vision: () => 'unused' })
+      expect(calls.filter((c) => c.taskType === 'pdf_vision')).toHaveLength(0)
+      expect(meta.render_problem).toMatchObject({ cause: 'unavailable', pages: [1, 4] })
+      expect(meta.page_routes).toEqual([
+        { page: 1, route: 'text', reasons: ['smartart', 'no_render'] },
+        { page: 2, route: 'text', reasons: ['pictures'] },
+        { page: 4, route: 'text', reasons: ['pictures', 'no_render'] }
+      ])
+      expect(meta.sections.map((s) => s.title)).toEqual(['Slide 1 · Flow', 'Slide 2 · Hidden (hidden)', 'Slide 3 · Plain', 'Slide 4 · Photo'])
+      expect(kickoffs).toHaveLength(1)
+    })
+
+    it('[R-ING-21] a PDF whose page count does not match the visible slides is not trusted', async () => {
+      const fake = await fakeSoffice({ copy: await pdfFile(2) })
+      const { meta, calls } = await ingest({ office: { soffice: fake.path } }, { pdf_vision: () => 'unused' })
+      expect(calls.filter((c) => c.taskType === 'pdf_vision')).toHaveLength(0)
+      expect(meta.render_problem).toMatchObject({ cause: 'mapping', pages: [1, 4], pdf_pages: 2, slides: 3 })
+    })
+
+    it('[R-ING-21] a crash, a timeout and a failed transcription all degrade without failing the ingest', async () => {
+      const crash = await fakeSoffice({ exit: 1 })
+      expect((await ingest({ office: { soffice: crash.path } })).meta.render_problem).toMatchObject({ cause: 'failed', pages: [1, 4] })
+      await rm(join(dir, 'raw'), { recursive: true })
+      await rm(join(dir, RAW_CACHE_DIR), { recursive: true })
+      const hung = await fakeSoffice({ hang: true })
+      expect((await ingest({ office: { soffice: hung.path, timeoutMs: 300 } })).meta.render_problem).toMatchObject({ cause: 'timeout' })
+      await rm(join(dir, 'raw'), { recursive: true })
+      await rm(join(dir, RAW_CACHE_DIR), { recursive: true })
+      const ok = await fakeSoffice({ copy: await pdfFile(3) })
+      const down = await ingest({ office: { soffice: ok.path } }, { pdf_vision: () => { throw new Error('vision down') } })
+      expect(down.meta.render_problem).toMatchObject({ cause: 'failed', pages: [1, 4] })
+      expect(down.meta.sections.length).toBe(4)
+    })
+
+    it('[R-ING-21] a deck without visual risk never starts LibreOffice', async () => {
+      const fake = await fakeSoffice({ exit: 1 })
+      await writeFiles(dir, { 'raw/plain.pptx': await makePptx([{ objects: [{ type: 'title', text: 'Only text' }] }]) })
+      const { p } = pipeline({ raw_router: summaries }, { office: { soffice: fake.path } })
+      p.enqueue('raw/plain.pptx')
+      await p.whenIdle()
+      expect((await listMetas(dir))[0]!.render_problem).toBeNull()
+      await expect(readFile(fake.log)).rejects.toThrow()
+    })
   })
 
   it('[R-ING-02] identical content under a new name reuses the cache and does not kick off again', async () => {

@@ -1,7 +1,7 @@
 import { readFile, stat } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { z } from 'zod'
-import type { RawCacheMeta } from '../../shared/schema'
+import type { RawCacheMeta, RenderProblem } from '../../shared/schema'
 import type { IngestStatus } from '../../shared/workspace'
 import type { FileChange, Writer } from '../fs/writer'
 import { sha256 } from '../fs/internal-writes'
@@ -17,7 +17,8 @@ import { buildChunks, type PageRange } from './chunks'
 import { rawKind } from './detect'
 import { htmlToMarkdown } from './html'
 import { docxToMarkdown } from './docx'
-import { pptxToIndex } from './pptx'
+import { findSoffice, renderPptxToPdf, RenderError } from './office-render'
+import { pptxToIndex, type PptxIndex } from './pptx'
 import { xlsxToIndex } from './xlsx'
 import { assessPdf, extractPdf, pdfLines, renderPages } from './pdf'
 import { markdownSections, splitByHeadings, type Section, type SplitResult } from './sections'
@@ -37,6 +38,8 @@ export interface PipelineDeps {
   /** A file finished (cache written / reused); refresh views. */
   onIndexed: () => void
   now?: () => Date
+  /** R-ING-21: LibreOffice location (`null` = not installed) and timeout; discovered on demand when unset. */
+  office?: { soffice?: string | null; timeoutMs?: number }
 }
 
 const SummariesSchema = z.object({ summaries: z.array(z.object({ id: z.string(), summary: z.string() })) })
@@ -213,7 +216,7 @@ export class IngestPipeline {
     file: string,
     bytes: Buffer,
     id: string
-  ): Promise<{ text: string; meta: Pick<RawCacheMeta, 'kind' | 'mode' | 'title' | 'pages' | 'vision_pages' | 'page_routes' | 'chunks' | 'sections'> }> {
+  ): Promise<{ text: string; meta: Pick<RawCacheMeta, 'kind' | 'mode' | 'title' | 'pages' | 'vision_pages' | 'page_routes' | 'render_problem' | 'chunks' | 'sections'> }> {
     const kind = rawKind(file)
     const name = basename(file)
     if (kind === 'other') throw new TaskError({ kind: 'unsupported', ext: extname(file).toLowerCase() || name })
@@ -222,14 +225,14 @@ export class IngestPipeline {
       const sections = [{ id: 's1', title: name, start: 0, end: text.length, summary: '' }]
       return {
         text,
-        meta: { kind, mode: 'code', title: name, vision_pages: [], page_routes: [], chunks: buildChunks(text, sections), sections }
+        meta: { kind, mode: 'code', title: name, vision_pages: [], page_routes: [], render_problem: null, chunks: buildChunks(text, sections), sections }
       }
     }
     if (kind === 'text') {
       const split = markdownSections(bytes.toString('utf-8'), name)
       return {
         text: split.text,
-        meta: { kind, mode: 'plain', title: name, vision_pages: [], page_routes: [], chunks: buildChunks(split.text, split.sections), sections: split.sections }
+        meta: { kind, mode: 'plain', title: name, vision_pages: [], page_routes: [], render_problem: null, chunks: buildChunks(split.text, split.sections), sections: split.sections }
       }
     }
     if (kind === 'docx') {
@@ -242,7 +245,7 @@ export class IngestPipeline {
       const split = markdownSections(converted.markdown, converted.title, 6)
       return {
         text: split.text,
-        meta: { kind, mode: 'docx', title: converted.title, vision_pages: [], page_routes: [], chunks: buildChunks(split.text, split.sections), sections: split.sections }
+        meta: { kind, mode: 'docx', title: converted.title, vision_pages: [], page_routes: [], render_problem: null, chunks: buildChunks(split.text, split.sections), sections: split.sections }
       }
     }
     if (kind === 'xlsx') {
@@ -254,19 +257,19 @@ export class IngestPipeline {
       }
       return {
         text: index.text,
-        meta: { kind, mode: 'xlsx', title: name, vision_pages: [], page_routes: [], chunks: index.chunks, sections: index.sections }
+        meta: { kind, mode: 'xlsx', title: name, vision_pages: [], page_routes: [], render_problem: null, chunks: index.chunks, sections: index.sections }
       }
     }
     if (kind === 'pptx') {
       let index
       try {
-        index = await pptxToIndex(bytes)
+        index = await this.pptx(file, bytes, id)
       } catch (e) {
         throw new TaskError({ kind: 'unreadable', message: (e as Error).message })
       }
       return {
         text: index.text,
-        meta: { kind, mode: 'pptx', title: name, vision_pages: [], page_routes: index.page_routes, chunks: index.chunks, sections: index.sections }
+        meta: { kind, mode: 'pptx', title: name, vision_pages: index.visionPages, page_routes: index.page_routes, render_problem: index.renderProblem, chunks: index.chunks, sections: index.sections }
       }
     }
     if (kind === 'web') {
@@ -274,7 +277,7 @@ export class IngestPipeline {
       const split = markdownSections(markdown, title)
       return {
         text: split.text,
-        meta: { kind, mode: 'html', title, vision_pages: [], page_routes: [], chunks: buildChunks(split.text, split.sections), sections: split.sections }
+        meta: { kind, mode: 'html', title, vision_pages: [], page_routes: [], render_problem: null, chunks: buildChunks(split.text, split.sections), sections: split.sections }
       }
     }
 
@@ -301,10 +304,44 @@ export class IngestPipeline {
         title,
         pages: pages.length,
         vision_pages: visionPages,
+        render_problem: null,
         page_routes: assessment.pages.map(({ page, route, reasons }) => ({ page, route, reasons })),
         chunks: buildChunks(split.text, split.sections, pageRanges as PageRange[]),
         sections: split.sections
       }
+    }
+  }
+
+  /** R-ING-21: native PPTX index, plus visual transcripts of the risky visible slides when LibreOffice can render them. */
+  private async pptx(file: string, bytes: Buffer, id: string): Promise<PptxIndex & { visionPages: number[]; renderProblem: RenderProblem | null }> {
+    const native = await pptxToIndex(bytes)
+    const risky = native.slides.filter((s) => s.risks.length && !s.hidden).map((s) => s.number)
+    if (!risky.length) return { ...native, visionPages: [], renderProblem: null }
+    try {
+      this.set(file, { state: 'rendering' })
+      const soffice = this.deps.office && 'soffice' in this.deps.office ? (this.deps.office.soffice ?? null) : await findSoffice()
+      const pdf = await renderPptxToPdf(bytes, { soffice, ...(this.deps.office?.timeoutMs ? { timeoutMs: this.deps.office.timeoutMs } : {}) })
+      let pdfPages: number
+      try {
+        pdfPages = (await extractPdf(new Uint8Array(pdf))).pages.length
+      } catch {
+        throw new RenderError('failed', 'The rendered PDF could not be read')
+      }
+      // LibreOffice leaves hidden slides out, so PDF page k belongs to the k-th visible slide.
+      const visible = native.slides.filter((s) => !s.hidden)
+      if (pdfPages !== visible.length) {
+        const problem: RenderProblem = { cause: 'mapping', pages: risky, pdf_pages: pdfPages, slides: visible.length }
+        throw Object.assign(new RenderError('mapping', `Rendered ${pdfPages} pages for ${visible.length} visible slides`), { problem })
+      }
+      const pdfPageOf = new Map(visible.map((s, i) => [s.number, i + 1]))
+      const transcripts = await this.vision(file, pdf, id, risky.map((n) => pdfPageOf.get(n)!))
+      const visual = new Map(risky.map((n) => [n, transcripts.get(pdfPageOf.get(n)!)!]))
+      return { ...(await pptxToIndex(bytes, { visual })), visionPages: risky, renderProblem: null }
+    } catch (e) {
+      const known = (e as { problem?: RenderProblem }).problem
+      const problem: RenderProblem = known ?? { cause: e instanceof RenderError ? e.cause : 'failed', pages: risky, detail: (e as Error).message }
+      this.deps.logger?.log('ingest.degraded', { file, cause: problem.cause, pages: problem.pages, detail: problem.detail ?? null })
+      return { ...(await pptxToIndex(bytes, { notRendered: risky })), visionPages: [], renderProblem: problem }
     }
   }
 

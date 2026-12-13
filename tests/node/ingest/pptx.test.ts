@@ -75,6 +75,30 @@ describe('PPTX parsing', () => {
     expect(out.chunks.map((c) => out.text.slice(c.start, c.end)).join(' ').replace(/Text: /, '')).toBe(long)
   })
 
+  it('[R-ING-21] reports slides, adds a visual transcript as its own object and marks slides that could not be rendered', async () => {
+    const book = await deck()
+    const plain = await pptxToIndex(book)
+    expect(plain.slides).toEqual([
+      { number: 1, hidden: false, risks: [] },
+      { number: 2, hidden: true, risks: ['smartart', 'connectors', 'pictures'] },
+      { number: 3, hidden: false, risks: [] }
+    ])
+    const seen = await pptxToIndex(book, { visual: new Map([[2, '| Step | Owner |\n| --- | --- |\n| Pilot | Ana |']]) })
+    const visual = seen.chunks.find((c) => c.id === 'slide2_chunk2')!
+    expect(seen.text.slice(visual.start, visual.end)).toBe('Visual: | Step | Owner |\n| --- | --- |\n| Pilot | Ana |')
+    expect(seen.page_routes).toEqual([{ page: 2, route: 'vision', reasons: ['smartart', 'connectors', 'pictures'] }])
+    const degraded = await pptxToIndex(book, { notRendered: [2] })
+    expect(degraded.page_routes).toEqual([{ page: 2, route: 'text', reasons: ['smartart', 'connectors', 'pictures', 'no_render'] }])
+  })
+
+  it('[R-ING-21] a slide with only a diagram becomes citable once its transcript exists', async () => {
+    const book = await makePptx([{ objects: [{ type: 'text', text: 'Intro' }] }, { objects: [{ type: 'smartart' }] }])
+    expect((await pptxToIndex(book)).sections).toHaveLength(1)
+    const out = await pptxToIndex(book, { visual: new Map([[2, 'Pilot → Launch']]) })
+    expect(out.sections.map((s) => s.title)).toEqual(['Slide 1', 'Slide 2'])
+    expect(out.chunks.map((c) => c.id)).toEqual(['slide1_chunk1', 'slide2_chunk1'])
+  })
+
   it('[R-ING-19] a deck without any native text is rejected', async () => {
     await expect(pptxToIndex(await makePptx([{ objects: [{ type: 'picture' }] }]))).rejects.toThrow(/no native text/)
   })

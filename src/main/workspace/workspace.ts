@@ -159,7 +159,9 @@ export class Workspace {
           return { file, id, title }
         })
     )
-    const indexed = new Set((await listMetas(this.root)).flatMap((m) => [m.source, ...m.aliases]))
+    const metas = await listMetas(this.root)
+    const indexed = new Set(metas.flatMap((m) => [m.source, ...m.aliases]))
+    const renderProblems = new Map(metas.flatMap((m) => (m.render_problem ? [m.source, ...m.aliases].map((f) => [f, m.render_problem!] as const) : [])))
     return {
       root: this.root,
       graph: await readGraph(this.root),
@@ -177,7 +179,7 @@ export class Workspace {
         depth
       })),
       invalid: this.tree.invalid,
-      raw: (await listFiles(this.root, 'raw')).map((file) => ({ file, name: file.slice(4), kind: rawKind(file), indexed: indexed.has(file) })),
+      raw: (await listFiles(this.root, 'raw')).map((file) => ({ file, name: file.slice(4), kind: rawKind(file), indexed: indexed.has(file), render: renderProblems.get(file) ?? null })),
       sessions,
       masteredCount: this.tree.nodes.filter((n) => n.concept.status === 'mastered').length
     }

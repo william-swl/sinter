@@ -61,6 +61,42 @@ function SheetGrid({ text }: { text: string }) {
   )
 }
 
+/** R-ING-21: shown when risky slides were not read visually; offers the PDF route and, when it can help, a retry. */
+function RenderBanner({ passage }: { passage: SourcePassage }) {
+  const { t } = useTranslation()
+  const [dismissed, setDismissed] = useState(false)
+  const problem = passage.render
+  if (!problem || dismissed) return null
+  return (
+    <div className="mt-4 p-3 rounded-lg border-l-[3px] border-exploring bg-ink/[0.04]" role="status" data-testid="render-banner">
+      <div className="text-dense text-fg-body leading-snug">
+        {t('render.summary', { pages: problem.pages.join(', ') })} {t(`render.cause.${problem.cause}`, { pdf_pages: problem.pdf_pages, slides: problem.slides })}
+      </div>
+      <div className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-meta">
+        <span className="text-fg-3">{t('render.affected')}</span>
+        <span className="font-mono-num text-fg-2">{problem.pages.join(', ')}</span>
+        <span className="text-fg-3">{t('render.available')}</span>
+        <span className="text-fg-2">{t('render.availableBody')}</span>
+        <span className="text-fg-3">{t('render.unavailable')}</span>
+        <span className="text-fg-2">{t('render.unavailableBody')}</span>
+      </div>
+      <div className="mt-2 flex gap-2">
+        <button type="button" className="l-btn h-6 px-2 text-meta" onClick={() => void window.sinter.ingest.pick()}>
+          {t('render.addPdf')}
+        </button>
+        {(problem.cause === 'timeout' || problem.cause === 'failed') && (
+          <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => void window.sinter.ingest.reingest(passage.source)}>
+            {t('render.retry')}
+          </button>
+        )}
+        <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => setDismissed(true)}>
+          {t('render.dismiss')}
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export function SourceView({ id }: { id: string }) {
   const { t } = useTranslation()
   const parsed = parseSourceTabId(id)
@@ -159,6 +195,7 @@ export function SourceView({ id }: { id: string }) {
             </div>
           )}
 
+          <RenderBanner passage={passage} />
           {passage.extraction === 'xlsx' && passage.text ? (
             <SheetGrid text={passage.text} />
           ) : (

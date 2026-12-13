@@ -118,6 +118,15 @@ export function LeftPane() {
                   <div key={f.file} className="l-row" title={f.file}>
                     <Icon className="w-3.5 h-3.5 text-fg-3 shrink-0" />
                     <span className="truncate flex-1 text-ui">{f.name}</span>
+                    {f.render && !status && (
+                      <span
+                        className="text-meta text-exploring shrink-0"
+                        data-testid="render-problem"
+                        title={`${t('render.summary', { pages: f.render.pages.join(', ') })} ${t(`render.cause.${f.render.cause}`, { pdf_pages: f.render.pdf_pages, slides: f.render.slides })}`}
+                      >
+                        ⚠ {t('render.chip', { count: f.render.pages.length })}
+                      </span>
+                    )}
                     {status && (
                       <button
                         className="text-meta text-accent-soft"

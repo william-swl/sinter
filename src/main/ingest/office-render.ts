@@ -1,0 +1,77 @@
+import { spawn } from 'node:child_process'
+import { constants } from 'node:fs'
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+/** R-ING-21: how a LibreOffice conversion can fail. `mapping` is raised later, when page counts disagree. */
+export type RenderCause = 'unavailable' | 'timeout' | 'mapping' | 'failed'
+
+export class RenderError extends Error {
+  constructor(
+    readonly cause: RenderCause,
+    message: string
+  ) {
+    super(message)
+    this.name = 'RenderError'
+  }
+}
+
+export const RENDER_TIMEOUT_MS = 90_000
+const MAC_APP = '/Applications/LibreOffice.app/Contents/MacOS/soffice'
+
+async function runnable(path: string): Promise<boolean> {
+  return access(path, constants.X_OK).then(
+    () => true,
+    () => false
+  )
+}
+
+/** R-ING-21: `SINTER_SOFFICE`, then the macOS app bundle, then `soffice` on PATH. Null when none is executable. */
+export async function findSoffice(env: NodeJS.ProcessEnv = process.env, bundle = MAC_APP): Promise<string | null> {
+  const candidates = [env.SINTER_SOFFICE, bundle, ...(env.PATH ?? '').split(':').filter(Boolean).map((dir) => join(dir, 'soffice'))]
+  for (const candidate of candidates) if (candidate && (await runnable(candidate))) return candidate
+  return null
+}
+
+/**
+ * R-ING-21: convert a PPTX to PDF with a headless LibreOffice that cannot see the user's profile or the project.
+ * The input, a throw-away user profile and the output live in one private temp directory that is always removed.
+ */
+export async function renderPptxToPdf(bytes: Buffer, options: { soffice: string | null; timeoutMs?: number }): Promise<Buffer> {
+  if (!options.soffice) throw new RenderError('unavailable', 'LibreOffice was not found')
+  const work = await mkdtemp(join(tmpdir(), 'sinter-soffice-'))
+  try {
+    const input = join(work, 'input.pptx')
+    await writeFile(input, bytes, { mode: 0o600 })
+    const args = [`-env:UserInstallation=file://${join(work, 'profile')}`, '--headless', '--norestore', '--nolockcheck', '--convert-to', 'pdf', '--outdir', work, input]
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(options.soffice!, args, { cwd: work, env: { PATH: process.env.PATH ?? '', HOME: work, LANG: 'en_US.UTF-8' }, stdio: 'ignore', detached: true })
+      const timer = setTimeout(() => {
+        // soffice starts soffice.bin; signal the whole group so no renderer outlives the timeout.
+        try {
+          process.kill(-child.pid!, 'SIGKILL')
+        } catch {
+          child.kill('SIGKILL')
+        }
+        reject(new RenderError('timeout', `LibreOffice did not finish within ${Math.round((options.timeoutMs ?? RENDER_TIMEOUT_MS) / 1000)} seconds`))
+      }, options.timeoutMs ?? RENDER_TIMEOUT_MS)
+      child.on('error', (e) => {
+        clearTimeout(timer)
+        reject(new RenderError('failed', e.message))
+      })
+      child.on('exit', (code) => {
+        clearTimeout(timer)
+        if (code === 0) resolve()
+        else reject(new RenderError('failed', `LibreOffice exited with code ${code}`))
+      })
+    })
+    try {
+      return await readFile(join(work, 'input.pdf'))
+    } catch {
+      throw new RenderError('failed', 'LibreOffice produced no PDF')
+    }
+  } finally {
+    await rm(work, { recursive: true, force: true })
+  }
+}

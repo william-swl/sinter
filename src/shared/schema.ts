@@ -121,6 +121,17 @@ export const PageRouteSchema = z.object({
 })
 export type PageRouteEntry = z.infer<typeof PageRouteSchema>
 
+export const RenderProblemSchema = z.object({
+  cause: z.enum(['unavailable', 'timeout', 'mapping', 'failed']),
+  /** Slide numbers that stayed unread visually. */
+  pages: z.array(z.number().int()),
+  /** `mapping` only: rendered PDF pages vs visible slides. */
+  pdf_pages: z.number().int().optional(),
+  slides: z.number().int().optional(),
+  detail: z.string().optional()
+})
+export type RenderProblem = z.infer<typeof RenderProblemSchema>
+
 export const RawCacheMetaSchema = z.object({
   id: z.string(),
   source: z.string(),
@@ -136,6 +147,8 @@ export const RawCacheMetaSchema = z.object({
   page_routes: z.array(PageRouteSchema).default([]),
   /** R-ING-12: retrieval chunks; empty on caches written before v0.1.1. */
   chunks: z.array(RawChunkSchema).default([]),
+  /** R-ING-21: why risky PPTX slides were not read visually; null when they were, or there was nothing to render. */
+  render_problem: RenderProblemSchema.nullish(),
   parser_version: z.number().int().default(1),
   sections: z.array(z.object({ id: z.string(), title: z.string(), start: z.number().int(), end: z.number().int(), summary: z.string() })),
   kickoff_done: z.boolean().default(false),

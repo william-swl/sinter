@@ -86,6 +86,21 @@ describe('workbench with a workspace', () => {
     expect(within(tree).getByText('Explore: chain pairing')).toBeInTheDocument()
   })
 
+  it('[R-ING-21] flags a deck with unread slides and explains the cause in both languages', async () => {
+    fake().state.view = sampleView({
+      raw: [{ file: 'raw/deck.pptx', name: 'deck.pptx', kind: 'pptx', indexed: true, render: { cause: 'unavailable', pages: [12, 15, 19] } }]
+    })
+    render(<App />)
+    const chip = await screen.findByTestId('render-problem')
+    expect(chip).toHaveTextContent('⚠ 3 unread')
+    expect(chip.getAttribute('title')).toBe(
+      'Slides 12, 15, 19 were not read visually. LibreOffice was not found on this Mac. Install it and re-ingest, or add a PDF export of the deck.'
+    )
+    await act(() => setLanguage('zh'))
+    expect(screen.getByTestId('render-problem')).toHaveTextContent('⚠ 3 页未读')
+    expect(screen.getByTestId('render-problem').getAttribute('title')).toMatch(/^第 12, 15, 19 页未做视觉读取。 本机未找到 LibreOffice/)
+  })
+
   it('marks invalid files with a localized reason', async () => {
     render(<App />)
     const row = await screen.findByTestId('invalid-file')

@@ -91,7 +91,8 @@
     "failed": "失败 · 重试",
     "done": "{{concepts}} 个概念 · {{questions}} 个问题",
     "paused": "后台任务已暂停",
-    "resume": "恢复后台任务"
+    "resume": "恢复后台任务",
+    "rendering": "渲染幻灯片"
   },
   "chat": {
     "typing": "正在生成回复",
@@ -150,7 +151,8 @@
       "charts_skipped": "图表与图片未解读",
       "smartart": "SmartArt 未还原",
       "connectors": "连线未还原",
-      "pictures": "图片未解读"
+      "pictures": "图片未解读",
+      "no_render": "无页面图像"
     },
     "status": {
       "source_missing": {
@@ -268,5 +270,23 @@
     "back": "后退",
     "forward": "前进",
     "reloadPage": "刷新网页"
+  },
+  "render": {
+    "summary": "第 {{pages}} 页未做视觉读取。",
+    "cause": {
+      "unavailable": "本机未找到 LibreOffice。安装后重新摄入，或补导该演示文稿的 PDF。",
+      "timeout": "LibreOffice 未在限定时间内完成转换。可重试，或补导该演示文稿的 PDF。",
+      "mapping": "渲染得到 {{pdf_pages}} 页，而演示文稿有 {{slides}} 张可见幻灯片，无法安全地把页面对应到幻灯片。请补导该演示文稿的 PDF。",
+      "failed": "LibreOffice 无法转换此文件。请确认它能在 PowerPoint 或 Keynote 中打开，或补导 PDF。"
+    },
+    "affected": "受影响页",
+    "available": "仍可用",
+    "availableBody": "原生文本、表格、图表数值与备注",
+    "unavailable": "不可用",
+    "unavailableBody": "这些页上的 SmartArt、连线与图片内容",
+    "addPdf": "补导 PDF",
+    "retry": "重试",
+    "dismiss": "知道了",
+    "chip": "{{count}} 页未读"
   }
 }
