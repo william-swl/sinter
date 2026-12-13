@@ -22,6 +22,58 @@
     "queueEmpty": "Queue is empty"
   },
   "settings": {
+    "type": "Type",
+    "typeApi": "Hosted API (API key)",
+    "typeGateway": "Gateway (no key)",
+    "typeCli": "Command-line tool",
+    "scope": "Applies to",
+    "scopeShared": "All projects",
+    "scopeProject": "This project only",
+    "command": "Command",
+    "commandHint": "The command name or full path, e.g. claude or codex. It must be installed; its arguments are chosen automatically.",
+    "gatewayHint": "The address of a local or hosted gateway, e.g. http://127.0.0.1:8080/v1. No API key is needed.",
+    "removeAsk": "Remove “{{id}}”?",
+    "removeAndKey": "Remove “{{id}}”? Its API key saved in the keychain is deleted too.",
+    "confirmRemove": "Remove",
+    "testing": "Testing…",
+    "saving": "Saving…",
+    "family": "Family",
+    "familyHint": "The model family (claude, gpt, gemini…). The rigor check needs wiki_compiler and adversarial_auditor to be different families.",
+    "familyNone": "not set",
+    "taskInfo": {
+        "chat_primary": {
+            "name": "Chat answers",
+            "desc": "Answers your questions in a session."
+        },
+        "queue_resolver": {
+            "name": "Question matching",
+            "desc": "Notices which queued questions a reply has answered."
+        },
+        "wiki_compiler": {
+            "name": "Concept notes",
+            "desc": "Writes and updates the concept notes from your conclusions."
+        },
+        "session_summarizer": {
+            "name": "Session summaries",
+            "desc": "Summarizes a session when you leave it."
+        },
+        "raw_router": {
+            "name": "Source routing",
+            "desc": "Picks which passages of your files a question needs, and summarizes new files."
+        },
+        "pdf_vision": {
+            "name": "Scanned pages",
+            "desc": "Reads scanned or image-only PDF pages (needs a model that accepts images)."
+        },
+        "evidence_auditor": {
+            "name": "Evidence audit",
+            "desc": "Checks whether the cited passages really support a claim."
+        },
+        "adversarial_auditor": {
+            "name": "Rigor check",
+            "desc": "Tries to break a claim; must be a different family from the concept-note model."
+        }
+    },
     "projectOnly": "This project",
     "projectBanner": "This project has its own settings that take precedence over the shared ones: {{routes}} task routes, {{providers}} providers.",
     "useShared": "Use shared settings",

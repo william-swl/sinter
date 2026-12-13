@@ -22,6 +22,58 @@
     "queueEmpty": "当前队列为空"
   },
   "settings": {
+    "type": "类型",
+    "typeApi": "云端 API（API Key）",
+    "typeGateway": "网关（无需密钥）",
+    "typeCli": "命令行工具",
+    "scope": "作用范围",
+    "scopeShared": "所有项目",
+    "scopeProject": "仅当前项目",
+    "command": "命令",
+    "commandHint": "命令名或完整路径，例如 claude、codex。必须已安装；参数会自动选择。",
+    "gatewayHint": "本地或托管网关的地址，例如 http://127.0.0.1:8080/v1，不需要 API Key。",
+    "removeAsk": "移除「{{id}}」？",
+    "removeAndKey": "移除「{{id}}」？钥匙串里保存的 API Key 也会一并删除。",
+    "confirmRemove": "移除",
+    "testing": "测试中…",
+    "saving": "保存中…",
+    "family": "家族",
+    "familyHint": "模型家族（claude、gpt、gemini…）。抗压检查要求 wiki_compiler 与 adversarial_auditor 家族不同。",
+    "familyNone": "未设置",
+    "taskInfo": {
+        "chat_primary": {
+            "name": "对话回答",
+            "desc": "在会话里回答你的问题。"
+        },
+        "queue_resolver": {
+            "name": "问题核销",
+            "desc": "判断一轮回复是否已经回答了队列里的问题。"
+        },
+        "wiki_compiler": {
+            "name": "概念笔记",
+            "desc": "根据你的结论撰写和更新概念笔记。"
+        },
+        "session_summarizer": {
+            "name": "会话摘要",
+            "desc": "离开会话时生成摘要。"
+        },
+        "raw_router": {
+            "name": "资料路由",
+            "desc": "挑出问题需要的原文片段，并为新文件生成章节摘要。"
+        },
+        "pdf_vision": {
+            "name": "扫描页识别",
+            "desc": "识别扫描版或纯图片的 PDF 页面（需要支持图片的模型）。"
+        },
+        "evidence_auditor": {
+            "name": "证据审计",
+            "desc": "检查引用的原文是否真的支持论断。"
+        },
+        "adversarial_auditor": {
+            "name": "抗压检查",
+            "desc": "尝试证伪论断；必须与概念笔记模型属于不同家族。"
+        }
+    },
     "projectOnly": "仅此项目",
     "projectBanner": "这个项目有自己的设置，优先于共享设置：{{routes}} 个任务路由，{{providers}} 个 Provider。",
     "useShared": "改用共享设置",

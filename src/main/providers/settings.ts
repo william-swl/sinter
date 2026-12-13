@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse, parseDocument } from 'yaml'
-import { ProviderConfigSchema, TASK_TYPES, type GlobalConfig, type ProviderConfig } from '../../shared/schema'
+import { ProviderConfigSchema, TASK_TYPES, type ProviderConfig } from '../../shared/schema'
 import {
   SaveProviderSchema,
   SetRouteSchema,
@@ -14,6 +14,7 @@ import {
 import type { Writer } from '../fs/writer'
 import { CONFIG_FILE } from '../workspace/config'
 import { createHttpProvider } from './http'
+import { commandExists } from './command'
 import type { GlobalProviders } from './global-config'
 import type { KeyStore } from './keystore'
 
@@ -108,28 +109,36 @@ export class SettingsService {
 
   async saveProvider(input: unknown): Promise<void> {
     const v = SaveProviderSchema.parse(input)
-    const { config } = await this.deps.globals.load()
-    const existing = config.providers[v.id]
-    if (existing && existing.type === 'cli') throw new Error(`"${v.id}" is a command-line tool and cannot be changed here`)
-    const next: GlobalConfig = {
-      ...config,
-      providers: {
-        ...config.providers,
-        [v.id]:
-          v.type === 'gateway'
-            ? { type: 'gateway', protocol: v.protocol, base_url: v.base_url ?? '' }
-            : {
-                type: 'api_key',
-                protocol: v.protocol,
-                ...(v.base_url ? { base_url: v.base_url } : {}),
-                ...(existing?.type === 'api_key' && existing.api_key_env ? { api_key_env: existing.api_key_env } : {})
-              }
-      }
-    }
+    const config: ProviderConfig =
+      v.type === 'cli'
+        ? { type: 'cli', command: v.command }
+        : v.type === 'gateway'
+          ? { type: 'gateway', protocol: v.protocol, base_url: v.base_url }
+          : { type: 'api_key', protocol: v.protocol, ...(v.base_url ? { base_url: v.base_url } : {}) }
+    if (v.type === 'cli' && !(await commandExists(v.command, await this.deps.env()))) throw new Error(`Command "${v.command}" was not found on your PATH`)
     // The key first: if it cannot be stored securely nothing else changes.
     if (v.type === 'api_key' && v.api_key?.trim()) await this.deps.keys.set(v.id, v.api_key)
-    await this.deps.globals.save(next)
+    if (v.scope === 'project') await this.saveProjectProvider(v.id, config)
+    else {
+      const { config: global } = await this.deps.globals.load()
+      const existing = global.providers[v.id]
+      // An environment variable name set by hand in the file survives an edit made here.
+      const keep = config.type === 'api_key' && existing?.type === 'api_key' && existing.api_key_env ? { api_key_env: existing.api_key_env } : {}
+      await this.deps.globals.save({ ...global, providers: { ...global.providers, [v.id]: { ...config, ...keep } as ProviderConfig } })
+    }
     await this.deps.changed()
+  }
+
+  /** A provider this project defines for itself (R-PROV-17): written into its config.yaml, comments kept. */
+  private async saveProjectProvider(id: string, config: ProviderConfig): Promise<void> {
+    const project = this.deps.project()
+    if (!project) throw new Error('No project is open')
+    const text = await readFile(join(project.root, CONFIG_FILE), 'utf-8').catch(() => '')
+    const doc = parseDocument(text)
+    const raw = ((await this.projectRaw())?.providers[id] ?? {}) as { api_key_env?: unknown }
+    const keep = config.type === 'api_key' && typeof raw.api_key_env === 'string' ? { api_key_env: raw.api_key_env } : {}
+    doc.setIn(['providers', id], doc.createNode({ ...config, ...keep }))
+    await project.writer.commit([{ path: CONFIG_FILE, content: String(doc) }], { actor: 'user', reason: `project provider ${id}` })
   }
 
   async removeProvider(id: string): Promise<void> {
@@ -182,7 +191,8 @@ export class SettingsService {
   /** Calls the provider's model list with the key typed in (or the saved / environment one). Nothing is stored. */
   async test(input: unknown): Promise<TestResult> {
     const v = TestProviderSchema.parse(input)
-    let key = v.api_key?.trim()
+    // A gateway takes no key; any placeholder will do for the model-list request.
+    let key = v.type === 'gateway' ? 'sk-local-gateway' : v.api_key?.trim()
     if (!key && v.id) {
       const { config } = await this.deps.globals.load()
       const p = config.providers[v.id]

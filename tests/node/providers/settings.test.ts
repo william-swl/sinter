@@ -211,6 +211,43 @@ describe('settings service', () => {
     expect(await readFile(join(dir, 'project', CONFIG_FILE), 'utf-8')).not.toContain('other-claude')
   })
 
+  it('[R-PROV-17] a local gateway needs no key and a command-line tool only needs its command to exist', async () => {
+    await service.saveProvider({ type: 'gateway', id: 'local', protocol: 'openai_compatible', base_url: 'http://127.0.0.1:8080/v1' })
+    expect((await service.get()).providers.find((p) => p.id === 'local')).toMatchObject({ type: 'gateway', key: 'not_needed', base_url: 'http://127.0.0.1:8080/v1', scope: 'global' })
+    await expect(service.saveProvider({ type: 'gateway', id: 'bad', protocol: 'openai_compatible', base_url: '' })).rejects.toThrow()
+    env = { PATH: dir }
+    await writeFile(join(dir, 'mytool'), '#!/bin/sh\n', { mode: 0o755 })
+    await service.saveProvider({ type: 'cli', id: 'mytool', command: 'mytool' })
+    expect((await service.get()).providers.find((p) => p.id === 'mytool')).toMatchObject({ type: 'cli', command: 'mytool' })
+    await expect(service.saveProvider({ type: 'cli', id: 'ghost', command: 'no-such-tool' })).rejects.toThrow('was not found on your PATH')
+    expect((await service.get()).providers.map((p) => p.id)).not.toContain('ghost')
+    await service.saveProvider({ type: 'cli', id: 'mytool', command: join(dir, 'mytool') })
+    expect((await service.get()).providers.find((p) => p.id === 'mytool')).toMatchObject({ command: join(dir, 'mytool') })
+  })
+
+  it('[R-PROV-17] a provider the project defines can be edited in place, in the project file, comments kept', async () => {
+    await writeFile(join(dir, 'project', CONFIG_FILE), '# mine\nproviders:\n  edge: { type: gateway, protocol: openai_compatible, base_url: "http://127.0.0.1:1/v1" }\n')
+    await service.saveProvider({ type: 'gateway', id: 'edge', scope: 'project', protocol: 'anthropic', base_url: 'http://127.0.0.1:2/v1' })
+    const view = await service.get()
+    expect(view.providers.find((p) => p.id === 'edge')).toMatchObject({ scope: 'project', protocol: 'anthropic', base_url: 'http://127.0.0.1:2/v1' })
+    const text = await readFile(join(dir, 'project', CONFIG_FILE), 'utf-8')
+    expect(text).toContain('# mine')
+    expect(text).not.toContain('127.0.0.1:1')
+    expect(await readFile(globals.path, 'utf-8')).not.toContain('edge')
+    await service.saveProvider({ type: 'api_key', id: 'proj_api', scope: 'project', protocol: 'anthropic', api_key: 'sk-ant-proj-1234' })
+    expect((await service.get()).providers.find((p) => p.id === 'proj_api')).toMatchObject({ scope: 'project', key: 'saved', keyTail: '1234' })
+  })
+
+  it('[R-PROV-17] a route can carry a model family, so the rigor check can be set up without editing a file', async () => {
+    await service.saveProvider({ type: 'api_key', id: 'openai', protocol: 'openai_compatible', base_url: base, api_key: 'sk-1' })
+    await service.setRoute({ task: 'adversarial_auditor', scope: 'global', route: { provider: 'openai', model: 'gpt-x', family: 'gpt' } })
+    await service.setRoute({ task: 'wiki_compiler', scope: 'global', route: { provider: 'claude_cli', model: 'claude-sonnet-4-6', family: 'claude' } })
+    const view = await service.get()
+    expect(view.routing.adversarial_auditor).toEqual({ provider: 'openai', model: 'gpt-x', family: 'gpt' })
+    expect(view.routing.wiki_compiler).toEqual({ provider: 'claude_cli', model: 'claude-sonnet-4-6', family: 'claude' })
+    expect(parseConfig('', (await globals.load()).config).config.routing.adversarial_auditor?.family).toBe('gpt')
+  })
+
   it('[R-PROV-17] a provider still in use cannot be removed; an unused one goes together with its key', async () => {
     await service.saveProvider({ id: 'spare', type: 'api_key', protocol: 'openai_compatible', api_key: 'sk-spare-1234' })
     await expect(service.removeProvider('claude_cli')).rejects.toThrow('still used by')
@@ -227,5 +264,6 @@ describe('settings service', () => {
     expect(await service.test({ id: 'openai', protocol: 'openai_compatible', base_url: base })).toMatchObject({ ok: true })
     expect(lastAuth).toContain('sk-saved-1')
     expect(await service.test({ protocol: 'anthropic', base_url: base })).toMatchObject({ ok: false, problem: { kind: 'key_missing' } })
+    expect(await service.test({ type: 'gateway', protocol: 'openai_compatible', base_url: base })).toMatchObject({ ok: true })
   })
 })

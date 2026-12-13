@@ -42,15 +42,25 @@ const Id = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/, 'Use lowercase letters, di
 const ProtocolSchema = z.enum(['anthropic', 'openai_compatible'])
 const BaseUrl = z.preprocess((v) => (typeof v === 'string' && !v.trim() ? undefined : v), z.url().optional())
 
-export const SaveProviderSchema = z.object({
-  id: Id,
-  type: z.enum(['api_key', 'gateway']),
-  protocol: ProtocolSchema,
-  base_url: BaseUrl,
-  /** Omitted keeps the saved key. */
-  api_key: z.string().max(4096).optional()
-})
-export type SaveProviderInput = z.infer<typeof SaveProviderSchema>
+const Scope = z.enum(['global', 'project']).default('global')
+const RequiredUrl = z.url('A base URL is required')
+
+/** R-PROV-17: a provider is a hosted API (`api_key`), a local or hosted gateway that needs no key (`gateway`), or a command-line tool (`cli`). */
+export const SaveProviderSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('api_key'),
+    id: Id,
+    scope: Scope,
+    protocol: ProtocolSchema,
+    base_url: BaseUrl,
+    /** Omitted keeps the saved key. */
+    api_key: z.string().max(4096).optional()
+  }),
+  z.object({ type: z.literal('gateway'), id: Id, scope: Scope, protocol: ProtocolSchema, base_url: RequiredUrl }),
+  /** Only the command: its arguments follow from the tool (R-PROV-08 / R-PROV-09). */
+  z.object({ type: z.literal('cli'), id: Id, scope: Scope, command: z.string().trim().min(1).max(300) })
+])
+export type SaveProviderInput = z.input<typeof SaveProviderSchema>
 
 export const SetRouteSchema = z.object({
   task: z.enum(TASK_TYPES),
@@ -62,6 +72,8 @@ export type SetRouteInput = z.infer<typeof SetRouteSchema>
 
 export const TestProviderSchema = z.object({
   id: Id.optional(),
+  /** A gateway is tested without a key. */
+  type: z.enum(['api_key', 'gateway']).default('api_key'),
   protocol: ProtocolSchema,
   base_url: BaseUrl,
   /** Omitted: test with the key saved for `id`, or its environment variable. */

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import type { Protocol, ProviderEntry, RouteEntry, SettingsView, TestResult } from '../../shared/settings'
@@ -16,23 +16,32 @@ export function SettingsDialog() {
 /** `sk-ant-…` keys are Anthropic's; everything else is assumed OpenAI-compatible. */
 export const guessProtocol = (key: string): Protocol | null => (key.startsWith('sk-ant-') ? 'anthropic' : key.length >= 3 ? 'openai_compatible' : null)
 
+const clean = (e: Error) => e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+
 function Dialog() {
   const { t } = useTranslation()
   const hide = useSettingsDialog((s) => s.hide)
   const health = useWorkspace((s) => s.providers)
   const [view, setView] = useState<SettingsView | null>(null)
   const [editing, setEditing] = useState<ProviderEntry | 'new' | null>(null)
+  const [removing, setRemoving] = useState<string | null>(null)
   const [error, setError] = useState('')
+  // R-PROV-17: the routing tables register how to commit what is still being typed, so closing never drops it.
+  const flush = useRef<() => Promise<void>>(async () => {})
+  const close = useCallback(async () => {
+    await flush.current().catch(() => {})
+    hide()
+  }, [hide])
 
   const load = useCallback(() => window.sinter.settings.get().then(setView, (e: Error) => setError(e.message)), [])
   useEffect(() => {
     void load()
   }, [load])
   useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && hide()
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && void close()
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [hide])
+  }, [close])
 
   const run = async (job: () => Promise<unknown>) => {
     setError('')
@@ -40,12 +49,12 @@ function Dialog() {
       await job()
       await load()
     } catch (e) {
-      setError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+      setError(clean(e as Error))
     }
   }
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-[var(--backdrop)]" onMouseDown={(e) => e.target === e.currentTarget && hide()}>
+    <div className="fixed inset-0 z-50 grid place-items-center bg-[var(--backdrop)]" onMouseDown={(e) => e.target === e.currentTarget && void close()}>
       <section role="dialog" aria-label={t('settings.title')} className="w-[680px] max-w-[94vw] max-h-[88vh] overflow-auto rounded-xl border border-line soft-modal p-4 text-ui">
         <div className="flex justify-between items-start">
           <div>
@@ -54,7 +63,7 @@ function Dialog() {
               {t('settings.tab')} · {t('settings.keysNote')}
             </p>
           </div>
-          <button className="l-btn" aria-label={t('desk.close')} onClick={hide}>
+          <button className="l-btn" aria-label={t('desk.close')} onClick={() => void close()}>
             ×
           </button>
         </div>
@@ -82,6 +91,7 @@ function Dialog() {
         {view?.providers.map((p) => {
           const h = health?.providers.find((x) => x.id === p.id)
           const dot = h?.ok === true ? 'bg-mastered' : h?.ok === false ? 'bg-danger' : 'bg-blind'
+          const confirming = removing === p.id
           return (
             <div key={p.id} className="mt-1.5 p-2.5 rounded-lg border border-line-subtle flex items-start justify-between gap-3" data-testid="provider-card">
               <div className="min-w-0">
@@ -92,25 +102,48 @@ function Dialog() {
                 {h?.ok === false && h.problem && <div className="text-xs text-danger">{healthProblemText(t, h.problem)}</div>}
                 {p.key === 'env' && <div className="text-xs text-fg-3">{t('settings.usingEnv', { env: p.api_key_env })}</div>}
                 {p.key === 'none' && p.type === 'api_key' && <div className="text-xs text-exploring">{t('settings.noKey')}</div>}
-              </div>
-              <div className="shrink-0 flex">
-                {p.type !== 'cli' && p.scope === 'global' && (
-                  <button className="l-btn l-btn-subtle px-2" onClick={() => setEditing(p)}>
-                    {t('settings.edit')}
-                  </button>
+                {confirming && (
+                  <div className="mt-1.5 text-xs text-danger" role="alert" data-testid="remove-confirm">
+                    {p.type === 'api_key' && p.key === 'saved' ? t('settings.removeAndKey', { id: p.id }) : t('settings.removeAsk', { id: p.id })}
+                  </div>
                 )}
-                <button className="l-btn l-btn-subtle px-2" onClick={() => void run(() => window.sinter.settings.removeProvider(p.id))}>
-                  {t('settings.remove')}
-                </button>
+              </div>
+              <div className="shrink-0 flex items-center gap-1">
+                {confirming ? (
+                  <>
+                    <button
+                      className="l-btn px-2 border-danger text-danger"
+                      onClick={() => {
+                        setRemoving(null)
+                        void run(() => window.sinter.settings.removeProvider(p.id))
+                      }}
+                    >
+                      {t('settings.confirmRemove')}
+                    </button>
+                    <button className="l-btn l-btn-subtle px-2" onClick={() => setRemoving(null)}>
+                      {t('settings.cancel')}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button className="l-btn l-btn-subtle px-2" onClick={() => setEditing(p)}>
+                      {t('settings.edit')}
+                    </button>
+                    <button className="l-btn l-btn-subtle px-2 text-fg-3 hover:text-danger" onClick={() => setRemoving(p.id)}>
+                      {t('settings.remove')}
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           )
         })}
         {editing ? (
           <ProviderForm
-            key={editing === 'new' ? 'new' : editing.id}
+            key={editing === 'new' ? 'new' : `${editing.scope}:${editing.id}`}
             entry={editing === 'new' ? null : editing}
             secure={view?.secure ?? false}
+            hasProject={view?.overrides != null}
             existing={view?.providers.map((p) => p.id) ?? []}
             onCancel={() => setEditing(null)}
             onSaved={() => {
@@ -124,7 +157,7 @@ function Dialog() {
           </button>
         )}
 
-        {view && <Routing view={view} run={run} />}
+        {view && <Routing view={view} run={run} register={(fn) => (flush.current = fn)} />}
       </section>
     </div>
   )
@@ -141,17 +174,35 @@ function describe(p: ProviderEntry, t: TFunction): string {
   return `${proto}${where}${p.keyTail ? ` · ${t('settings.saved', { tail: p.keyTail })}` : ''}`
 }
 
-function ProviderForm({ entry, secure, existing, onCancel, onSaved }: { entry: ProviderEntry | null; secure: boolean; existing: string[]; onCancel: () => void; onSaved: () => void }) {
+function ProviderForm({
+  entry,
+  secure,
+  hasProject,
+  existing,
+  onCancel,
+  onSaved
+}: {
+  entry: ProviderEntry | null
+  secure: boolean
+  hasProject: boolean
+  existing: string[]
+  onCancel: () => void
+  onSaved: () => void
+}) {
   const { t } = useTranslation()
   const [id, setId] = useState(entry?.id ?? '')
+  const [type, setType] = useState<'api_key' | 'gateway' | 'cli'>(entry?.type ?? 'api_key')
+  const [scope, setScope] = useState<'global' | 'project'>(entry?.scope ?? 'global')
   const [protocol, setProtocol] = useState<Protocol>(entry?.protocol ?? 'openai_compatible')
   const [touched, setTouched] = useState(!!entry)
   const [url, setUrl] = useState(entry?.base_url ?? '')
+  const [command, setCommand] = useState(entry?.command ?? '')
   const [key, setKey] = useState('')
   const [shown, setShown] = useState(false)
   const [result, setResult] = useState<TestResult | null>(null)
   const [message, setMessage] = useState('')
-  const gateway = entry?.type === 'gateway'
+  const [testing, setTesting] = useState(false)
+  const [saving, setSaving] = useState(false)
 
   const onKey = (value: string) => {
     setKey(value)
@@ -159,7 +210,37 @@ function ProviderForm({ entry, secure, existing, onCancel, onSaved }: { entry: P
     if (guess && !touched) setProtocol(guess)
   }
   const idError = !entry && (!/^[a-z][a-z0-9_]{0,31}$/.test(id) ? t('settings.idRule') : existing.includes(id) ? t('settings.idTaken') : '')
-  const input = { id, protocol, base_url: url.trim(), ...(key.trim() ? { api_key: key } : {}) }
+  const needsUrl = type === 'gateway'
+  const blocked = !!idError || !id || (type === 'cli' && !command.trim()) || (needsUrl && !url.trim()) || (type === 'api_key' && !secure && !!key)
+  const payload =
+    type === 'cli'
+      ? { type, id, scope, command: command.trim() }
+      : type === 'gateway'
+        ? { type, id, scope, protocol, base_url: url.trim() }
+        : { type, id, scope, protocol, base_url: url.trim(), ...(key.trim() ? { api_key: key } : {}) }
+
+  const test = async () => {
+    setMessage('')
+    setTesting(true)
+    try {
+      setResult(await window.sinter.settings.test({ id, type: type === 'gateway' ? 'gateway' : 'api_key', protocol, base_url: url.trim(), ...(key.trim() ? { api_key: key } : {}) }))
+    } catch (e) {
+      setMessage(clean(e as Error))
+    } finally {
+      setTesting(false)
+    }
+  }
+  const save = async () => {
+    setMessage('')
+    setSaving(true)
+    try {
+      await window.sinter.settings.saveProvider(payload)
+      onSaved()
+    } catch (e) {
+      setMessage(clean(e as Error))
+      setSaving(false)
+    }
+  }
 
   return (
     <div className="mt-2 p-3 rounded-lg border border-line-accent" data-testid="provider-form">
@@ -170,27 +251,61 @@ function ProviderForm({ entry, secure, existing, onCancel, onSaved }: { entry: P
           <input className="settings-input" value={id} disabled={!!entry} onChange={(e) => setId(e.target.value)} />
         </label>
         <label className="block mt-2 text-xs text-fg-2">
-          {t('settings.format')}
-          <select
-            className="settings-input"
-            value={protocol}
-            onChange={(e) => {
-              setTouched(true)
-              setProtocol(e.target.value as Protocol)
-            }}
-          >
-            <option value="openai_compatible">{t('settings.protoOpenAI')}</option>
-            <option value="anthropic">{t('settings.protoAnthropic')}</option>
+          {t('settings.type')}
+          <select className="settings-input" value={type} disabled={!!entry} onChange={(e) => setType(e.target.value as typeof type)}>
+            <option value="api_key">{t('settings.typeApi')}</option>
+            <option value="gateway">{t('settings.typeGateway')}</option>
+            <option value="cli">{t('settings.typeCli')}</option>
           </select>
         </label>
       </div>
       {idError && id && <p className="m-0 mt-1 text-xs text-danger">{idError}</p>}
-      <label className="block mt-2 text-xs text-fg-2">
-        {t('settings.url')}
-        <input className="settings-input" value={url} placeholder={protocol === 'anthropic' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'} onChange={(e) => setUrl(e.target.value)} />
-      </label>
-      <p className="m-0 mt-1 text-xs text-fg-3">{t('settings.urlHint')}</p>
-      {!gateway && (
+      {hasProject && !entry && (
+        <label className="block mt-2 text-xs text-fg-2">
+          {t('settings.scope')}
+          <select className="settings-input" value={scope} onChange={(e) => setScope(e.target.value as typeof scope)}>
+            <option value="global">{t('settings.scopeShared')}</option>
+            <option value="project">{t('settings.scopeProject')}</option>
+          </select>
+        </label>
+      )}
+      {type === 'cli' ? (
+        <>
+          <label className="block mt-2 text-xs text-fg-2">
+            {t('settings.command')}
+            <input className="settings-input" value={command} placeholder="claude" spellCheck={false} onChange={(e) => setCommand(e.target.value)} />
+          </label>
+          <p className="m-0 mt-1 text-xs text-fg-3">{t('settings.commandHint')}</p>
+        </>
+      ) : (
+        <>
+          <label className="block mt-2 text-xs text-fg-2">
+            {t('settings.format')}
+            <select
+              className="settings-input"
+              value={protocol}
+              onChange={(e) => {
+                setTouched(true)
+                setProtocol(e.target.value as Protocol)
+              }}
+            >
+              <option value="openai_compatible">{t('settings.protoOpenAI')}</option>
+              <option value="anthropic">{t('settings.protoAnthropic')}</option>
+            </select>
+          </label>
+          <label className="block mt-2 text-xs text-fg-2">
+            {t('settings.url')}
+            <input
+              className="settings-input"
+              value={url}
+              placeholder={type === 'gateway' ? 'http://127.0.0.1:8080/v1' : protocol === 'anthropic' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'}
+              onChange={(e) => setUrl(e.target.value)}
+            />
+          </label>
+          <p className="m-0 mt-1 text-xs text-fg-3">{type === 'gateway' ? t('settings.gatewayHint') : t('settings.urlHint')}</p>
+        </>
+      )}
+      {type === 'api_key' && (
         <>
           <label className="block mt-2 text-xs text-fg-2">
             {t('settings.key')}
@@ -221,49 +336,74 @@ function ProviderForm({ entry, secure, existing, onCancel, onSaved }: { entry: P
         <button className="l-btn l-btn-subtle px-3" onClick={onCancel}>
           {t('settings.cancel')}
         </button>
-        <button
-          className="l-btn px-3"
-          disabled={!!idError || !id}
-          onClick={() => {
-            setMessage('')
-            void window.sinter.settings.test(input).then(setResult, (e: Error) => setMessage(e.message))
-          }}
-        >
-          {t('settings.test')}
-        </button>
-        <button
-          className="l-btn px-3 bg-accent text-on-accent"
-          disabled={!!idError || !id || (!gateway && !secure && !!key)}
-          onClick={() =>
-            void window.sinter.settings.saveProvider({ ...input, type: gateway ? 'gateway' : 'api_key' }).then(onSaved, (e: Error) => setMessage(e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')))
-          }
-        >
-          {t('settings.save')}
+        {type !== 'cli' && (
+          <button className="l-btn px-3" disabled={blocked || testing || saving} aria-busy={testing} onClick={() => void test()}>
+            {testing ? t('settings.testing') : t('settings.test')}
+          </button>
+        )}
+        <button className="l-btn px-3 bg-accent text-on-accent" disabled={blocked || saving || testing} aria-busy={saving} onClick={() => void save()}>
+          {saving ? t('settings.saving') : t('settings.save')}
         </button>
       </div>
     </div>
   )
 }
 
-function Routing({ view, run }: { view: SettingsView; run: (job: () => Promise<unknown>) => Promise<void> }) {
+const FAMILIES = ['claude', 'gpt', 'gemini', 'deepseek', 'qwen', 'llama', 'mistral']
+
+type Edits = Record<string, { model: string; family: string }>
+
+function Routing({ view, run, register }: { view: SettingsView; run: (job: () => Promise<unknown>) => Promise<void>; register: (flush: () => Promise<void>) => void }) {
   const { t } = useTranslation()
   const ids = view.providers.map((p) => p.id)
+  // What is typed but not yet saved, keyed by scope and task; committed on Enter, on leaving the box, and when the dialog closes.
+  const edits = useRef<Edits>({})
+  const stored = (scope: 'global' | 'project', task: TaskType) => (scope === 'global' ? view.routing : (view.overrides ?? {}))[task]
   const set = (task: TaskType, scope: 'global' | 'project', route: RouteEntry | null) => run(() => window.sinter.settings.setRoute({ task, scope, route }))
+  const commit = async (scope: 'global' | 'project', task: TaskType) => {
+    const key = `${scope}|${task}`
+    const edit = edits.current[key]
+    const route = stored(scope, task)
+    delete edits.current[key]
+    if (!edit || !route) return
+    const model = edit.model.trim() || route.model
+    const family = edit.family.trim()
+    if (model === route.model && family === (route.family ?? '')) return
+    await set(task, scope, { provider: route.provider, model, ...(family ? { family } : {}) })
+  }
+  useEffect(() => {
+    register(async () => {
+      for (const key of Object.keys(edits.current)) {
+        const [scope, task] = key.split('|') as ['global' | 'project', TaskType]
+        await commit(scope, task)
+      }
+    })
+  })
+  const table = (scope: 'global' | 'project') => (
+    <RouteTable
+      view={view}
+      entries={scope === 'global' ? view.routing : (view.overrides ?? {})}
+      choices={ids}
+      allowDefault={scope === 'project'}
+      onProvider={(task, route) => void set(task, scope, route)}
+      onEdit={(task, edit) => (edits.current[`${scope}|${task}`] = edit)}
+      onCommit={(task) => void commit(scope, task)}
+    />
+  )
   return (
     <>
+      <datalist id="settings-families">
+        {FAMILIES.map((f) => (
+          <option key={f} value={f} />
+        ))}
+      </datalist>
       <h3 className="mt-4 mb-1 text-xs font-semibold text-fg-2">{t('settings.route')}</h3>
-      <RouteTable
-        view={view}
-        entries={view.routing}
-        choices={ids}
-        onChange={(task, route) => void set(task, 'global', route)}
-        label={t('settings.prov')}
-      />
+      {table('global')}
       {view.overrides && (
         <>
           <h3 className="mt-4 mb-1 text-xs font-semibold text-fg-2">{t('settings.projectRoute')}</h3>
           <p className="m-0 text-meta text-fg-3">{t('settings.projectNote')}</p>
-          <RouteTable view={view} entries={view.overrides} choices={ids} onChange={(task, route) => void set(task, 'project', route)} label={t('settings.prov')} allowDefault />
+          {table('project')}
         </>
       )}
     </>
@@ -274,16 +414,18 @@ function RouteTable({
   view,
   entries,
   choices,
-  onChange,
-  label,
-  allowDefault
+  allowDefault,
+  onProvider,
+  onEdit,
+  onCommit
 }: {
   view: SettingsView
   entries: Partial<Record<TaskType, RouteEntry>>
   choices: string[]
-  onChange: (task: TaskType, route: RouteEntry | null) => void
-  label: string
   allowDefault?: boolean
+  onProvider: (task: TaskType, route: RouteEntry | null) => void
+  onEdit: (task: TaskType, edit: { model: string; family: string }) => void
+  onCommit: (task: TaskType) => void
 }) {
   const { t } = useTranslation()
   return (
@@ -291,25 +433,32 @@ function RouteTable({
       <thead>
         <tr className="text-xs text-fg-3 text-left">
           <th className="py-1 font-medium">{t('settings.task')}</th>
-          <th className="py-1 font-medium">{label}</th>
+          <th className="py-1 font-medium">{t('settings.prov')}</th>
           <th className="py-1 font-medium">{t('settings.model')}</th>
+          <th className="py-1 font-medium" title={t('settings.familyHint')}>
+            {t('settings.family')}
+          </th>
         </tr>
       </thead>
       <tbody>
         {view.tasks.map((task) => {
           const route = entries[task]
           return (
-            <tr key={task} className="border-t border-line-subtle">
-              <td className="py-1 font-mono-num text-xs">{task}</td>
+            <tr key={task} className="border-t border-line-subtle align-top">
+              <td className="py-1 pr-2" title={task}>
+                <div className="text-fg">{t(`settings.taskInfo.${task}.name`)}</div>
+                <div className="text-2xs text-fg-3 leading-tight">{t(`settings.taskInfo.${task}.desc`)}</div>
+                <div className="font-mono-num text-2xs text-fg-3">{task}</div>
+              </td>
               <td className="py-1 pr-2">
                 <select
                   className="settings-input !mt-0"
-                  aria-label={`${task} ${label}`}
+                  aria-label={`${task} ${t('settings.prov')}`}
                   value={route?.provider ?? ''}
                   onChange={(e) => {
                     const provider = e.target.value
-                    if (!provider) return onChange(task, null)
-                    onChange(task, { provider, model: route?.model ?? view.routing[task]?.model ?? '', ...(route?.family ? { family: route.family } : {}) })
+                    if (!provider) return onProvider(task, null)
+                    onProvider(task, { provider, model: route?.model ?? view.routing[task]?.model ?? '', ...(route?.family ? { family: route.family } : {}) })
                   }}
                 >
                   <option value="">{allowDefault ? t('settings.useDefault') : '—'}</option>
@@ -320,13 +469,35 @@ function RouteTable({
                   ))}
                 </select>
               </td>
+              <td className="py-1 pr-2">
+                {route ? (
+                  <input
+                    key={`${task}:${route.model}:${route.family ?? ''}:m`}
+                    className="settings-input !mt-0"
+                    data-model-of={task}
+                    aria-label={`${task} ${t('settings.model')}`}
+                    defaultValue={route.model}
+                    onChange={(e) => onEdit(task, { model: e.target.value, family: familyRef(task, e.currentTarget) })}
+                    onBlur={() => onCommit(task)}
+                    onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && onCommit(task)}
+                  />
+                ) : (
+                  <span className="text-fg-3">—</span>
+                )}
+              </td>
               <td className="py-1">
                 {route ? (
                   <input
+                    key={`${task}:${route.model}:${route.family ?? ''}:f`}
                     className="settings-input !mt-0"
-                    aria-label={`${task} ${t('settings.model')}`}
-                    defaultValue={route.model}
-                    onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== route.model && onChange(task, { ...route, model: e.target.value.trim() })}
+                    list="settings-families"
+                    data-family-of={task}
+                    aria-label={`${task} ${t('settings.family')}`}
+                    placeholder={t('settings.familyNone')}
+                    defaultValue={route.family ?? ''}
+                    onChange={(e) => onEdit(task, { model: modelRef(task, e.currentTarget), family: e.target.value })}
+                    onBlur={() => onCommit(task)}
+                    onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && onCommit(task)}
                   />
                 ) : (
                   <span className="text-fg-3">—</span>
@@ -338,4 +509,12 @@ function RouteTable({
       </tbody>
     </table>
   )
+}
+
+/** The other box of the same row, read from the page so an edit in one keeps what is typed in the other. */
+function familyRef(task: TaskType, from: HTMLInputElement): string {
+  return from.closest('tr')?.querySelector<HTMLInputElement>(`input[data-family-of="${task}"]`)?.value ?? ''
+}
+function modelRef(task: TaskType, from: HTMLInputElement): string {
+  return from.closest('tr')?.querySelector<HTMLInputElement>(`input[data-model-of="${task}"]`)?.value ?? ''
 }
