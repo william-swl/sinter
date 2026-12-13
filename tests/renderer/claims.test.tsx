@@ -1,9 +1,11 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../../src/renderer/App'
 import { ClaimDraftDialog } from '../../src/renderer/claims/ClaimDraftDialog'
 import { useClaimDraft } from '../../src/renderer/claims/draft'
+import { discard, draftIds, guard, useDrafts } from '../../src/renderer/editor/drafts'
+import { DraftPrompt } from '../../src/renderer/editor/ConceptEditor'
 import { ClaimEditor } from '../../src/renderer/claims/ClaimEditor'
 import { setLanguage } from '../../src/renderer/i18n'
 import { useLearning } from '../../src/renderer/store/learning'
@@ -53,6 +55,7 @@ describe('claim editor', () => {
     expect(screen.getAllByTestId('lamp-rigor')[0]).toHaveTextContent('Rigor: untested')
     expect(screen.getByText(/impact/)).toBeVisible()
     expect(screen.getByText('Only you can change this. Lights, alerts and suggestions never do.')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Knobs matter' } })
     fireEvent.click(screen.getByRole('button', { name: /Save/ }))
     await waitFor(() =>
@@ -69,6 +72,7 @@ describe('claim editor', () => {
     vi.mocked(fake().claims.update).mockResolvedValue('conflict')
     render(<ClaimEditor id="cl_1" />)
     await screen.findByTestId('claim-editor')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.change(screen.getByLabelText('Markdown'), { target: { value: 'my edit' } })
     vi.mocked(fake().claims.read).mockResolvedValue(doc({ hash: 'h2', body: 'changed elsewhere', impact_alert: false }))
     act(() => useWorkspace.setState({ view: sampleView() }))
@@ -77,6 +81,94 @@ describe('claim editor', () => {
     expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Load disk version' }))
     await waitFor(() => expect(screen.getByLabelText('Markdown')).toHaveValue('changed elsewhere'))
+  })
+})
+
+describe('claim drafts and the unsaved-text guard', () => {
+  beforeEach(() => {
+    useDrafts.setState({ notes: {}, claims: {}, confirm: undefined })
+    useWorkspace.setState({ view: sampleView() })
+  })
+
+  it('[R-DESK-07] unsaved claim text is a draft the guard knows about; saving or reloading clears it', async () => {
+    vi.mocked(fake().claims.read).mockResolvedValue(doc())
+    vi.mocked(fake().claims.update).mockResolvedValue('ok')
+    render(<ClaimEditor id="cl_1" />)
+    await screen.findByTestId('claim-editor')
+    expect(draftIds()).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.change(screen.getByLabelText('Markdown'), { target: { value: 'half written' } })
+    expect(draftIds()).toEqual(['cl_1'])
+    expect(useDrafts.getState().claims.cl_1).toMatchObject({ hash: 'h1', body: 'half written', title: 'Knobs drive pairing' })
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }))
+    await waitFor(() => expect(draftIds()).toEqual([]))
+  })
+
+  it('[R-DESK-07] closing, switching project or quitting asks first; the prompt can save the claim, discard it or cancel', async () => {
+    vi.mocked(fake().claims.update).mockResolvedValue('ok')
+    useDrafts.setState({ claims: { cl_1: { id: 'cl_1', hash: 'h1', title: 'Knob claim', body: 'edited', related_concepts: ['c_02'], related_raw: [] } } })
+    render(<DraftPrompt />)
+    let answer: boolean | undefined
+    const asked = guard(['cl_1']).then((ok) => (answer = ok))
+    expect(await screen.findByText('Knob claim')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await asked
+    expect(answer).toBe(false)
+    expect(draftIds()).toEqual(['cl_1'])
+    const again = guard().then((ok) => (answer = ok))
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
+    await again
+    expect(fake().claims.update).toHaveBeenCalledWith({ id: 'cl_1', hash: 'h1', title: 'Knob claim', body: 'edited', related_concepts: ['c_02'], related_raw: [] })
+    expect(answer).toBe(true)
+    expect(draftIds()).toEqual([])
+    useDrafts.setState({ claims: { cl_1: { id: 'cl_1', hash: 'h1', title: 'T', body: 'b', related_concepts: [], related_raw: [] } } })
+    const third = guard().then((ok) => (answer = ok))
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }))
+    await third
+    expect(draftIds()).toEqual([])
+    discard(['x'])
+  })
+
+  it('[R-DESK-07] a claim that cannot be saved from the prompt keeps the draft and the prompt answers “no”', async () => {
+    vi.mocked(fake().claims.update).mockResolvedValue('conflict')
+    useDrafts.setState({ claims: { cl_1: { id: 'cl_1', hash: 'old', title: 'T', body: 'b', related_concepts: [], related_raw: [] } } })
+    render(<DraftPrompt />)
+    let answer: boolean | undefined
+    const asked = guard().then((ok) => (answer = ok))
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
+    await asked
+    expect(answer).toBe(false)
+    expect(draftIds()).toEqual(['cl_1'])
+  })
+
+  it('[R-DESK-07] on a conflict the claim can be compared, overwritten against the file’s current version, or reloaded', async () => {
+    vi.mocked(fake().claims.read).mockResolvedValue(doc({ hash: 'h2', body: 'changed elsewhere' }))
+    vi.mocked(fake().claims.update).mockResolvedValue('ok')
+    useDrafts.setState({ claims: { cl_1: { id: 'cl_1', hash: 'h1', title: 'Knob claim', body: 'my edit', related_concepts: [], related_raw: [] } } })
+    render(<ClaimEditor id="cl_1" />)
+    const bar = await screen.findByTestId('claim-conflict')
+    fireEvent.click(within(bar).getByRole('button', { name: 'Compare' }))
+    expect(screen.getByTestId('conflict-diff')).toHaveTextContent('− changed elsewhere')
+    expect(screen.getByTestId('conflict-diff')).toHaveTextContent('+ my edit')
+    fireEvent.click(within(bar).getByRole('button', { name: 'Overwrite with my version' }))
+    await waitFor(() => expect(fake().claims.update).toHaveBeenCalledWith(expect.objectContaining({ id: 'cl_1', hash: 'h2', body: 'my edit' })))
+    await waitFor(() => expect(draftIds()).toEqual([]))
+  })
+
+  it('[R-DESK-07] related concepts and files are picked, not typed', async () => {
+    vi.mocked(fake().claims.read).mockResolvedValue(doc())
+    render(<ClaimEditor id="cl_1" />)
+    await screen.findByTestId('claim-editor')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const concepts = screen.getByTestId('related-concepts')
+    expect(within(concepts).getAllByText('Chain pairing').length).toBeGreaterThan(0)
+    fireEvent.click(within(concepts).getByText('Choose concepts…'))
+    fireEvent.click(within(concepts).getByRole('checkbox', { name: 'Core architecture' }))
+    expect(useDrafts.getState().claims.cl_1!.related_concepts).toEqual(['c_02', 'c_01'])
+    fireEvent.change(within(concepts).getByLabelText('Filter concepts'), { target: { value: 'zzz' } })
+    expect(within(concepts).getByText('No matching concepts.')).toBeInTheDocument()
+    fireEvent.click(within(screen.getByTestId('related-raw')).getByRole('button', { name: 'Remove raw/01.pdf' }))
+    expect(useDrafts.getState().claims.cl_1!.related_raw).toEqual([])
   })
 })
 

@@ -1,4 +1,4 @@
-import { guard, useDrafts } from '../editor/drafts'
+import { guard, hasDrafts } from '../editor/drafts'
 import i18n from '../i18n'
 import { toast } from './toasts'
 import { create } from 'zustand'
@@ -52,15 +52,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
     },
 
     openFolder: async () =>
-      Object.keys(useDrafts.getState().notes).length > 0 && !(await guard())
+      hasDrafts() && !(await guard())
         ? { status: 'canceled' }
         : window.sinter.workspace.openDialog().then(notify('left.opened')),
     newWorkspace: async () =>
-      Object.keys(useDrafts.getState().notes).length > 0 && !(await guard())
+      hasDrafts() && !(await guard())
         ? { status: 'canceled' }
         : window.sinter.workspace.createDialog().then(notify('left.created')),
     openRecent: async (root) =>
-      Object.keys(useDrafts.getState().notes).length > 0 && !(await guard())
+      hasDrafts() && !(await guard())
         ? { status: 'canceled' }
         : window.sinter.workspace.openRecent(root).then(notify('left.opened')),
     async removeRecent(root) {

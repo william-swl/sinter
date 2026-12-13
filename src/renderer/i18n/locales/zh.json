@@ -282,6 +282,9 @@
     "compileNow": "立即编译"
   },
   "desk": {
+    "pickConcepts": "选择概念…",
+    "filterConcepts": "筛选概念",
+    "noConcepts": "没有匹配的概念。",
     "read": "阅读",
     "edit": "编辑",
     "mode": "查看方式",

@@ -1,6 +1,6 @@
 import { SettingsDialog } from './settings/SettingsDialog'
 import { useSettingsDialog } from './store/settings'
-import { guard, useDrafts } from './editor/drafts'
+import { draftIds, guard, useDrafts } from './editor/drafts'
 import { Actions } from './overlays/Actions'
 import { ClaimDraftDialog } from './claims/ClaimDraftDialog'
 import { DraftPrompt } from './editor/ConceptEditor'
@@ -43,8 +43,8 @@ export function App() {
       void guard().then((ok) => window.sinter.exitDecision(ok))
     })
     const unsub = useDrafts.subscribe((next, prev) => {
-      const dirty = Object.keys(next.notes).length > 0
-      if (dirty !== Object.keys(prev.notes).length > 0) window.sinter.dirty(dirty)
+      const dirty = draftIds(next).length > 0
+      if (dirty !== draftIds(prev).length > 0) window.sinter.dirty(dirty)
     })
     return () => {
       off()

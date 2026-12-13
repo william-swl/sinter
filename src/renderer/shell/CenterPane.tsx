@@ -30,7 +30,10 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
   const [initial] = useState(() => restoreLayout(view))
   const ref = useWorkspaceRef<Kind>()
   const target = useLearning((s) => s.target)
-  const dirty = useDrafts((s) => s.notes)
+  const noteDrafts = useDrafts((s) => s.notes)
+  const claimDrafts = useDrafts((s) => s.claims)
+  // A tab is dirty when its concept or its claim has unsaved text.
+  const dirty: Record<string, unknown> = { ...noteDrafts, ...claimDrafts }
   const approved = useRef<string | null>(null)
   const select = useCallback((tab: TabNode<Kind>) => {
     if (useLearning.getState().active?.id !== tab.id) useLearning.setState({ active: tab })

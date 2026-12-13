@@ -282,6 +282,9 @@
     "compileNow": "Compile now"
   },
   "desk": {
+    "pickConcepts": "Choose concepts…",
+    "filterConcepts": "Filter concepts",
+    "noConcepts": "No matching concepts.",
     "read": "Read",
     "edit": "Edit",
     "mode": "View mode",

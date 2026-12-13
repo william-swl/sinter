@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ClaimDoc } from '../../shared/claims'
+import type { Citation } from '../../shared/workspace'
 import { CLAIM_STATUSES, type ClaimStatus } from '../../shared/schema'
+import { RichText } from '../chat/RichText'
+import { discard, useDrafts, type ClaimEdit } from '../editor/drafts'
+import { ConflictBar, RelatedConcepts, RelatedRaw, useCitations } from '../editor/shared'
+import { sourceTabId, sourceTabTitle } from '../source/tab'
+import { useLearning } from '../store/learning'
 import { toast } from '../store/toasts'
 import { useWorkspace } from '../store/workspace'
 import { EvidencePanel } from './EvidencePanel'
@@ -9,18 +15,17 @@ import { ImpactPanel } from './ImpactPanel'
 import { Lamp } from './Lamp'
 import { RigorPanel } from './RigorPanel'
 
-/** R-CLM-04: edit a claim's words. Its status is changed here by you, and nowhere else. */
+/**
+ * R-CLM-04 / R-DESK-07: edit a claim's words. Its status is changed here by you, and nowhere else.
+ * Unsaved text lives in the shared draft store, so closing the tab, switching project or quitting asks first.
+ */
 export function ClaimEditor({ id }: { id: string }) {
   const { t } = useTranslation()
   const view = useWorkspace((s) => s.view)
+  // The claim as the file says now; the draft remembers the version it started from.
   const [disk, setDisk] = useState<ClaimDoc | null | undefined>()
-  const [title, setTitle] = useState('')
-  const [body, setBody] = useState('')
-  const [concepts, setConcepts] = useState('')
-  const [raw, setRaw] = useState('')
-  const [dirty, setDirty] = useState(false)
-
-  const [latest, setLatest] = useState<ClaimDoc | null>(null)
+  const draft = useDrafts((s) => s.claims[id])
+  const [mode, setMode] = useState<'read' | 'edit'>(draft ? 'edit' : 'read')
 
   const load = useCallback(
     () =>
@@ -30,55 +35,59 @@ export function ClaimEditor({ id }: { id: string }) {
       ),
     [id]
   )
-  const seed = (doc: ClaimDoc) => {
-    setDisk(doc)
-    setLatest(doc)
-    setTitle(doc.title)
-    setBody(doc.body)
-    setConcepts(doc.related_concepts.join(', '))
-    setRaw(doc.related_raw.join(', '))
-    setDirty(false)
-  }
-  // First load, and every refresh of the workspace: untouched text follows the file, edited text is kept and a
-  // changed file is reported instead of being merged silently.
+  const refresh = useCallback(async () => {
+    const doc = await load()
+    if (doc) setDisk(doc)
+    else setDisk((d) => (d === undefined ? null : d))
+  }, [load])
   useEffect(() => {
     let live = true
     void load().then((doc) => {
       if (!live) return
-      if (!doc) return void (disk === undefined && setDisk(null))
-      if (disk === undefined || !dirty) seed(doc)
-      else setLatest(doc)
+      if (doc) setDisk(doc)
+      else setDisk((d) => (d === undefined ? null : d))
     })
     return () => {
       live = false
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, view])
 
+  const text = draft?.body ?? disk?.body ?? ''
+  const citations = useCitations(text, mode === 'read')
   if (disk === undefined) return <p className="p-4">{t('desk.loading')}</p>
   if (disk === null) return <p className="p-4">{t('desk.fail')}</p>
-  const conflict = dirty && latest !== null && latest.hash !== disk.hash
-  const list = (s: string) => s.split(/[,，]/).map((x) => x.trim()).filter(Boolean)
-  const save = async () => {
-    const outcome = await window.sinter.claims.update({ id, hash: disk.hash, title, body, related_concepts: list(concepts), related_raw: list(raw) })
+  const shown: Pick<ClaimEdit, 'title' | 'body' | 'related_concepts' | 'related_raw'> = draft ?? disk
+  const conflict = !!draft && draft.hash !== disk.hash
+  // The first edit starts a draft from what is on disk; every later edit changes it.
+  const patch = (value: Partial<ClaimEdit>) =>
+    useDrafts.setState((s) => ({
+      claims: {
+        ...s.claims,
+        [id]: { ...(s.claims[id] ?? { id, hash: disk.hash, title: disk.title, body: disk.body, related_concepts: disk.related_concepts, related_raw: disk.related_raw }), ...value }
+      }
+    }))
+  const send = async (edit: ClaimEdit, hash: string) => {
+    const outcome = await window.sinter.claims.update({ id, hash, title: edit.title, body: edit.body, related_concepts: edit.related_concepts, related_raw: edit.related_raw })
     if (outcome !== 'ok') return void toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
-    const doc = await load()
-    if (doc) seed(doc)
+    if (edit === useDrafts.getState().claims[id]) discard([id])
+    await refresh()
   }
+  const save = () => (draft && !conflict ? send(draft, draft.hash) : undefined)
+  // R-DESK-07: keep my version on purpose; it is saved against the file's current version.
+  const overwrite = () => (draft ? send(draft, disk.hash) : undefined)
   const setStatus = async (status: ClaimStatus) => {
     const outcome = await window.sinter.claims.setStatus({ id, hash: disk.hash, status })
     if (outcome !== 'ok') toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
-    const doc = await load()
-    if (doc && !dirty) seed(doc)
-    else if (doc) setLatest(doc)
+    await refresh()
   }
+  const openCitation = (c: Citation) => useLearning.getState().show({ id: sourceTabId(c.source, c.chunkId), title: sourceTabTitle(c.source, c.page), data: 'source' })
 
   return (
     <div
       className="h-full flex flex-col overflow-auto p-4 gap-3 text-ui [&_input]:border [&_select]:border [&_input]:border-line [&_select]:border-line [&_input]:p-1 [&_select]:p-1 [&_select]:bg-surface"
       data-testid="claim-editor"
       onKeyDown={(e) => {
-        if (e.metaKey && e.key === 's') {
+        if (e.metaKey && e.key === 's' && mode === 'edit') {
           e.preventDefault()
           void save()
         }
@@ -89,10 +98,17 @@ export function ClaimEditor({ id }: { id: string }) {
         <Lamp kind="evidence" value={disk.evidence_light} />
         <Lamp kind="rigor" value={disk.rigor_light} />
         {disk.impact_alert && <span className="px-2 rounded-full border border-danger/40 text-meta text-danger">⚠ {t('claims.impact')}</span>}
+        <span className="ml-auto inline-flex rounded-md border border-line overflow-hidden" role="group" aria-label={t('desk.mode')}>
+          {(['read', 'edit'] as const).map((m) => (
+            <button key={m} type="button" aria-pressed={mode === m} className="px-3 py-0.5 aria-pressed:bg-[var(--bg-selected)]" onClick={() => setMode(m)}>
+              {t('desk.' + m)}
+            </button>
+          ))}
+        </span>
       </div>
-      <ImpactPanel doc={disk} reload={async () => { const doc = await load(); if (doc && !dirty) seed(doc); else if (doc) setLatest(doc) }} />
+      <ImpactPanel doc={disk} reload={refresh} />
       <EvidencePanel id={id} />
-      <RigorPanel doc={disk} reload={async () => { const doc = await load(); if (doc && !dirty) seed(doc); else if (doc) setLatest(doc) }} />
+      <RigorPanel doc={disk} reload={refresh} />
       <div className="flex flex-wrap items-center gap-2">
         <label className="inline-flex items-center gap-2">
           <span className="text-meta text-fg-3">{t('claims.status.label')}</span>
@@ -106,32 +122,30 @@ export function ClaimEditor({ id }: { id: string }) {
         </label>
         <span className="text-meta text-fg-2">{t('claims.status.onlyYou')}</span>
       </div>
-      {conflict && (
-        <div role="alert" className="border-l-2 border-exploring p-2" data-testid="claim-conflict">
-          {t('desk.conflict')}
-          <button className="l-btn text-accent-soft ml-2" onClick={() => latest && seed(latest)}>
-            {t('desk.reload')}
+      {conflict && <ConflictBar testId="claim-conflict" disk={disk.body} mine={shown.body} onOverwrite={() => void overwrite()} onDiscard={() => discard([id])} />}
+      {mode === 'read' ? (
+        <article className="select-text" data-testid="claim-read">
+          <h1 className="text-[20px] font-semibold text-fg mb-2">{shown.title}</h1>
+          <div className="text-body leading-[1.7] text-fg-body">
+            <RichText text={shown.body} citations={citations} onCitation={openCitation} />
+          </div>
+        </article>
+      ) : (
+        <>
+          <input className="font-semibold text-body" aria-label={t('desk.title')} value={shown.title} onChange={(e) => patch({ title: e.target.value })} />
+          <RelatedConcepts value={shown.related_concepts} concepts={(view?.concepts ?? []).map((c) => ({ id: c.id, title: c.title }))} onChange={(related_concepts) => patch({ related_concepts })} />
+          <RelatedRaw value={shown.related_raw} files={(view?.raw ?? []).map((f) => f.file)} onChange={(related_raw) => patch({ related_raw })} />
+          <textarea
+            aria-label="Markdown"
+            className="flex-1 min-h-40 border border-line rounded-lg p-3 font-mono-num text-fg-body select-text"
+            value={shown.body}
+            onChange={(e) => patch({ body: e.target.value })}
+          />
+          <button className="l-btn bg-accent text-on-accent self-end px-3" disabled={!draft || conflict} onClick={() => void save()}>
+            {t('desk.save')} ⌘S
           </button>
-        </div>
+        </>
       )}
-      <input className="font-semibold text-body" aria-label={t('desk.title')} value={title} onChange={(e) => (setTitle(e.target.value), setDirty(true))} />
-      <label>
-        {t('claims.relatedConcepts')}
-        <input className="w-full" value={concepts} onChange={(e) => (setConcepts(e.target.value), setDirty(true))} />
-      </label>
-      <label>
-        {t('desk.related')}
-        <input className="w-full" value={raw} onChange={(e) => (setRaw(e.target.value), setDirty(true))} />
-      </label>
-      <textarea
-        aria-label="Markdown"
-        className="flex-1 min-h-40 border border-line rounded-lg p-3 font-mono-num text-fg-body select-text"
-        value={body}
-        onChange={(e) => (setBody(e.target.value), setDirty(true))}
-      />
-      <button className="l-btn bg-accent text-on-accent self-end px-3" disabled={!dirty || conflict} onClick={() => void save()}>
-        {t('desk.save')} ⌘S
-      </button>
     </div>
   )
 }
