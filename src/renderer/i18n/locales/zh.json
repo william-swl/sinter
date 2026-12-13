@@ -470,7 +470,8 @@
         "medium": "中",
         "high": "高"
       }
-    }
+    },
+    "rigorLabel": "抗压"
   },
   "audit": {
     "title": "证据检查",

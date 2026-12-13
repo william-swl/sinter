@@ -470,7 +470,8 @@
         "medium": "medium",
         "high": "high"
       }
-    }
+    },
+    "rigorLabel": "Rigor"
   },
   "audit": {
     "title": "Evidence check",

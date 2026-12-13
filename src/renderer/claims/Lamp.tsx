@@ -9,7 +9,7 @@ export function Lamp({ kind, value }: { kind: 'evidence' | 'rigor'; value: Evide
   return (
     <span className="inline-flex items-center gap-1.5 text-meta text-fg-2" data-testid={`lamp-${kind}`}>
       <i className={`w-2 h-2 rounded-full ${TONE[value]}`} aria-hidden />
-      {t(`claims.${kind}`)}: {t(`claims.light.${value}`)}
+      {t(kind === 'rigor' ? 'claims.rigorLabel' : 'claims.evidence')}: {t(`claims.light.${value}`)}
     </span>
   )
 }
