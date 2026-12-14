@@ -111,3 +111,31 @@ it('[R-DESK-09] the diagnostic report’s Copy button confirms with “Copied”
   expect(writeText).toHaveBeenCalledWith('REPORT TEXT')
   expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
 })
+
+it('[R-DESK-14] with nothing typed the palette lists what was opened last, then the commands, including the three create commands', async () => {
+  const user = userEvent.setup()
+  localStorage.setItem(`sinter.recent.${useWorkspace.getState().view!.root}`, JSON.stringify([{ kind: 'claim', id: 'cl_1' }, { kind: 'concept', id: 'gone' }]))
+  render(<Actions />)
+  await user.click(screen.getByRole('button', { name: /Commands|Command/i }))
+  const list = await screen.findByTestId('palette')
+  const options = within(list).getAllByRole('option')
+  expect(options[0]).toHaveTextContent('Knobs drive pairing')
+  expect(within(list).getByText('Recent')).toBeInTheDocument()
+  expect(within(list).queryByText('gone')).not.toBeInTheDocument()
+  for (const name of ['New concept', 'New question', 'Import a source']) expect(within(list).getByRole('option', { name })).toBeInTheDocument()
+  await user.click(within(list).getByRole('option', { name: 'New question' }))
+  const { useNewQuestion } = await import('../../src/renderer/store/newQuestion')
+  expect(useNewQuestion.getState().open).toBe(true)
+})
+
+it('[R-DESK-14] the highlighted row is scrolled into view as the arrows move it', async () => {
+  const user = userEvent.setup()
+  const scroll = vi.fn()
+  Element.prototype.scrollIntoView = scroll
+  render(<Actions />)
+  await user.click(screen.getByRole('button', { name: /Command/i }))
+  await screen.findByTestId('palette')
+  scroll.mockClear()
+  await user.keyboard('{ArrowDown}')
+  expect(scroll).toHaveBeenCalledWith({ block: 'nearest' })
+})

@@ -16,12 +16,17 @@ function NewQuestion() {
   const setOpen = useNewQuestion((s) => s.setOpen)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  const concepts = useWorkspace((s) => s.view?.concepts) ?? []
+  const here = useLearning((s) => (s.active?.data === 'concept' ? s.active.id : s.active?.data === 'chat' ? (s.sessions[s.active.id]?.conceptId ?? '') : ''))
+  // R-Q-11: the concept being read, or the one the open session belongs to, unless the reader picks another.
+  const [picked, setPicked] = useState<string | null>(null)
+  const concept = picked ?? (concepts.some((c) => c.id === here) ? here : '')
   const submit = async () => {
     const question = text.trim()
     if (!question || busy) return
     setBusy(true)
     try {
-      const item = await window.sinter.queue.add(question)
+      const item = await window.sinter.queue.add(question, concept || null)
       toast({ tone: 'success', title: t('queue.added'), detail: item.question })
       setText('')
       setOpen(false)
@@ -55,6 +60,20 @@ function NewQuestion() {
         }}
         className="w-full bg-transparent text-fg placeholder:text-fg-2 outline-none"
       />
+      <div className="flex items-center gap-1.5">
+        <label className="text-meta text-fg-3 shrink-0" htmlFor="new-question-concept">
+          {t('queue.conceptLabel')}
+        </label>
+        <select id="new-question-concept" className="l-select !mt-0 !h-6 min-w-0 flex-1" value={concept} onChange={(e) => setPicked(e.target.value)}>
+          <option value="">{t('queue.general')}</option>
+          {concepts.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.title}
+            </option>
+          ))}
+        </select>
+      </div>
+      {!concept && <p className="text-meta text-fg-3">{t('queue.unassignedHint')}</p>}
       <div className="flex justify-end gap-1.5">
         <button className="l-btn l-btn-subtle px-2" onClick={() => setOpen(false)}>
           {t('settings.cancel')}
@@ -169,6 +188,23 @@ export function QueueView() {
                         {t('queue.delete')}
                       </button>
                     </>
+                  )}
+                  {q.status !== 'resolved' && concepts && (
+                    <select
+                      className="l-select !mt-0 !h-6 !w-auto max-w-[9rem] reveal"
+                      aria-label={t('queue.rebind')}
+                      value={q.parent_concept_id ?? ''}
+                      onChange={(e) =>
+                        void api.setConcept(q.id, e.target.value || null).catch((err: Error) => toast({ tone: 'warn', title: err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }))
+                      }
+                    >
+                      <option value="">{t('queue.general')}</option>
+                      {concepts.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.title}
+                        </option>
+                      ))}
+                    </select>
                   )}
                   <button
                     className={`l-btn ${q.pinned ? '' : 'reveal'}`}

@@ -135,6 +135,17 @@ export class QueueStore {
     })
   }
 
+  /** R-Q-11: a question not yet resolved can be moved under another concept, or out of any. */
+  setConcept(id: string, conceptId: string | null): Promise<QueueItem> {
+    return this.mutate(() => {
+      const item = this.items.find((i) => i.id === id)
+      if (!item) throw new Error(`Unknown question: ${id}`)
+      if (item.status === 'resolved') throw new Error('A resolved question cannot be moved')
+      item.parent_concept_id = conceptId
+      return item
+    })
+  }
+
   remove(id: string): Promise<void> {
     return this.mutate(() => {
       this.editable(id)

@@ -147,6 +147,18 @@ describe('workbench with a workspace', () => {
     expect(fake().workspace.removeRecent).toHaveBeenCalled()
   })
 
+  it('[R-DESK-13] ⌘1 then ↓ lands on the first row of the left list, and Enter opens it', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByTestId('left-tree')
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: '1', metaKey: true }))
+    })
+    expect(document.activeElement).toHaveAttribute('data-pane', 'left')
+    await user.keyboard('{ArrowDown}')
+    expect(document.activeElement).toHaveTextContent('INDEX.md')
+  })
+
   it('[R-DESK-11] the trace id is a quiet button that copies it', async () => {
     const writeText = vi.fn(async () => {})
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })

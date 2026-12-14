@@ -550,6 +550,32 @@ describe('learning engine', () => {
     await expect(e.deleteQuestion('q_unknown')).rejects.toThrow('Unknown question')
   })
 
+  it('[R-Q-11] a manual question can be bound to a concept, moved later, and then compiles and masters like any other', async () => {
+    let target = ''
+    const { e, calls } = await engine({
+      queue_resolver: () => JSON.stringify({ results: [{ id: target, confidence: 0.95, draft_answer: 'Conclusion.' }] })
+    })
+    await expect(e.addQuestion('Where?', 'c_99')).rejects.toThrow('Unknown concept')
+    const mine = await e.addQuestion('How do knobs pair?')
+    expect(mine.parent_concept_id).toBeNull()
+    await expect(e.setQuestionConcept(mine.id, 'c_99')).rejects.toThrow('Unknown concept')
+    expect((await e.setQuestionConcept(mine.id, 'c_02')).parent_concept_id).toBe('c_02')
+    target = mine.id
+    const view = await e.startFromQuestion(mine.id)
+    expect((await e.setQuestionConcept(mine.id, null)).parent_concept_id).toBeNull()
+    expect((await e.open(view.id)).conceptId).toBeNull()
+    await e.setQuestionConcept(mine.id, 'c_02')
+    expect((await e.open(view.id)).conceptId).toBe('c_02')
+    await e.send(view.id, 'Explain')
+    await e.settle()
+    await e.confirm(mine.id)
+    e.compileNow()
+    await e.settle()
+    expect((await readConceptFiles(dir)).concepts[0]!.status).toBe('mastered')
+    expect(calls.some((c) => c.taskType === 'wiki_compiler')).toBe(true)
+    await expect(e.setQuestionConcept(mine.id, null)).rejects.toThrow('resolved')
+  })
+
   it('[R-Q-01] /q queues without calling the model; bubbles and selections are queued with session context', async () => {
     const { e, calls } = await engine()
     const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })

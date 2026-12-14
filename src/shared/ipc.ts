@@ -85,6 +85,7 @@ export const IpcChannel = {
   queueConfirm: 'queue:confirm',
   queueReject: 'queue:reject',
   queueAdd: 'queue:add',
+  queueSetConcept: 'queue:setConcept',
   queueReword: 'queue:reword',
   queueDelete: 'queue:delete',
   queueExplore: 'queue:explore',
@@ -251,7 +252,9 @@ export interface SinterApi {
     reject(id: string): Promise<void>
     explore(id: string): Promise<SessionView>
     /** Add a question by hand (R-Q-01); an identical open one is returned instead of a duplicate (R-Q-02). */
-    add(question: string): Promise<QueueItem>
+    add(question: string, conceptId?: string | null): Promise<QueueItem>
+    /** Move a question that is not yet resolved under a concept, or out of any (R-Q-11). */
+    setConcept(id: string, conceptId: string | null): Promise<QueueItem>
     /** Reword or delete a question you typed yourself that has not been explored (R-Q-10). */
     reword(id: string, question: string): Promise<QueueItem>
     delete(id: string): Promise<void>

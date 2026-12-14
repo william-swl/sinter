@@ -11,8 +11,12 @@ import { toast } from '../store/toasts'
 import { openRawFile } from '../source/open'
 import { Modal } from '../ui/Modal'
 import { search, type Entry } from './search'
+import { pushRecent, readRecent, recentFor } from './recent'
+import { useNewConcept } from '../store/newConcept'
+import { useNewQuestion } from '../store/newQuestion'
+import { parseSourceTabId } from '../source/tab'
 
-const commands = ['history', 'pin', 'report', 'brief', 'browse', 'compile', 'open', 'settings', 'config']
+const commands = ['newConcept', 'newQuestion', 'importSource', 'history', 'pin', 'report', 'brief', 'browse', 'compile', 'open', 'settings', 'config']
 const tags = ['slow', 'wrong', 'miss', 'topic', 'lag', 'helpful']
 function currentAnchor() {
   const { active, sessions } = useLearning.getState()
@@ -84,6 +88,11 @@ export function Actions() {
     close()
     if (cmd === 'compile') void window.sinter.compiler.flush()
     else if (cmd === 'open') void useWorkspace.getState().openFolder()
+    else if (cmd === 'newConcept') useNewConcept.getState().show()
+    else if (cmd === 'newQuestion') {
+      useNewQuestion.getState().setOpen(true)
+      window.dispatchEvent(new CustomEvent('sinter:openQueue'))
+    } else if (cmd === 'importSource') void window.sinter.ingest.pick()
     else if (cmd === 'settings') useSettingsDialog.getState().show()
     else if (cmd === 'config') void window.sinter.config()
     else if (cmd === 'browse') openWeb()
@@ -101,8 +110,27 @@ export function Actions() {
     ...view.sessions.map((x) => ({ group: 'sessions', label: x.title, value: { kind: 'session', id: x.id } as Target }))
   ]
   const GROUPS = ['commands', 'concepts', 'claims', 'files', 'sessions']
-  // Nothing typed yet: the commands only. Typing searches everything.
-  const list = value.trim() ? search(value, entries, GROUPS) : entries.filter((e) => e.group === 'commands')
+  // R-DESK-14: nothing typed yet — what was opened last (only what still exists), then the commands. Typing searches everything.
+  const recent = readRecent(view.root).flatMap((r): Entry<Target>[] => {
+    const found = entries.find((e) => e.group !== 'commands' && (r.kind === 'raw' ? e.value.kind === 'raw' && e.value.file === r.id : e.value.kind === (r.kind === 'session' ? 'session' : r.kind) && 'id' in e.value && e.value.id === r.id))
+    return found ? [{ ...found, group: 'recent' }] : []
+  })
+  const list = value.trim() ? search(value, entries, GROUPS) : [...recent, ...entries.filter((e) => e.group === 'commands')]
+  // R-DESK-14: the highlighted row stays in view as the arrow keys move it down a long list.
+  useEffect(() => {
+    document.querySelector('[data-testid="palette"] [aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' })
+  }, [pos, mode])
+  // Opening something in a tab, from anywhere, counts as opening it recently.
+  const root = view.root
+  useEffect(
+    () =>
+      useLearning.subscribe((s, prev) => {
+        if (s.active === prev.active || !s.active) return
+        const ref = recentFor(s.active, parseSourceTabId(s.active.id)?.source ?? null)
+        if (ref) pushRecent(root, ref)
+      }),
+    [root]
+  )
   function go(target: Target) {
     close()
     if (target.kind === 'command') return run(target.id)

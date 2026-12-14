@@ -10,7 +10,8 @@ import { CompilerPill } from './shell/CompilerPill'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels'
 import { CenterPane } from './shell/CenterPane'
-import { LeftPane } from './shell/LeftPane'
+import { LeftPane, navRows } from './shell/LeftPane'
+import { NewConceptDialog } from './overlays/NewConceptDialog'
 import { RightPane } from './shell/RightPane'
 import { StatusBar } from './shell/StatusBar'
 import { TopBar } from './shell/TopBar'
@@ -79,6 +80,15 @@ export function App() {
     },
     [expand]
   )
+  // ⌘K's "New question" opens the queue the same way the empty session screen does.
+  useEffect(() => {
+    const open = () => {
+      setQueueRequest((n) => n + 1)
+      focusPane('right')
+    }
+    window.addEventListener('sinter:openQueue', open)
+    return () => window.removeEventListener('sinter:openQueue', open)
+  }, [focusPane])
   const { toggle: toggleSide } = layout
   const toggleLeft = useCallback(() => toggleSide('left'), [toggleSide])
   usePaneShortcuts(focusPane, hasWorkspace ? toggleLeft : undefined)
@@ -92,6 +102,14 @@ export function App() {
       data-pane={id}
       data-focused={focused === id}
       onFocus={() => setFocused(id)}
+      onKeyDown={(e) => {
+        // R-DESK-13: right after ⌘1 the pane itself has focus; ↑ / ↓ move into its first row.
+        if (id !== 'left' || e.target !== e.currentTarget || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
+        const first = navRows(e.currentTarget)[0]
+        if (!first) return
+        e.preventDefault()
+        first.focus()
+      }}
       className="pane-shell h-full outline-none"
     >
       {children}
@@ -103,6 +121,7 @@ export function App() {
       <Toasts />
       <SettingsDialog />
       <DraftPrompt />
+      <NewConceptDialog />
       <ClaimDraftDialog />
       <TopBar
         compiler={

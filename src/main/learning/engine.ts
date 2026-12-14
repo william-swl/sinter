@@ -384,11 +384,36 @@ export class LearningEngine {
   }
 
   /** R-Q-01: a question typed straight into the queue, outside any session. */
-  async addQuestion(question: string): Promise<QueueItem> {
+  private async requireConcept(conceptId: string | null): Promise<void> {
+    if (conceptId === null) return
+    const { concepts } = await readConceptFiles(this.deps.root)
+    if (!concepts.some((c) => c.id === conceptId)) throw new Error(`Unknown concept: ${conceptId}`)
+  }
+
+  async addQuestion(question: string, conceptId: string | null = null): Promise<QueueItem> {
     const text = question.trim().slice(0, 500)
     if (!text) throw new Error('The question is empty')
-    const { item } = await this.queue.add({ question: text, source: 'manual' })
+    await this.requireConcept(conceptId)
+    const { item } = await this.queue.add({ question: text, source: 'manual', parent_concept_id: conceptId })
     this.deps.logger?.log('ui.action', { action: 'queue.manual', question_id: item.id }, { actor: 'user' })
+    return item
+  }
+
+  /** R-Q-11: move an unresolved question under a concept (or out of any); an explored question's session follows it, and confirming it later compiles into the new concept. */
+  async setQuestionConcept(id: string, conceptId: string | null): Promise<QueueItem> {
+    await this.requireConcept(conceptId)
+    const item = await this.queue.setConcept(id, conceptId)
+    if (item.session_id) {
+      try {
+        const file = await this.readSession(item.session_id)
+        if (file.meta.concept_id !== conceptId) {
+          await this.deps.writer.commit([{ path: sessionPath(item.session_id), content: serializeSession({ meta: { ...file.meta, concept_id: conceptId }, messages: file.messages }) }], { actor: 'system', reason: `rebind session ${item.session_id}` })
+        }
+      } catch {
+        // The session file is gone; the question still moves.
+      }
+    }
+    this.deps.logger?.log('ui.action', { action: 'queue.setConcept', question_id: id }, { actor: 'user' })
     return item
   }
 

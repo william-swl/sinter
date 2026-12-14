@@ -30,7 +30,7 @@ it('[R-Q-09] a question can be typed into the queue: Enter adds it, the form clo
   const box = screen.getByPlaceholderText('Type a question…')
   expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled()
   await user.type(box, '  How do knobs pair?  {Enter}')
-  await waitFor(() => expect(fake().queue.add).toHaveBeenCalledWith('How do knobs pair?'))
+  await waitFor(() => expect(fake().queue.add).toHaveBeenCalledWith('How do knobs pair?', null))
   expect(screen.queryByTestId('new-question')).not.toBeInTheDocument()
   expect(useToasts.getState().toasts[0]).toMatchObject({ title: 'Question queued' })
 })

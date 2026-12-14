@@ -61,7 +61,7 @@ export function createFakeSinter(): FakeSinter {
       fetchLinks: vi.fn(async () => []),
       cancelLinks: vi.fn(async () => {})
     },
-    queue: { list: vi.fn(async () => []), setFlags: vi.fn(), confirm: vi.fn(), reject: vi.fn(), explore: vi.fn(), add: vi.fn(), reword: vi.fn(), delete: vi.fn(async () => {}) },
+    queue: { list: vi.fn(async () => []), setFlags: vi.fn(), confirm: vi.fn(), reject: vi.fn(), explore: vi.fn(), add: vi.fn(), setConcept: vi.fn(), reword: vi.fn(), delete: vi.fn(async () => {}) },
     session: { open: vi.fn(), send: vi.fn(), retry: vi.fn(), cancel: vi.fn(), queueBubble: vi.fn(), queueSelection: vi.fn() },
     compiler: { state: vi.fn(async () => ({ state: 'idle' as const })), flush: vi.fn() },
     history: { list: vi.fn(async () => []), restore: vi.fn(async () => undefined) },

@@ -78,6 +78,13 @@ function text(value: unknown): string {
   return value
 }
 
+/** A concept id, or null / absent for “no concept”; whether it exists is checked by the engine. */
+function optionalConcept(value: unknown): string | null {
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(value)) throw new Error('Invalid concept id')
+  return value
+}
+
 function rawFile(value: unknown): string {
   if (typeof value !== 'string' || !value.startsWith('raw/') || value.split('/').includes('..')) throw new Error('Invalid raw file')
   return value
@@ -201,7 +208,8 @@ export function createIpcHandlers(deps: IpcDeps) {
     [IpcChannel.queueReject]: (id: unknown) => s.learning().reject(matching(id, QUESTION_ID, 'question id')),
     [IpcChannel.queueReword]: (id: unknown, question: unknown) => s.learning().rewordQuestion(matching(id, QUESTION_ID, 'question id'), text(question)),
     [IpcChannel.queueDelete]: (id: unknown) => s.learning().deleteQuestion(matching(id, QUESTION_ID, 'question id')),
-    [IpcChannel.queueAdd]: (question: unknown) => s.learning().addQuestion(text(question)),
+    [IpcChannel.queueAdd]: (question: unknown, conceptId?: unknown) => s.learning().addQuestion(text(question), optionalConcept(conceptId)),
+    [IpcChannel.queueSetConcept]: (id: unknown, conceptId: unknown) => s.learning().setQuestionConcept(matching(id, QUESTION_ID, 'question id'), optionalConcept(conceptId)),
     [IpcChannel.queueExplore]: (id: unknown) => s.learning().startFromQuestion(matching(id, QUESTION_ID, 'question id')),
     [IpcChannel.sessionOpen]: (id: unknown) => s.openSession(matching(id, SESSION_ID, 'session id')),
     [IpcChannel.sessionSend]: (id: unknown, input: unknown, attachment?: unknown) => {

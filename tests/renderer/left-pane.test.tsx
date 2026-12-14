@@ -91,3 +91,14 @@ it('[R-DESK-10] ↑ and ↓ move the focus through the rows, from the filter box
   fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' })
   expect(document.activeElement).toBe(rows.at(-2))
 })
+
+it('[R-DESK-13] ↑ and ↓ skip the rows of a folded section instead of getting lost in them', async () => {
+  const user = userEvent.setup()
+  render(<LeftPane />)
+  await user.click(screen.getByRole('button', { name: /concepts\//, expanded: true }))
+  await user.click(screen.getByLabelText('Filter…'))
+  await user.keyboard('{ArrowDown}{ArrowDown}')
+  expect(document.activeElement).not.toHaveTextContent('Core architecture')
+  expect(document.activeElement?.closest('[hidden]')).toBeNull()
+  expect(document.activeElement).toHaveAttribute('data-nav')
+})

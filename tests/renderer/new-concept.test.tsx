@@ -1,0 +1,44 @@
+import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { setLanguage } from '../../src/renderer/i18n'
+import { NewConceptDialog } from '../../src/renderer/overlays/NewConceptDialog'
+import { LeftPane } from '../../src/renderer/shell/LeftPane'
+import { useNewConcept } from '../../src/renderer/store/newConcept'
+import { useWorkspace } from '../../src/renderer/store/workspace'
+import { fake, sampleView } from './fake-sinter'
+
+beforeEach(async () => {
+  await setLanguage('en')
+  useNewConcept.setState({ open: false, parent: 'root' })
+  useWorkspace.setState({ view: sampleView() })
+})
+
+it('[R-DESK-14] the + on the concepts header opens a dialog that creates a concept under the chosen parent', async () => {
+  const user = userEvent.setup()
+  vi.mocked(fake().change).mockResolvedValue('ok')
+  render(
+    <>
+      <LeftPane />
+      <NewConceptDialog />
+    </>
+  )
+  await user.click(screen.getByRole('button', { name: 'New concept' }))
+  const parent = useWorkspace.getState().view!.concepts[0]!
+  await user.type(screen.getByRole('textbox', { name: 'Title' }), 'Mispairing')
+  await user.selectOptions(screen.getByRole('combobox', { name: /parent/i }), parent.id)
+  await user.click(screen.getByRole('button', { name: 'Add concept' }))
+  await waitFor(() => expect(fake().change).toHaveBeenCalledWith(useWorkspace.getState().view!.root, { kind: 'add', title: 'Mispairing', parent: parent.id }))
+  await waitFor(() => expect(screen.queryByTestId('new-concept')).not.toBeInTheDocument())
+})
+
+it('[R-DESK-14] a failed create keeps the dialog open with the title', async () => {
+  const user = userEvent.setup()
+  vi.mocked(fake().change).mockResolvedValue('fail' as never)
+  render(<NewConceptDialog />)
+  act(() => useNewConcept.getState().show())
+  await user.type(screen.getByRole('textbox', { name: 'Title' }), 'X')
+  await user.click(screen.getByRole('button', { name: 'Add concept' }))
+  await waitFor(() => expect(fake().change).toHaveBeenCalled())
+  expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('X')
+})

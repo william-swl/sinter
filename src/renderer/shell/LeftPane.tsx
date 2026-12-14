@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { useLearning } from '../store/learning'
-import { BookMarked, BookOpen, ChevronDown, ChevronRight, File, FileCode, FileSpreadsheet, FileText, Globe, MessageSquare, Presentation, Scale, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { useNewConcept } from '../store/newConcept'
+import { BookMarked, BookOpen, ChevronDown, ChevronRight, File, Plus, FileCode, FileSpreadsheet, FileText, Globe, MessageSquare, Presentation, Scale, TriangleAlert, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { RawKind } from '../../shared/workspace'
@@ -43,6 +44,11 @@ export function activeTarget(active: { id: string; data?: string } | null): { id
   if (!active) return { id: '', file: null }
   const source = parseSourceTabId(active.id)?.source ?? parseLinksTabId(active.id)
   return { id: active.id, file: source }
+}
+
+/** R-DESK-13: the rows ↑ / ↓ can land on — those not inside a folded (hidden) section. */
+export function navRows(root: ParentNode | null | undefined): HTMLElement[] {
+  return [...(root?.querySelectorAll<HTMLElement>('[data-nav]') ?? [])].filter((el) => !el.closest('[hidden]'))
 }
 
 export function LeftPane() {
@@ -108,7 +114,7 @@ export function LeftPane() {
             // ↑ / ↓ move between the rows; Enter on a row opens it (it is a button); Esc in the filter clears it.
             if (e.key === 'Escape' && q && e.target instanceof HTMLInputElement) return setFilter('')
             if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-            const rows = [...(tree.current?.querySelectorAll<HTMLElement>('[data-nav]') ?? [])]
+            const rows = navRows(tree.current)
             if (!rows.length) return
             e.preventDefault()
             const at = rows.indexOf(document.activeElement as HTMLElement)
@@ -143,15 +149,20 @@ export function LeftPane() {
               onToggle={() => fold('concepts')}
               count={view.concepts.length}
               extra={
-                view.invalid.length > 0 && (
-                  <>
-                    {' · '}
-                    <span className="text-danger inline-flex items-center gap-0.5" title={t('left.invalidCount', { count: view.invalid.length })}>
-                      <TriangleAlert className="w-3 h-3" />
-                      {view.invalid.length}
-                    </span>
-                  </>
-                )
+                <>
+                  <button className="text-fg-3 hover:text-fg" title={t('desk.newConcept')} aria-label={t('desk.newConcept')} onClick={() => useNewConcept.getState().show()}>
+                    <Plus className="w-3 h-3" />
+                  </button>
+                  {view.invalid.length > 0 && (
+                    <>
+                      {' · '}
+                      <span className="text-danger inline-flex items-center gap-0.5" title={t('left.invalidCount', { count: view.invalid.length })}>
+                        <TriangleAlert className="w-3 h-3" />
+                        {view.invalid.length}
+                      </span>
+                    </>
+                  )}
+                </>
               }
             />
             <div className="space-y-0.5" id="left-concepts" hidden={isFolded('concepts')}>

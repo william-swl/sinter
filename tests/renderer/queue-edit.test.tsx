@@ -94,3 +94,24 @@ it('[R-DESK-11] a toast can be dismissed by hand, and it stays while the pointer
     vi.useRealTimers()
   }
 })
+
+it('[R-Q-11] a new question is filed under the concept being read, which can be changed, and a card can be moved to another concept', async () => {
+  const user = userEvent.setup()
+  const cid = useWorkspace.getState().view!.concepts[0]!.id
+  vi.mocked(fake().queue.add).mockResolvedValue(item({ id: 'q_n', question: 'Why?', source: 'manual' }))
+  vi.mocked(fake().queue.setConcept).mockResolvedValue(item({ id: 'q_m', source: 'manual' }))
+  useLearning.setState({ active: { id: cid, title: 'x.md', data: 'concept' }, queue: [item({ id: 'q_m', question: 'Loose', source: 'manual', parent_concept_id: null })] })
+  const { useNewQuestion } = await import('../../src/renderer/store/newQuestion')
+  act(() => useNewQuestion.getState().setOpen(true))
+  render(<QueueView />)
+  const form = screen.getByTestId('new-question')
+  const pick = within(form).getByRole('combobox', { name: 'Concept' })
+  expect(pick).toHaveValue(cid)
+  await user.type(within(form).getByRole('textbox'), 'Why?{Enter}')
+  await waitFor(() => expect(fake().queue.add).toHaveBeenCalledWith('Why?', cid))
+  act(() => useNewQuestion.getState().setOpen(true))
+  await user.selectOptions(within(screen.getByTestId('new-question')).getByRole('combobox', { name: 'Concept' }), '')
+  expect(screen.getByTestId('new-question')).toHaveTextContent('not compiled')
+  await user.selectOptions(within(screen.getAllByRole('article')[0]!).getByRole('combobox', { name: 'Move to concept' }), cid)
+  await waitFor(() => expect(fake().queue.setConcept).toHaveBeenCalledWith('q_m', cid))
+})
