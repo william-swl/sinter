@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<!-- 状态：已确认（用户按建议，2026-12-14）。范围：v0.1.7 新增界面——手动问题的归属概念下拉与卡片改绑、
+     编译失败弹层、概念页「关联项」、3 步上手引导条、删除二次确认、失效的资料引用、⌘K 最近打开与正文匹配。
+     颜色、间距、按钮、弹窗一律复用 src/renderer/styles 的 tokens 与 .l-btn/.l-input/.soft-modal，本页只示意结构。 -->
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sinter · v0.1.7 core completeness (prototype)</title>
+<style>
+:root{--bg:#0C0D10;--panel:#13151B;--line:rgba(255,255,255,.1);--fg:#F5F6F9;--fg2:#9599A6;--fg3:#8287 96;--acc:#818CF8;--danger:#F87171;--warn:#F59E0B}
+:root[data-theme=light]{--bg:#F6F7F9;--panel:#fff;--line:rgba(0,0,0,.12);--fg:#14161B;--fg2:#4B5160;--fg3:#5F6677;--acc:#4F5BD5;--danger:#B42318;--warn:#9A5B00}
+body{margin:0;padding:16px;background:var(--bg);color:var(--fg);font:13px/1.5 system-ui,sans-serif}
+h2{font-size:12px;color:var(--fg2);text-transform:uppercase;letter-spacing:.06em;margin:20px 0 6px}
+.bar{display:flex;gap:8px;margin-bottom:8px}.bar button{background:none;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:2px 10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;max-width:520px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.grow{flex:1}.dim{color:var(--fg2)}.meta{color:var(--fg3);font-size:11px}
+.btn{border:1px solid var(--line);background:none;color:var(--fg);border-radius:6px;padding:3px 10px;height:28px}.btn.p{background:var(--acc);color:#fff;border-color:transparent}.btn.d{color:var(--danger)}
+select,input{background:transparent;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:4px 8px;height:28px}
+.steps{display:flex;gap:6px;align-items:center}.step{padding:2px 10px;border-radius:999px;border:1px solid var(--line)}.step.on{border-color:var(--acc);color:var(--acc)}.step.done{color:var(--fg3);text-decoration:line-through}
+.gone{color:var(--fg3);text-decoration:line-through}.tag{border:1px solid var(--line);border-radius:999px;padding:0 8px;font-size:11px}
+.sec{font-size:11px;color:var(--fg3);margin:8px 0 2px}.item{padding:3px 6px;border-radius:5px}.item:hover{background:rgba(127,127,127,.12)}
+.opt.sel{background:rgba(127,127,127,.16)}
+</style></head><body>
+<div class="bar"><button onclick="document.documentElement.dataset.theme=document.documentElement.dataset.theme=='dark'?'light':'dark'">Dark / Light</button>
+<button onclick="document.querySelectorAll('[data-zh]').forEach(e=>{const t=e.textContent;e.textContent=e.dataset.zh;e.dataset.zh=t})">EN / 中</button></div>
+
+<h2 data-zh="1 · 新建问题：归属概念">1 · New question: parent concept</h2>
+<div class="card"><div class="row"><input class="grow" placeholder="Ask a question…"><button class="btn p" data-zh="添加">Add</button></div>
+<div class="row" style="margin-top:6px"><span class="meta" data-zh="归属概念">Concept</span>
+<select><option data-zh="当前：链配对（默认）">Current: Chain pairing (default)</option><option data-zh="未归类">Unassigned</option></select>
+<span class="meta" data-zh="未归类的问题不会触发编译与掌握度">Unassigned questions do not compile or count toward mastery</span></div></div>
+
+<h2 data-zh="2 · 问题卡片：改绑概念（悬停显露）">2 · Question card: rebind (revealed on hover)</h2>
+<div class="card"><div class="row"><span class="grow">How does chain pairing fail?</span><span class="tag" data-zh="未归类">Unassigned</span>
+<button class="btn" data-zh="归属概念 ▾">Concept ▾</button><button class="btn" data-zh="编辑">Edit</button><button class="btn d" data-zh="删除">Delete</button></div></div>
+
+<h2 data-zh="3 · 编译状态弹层（失败时）">3 · Compiler popover (on failure)</h2>
+<div class="card"><div class="row"><b data-zh="编译失败">Compile failed</b><span class="meta" data-zh="待编译 2 个概念">2 concepts waiting</span></div>
+<div class="dim" data-zh="链配对 · 重链错配">Chain pairing · Heavy-light mismatch</div>
+<div class="dim" style="color:var(--danger)" data-zh="模型调用超时。请检查网络或模型设置后重试。">The model call timed out. Check the network or model settings and retry.</div>
+<div class="row" style="margin-top:8px;justify-content:flex-end"><button class="btn" data-zh="跳过此批">Skip this batch</button><button class="btn p" data-zh="立即重试">Retry now</button></div></div>
+
+<h2 data-zh="4 · 概念页「关联项」（可折叠）与失效的资料引用">4 · Concept “Related” (foldable) and a deleted-source reference</h2>
+<div class="card"><div class="row"><b data-zh="▾ 关联项">▾ Related</b><span class="meta">3 · 2 · 1</span></div>
+<div class="sec" data-zh="论断">Claims</div><div class="item">Bispecific yield exceeds 60%</div>
+<div class="sec" data-zh="待解问题">Open questions</div><div class="item">How does chain pairing fail?</div>
+<div class="sec" data-zh="会话">Sessions</div><div class="item">Explore: chain pairing</div>
+<div class="sec" data-zh="资料">Sources</div><div class="item row"><span>paper_2025.pdf</span></div>
+<div class="item row"><span class="gone">old_report.pdf</span><span class="tag" data-zh="资料已删除">Source deleted</span><button class="btn" data-zh="移除引用">Remove reference</button></div></div>
+
+<h2 data-zh="5 · 空状态：3 步上手引导">5 · Empty state: 3-step start</h2>
+<div class="card"><div class="steps"><span class="step on">1 Configure a model</span>→<span class="step">2 Import a source</span>→<span class="step">3 Start exploring</span></div>
+<div class="row" style="margin-top:10px"><button class="btn p" data-zh="先配置模型">Configure a model first</button><button class="btn" disabled data-zh="导入资料">Import</button></div></div>
+
+<h2 data-zh="6 · 删除二次确认（资料 / 论断 / 会话共用）">6 · Delete confirmation (shared)</h2>
+<div class="card"><b data-zh="删除 paper_2025.pdf？">Delete paper_2025.pdf?</b>
+<p class="dim" data-zh="同时删除它的摄入缓存；引用它的概念与论断会标出「资料已删除」。可在历史里恢复。">Its ingest cache is removed too; concepts and claims that cite it show “Source deleted”. You can restore it from History.</p>
+<div class="row" style="justify-content:flex-end"><button class="btn" data-zh="取消">Cancel</button><button class="btn d" data-zh="删除">Delete</button></div></div>
+
+<h2 data-zh="7 · ⌘K：最近打开 与 正文匹配">7 · ⌘K: recent and body matches</h2>
+<div class="card"><input style="width:100%;box-sizing:border-box" placeholder="Search…">
+<div class="sec" data-zh="最近打开">Recent</div><div class="item opt sel">Chain pairing</div><div class="item">Bispecific yield exceeds 60%</div>
+<div class="sec" data-zh="正文匹配">Body matches</div><div class="item">…the <b>mispairing</b> rate rises when… <span class="meta">paper_2025.pdf · p12</span></div></div>
+</body></html>
