@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { RawCacheMeta } from '../../shared/schema'
-import type { ContextInfo } from '../../shared/workspace'
+import { MAX_MANUAL_SOURCES, SOURCE_BUDGET_CHARS, type ContextInfo } from '../../shared/workspace'
 import { INDEX_FILE } from '../fs/index-projection'
 import { listMetas, readCacheText } from '../ingest/cache'
 import { chunkAnchor, chunkText } from '../ingest/chunks'
@@ -14,6 +14,9 @@ import { invokeJson } from './structured'
 export const MAX_ROUTE_CANDIDATES = 200
 export const MAX_ROUTED = 2
 export const EXCERPT_CHARS = 4000
+/** R-CTX-11: passages a person attaches to a session by hand, and the characters all excerpts together may take. */
+export const MAX_MANUAL = MAX_MANUAL_SOURCES
+export const EXCERPT_BUDGET = SOURCE_BUDGET_CHARS
 
 export const BASE_INSTRUCTIONS = [
   'You are Sinter, a patient study partner. The learner explores one question at a time in this isolated session.',
@@ -47,7 +50,7 @@ export interface RouteCandidate {
 }
 
 /** Old caches have no chunks; treat each section as one chunk so retrieval still works without a rewrite. */
-function candidatesOf(meta: RawCacheMeta): RouteCandidate[] {
+export function candidatesOf(meta: RawCacheMeta): RouteCandidate[] {
   const sections = new Map(meta.sections.map((s) => [s.id, s]))
   if (meta.chunks.length) {
     return meta.chunks.flatMap((chunk) => {
@@ -96,6 +99,38 @@ export function termMatcher(terms: string[]): RegExp | null {
   if (!terms.length) return null
   const escaped = terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
   return new RegExp(escaped.map((t) => (CJK.test(t) ? t : `\\b${t}\\b`)).join('|'), 'u')
+}
+
+/** The text injected for each picked chunk, and the record of it kept with the session. */
+export async function renderPicked(root: string, picked: RouteCandidate[], manual = false): Promise<{ routed: ContextInfo['routed']; excerpts: string[] }> {
+  const routed: ContextInfo['routed'] = []
+  const excerpts: string[] = []
+  for (const c of picked) {
+    const text = chunkText(await readCacheText(root, c.meta.id), c.chunk).slice(0, EXCERPT_CHARS)
+    const anchor = chunkAnchor(c.meta.source, c.chunk)
+    excerpts.push(`## ${c.meta.title} › ${c.section.title} (${c.meta.source}) ${anchor}\n\n${text}`)
+    routed.push({
+      cacheId: c.meta.id,
+      sectionId: c.section.id,
+      chunkId: c.chunk.id,
+      page: c.chunk.page,
+      anchor,
+      source: c.meta.source,
+      title: c.section.title,
+      chars: text.length,
+      ...(manual ? { manual: true } : {})
+    })
+  }
+  return { routed, excerpts }
+}
+
+/** R-CTX-11: the system prompt with its `# Source excerpts` part replaced; everything before and after it stays byte for byte. */
+export function withExcerpts(system: string, excerpts: string[]): string {
+  const at = system.indexOf('\n\n# Source excerpts\n\n')
+  const selected = system.indexOf('\n\n# Selected passage')
+  const head = at >= 0 ? system.slice(0, at) : selected >= 0 ? system.slice(0, selected) : system
+  const tail = selected >= 0 && selected > at ? system.slice(selected) : ''
+  return head + (excerpts.length ? `\n\n# Source excerpts\n\n${excerpts.join('\n\n')}` : '') + tail
 }
 
 /** R-CTX-01 .. R-CTX-04 */
@@ -149,23 +184,7 @@ export async function assembleContext(
     }
   }
 
-  const routed: ContextInfo['routed'] = []
-  const excerpts: string[] = []
-  for (const c of picked) {
-    const text = chunkText(await readCacheText(deps.root, c.meta.id), c.chunk).slice(0, EXCERPT_CHARS)
-    const anchor = chunkAnchor(c.meta.source, c.chunk)
-    excerpts.push(`## ${c.meta.title} › ${c.section.title} (${c.meta.source}) ${anchor}\n\n${text}`)
-    routed.push({
-      cacheId: c.meta.id,
-      sectionId: c.section.id,
-      chunkId: c.chunk.id,
-      page: c.chunk.page,
-      anchor,
-      source: c.meta.source,
-      title: c.section.title,
-      chars: text.length
-    })
-  }
+  const { routed, excerpts } = await renderPicked(deps.root, picked)
 
   const parts = [BASE_INSTRUCTIONS, `# Workspace outline\n\n${index.trim()}`]
   if (input.parent) parts.push(`# Parent session summary\n\n${input.parent.text.trim()}`)

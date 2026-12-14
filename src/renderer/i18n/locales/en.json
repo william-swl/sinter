@@ -10,6 +10,7 @@
     "filter": "Filter…",
     "title": "Local Vault",
     "invalid": "invalid",
+    "claimSummary": {"pending": "{{count}} to check", "yellow": "{{count}} yellow", "red": "{{count}} red", "impact": "{{count}} hit by changes"},
     "invalidCount_one": "{{count}} file failed validation",
     "invalidCount_other": "{{count}} files failed validation",
     "ingest": "Ingest",
@@ -231,6 +232,13 @@
   "chat": {
     "routed": "{{count}} source passages included",
     "routedNone": "No source passages included",
+    "addPassage": "Add passage",
+    "removePassage": "Remove passage",
+    "rerouteSources": "Route again",
+    "pickSource": "Source",
+    "noIngested": "Nothing has been ingested yet.",
+    "sourcesFailed": "Could not change the passages",
+    "sourceBudget": "{{used}} / {{max}} characters",
     "routedTitle": "Passages from your files that this session was given",
     "jumpToLatest": "↓ Jump to latest",
     "copy": "Copy",
@@ -353,6 +361,10 @@
     "debouncing": "Compiling in {{seconds}}s",
     "running": "Compiling",
     "failed": "Compilation failed",
+    "detailTitle": "Compile queue",
+    "waiting": "{{count}} waiting",
+    "retry": "Retry now",
+    "skip": "Skip this batch",
     "compileNow": "Compile now"
   },
   "desk": {

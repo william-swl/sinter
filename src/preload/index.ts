@@ -109,6 +109,7 @@ const api: SinterApi = {
     send: (id, text, attachment) => invoke(IpcChannel.sessionSend, id, text, attachment),
     retry: (id) => invoke(IpcChannel.sessionRetry, id),
     cancel: (id) => invoke(IpcChannel.sessionCancel, id),
+    setSources: (id, picks, reroute) => invoke(IpcChannel.sessionSetSources, id, picks, reroute),
     rename: (id, title) => invoke(IpcChannel.sessionRename, id, title),
     delete: (id) => invoke(IpcChannel.sessionDelete, id),
     queueBubble: (id, messageId, index) => invoke(IpcChannel.sessionQueueBubble, id, messageId, index),
@@ -116,7 +117,8 @@ const api: SinterApi = {
   },
   compiler: {
     state: () => invoke(IpcChannel.compilerState),
-    flush: () => invoke(IpcChannel.compilerFlush)
+    flush: () => invoke(IpcChannel.compilerFlush),
+    skip: () => invoke(IpcChannel.compilerSkip)
   },
   on: (event: IpcEventName, listener) => {
     if (!EVENTS.has(event)) throw new Error(`Unknown event: ${event}`)

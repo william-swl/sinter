@@ -8,7 +8,7 @@ import { ConfirmDelete } from '../ui/ConfirmDelete'
 import { BookMarked, BookOpen, ChevronDown, ChevronRight, File, Pencil, Plus, Trash2, FileCode, FileSpreadsheet, FileText, Globe, MessageSquare, Presentation, Scale, TriangleAlert, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { RawKind } from '../../shared/workspace'
+import type { RawKind, WorkspaceView } from '../../shared/workspace'
 import { LEDGER_TAB_ID, parseLinksTabId, parseSourceTabId } from '../source/tab'
 import { RawRow } from './RawRow'
 import { useWorkspace } from '../store/workspace'
@@ -53,6 +53,30 @@ export function activeTarget(active: { id: string; data?: string } | null): { id
 /** R-DESK-13: the rows ↑ / ↓ can land on — those not inside a folded (hidden) section. */
 export function navRows(root: ParentNode | null | undefined): HTMLElement[] {
   return [...(root?.querySelectorAll<HTMLElement>('[data-nav]') ?? [])].filter((el) => !el.closest('[hidden]'))
+}
+
+type ClaimAttention = 'pending' | 'yellow' | 'red' | 'impact'
+const ATTENTION: Record<ClaimAttention, (c: WorkspaceView['claims'][number]) => boolean> = {
+  pending: (c) => c.evidence_light === 'pending',
+  yellow: (c) => c.evidence_light === 'yellow' || c.rigor_light === 'challenged',
+  red: (c) => c.evidence_light === 'red',
+  impact: (c) => c.impact_alert
+}
+
+/** R-DESK-16: how many claims need a look — not yet checked, yellow, red, or hit by a change — each a filter on the list. */
+function ClaimSummary({ claims, value, onChange }: { claims: WorkspaceView['claims']; value: ClaimAttention | null; onChange: (next: ClaimAttention | null) => void }) {
+  const { t } = useTranslation()
+  const shown = (Object.keys(ATTENTION) as ClaimAttention[]).map((k) => [k, claims.filter(ATTENTION[k]).length] as const).filter(([, n]) => n > 0)
+  if (!shown.length) return null
+  return (
+    <div className="flex flex-wrap gap-1 px-2 mb-1" data-testid="claim-summary">
+      {shown.map(([k, n]) => (
+        <button key={k} type="button" aria-pressed={value === k} className="px-1.5 rounded-full border border-line-subtle text-meta text-fg-2 hover:text-fg aria-pressed:bg-[var(--bg-selected)] aria-pressed:text-fg" onClick={() => onChange(value === k ? null : k)}>
+          {t(`left.claimSummary.${k}`, { count: n })}
+        </button>
+      ))}
+    </div>
+  )
 }
 
 /** R-DESK-15: a blank claim, straight into the editor — no model, no draft dialog. */
@@ -124,6 +148,7 @@ export function LeftPane() {
   const view = useWorkspace((s) => s.view)
   const active = activeTarget(useLearning((s) => s.active))
   const [filter, setFilter] = useState('')
+  const [attention, setAttention] = useState<ClaimAttention | null>(null)
   const [folded, setFolded] = useState(readFolded)
   const tree = useRef<HTMLDivElement>(null)
   const fold = (id: string) =>
@@ -302,8 +327,9 @@ export function LeftPane() {
                   </button>
                 }
               />
+              <ClaimSummary claims={view.claims} value={attention} onChange={setAttention} />
               <div className="space-y-0.5" id="left-claims" hidden={isFolded('claims')}>
-                {view.claims.filter((c) => hit(c.title, c.id)).map((c) => (
+                {view.claims.filter((c) => hit(c.title, c.id) && (!attention || ATTENTION[attention](c))).map((c) => (
                   <button
                     key={c.id}
                     data-nav

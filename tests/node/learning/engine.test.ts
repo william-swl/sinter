@@ -594,6 +594,34 @@ describe('learning engine', () => {
     await expect(e.deleteSession('sess_missing')).rejects.toThrow()
   })
 
+  it('[R-CTX-11] passages can be attached to a running session and detached again; only the excerpts part of the stored context changes', async () => {
+    const { e, calls } = await engine()
+    const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })
+    const view = await e.startFromQuestion(item.id)
+    expect(view.context.routed.map((r) => r.source)).toEqual(['raw/a.pdf'])
+    const before = JSON.parse(await readFile(join(dir, `.workbench/session_context/${view.id}.json`), 'utf-8')) as { system: string }
+    const attached = await e.setSessionSources(view.id, [{ source: 'raw/b.pdf', chunkId: 's1' }])
+    expect(attached.context.routed.map((r) => [r.source, r.manual ?? false])).toEqual([['raw/a.pdf', false], ['raw/b.pdf', true]])
+    const after = JSON.parse(await readFile(join(dir, `.workbench/session_context/${view.id}.json`), 'utf-8')) as { system: string }
+    expect(after.system).toContain('BBBBB')
+    expect(after.system).toContain('[^raw/b.pdf#s1]')
+    expect(after.system.startsWith(before.system.slice(0, before.system.indexOf('# Source excerpts')))).toBe(true)
+    // The same passage twice counts once; a passage that is not in any ingested source, or a sixth one, is refused.
+    expect((await e.setSessionSources(view.id, [{ source: 'raw/b.pdf', chunkId: 's1' }, { source: 'raw/b.pdf', chunkId: 's1' }])).context.routed).toHaveLength(2)
+    await expect(e.setSessionSources(view.id, [{ source: 'raw/b.pdf', chunkId: 'nope' }])).rejects.toThrow('not in the ingested')
+    const many = Array.from({ length: 6 }, (_, i) => ({ source: 'raw/b.pdf', chunkId: `s${i}` }))
+    await expect(e.setSessionSources(view.id, many)).rejects.toThrow('At most 5')
+    const detached = await e.setSessionSources(view.id, [])
+    expect(detached.context.routed.map((r) => r.source)).toEqual(['raw/a.pdf'])
+    expect(JSON.parse(await readFile(join(dir, `.workbench/session_context/${view.id}.json`), 'utf-8')).system).not.toContain('BBBBB')
+    // Routing again keeps what was attached by hand.
+    await e.setSessionSources(view.id, [{ source: 'raw/b.pdf', chunkId: 's1' }])
+    const routedAgain = calls.filter((c) => c.taskType === 'raw_router').length
+    const again = await e.setSessionSources(view.id, [{ source: 'raw/b.pdf', chunkId: 's1' }], true)
+    expect(calls.filter((c) => c.taskType === 'raw_router').length).toBeGreaterThan(routedAgain)
+    expect(again.context.routed.some((r) => r.manual && r.source === 'raw/b.pdf')).toBe(true)
+  })
+
   it('[R-Q-01] /q queues without calling the model; bubbles and selections are queued with session context', async () => {
     const { e, calls } = await engine()
     const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })

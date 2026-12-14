@@ -3,7 +3,8 @@ import { useWorkspace } from '../store/workspace'
 import { ArrowUp, Check, CircleAlert, Copy, CornerDownRight, PlusCircle, RotateCw, Scale, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ChatMessage, Citation, SessionView } from '../../shared/workspace'
+import { MAX_MANUAL_SOURCES, SOURCE_BUDGET_CHARS, type ChatMessage, type Citation, type SessionView } from '../../shared/workspace'
+import { SourcePicker } from './SourcePicker'
 import { useClaimDraft } from '../claims/draft'
 import { sourceTabId, sourceTabTitle } from '../source/tab'
 import { useLearning } from '../store/learning'
@@ -228,9 +229,25 @@ function SelectionPill({ sessionId, scrollRef }: { sessionId: string; scrollRef:
 }
 
 /** R-CTX-10: how much of the sources this session was given, and which — each one opens at the passage that was used. */
-function RoutedSources({ routed }: { routed: SessionView['context']['routed'] }) {
+function RoutedSources({ session }: { session: SessionView }) {
   const { t } = useTranslation()
+  const routed = session.context.routed
   const [open, setOpen] = useState(false)
+  const [picking, setPicking] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const manual = routed.filter((r) => r.manual).map((r) => ({ source: r.source, chunkId: r.chunkId }))
+  const used = routed.reduce((n, r) => n + r.chars, 0)
+  // R-CTX-11: attach, detach, or route again; the next reply reads what the list shows.
+  const apply = async (picks: { source: string; chunkId: string }[], reroute = false) => {
+    setBusy(true)
+    try {
+      await window.sinter.session.setSources(session.id, picks, reroute)
+    } catch (e) {
+      toast({ tone: 'warn', title: t('chat.sourcesFailed'), detail: (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') })
+    } finally {
+      setBusy(false)
+    }
+  }
   const box = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     if (!open) return
@@ -249,8 +266,7 @@ function RoutedSources({ routed }: { routed: SessionView['context']['routed'] })
       <button
         type="button"
         aria-expanded={open}
-        disabled={routed.length === 0}
-        className="px-1.5 py-0.5 rounded bg-accent/15 border border-accent/30 text-accent-soft text-xs disabled:opacity-60"
+        className="px-1.5 py-0.5 rounded bg-accent/15 border border-accent/30 text-accent-soft text-xs"
         onClick={() => setOpen((o) => !o)}
         data-testid="routed-chip"
       >
@@ -259,11 +275,12 @@ function RoutedSources({ routed }: { routed: SessionView['context']['routed'] })
       {open && (
         <div role="dialog" aria-label={t('chat.routedTitle')} className="absolute left-0 top-7 z-30 w-[320px] max-w-[80vw] p-2 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]" data-testid="routed-list">
           <div className="px-1 pb-1 text-xs text-fg-3">{t('chat.routedTitle')}</div>
+          {routed.length === 0 && <p className="px-1.5 py-1 text-fg-3 text-dense">{t('chat.routedNone')}</p>}
           {routed.map((r) => (
+            <div key={r.anchor} className="flex items-start gap-1">
             <button
-              key={r.anchor}
               type="button"
-              className="block w-full text-left px-1.5 py-1 rounded hover:bg-hover"
+              className="block min-w-0 flex-1 text-left px-1.5 py-1 rounded hover:bg-hover"
               onClick={() => {
                 useLearning.getState().show({ id: sourceTabId(r.source, r.chunkId), title: sourceTabTitle(r.source, r.page), data: 'source' })
                 setOpen(false)
@@ -275,8 +292,35 @@ function RoutedSources({ routed }: { routed: SessionView['context']['routed'] })
                 {r.page ? ` · p.${r.page}` : ''}
               </div>
             </button>
+            {r.manual && (
+              <button type="button" disabled={busy} className="px-1.5 py-1 text-fg-3 hover:text-fg" aria-label={`${t('chat.removePassage')} · ${r.title}`} onClick={() => void apply(manual.filter((m) => !(m.source === r.source && m.chunkId === r.chunkId)))}>
+                ✕
+              </button>
+            )}
+            </div>
           ))}
+          <div className="mt-1 px-1.5 text-xs text-fg-3" data-testid="source-budget">
+            {t('chat.sourceBudget', { used, max: SOURCE_BUDGET_CHARS })}
+          </div>
+          <div className="mt-1 flex gap-1.5 px-1">
+            <button type="button" className="l-btn l-btn-sm" disabled={busy || manual.length >= MAX_MANUAL_SOURCES} onClick={() => setPicking(true)}>
+              + {t('chat.addPassage')}
+            </button>
+            <button type="button" className="l-btn l-btn-subtle l-btn-sm" disabled={busy} onClick={() => void apply(manual, true)}>
+              {t('chat.rerouteSources')}
+            </button>
+          </div>
         </div>
+      )}
+      {picking && (
+        <SourcePicker
+          taken={new Set(manual.map((m) => `${m.source}#${m.chunkId}`))}
+          onClose={() => setPicking(false)}
+          onPick={(pick) => {
+            setPicking(false)
+            void apply([...manual, pick])
+          }}
+        />
       )}
     </span>
   )
@@ -352,7 +396,7 @@ export function ChatView({ session }: { session: SessionView }) {
             {t('chat.parent', { preview: ctx.parentPreview.slice(0, 14) })}
           </span>
         )}
-        <RoutedSources routed={ctx.routed} />
+        <RoutedSources session={session} />
       </div>
 
       <div

@@ -129,6 +129,25 @@ describe('compiler', () => {
     expect(await readFile(join(dir, 'concepts/kih.md'), 'utf-8')).toContain('Recovered.')
   })
 
+  it('[R-COMP-08] the state names the concepts that wait; a failed batch can be skipped, clearing the failure, while the others stay', async () => {
+    const { c, calls } = compiler(() => 'not json')
+    c.request({ sessionId: 's1', conceptId: 'c_02', turns: [{ id: 'm1', question: 'q', answer: 'a' }] })
+    expect(c.state()).toMatchObject({ state: 'debouncing', concepts: ['c_02'] })
+    c.flush()
+    await c.whenIdle()
+    expect(c.state()).toMatchObject({ state: 'error', pending: 1, concepts: ['c_02'], problem: { kind: 'invalid_output' } })
+    c.request({ sessionId: 's2', conceptId: 'c_02', turns: [{ id: 'm2', question: 'q2', answer: 'a2' }] })
+    expect(c.skip()).toBe(1)
+    expect(c.state()).toMatchObject({ state: 'debouncing', pending: 1 })
+    const attempts = calls.length
+    c.flush()
+    await c.whenIdle()
+    expect(calls.length).toBeGreaterThan(attempts)
+    expect(String(calls.at(-1)!.messages[0]!.content)).not.toContain('Learner: q\n')
+    expect(c.skip()).toBe(1)
+    expect(c.state()).toEqual({ state: 'idle' })
+  })
+
   it('[R-COMP-01] jobs run one at a time in order', async () => {
     let active = 0
     let peak = 0

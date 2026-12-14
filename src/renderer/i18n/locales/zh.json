@@ -10,6 +10,7 @@
     "filter": "筛选…",
     "title": "本地知识库",
     "invalid": "无效",
+    "claimSummary": {"pending": "{{count}} 待审", "yellow": "{{count}} 黄灯", "red": "{{count}} 红灯", "impact": "{{count}} 受冲击"},
     "invalidCount_one": "{{count}} 个文件未通过校验",
     "invalidCount_other": "{{count}} 个文件未通过校验",
     "ingest": "摄入",
@@ -231,6 +232,13 @@
   "chat": {
     "routed": "已引入 {{count}} 段资料",
     "routedNone": "未引入资料",
+    "addPassage": "添加资料片段",
+    "removePassage": "移除片段",
+    "rerouteSources": "重新路由",
+    "pickSource": "资料",
+    "noIngested": "还没有已摄入的资料。",
+    "sourcesFailed": "无法调整资料片段",
+    "sourceBudget": "{{used}} / {{max}} 字符",
     "routedTitle": "这个会话拿到的资料片段",
     "jumpToLatest": "↓ 回到最新",
     "copy": "复制",
@@ -353,6 +361,10 @@
     "debouncing": "{{seconds}} 秒后编译",
     "running": "编译中",
     "failed": "编译失败",
+    "detailTitle": "编译队列",
+    "waiting": "{{count}} 项等待中",
+    "retry": "立即重试",
+    "skip": "跳过此批",
     "compileNow": "立即编译"
   },
   "desk": {

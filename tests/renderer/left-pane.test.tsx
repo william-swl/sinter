@@ -102,3 +102,29 @@ it('[R-DESK-13] ↑ and ↓ skip the rows of a folded section instead of getting
   expect(document.activeElement?.closest('[hidden]')).toBeNull()
   expect(document.activeElement).toHaveAttribute('data-nav')
 })
+
+it('[R-DESK-16] the claims header counts what needs a look — not yet checked, yellow, red, hit by changes — and each count filters the list', async () => {
+  const user = userEvent.setup()
+  const base = { slug: 's', file: 'claims/s.md', status: 'hypothesis' as const, related_concepts: [] }
+  useWorkspace.setState({
+    view: sampleView({
+      claims: [
+        { ...base, id: 'cl_a', title: 'Alpha claim', evidence_light: 'pending', rigor_light: 'untested', impact_alert: false },
+        { ...base, id: 'cl_b', title: 'Beta claim', evidence_light: 'yellow', rigor_light: 'untested', impact_alert: true },
+        { ...base, id: 'cl_c', title: 'Gamma claim', evidence_light: 'green', rigor_light: 'challenged', impact_alert: false }
+      ]
+    })
+  })
+  render(<LeftPane />)
+  const summary = screen.getByTestId('claim-summary')
+  expect(within(summary).getByRole('button', { name: '1 to check' })).toBeInTheDocument()
+  expect(within(summary).getByRole('button', { name: '2 yellow' })).toBeInTheDocument()
+  expect(within(summary).getByRole('button', { name: '1 hit by changes' })).toBeInTheDocument()
+  expect(within(summary).queryByRole('button', { name: /red/ })).not.toBeInTheDocument()
+  await user.click(within(summary).getByRole('button', { name: '2 yellow' }))
+  expect(screen.queryByText('Alpha claim')).not.toBeInTheDocument()
+  expect(screen.getByText('Beta claim')).toBeInTheDocument()
+  expect(screen.getByText('Gamma claim')).toBeInTheDocument()
+  await user.click(within(summary).getByRole('button', { name: '2 yellow' }))
+  expect(screen.getByText('Alpha claim')).toBeInTheDocument()
+})

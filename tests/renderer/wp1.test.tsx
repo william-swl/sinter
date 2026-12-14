@@ -156,15 +156,17 @@ it('[R-CTX-10] a message you wrote keeps its line breaks, and the context chip s
   await user.click(chip)
   const list = screen.getByTestId('routed-list')
   expect(list).toHaveTextContent('Chain pairing')
-  await user.click(within(list).getByRole('button'))
+  await user.click(within(list).getByRole('button', { name: /Chain pairing/ }))
   expect(useLearning.getState().target).toMatchObject({ id: sourceTabId('raw/paper.pdf', 'p3_chunk2') })
   expect(screen.queryByTestId('routed-list')).not.toBeInTheDocument()
 })
 
-it('[R-CTX-10] a session with no routed passages says so and has nothing to open', () => {
+it('[R-CTX-10] a session with no routed passages says so; passages can still be attached from the same list', async () => {
+  const user = userEvent.setup()
   render(<ChatView session={session({ context: { indexChars: 0, parentSummary: 'none', parentPreview: '', routed: [], totalChars: 0 } })} />)
   expect(screen.getByTestId('routed-chip')).toHaveTextContent('No source passages included')
-  expect(screen.getByTestId('routed-chip')).toBeDisabled()
+  await user.click(screen.getByTestId('routed-chip'))
+  expect(within(screen.getByTestId('routed-list')).getByRole('button', { name: /Add passage/ })).toBeEnabled()
 })
 
 it('[R-CTX-10] re-rendering the chat does not unbind and rebind the global key listeners', () => {
@@ -200,4 +202,23 @@ it('[R-DESK-08] the dialog shell closes on Escape and the backdrop, confirms on 
   expect(onClose).toHaveBeenCalledTimes(2)
   await user.click(screen.getByRole('button', { name: 'Close' }))
   expect(onClose).toHaveBeenCalledTimes(3)
+})
+
+it('[R-CTX-11] a passage is attached from a picker, shown with its budget, and removed again; Route again keeps the ones added by hand', async () => {
+  const user = userEvent.setup()
+  vi.mocked(fake().source.outline).mockResolvedValue({ source: 'raw/paper_2025.pdf', title: 'P', sections: [{ id: 's1', title: 'Methods' }], chunks: [{ id: 'p2_chunk1', sectionId: 's1', page: 2 }] })
+  vi.mocked(fake().session.setSources).mockResolvedValue(session())
+  const withManual = session({ context: { ...session().context, routed: [...session().context.routed, { cacheId: 'b', sectionId: 's1', chunkId: 'p2_chunk1', page: 2, anchor: '[^raw/paper_2025.pdf#p2_chunk1]', source: 'raw/paper_2025.pdf', title: 'Methods', chars: 40, manual: true }] } })
+  const { rerender } = render(<ChatView session={session()} />)
+  await user.click(screen.getByTestId('routed-chip'))
+  expect(screen.getByTestId('source-budget')).toHaveTextContent('100 / 20000 characters')
+  await user.click(screen.getByRole('button', { name: /Add passage/ }))
+  const picker = screen.getByTestId('source-picker')
+  await user.click(await within(picker).findByRole('option', { name: /Methods/ }))
+  await waitFor(() => expect(fake().session.setSources).toHaveBeenCalledWith('sess_1', [{ source: 'raw/paper_2025.pdf', chunkId: 'p2_chunk1' }], false))
+  rerender(<ChatView session={withManual} />)
+  await user.click(screen.getByRole('button', { name: 'Remove passage · Methods' }))
+  await waitFor(() => expect(fake().session.setSources).toHaveBeenLastCalledWith('sess_1', [], false))
+  await user.click(screen.getByRole('button', { name: 'Route again' }))
+  await waitFor(() => expect(fake().session.setSources).toHaveBeenLastCalledWith('sess_1', [{ source: 'raw/paper_2025.pdf', chunkId: 'p2_chunk1' }], true))
 })

@@ -152,6 +152,10 @@ export interface SourceOutline {
   chunks: { id: string; sectionId: string; page: number | null }[]
 }
 
+/** R-CTX-11: passages attached by hand to a session, and the characters all of its excerpts together may take. */
+export const MAX_MANUAL_SOURCES = 5
+export const SOURCE_BUDGET_CHARS = 20000
+
 /** One chat message as shown in the UI (R-CTX-07). */
 export interface ChatMessage {
   id: string
@@ -184,6 +188,8 @@ export interface ContextInfo {
     source: string
     title: string
     chars: number
+    /** Attached by hand rather than picked by the router (R-CTX-11). */
+    manual?: boolean
   }[]
   totalChars: number
 }
@@ -239,6 +245,6 @@ export interface SessionView {
 
 export type CompilerState =
   | { state: 'idle' }
-  | { state: 'debouncing'; pending: number; nextAt: string }
+  | { state: 'debouncing'; pending: number; nextAt: string; concepts: string[] }
   | { state: 'running'; pending: number }
-  | { state: 'error'; pending: number; problem: TaskProblem }
+  | { state: 'error'; pending: number; problem: TaskProblem; concepts: string[] }

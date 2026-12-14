@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ulid } from 'ulid'
-import type { Config, QueueItem } from '../../shared/schema'
+import type { Config, QueueItem, RawCacheMeta } from '../../shared/schema'
 import type { CacheStats, ChatMessage, CompilerState, ContextInfo, IngestStatus, SessionView, TaskProblem } from '../../shared/workspace'
 import { readConceptFiles } from '../fs/concepts'
 import type { Writer } from '../fs/writer'
@@ -13,10 +13,11 @@ import type { ProviderRouter } from '../providers/router'
 import { cacheHitRate } from '../providers/types'
 import { BlindSpotStreamFilter, parseBlindSpots } from './blind-spots'
 import { Compiler } from './compiler'
-import { assembleContext, type ParentSummary } from './context'
+import { EXCERPT_BUDGET, MAX_MANUAL, assembleContext, candidatesOf, renderPicked, withExcerpts, type ParentSummary, type RouteCandidate } from './context'
 import { runKickoff } from './kickoff'
 import { shouldMaster } from './mastery'
 import { deleteRaw } from './entities'
+import { listMetas } from '../ingest/cache'
 import { TaskError, toTaskProblem } from './problems'
 import { parseSlashQ } from './queue-machine'
 import { QueueStore } from './queue-store'
@@ -219,6 +220,12 @@ export class LearningEngine {
     this.compiler.flush()
   }
 
+  /** R-COMP-06 */
+  skipCompile(): number {
+    this.deps.logger?.log('ui.action', { action: 'compiler.skip' }, { actor: 'user' })
+    return this.compiler.skip()
+  }
+
   // ── Sessions (R-CTX) ──────────────────────────────────────────────────────
 
   private async readSession(id: string): Promise<SessionFile> {
@@ -281,6 +288,44 @@ export class LearningEngine {
     const view = await this.view(id)
     this.focus(id)
     return view
+  }
+
+  /**
+   * R-CTX-11: the passages a session reads from. `picks` are the ones attached by hand (at most five); with `reroute` the
+   * router picks the automatic ones again for the question. Only the excerpts part of the stored context changes.
+   */
+  async setSessionSources(id: string, picks: { source: string; chunkId: string }[], reroute = false): Promise<SessionView> {
+    const file = await this.readSession(id)
+    const stored = await this.readContext(id)
+    const metas = await listMetas(this.deps.root)
+    const candidate = (find: (m: RawCacheMeta) => boolean, chunkId: string): RouteCandidate => {
+      const found = metas.filter(find).flatMap(candidatesOf).find((c) => c.chunk.id === chunkId)
+      if (!found) throw new Error('That passage is not in the ingested sources')
+      return found
+    }
+    const wanted = picks.filter((p, i) => picks.findIndex((q) => q.source === p.source && q.chunkId === p.chunkId) === i)
+    if (wanted.length > MAX_MANUAL) throw new Error(`At most ${MAX_MANUAL} passages can be attached`)
+    const manual = wanted.map((p) => candidate((m) => m.source === p.source || m.aliases.includes(p.source), p.chunkId))
+    let auto: RouteCandidate[]
+    if (reroute) {
+      const item = file.meta.question_id ? this.queue.get(file.meta.question_id) : undefined
+      const { concepts } = await readConceptFiles(this.deps.root)
+      const concept = concepts.find((c) => c.id === file.meta.concept_id)
+      const fresh = await assembleContext(
+        { root: this.deps.root, router: this.requireRouter('raw_router'), ...(this.deps.logger ? { logger: this.deps.logger } : {}) },
+        { question: item?.question ?? file.meta.title, relatedRaw: concept?.related_raw ?? [], parent: item ? await this.parentSummary(item) : null }
+      )
+      auto = fresh.info.routed.map((r) => candidate((m) => m.id === r.cacheId, r.chunkId))
+    } else auto = stored.info.routed.filter((r) => !r.manual).map((r) => candidate((m) => m.id === r.cacheId, r.chunkId))
+    const autoPart = await renderPicked(this.deps.root, auto)
+    const manualPart = await renderPicked(this.deps.root, manual, true)
+    const total = [...autoPart.routed, ...manualPart.routed].reduce((n, r) => n + r.chars, 0)
+    if (total > EXCERPT_BUDGET) throw new Error(`Over the source budget: ${total} of ${EXCERPT_BUDGET} characters`)
+    const system = withExcerpts(stored.system, [...autoPart.excerpts, ...manualPart.excerpts])
+    const info = { ...stored.info, routed: [...autoPart.routed, ...manualPart.routed], totalChars: system.length }
+    await this.deps.writer.commit([{ path: contextPath(id), content: `${JSON.stringify({ system, info } satisfies StoredContext, null, 2)}\n` }], { actor: 'user', reason: `sources of ${id}` })
+    this.deps.logger?.log('ui.action', { action: 'session.sources', session_id: id, manual: manualPart.routed.length, reroute }, { actor: 'user' })
+    return this.publish(id)
   }
 
   focus(id: string | null) {

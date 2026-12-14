@@ -81,9 +81,10 @@ export class Compiler {
   state(): CompilerState {
     const pending = this.pending.size + this.jobs.filter((j) => j.kind === 'compile').length
     if (this.running) return { state: 'running', pending }
-    if (this.problem) return { state: 'error', pending, problem: this.problem }
+    const concepts = [...new Set([...this.pending.values()].map((p) => p.conceptId))]
+    if (this.problem) return { state: 'error', pending, problem: this.problem, concepts }
     const timers = [...this.pending.values()].filter((p) => p.timer)
-    if (timers.length) return { state: 'debouncing', pending, nextAt: new Date(Math.min(...timers.map((p) => p.dueAt))).toISOString() }
+    if (timers.length) return { state: 'debouncing', pending, nextAt: new Date(Math.min(...timers.map((p) => p.dueAt))).toISOString(), concepts }
     return { state: 'idle' }
   }
 
@@ -108,6 +109,19 @@ export class Compiler {
   flush(): void {
     for (const key of [...this.pending.keys()]) this.release(key)
     this.emit()
+  }
+
+  /** R-COMP-06: give up on the batches that failed (they are not retried), and clear the failure. Waiting ones are untouched. */
+  skip(): number {
+    let dropped = 0
+    for (const [key, p] of [...this.pending]) {
+      if (p.timer) continue
+      this.pending.delete(key)
+      dropped++
+    }
+    this.problem = null
+    this.emit()
+    return dropped
   }
 
   /** R-COMP-07 */

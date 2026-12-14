@@ -85,6 +85,15 @@ function optionalConcept(value: unknown): string | null {
   return value
 }
 
+function sourcePicks(value: unknown): { source: string; chunkId: string }[] {
+  if (!Array.isArray(value) || value.length > 5) throw new Error('Invalid passages')
+  return value.map((p) => {
+    const v = p as { source?: unknown; chunkId?: unknown }
+    if (typeof v.source !== 'string' || typeof v.chunkId !== 'string' || v.chunkId.length > 80) throw new Error('Invalid passage')
+    return { source: rawFile(v.source), chunkId: v.chunkId }
+  })
+}
+
 function rawFile(value: unknown): string {
   if (typeof value !== 'string' || !value.startsWith('raw/') || value.split('/').includes('..')) throw new Error('Invalid raw file')
   return value
@@ -220,6 +229,7 @@ export function createIpcHandlers(deps: IpcDeps) {
     },
     [IpcChannel.sessionRetry]: (id: unknown) => s.learning().retry(matching(id, SESSION_ID, 'session id')),
     [IpcChannel.sessionRename]: (id: unknown, title: unknown) => s.learning().renameSession(matching(id, SESSION_ID, 'session id'), text(title)),
+    [IpcChannel.sessionSetSources]: (id: unknown, picks: unknown, reroute?: unknown) => s.learning().setSessionSources(matching(id, SESSION_ID, 'session id'), sourcePicks(picks), reroute === true),
     [IpcChannel.sessionDelete]: (id: unknown) => s.learning().deleteSession(matching(id, SESSION_ID, 'session id')),
     [IpcChannel.sessionCancel]: (id: unknown) => s.cancelSession(matching(id, SESSION_ID, 'session id')),
     [IpcChannel.sessionQueueBubble]: (id: unknown, messageId: unknown, index: unknown) => {
@@ -229,7 +239,8 @@ export function createIpcHandlers(deps: IpcDeps) {
     [IpcChannel.sessionQueueSelection]: (id: unknown, selection: unknown) =>
       s.learning().queueSelection(matching(id, SESSION_ID, 'session id'), text(selection)),
     [IpcChannel.compilerState]: () => s.compilerState(),
-    [IpcChannel.compilerFlush]: () => s.learning().compileNow()
+    [IpcChannel.compilerFlush]: () => s.learning().compileNow(),
+    [IpcChannel.compilerSkip]: () => s.learning().skipCompile()
   }
 }
 

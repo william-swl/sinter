@@ -80,7 +80,7 @@ it('[R-Q-03] confirms evidence and updates the badge from main', () => {
 })
 
 it('[R-COMP-02] flushes the countdown and shows progress', () => {
-  act(() => fake().emit('compiler:changed', { state: 'debouncing', pending: 1, nextAt: q.created_at }))
+  act(() => fake().emit('compiler:changed', { state: 'debouncing', pending: 1, nextAt: q.created_at, concepts: [] }))
   fireEvent.click(screen.getByText('Compile now'))
   expect(fake().compiler.flush).toHaveBeenCalled()
   act(() => fake().emit('compiler:changed', { state: 'running', pending: 1 }))

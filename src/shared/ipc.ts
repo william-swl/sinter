@@ -96,11 +96,13 @@ export const IpcChannel = {
   sessionRetry: 'session:retry',
   sessionCancel: 'session:cancel',
   sessionRename: 'session:rename',
+  sessionSetSources: 'session:setSources',
   sessionDelete: 'session:delete',
   sessionQueueBubble: 'session:queueBubble',
   sessionQueueSelection: 'session:queueSelection',
   compilerState: 'compiler:state',
-  compilerFlush: 'compiler:flush'
+  compilerFlush: 'compiler:flush',
+  compilerSkip: 'compiler:skip'
 } as const
 
 /** Main → renderer push events. */
@@ -285,6 +287,8 @@ export interface SinterApi {
     cancel(id: string): Promise<void>
     /** Change the title shown for a session (R-DESK-15). */
     rename(id: string, title: string): Promise<void>
+    /** Attach up to five ingested passages by hand, or let the router pick the automatic ones again (R-CTX-11). */
+    setSources(id: string, picks: { source: string; chunkId: string }[], reroute?: boolean): Promise<SessionView>
     /** Delete the transcript; it is not kept in History (R-DESK-15). */
     delete(id: string): Promise<void>
     queueBubble(id: string, messageId: string, index: number): Promise<QueueItem>
@@ -293,6 +297,8 @@ export interface SinterApi {
   compiler: {
     state(): Promise<CompilerState>
     flush(): Promise<void>
+    /** Drop the batches that failed to compile and clear the failure (R-COMP-06). Returns how many were dropped. */
+    skip(): Promise<number>
   }
   on<E extends IpcEventName>(event: E, listener: (payload: IpcEventPayloads[E]) => void): () => void
 }
