@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { searchable } from '../../src/shared/search-query'
 import { MAX_SEARCH_HITS } from '../../src/shared/workspace'
 import { SEARCH_CACHE_FILES, clearSearchCache, searchCacheSize, searchWorkspace, snippet } from '../../src/main/workspace/search'
 import { claimText, conceptText, tempDir, writeFiles } from './helpers'
@@ -32,6 +33,10 @@ describe('workspace search', () => {
   it('[R-DESK-17] matches any substring, including Chinese, and ignores a query that is too short or absent', async () => {
     expect((await searchWorkspace(dir, '二聚体')).map((h) => h.kind)).toEqual(['raw'])
     expect(await searchWorkspace(dir, 'm')).toEqual([])
+    expect((await searchWorkspace(dir, '异')).map((h) => h.kind)).toEqual(['raw'])
+    expect(searchable('异')).toBe(true)
+    expect(searchable('m')).toBe(false)
+    expect(searchable(' ab ')).toBe(true)
     expect(await searchWorkspace(dir, '   ')).toEqual([])
     expect(await searchWorkspace(dir, 'zzzzzz')).toEqual([])
   })

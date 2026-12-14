@@ -32,13 +32,19 @@ it('[R-DESK-14] the + on the concepts header opens a dialog that creates a conce
   await waitFor(() => expect(screen.queryByTestId('new-concept')).not.toBeInTheDocument())
 })
 
-it('[R-DESK-14] a failed create keeps the dialog open with the title', async () => {
+it('[R-DESK-14] a failed create keeps the dialog open with the title and says why, in the dialog itself', async () => {
   const user = userEvent.setup()
-  vi.mocked(fake().change).mockResolvedValue('fail' as never)
+  vi.mocked(fake().change).mockResolvedValue('conflict')
   render(<NewConceptDialog />)
   act(() => useNewConcept.getState().show())
   await user.type(screen.getByRole('textbox', { name: 'Title' }), 'X')
   await user.click(screen.getByRole('button', { name: 'Add concept' }))
-  await waitFor(() => expect(fake().change).toHaveBeenCalled())
+  expect(await screen.findByTestId('new-concept-problem')).toHaveTextContent('already exists')
   expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('X')
+  expect(screen.getByRole('button', { name: 'Add concept' })).toBeEnabled()
+  await user.type(screen.getByRole('textbox', { name: 'Title' }), 'Y')
+  expect(screen.queryByTestId('new-concept-problem')).not.toBeInTheDocument()
+  vi.mocked(fake().change).mockRejectedValue(new Error('x'))
+  await user.click(screen.getByRole('button', { name: 'Add concept' }))
+  expect(await screen.findByTestId('new-concept-problem')).toHaveTextContent('could not be created')
 })

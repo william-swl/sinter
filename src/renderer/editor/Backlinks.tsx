@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { openRawFile } from '../source/open'
 import { useLearning } from '../store/learning'
@@ -44,6 +45,8 @@ export function Backlinks({ conceptId }: { conceptId: string }) {
   const { t } = useTranslation()
   const view = useWorkspace((s) => s.view)
   const queue = useLearning((s) => s.queue)
+  // R-DESK-18: starting an exploration takes a moment; while it is on its way the same question cannot be started again.
+  const [starting, setStarting] = useState<Set<string>>(new Set())
   if (!view) return null
   const claims = view.claims.filter((c) => c.related_concepts.includes(conceptId))
   const questions = queue.filter((q) => q.parent_concept_id === conceptId && !q.archived && q.status !== 'resolved')
@@ -53,12 +56,13 @@ export function Backlinks({ conceptId }: { conceptId: string }) {
     .filter((s): s is NonNullable<typeof s> => !!s)
     .filter((s, i, all) => all.findIndex((x) => x.id === s.id) === i)
   const total = claims.length + questions.length + sessions.length
-  const section = (label: string, items: { key: string; text: string; onOpen: () => void }[]) =>
+  const section = (label: string, items: { key: string; text: string; onOpen: () => void; busy?: boolean }[]) =>
     items.length > 0 && (
       <div>
         <div className="mt-2 mb-0.5 text-xs text-fg-3">{label}</div>
         {items.map((i) => (
-          <button key={i.key} type="button" className="block w-full truncate rounded px-1.5 py-1 text-left text-dense hover:bg-hover" onClick={i.onOpen}>
+          <button key={i.key} type="button" disabled={i.busy} aria-busy={i.busy} className="block w-full truncate rounded px-1.5 py-1 text-left text-dense hover:bg-hover disabled:opacity-60" onClick={i.onOpen}>
+            {i.busy ? `${t('queue.opening')} ` : ''}
             {i.text}
           </button>
         ))}
@@ -76,7 +80,25 @@ export function Backlinks({ conceptId }: { conceptId: string }) {
       )}
       {section(
         t('desk.backQuestions'),
-        questions.map((q) => ({ key: q.id, text: q.question, onOpen: () => void useLearning.getState().explore(q.id) }))
+        questions.map((q) => ({
+          key: q.id,
+          text: q.question,
+          busy: starting.has(q.id),
+          onOpen: () => {
+            if (starting.has(q.id)) return
+            setStarting((s) => new Set(s).add(q.id))
+            void useLearning
+              .getState()
+              .explore(q.id)
+              .finally(() =>
+                setStarting((s) => {
+                  const next = new Set(s)
+                  next.delete(q.id)
+                  return next
+                })
+              )
+          }
+        }))
       )}
       {section(
         t('desk.backSessions'),

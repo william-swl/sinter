@@ -4,6 +4,7 @@ import { parseClaimFile } from '../fs/frontmatter'
 import { readConceptFiles } from '../fs/concepts'
 import { listMetas, readCacheText } from '../ingest/cache'
 import { parseSession } from '../learning/session-file'
+import { searchable } from '../../shared/search-query'
 import { MAX_SEARCH_HITS, type SearchHit } from '../../shared/workspace'
 
 const CONTEXT = 40
@@ -68,7 +69,7 @@ export function snippet(text: string, q: string): { before: string; match: strin
  */
 export async function searchWorkspace(root: string, query: string): Promise<SearchHit[]> {
   const q = fold(query.trim())
-  if (q.length < 2) return []
+  if (!searchable(q)) return []
   const hits: SearchHit[] = []
   const full = () => hits.length >= MAX_SEARCH_HITS
   const add = (hit: SearchHit) => void (full() || hits.push(hit))

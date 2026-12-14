@@ -10,13 +10,17 @@ export function CompilerPill() {
   const compiler = useLearning((s) => s.compiler)
   const [now, setNow] = useState(() => Date.now())
   const [open, setOpen] = useState(false)
+  const [confirming, setConfirming] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const concepts = useWorkspace((s) => s.view?.concepts) ?? []
   // R-COMP-08: the list of what is waiting and why it failed closes on Escape or a click elsewhere.
   useEffect(() => {
     if (!open) return
     const away = (e: MouseEvent | KeyboardEvent) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) setOpen(false)
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) {
+        setOpen(false)
+        setConfirming(false)
+      }
     }
     document.addEventListener('mousedown', away)
     document.addEventListener('keydown', away)
@@ -70,21 +74,40 @@ export function CompilerPill() {
               {taskProblemText(t, detail.problem)}
             </p>
           )}
-          <div className="flex justify-end gap-1.5 pt-1">
-            {detail.state === 'error' && (
-              <button type="button" className="l-btn l-btn-subtle l-btn-sm" onClick={() => void window.sinter.compiler.skip().then(() => setOpen(false))}>
-                {t('compiler.skip')}
-              </button>
-            )}
-            <button type="button" className="l-btn l-btn-primary l-btn-sm" onClick={() => void window.sinter.compiler.flush()}>
-              {detail.state === 'error' ? t('compiler.retry') : t('compiler.compileNow')}
-            </button>
-          </div>
+          {detail.state === 'error' &&
+            (confirming ? (
+              <div className="space-y-1.5 pt-1" role="alert" data-testid="skip-confirm">
+                <p className="text-fg-2">{t('compiler.skipAsk', { count: detail.pending })}</p>
+                <div className="flex justify-end gap-1.5">
+                  <button type="button" className="l-btn l-btn-subtle l-btn-sm" autoFocus onClick={() => setConfirming(false)}>
+                    {t('desk.cancel')}
+                  </button>
+                  <button
+                    type="button"
+                    className="l-btn l-btn-danger l-btn-sm"
+                    onClick={() =>
+                      void window.sinter.compiler.skip().then(() => {
+                        setConfirming(false)
+                        setOpen(false)
+                      })
+                    }
+                  >
+                    {t('compiler.skip')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex justify-end pt-1">
+                <button type="button" className="l-btn l-btn-subtle l-btn-sm" onClick={() => setConfirming(true)}>
+                  {t('compiler.skip')}
+                </button>
+              </div>
+            ))}
         </div>
       )}
       {canFlush && (
         <button type="button" className="px-1.5 py-0.5 rounded text-2xs font-medium bg-accent/20 text-accent-soft hover:bg-accent/35 transition-colors" onClick={() => void window.sinter.compiler.flush()}>
-          {t('compiler.compileNow')}
+          {t(detail?.state === 'error' ? 'compiler.retry' : 'compiler.compileNow')}
         </button>
       )}
     </div>

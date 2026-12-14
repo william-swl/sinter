@@ -16,6 +16,8 @@ import { useNewConcept } from '../store/newConcept'
 import { useNewQuestion } from '../store/newQuestion'
 import { parseSourceTabId, sourceTabId, sourceTabTitle } from '../source/tab'
 import type { SearchHit } from '../../shared/workspace'
+import { searchable } from '../../shared/search-query'
+import { useFind } from '../ui/highlight'
 
 const commands = ['newConcept', 'newQuestion', 'importSource', 'history', 'pin', 'report', 'brief', 'browse', 'compile', 'open', 'settings', 'config']
 const tags = ['slow', 'wrong', 'miss', 'topic', 'lag', 'helpful']
@@ -121,7 +123,7 @@ export function Actions() {
   const [found, setFound] = useState<{ query: string; hits: SearchHit[] }>({ query: '', hits: [] })
   const query = value.trim()
   useEffect(() => {
-    if (mode !== 'command' || query.length < 2) return
+    if (mode !== 'command' || !searchable(query)) return
     let live = true
     const timer = setTimeout(() => {
       void window.sinter.workspace.search(query).then(
@@ -134,7 +136,9 @@ export function Actions() {
       clearTimeout(timer)
     }
   }, [mode, query])
-  const body: Entry<Target>[] = mode === 'command' && found.query === query ? found.hits.map((hit) => ({ group: 'body', label: hit.title, value: { kind: 'hit', hit } as Target })) : []
+  // R-DESK-17: while the next answer is on its way the last one stays (faded) instead of the list blinking empty.
+  const searching = mode === 'command' && searchable(query) && found.query !== query
+  const body: Entry<Target>[] = mode === 'command' && searchable(query) ? found.hits.map((hit) => ({ group: 'body', label: hit.title, value: { kind: 'hit', hit } as Target })) : []
   const list = [...titles, ...body]
   // R-DESK-14: the highlighted row stays in view as the arrow keys move it down a long list.
   useEffect(() => {
@@ -157,6 +161,7 @@ export function Actions() {
     const learning = useLearning.getState()
     if (target.kind === 'hit') {
       const h = target.hit
+      useFind.getState().set(value.trim())
       if (h.kind === 'concept') learning.show({ id: h.id, title: h.slug + '.md', data: 'concept' })
       else if (h.kind === 'claim') learning.show({ id: h.id, title: h.title, data: 'claim' })
       else if (h.kind === 'session') void learning.openSession(h.id)
@@ -210,7 +215,7 @@ export function Actions() {
                     }
                   }}
                 />
-                <div role="listbox" className="mt-2 max-h-[50vh] overflow-auto" data-testid="palette">
+                <div role="listbox" className={`mt-2 max-h-[50vh] overflow-auto ${searching ? 'opacity-70' : ''}`} aria-busy={searching} data-testid="palette">
                   {list.map((e, i) => (
                     <div key={`${e.group}:${i}`}>
                       {(i === 0 || list[i - 1]!.group !== e.group) && <div className="px-2 pt-2 pb-0.5 text-xs text-fg-3">{t(`desk.group.${e.group}`)}</div>}
@@ -234,7 +239,7 @@ export function Actions() {
                       </button>
                     </div>
                   ))}
-                  {value.trim() && list.length === 0 && <p className="px-2 py-3 text-fg-3">{t('desk.noResults')}</p>}
+                  {value.trim() && list.length === 0 && <p className="px-2 py-3 text-fg-3" role="status">{searching ? t('desk.searching') : t('desk.noResults')}</p>}
                 </div>
               </>
             )}

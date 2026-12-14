@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { commit } from '../editor/drafts'
 import { useNewConcept } from '../store/newConcept'
 import { useWorkspace } from '../store/workspace'
 import { Modal } from '../ui/Modal'
@@ -19,11 +18,16 @@ function Form({ root, concepts }: { root: string; concepts: { id: string; title:
   const [title, setTitle] = useState('')
   const [parent, setParent] = useState(() => (concepts.some((c) => c.id === useNewConcept.getState().parent) ? useNewConcept.getState().parent : 'root'))
   const [busy, setBusy] = useState(false)
+  // R-DESK-14: the dialog closes only when the concept exists; otherwise it says what was wrong and keeps what was typed.
+  const [problem, setProblem] = useState<string | null>(null)
   const submit = async () => {
     if (!title.trim() || busy) return
     setBusy(true)
-    if (await commit(root, { kind: 'add', title: title.trim(), parent })) close()
-    else setBusy(false)
+    setProblem(null)
+    const result = await window.sinter.change(root, { kind: 'add', title: title.trim(), parent }).catch(() => 'fail' as const)
+    if (result === 'ok') return close()
+    setProblem(t(`desk.addFailed.${result === 'conflict' || result === 'invalid' ? result : 'fail'}`))
+    setBusy(false)
   }
   return (
     <Modal title={t('desk.newConcept')} width="w-[440px]" onClose={close} testId="new-concept">
@@ -34,7 +38,7 @@ function Form({ root, concepts }: { root: string; concepts: { id: string; title:
           void submit()
         }}
       >
-        <input autoFocus required className="l-input !mt-0" aria-label={t('desk.title')} placeholder={t('desk.title')} value={title} onChange={(e) => setTitle(e.target.value)} />
+        <input autoFocus required className="l-input !mt-0" aria-label={t('desk.title')} placeholder={t('desk.title')} value={title} onChange={(e) => (setTitle(e.target.value), setProblem(null))} />
         <select className="l-select !mt-0" aria-label={t('desk.parentId')} value={parent} onChange={(e) => setParent(e.target.value)}>
           <option value="root">{t('desk.root')}</option>
           {concepts.map((c) => (
@@ -43,6 +47,11 @@ function Form({ root, concepts }: { root: string; concepts: { id: string; title:
             </option>
           ))}
         </select>
+        {problem && (
+          <p role="alert" className="text-meta text-danger" data-testid="new-concept-problem">
+            {problem}
+          </p>
+        )}
         <div className="flex justify-end gap-2">
           <button type="button" className="l-btn l-btn-subtle px-3" onClick={close}>
             {t('desk.cancel')}

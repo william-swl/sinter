@@ -3,8 +3,9 @@ import { useWorkspace } from '../store/workspace'
 import { ArrowUp, Check, CircleAlert, Copy, CornerDownRight, PlusCircle, RotateCw, Scale, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { MAX_MANUAL_SOURCES, SOURCE_BUDGET_CHARS, type ChatMessage, type Citation, type SessionView } from '../../shared/workspace'
+import { SOURCE_BUDGET_CHARS, type ChatMessage, type Citation, type SessionView } from '../../shared/workspace'
 import { SourcePicker } from './SourcePicker'
+import { useFindHighlight } from '../ui/highlight'
 import { useClaimDraft } from '../claims/draft'
 import { sourceTabId, sourceTabTitle } from '../source/tab'
 import { useLearning } from '../store/learning'
@@ -303,7 +304,7 @@ function RoutedSources({ session }: { session: SessionView }) {
             {t('chat.sourceBudget', { used, max: SOURCE_BUDGET_CHARS })}
           </div>
           <div className="mt-1 flex gap-1.5 px-1">
-            <button type="button" className="l-btn l-btn-sm" disabled={busy || manual.length >= MAX_MANUAL_SOURCES} onClick={() => setPicking(true)}>
+            <button type="button" className="l-btn l-btn-sm" disabled={busy} onClick={() => setPicking(true)}>
               + {t('chat.addPassage')}
             </button>
             <button type="button" className="l-btn l-btn-subtle l-btn-sm" disabled={busy} onClick={() => void apply(manual, true)}>
@@ -314,11 +315,11 @@ function RoutedSources({ session }: { session: SessionView }) {
       )}
       {picking && (
         <SourcePicker
-          taken={new Set(manual.map((m) => `${m.source}#${m.chunkId}`))}
+          attached={manual}
           onClose={() => setPicking(false)}
-          onPick={(pick) => {
+          onApply={(picks) => {
             setPicking(false)
-            void apply([...manual, pick])
+            void apply(picks)
           }}
         />
       )}
@@ -333,6 +334,7 @@ export function ChatView({ session }: { session: SessionView }) {
   const input = useLearning((s) => s.drafts[session.id] ?? '')
   const setInput = (text: string) => useLearning.setState((s) => ({ drafts: { ...s.drafts, [session.id]: text } }))
   const scrollRef = useRef<HTMLDivElement>(null)
+  useFindHighlight(scrollRef, true, [session.messages.length])
   const composer = useRef<HTMLTextAreaElement>(null)
   // R-CTX-10: follow the newest text only while the reader is at the bottom.
   const [following, setFollowing] = useState(true)

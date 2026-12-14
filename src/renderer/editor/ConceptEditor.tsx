@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Note } from '../../shared/desktop'
 import { CONCEPT_STATUSES } from '../../shared/schema'
@@ -6,6 +6,7 @@ import { EvidencePanel } from '../claims/EvidencePanel'
 import { RichText } from '../chat/RichText'
 import { sourceTabId, sourceTabTitle } from '../source/tab'
 import { Modal } from '../ui/Modal'
+import { useFindHighlight } from '../ui/highlight'
 import { useLearning } from '../store/learning'
 import { toast } from '../store/toasts'
 import { useWorkspace } from '../store/workspace'
@@ -80,6 +81,8 @@ export function ConceptEditor({ id }: { id: string }) {
   }, [view, id])
   const note = draft ?? disk
   const citations = useCitations(note?.body ?? '', mode === 'read')
+  const readRef = useRef<HTMLElement>(null)
+  useFindHighlight(readRef, mode === 'read' && !!note, [note?.body])
   if (!note) return <p className="p-4">{t(disk === null ? 'desk.fail' : 'desk.loading')}</p>
   const conflict = draft && disk !== undefined && draft.hash !== disk?.hash
   function patch(value: Partial<Note>) {
@@ -129,7 +132,7 @@ export function ConceptEditor({ id }: { id: string }) {
       {conflict && <ConflictBar disk={disk?.body ?? ''} mine={note.body} onOverwrite={() => void overwrite()} onDiscard={() => discard([id])} />}
       <EvidencePanel id={id} />
       {mode === 'read' ? (
-        <article className="select-text" data-testid="concept-read">
+        <article ref={readRef} className="select-text" data-testid="concept-read">
           <h1 className="text-display font-semibold text-fg mb-2">{note.title}</h1>
           <div className="text-body leading-[1.7] text-fg-body">
             <RichText text={note.body} citations={citations} onCitation={openCitation} />

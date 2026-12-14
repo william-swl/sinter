@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ClaimDoc } from '../../shared/claims'
 import type { Citation } from '../../shared/workspace'
@@ -15,6 +15,7 @@ import { ImpactPanel } from './ImpactPanel'
 import { Lamp } from './Lamp'
 import { RigorPanel } from './RigorPanel'
 import { ConfirmDelete } from '../ui/ConfirmDelete'
+import { useFindHighlight } from '../ui/highlight'
 import { ReadRelated } from '../editor/Backlinks'
 import { openInEdit } from './new'
 
@@ -58,6 +59,8 @@ export function ClaimEditor({ id }: { id: string }) {
 
   const text = draft?.body ?? disk?.body ?? ''
   const citations = useCitations(text, mode === 'read')
+  const readRef = useRef<HTMLElement>(null)
+  useFindHighlight(readRef, mode === 'read' && !!disk, [text])
   if (disk === undefined) return <p className="p-4">{t('desk.loading')}</p>
   if (disk === null) return <p className="p-4">{t('desk.fail')}</p>
   const shown: Pick<ClaimEdit, 'title' | 'body' | 'related_concepts' | 'related_raw'> = draft ?? disk
@@ -157,7 +160,7 @@ export function ClaimEditor({ id }: { id: string }) {
       </div>
       {conflict && <ConflictBar testId="claim-conflict" disk={disk.body} mine={shown.body} onOverwrite={() => void overwrite()} onDiscard={() => discard([id])} />}
       {mode === 'read' ? (
-        <article className="select-text" data-testid="claim-read">
+        <article ref={readRef} className="select-text" data-testid="claim-read">
           <h1 className="text-display font-semibold text-fg mb-2">{shown.title}</h1>
           <div className="text-body leading-[1.7] text-fg-body">
             <RichText text={shown.body} citations={citations} onCitation={openCitation} />

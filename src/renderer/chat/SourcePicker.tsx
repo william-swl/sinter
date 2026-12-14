@@ -1,17 +1,46 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { SourceOutline } from '../../shared/workspace'
+import { MAX_MANUAL_SOURCES, type SourceOutline } from '../../shared/workspace'
 import { useWorkspace } from '../store/workspace'
 import { Modal } from '../ui/Modal'
 
-/** R-CTX-11: choose one more passage of an ingested source to attach to the session. */
-export function SourcePicker({ taken, onPick, onClose }: { taken: Set<string>; onPick: (pick: { source: string; chunkId: string }) => void; onClose: () => void }) {
+type Pick = { source: string; chunkId: string }
+const keyOf = (p: Pick) => `${p.source}#${p.chunkId}`
+
+/** R-CTX-11: a passage's text, read when its row is opened. */
+function Preview({ pick }: { pick: Pick }) {
+  const { t } = useTranslation()
+  const [text, setText] = useState<string | null | undefined>()
+  useEffect(() => {
+    let live = true
+    void window.sinter.source.read(pick.source, pick.chunkId).then(
+      (p) => live && setText(p.text),
+      () => live && setText(null)
+    )
+    return () => {
+      live = false
+    }
+  }, [pick.source, pick.chunkId])
+  return (
+    <div className="mx-2 mb-1 ml-8 border-l-2 border-line pl-2 text-xs text-fg-2 whitespace-pre-wrap max-h-40 overflow-auto select-text" data-testid="passage-preview">
+      {text === undefined ? t('desk.loading') : text === null ? t('desk.fail') : text.slice(0, 1200)}
+    </div>
+  )
+}
+
+/**
+ * R-CTX-11: choose which passages of the ingested sources a session reads from. Tick as many as you like (up to the limit),
+ * open a row to read the passage first, then apply once; passages already attached are ticked, and unticking one removes it.
+ */
+export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[]; onApply: (picks: Pick[]) => void; onClose: () => void }) {
   const { t } = useTranslation()
   const files = (useWorkspace((s) => s.view?.raw) ?? []).filter((f) => f.indexed)
   const [file, setFile] = useState(files[0]?.file ?? '')
   const [loaded, setLoaded] = useState<{ file: string; outline: SourceOutline | null } | null>(null)
   const outline = loaded?.file === file ? loaded.outline : null
   const [filter, setFilter] = useState('')
+  const [chosen, setChosen] = useState<Map<string, Pick>>(() => new Map(attached.map((p) => [keyOf(p), p])))
+  const [open, setOpen] = useState<string | null>(null)
   useEffect(() => {
     let live = true
     if (file) void window.sinter.source.outline(file).then((o) => live && setLoaded({ file, outline: o }), () => live && setLoaded({ file, outline: null }))
@@ -23,8 +52,17 @@ export function SourcePicker({ taken, onPick, onClose }: { taken: Set<string>; o
   const rows = (outline?.chunks ?? [])
     .map((c) => ({ chunk: c, section: outline!.sections.find((s) => s.id === c.sectionId)?.title ?? c.sectionId }))
     .filter((r) => !q || r.section.toLowerCase().includes(q))
+  const toggle = (p: Pick) =>
+    setChosen((prev) => {
+      const next = new Map(prev)
+      if (next.has(keyOf(p))) next.delete(keyOf(p))
+      else next.set(keyOf(p), p)
+      return next
+    })
+  const over = chosen.size > MAX_MANUAL_SOURCES
+  const changed = chosen.size !== attached.length || attached.some((p) => !chosen.has(keyOf(p)))
   return (
-    <Modal title={t('chat.addPassage')} width="w-[520px]" onClose={onClose} testId="source-picker">
+    <Modal title={t('chat.addPassage')} width="w-[540px]" onClose={onClose} testId="source-picker">
       {files.length === 0 ? (
         <p className="text-fg-3">{t('chat.noIngested')}</p>
       ) : (
@@ -37,17 +75,38 @@ export function SourcePicker({ taken, onPick, onClose }: { taken: Set<string>; o
             ))}
           </select>
           <input className="l-input !mt-0" aria-label={t('left.filter')} placeholder={t('left.filter')} value={filter} onChange={(e) => setFilter(e.target.value)} />
-          <div className="max-h-[40vh] overflow-auto" role="listbox" aria-label={t('chat.addPassage')}>
+          <div className="max-h-[40vh] overflow-auto" role="group" aria-label={t('chat.addPassage')}>
             {rows.map(({ chunk, section }) => {
-              const used = taken.has(`${file}#${chunk.id}`)
+              const pick = { source: file, chunkId: chunk.id }
+              const key = keyOf(pick)
               return (
-                <button key={chunk.id} role="option" aria-selected={used} disabled={used} className="w-full text-left rounded px-2 py-1.5 hover:bg-hover disabled:opacity-50 flex items-baseline gap-2" onClick={() => onPick({ source: file, chunkId: chunk.id })}>
-                  <span className="truncate flex-1">{section}</span>
-                  <span className="font-mono-num text-xs text-fg-3">{chunk.page ? `p.${chunk.page} · ` : ''}{chunk.id}</span>
-                </button>
+                <div key={chunk.id}>
+                  <div className="flex items-center gap-2 rounded px-2 py-1.5 hover:bg-hover">
+                    <label className="flex flex-1 min-w-0 items-baseline gap-2">
+                      <input type="checkbox" className="l-check" checked={chosen.has(key)} onChange={() => toggle(pick)} aria-label={`${section} ${chunk.id}`} />
+                      <span className="truncate flex-1">{section}</span>
+                      <span className="font-mono-num text-xs text-fg-3">
+                        {chunk.page ? `p.${chunk.page} · ` : ''}
+                        {chunk.id}
+                      </span>
+                    </label>
+                    <button type="button" className="l-btn l-btn-subtle l-btn-sm" aria-expanded={open === key} aria-label={`${t(open === key ? 'chat.hidePreview' : 'chat.preview')} · ${section}`} onClick={() => setOpen(open === key ? null : key)}>
+                      {t(open === key ? 'chat.hidePreview' : 'chat.preview')}
+                    </button>
+                  </div>
+                  {open === key && <Preview pick={pick} />}
+                </div>
               )
             })}
             {outline && rows.length === 0 && <p className="px-2 py-3 text-fg-3">{t('desk.noResults')}</p>}
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-line-subtle pt-2">
+            <span className={`text-meta ${over ? 'text-danger' : 'text-fg-3'}`} data-testid="picker-count">
+              {t('chat.pickedCount', { count: chosen.size, max: MAX_MANUAL_SOURCES })}
+            </span>
+            <button type="button" className="l-btn l-btn-primary" disabled={over || !changed} onClick={() => onApply([...chosen.values()])}>
+              {t('chat.applyPassages')}
+            </button>
           </div>
         </div>
       )}

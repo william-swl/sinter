@@ -79,7 +79,7 @@ it('[R-DESK-09] a session is found by its title, a file that is not ingested off
   await waitFor(() => expect(useToasts.getState().toasts[0]).toMatchObject({ title: 'Ingest it first to read it' }))
   fireEvent.keyDown(window, { key: 'k', metaKey: true })
   await user.type(await screen.findByPlaceholderText(/Search concepts/), 'zzzzzz')
-  expect(screen.getByText('Nothing matches.')).toBeInTheDocument()
+  expect(await screen.findByText('Nothing matches.')).toBeInTheDocument()
 })
 
 it('[R-DESK-09] the arrow keys move through the results across groups and wrap', async () => {
@@ -166,4 +166,20 @@ it('[R-DESK-17] a single typed letter does not search the text', async () => {
   await user.type(await screen.findByPlaceholderText(/./), 'm')
   await new Promise((r) => setTimeout(r, 250))
   expect(fake().workspace.search).not.toHaveBeenCalled()
+})
+
+it('[R-DESK-17] while the next answer is on its way the old matches stay (faded) and “Searching…” replaces “no results”; one Chinese character is enough to search', async () => {
+  const user = userEvent.setup()
+  let answer!: (hits: never[]) => void
+  vi.mocked(fake().workspace.search).mockReset()
+  vi.mocked(fake().workspace.search).mockImplementation(() => new Promise((r) => (answer = r as never)))
+  render(<Actions />)
+  await user.click(screen.getByRole('button', { name: /Command/i }))
+  await user.type(await screen.findByPlaceholderText(/./), '异')
+  await waitFor(() => expect(fake().workspace.search).toHaveBeenCalledWith('异'))
+  expect(screen.getByTestId('palette')).toHaveAttribute('aria-busy', 'true')
+  expect(screen.getByRole('status')).toHaveTextContent('Searching…')
+  answer([])
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Nothing matches.'))
+  expect(screen.getByTestId('palette')).toHaveAttribute('aria-busy', 'false')
 })

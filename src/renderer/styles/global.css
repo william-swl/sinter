@@ -423,3 +423,9 @@
     opacity: 1;
   }
 }
+
+/* R-DESK-17: the word a body-search result was found by, marked for a few seconds in the page it opens. */
+::highlight(find-hit) {
+  background-color: rgb(var(--c-exploring) / 0.4);
+  color: inherit;
+}

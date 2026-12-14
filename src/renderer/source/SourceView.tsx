@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SourceOutline, SourcePassage } from '../../shared/workspace'
 import { toast } from '../store/toasts'
+import { useFindHighlight } from '../ui/highlight'
 import { SourcePanel } from './SourcePanel'
 import { parseSourceTabId } from './tab'
 
@@ -152,6 +153,7 @@ export function SourceView({ id }: { id: string }) {
     reader.current?.scrollTo?.({ top: 0 })
   }, [chunkId, source])
   const ready = !!passage
+  useFindHighlight(reader, ready, [passage?.text])
   useEffect(() => {
     if (ready) root.current?.focus({ preventScroll: true })
   }, [source, ready])

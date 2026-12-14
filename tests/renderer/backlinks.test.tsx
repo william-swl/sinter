@@ -66,3 +66,18 @@ it('[R-DESK-18] with nothing pointing at the concept the list says so', async ()
   render(<ConceptEditor id="c_02" />)
   expect(await screen.findByTestId('backlinks')).toHaveTextContent('Nothing refers to this concept yet.')
 })
+
+it('[R-DESK-18] starting an exploration from the list cannot be sent twice while it is on its way', async () => {
+  const user = userEvent.setup()
+  let finish!: () => void
+  const explore = vi.fn(() => new Promise<void>((r) => (finish = r)))
+  useLearning.setState({ explore } as never)
+  render(<ConceptEditor id="c_02" />)
+  const row = await screen.findByText('How does chain pairing fail?')
+  await user.click(row)
+  await user.click(screen.getByRole('button', { name: /How does chain pairing fail\?/ }))
+  expect(explore).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole('button', { name: /Opening…/ })).toBeDisabled()
+  finish()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'How does chain pairing fail?' })).toBeEnabled())
+})
