@@ -11,6 +11,8 @@ let lastBody: Record<string, unknown> = {}
 let lastHeaders: IncomingMessage['headers'] = {}
 let nextStatus = 200
 let rejectModern = false
+let rejectMessage = 'Unrecognized request arguments: stream_options, response_format'
+let longPromptMode = false
 let hits = 0
 
 const sse = (res: ServerResponse, events: string[]) => {
@@ -26,8 +28,12 @@ beforeAll(async () => {
       lastBody = body ? JSON.parse(body) : {}
       lastHeaders = req.headers
       hits++
-      if (rejectModern && ('stream_options' in lastBody || 'response_format' in lastBody)) {
-        res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'unknown field' } }))
+      if (longPromptMode) {
+        res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'This model maximum context length is 8192 tokens' } }))
+        return
+      }
+      if (rejectModern && ((/stream_options/.test(rejectMessage) && 'stream_options' in lastBody) || (/response_format/.test(rejectMessage) && 'response_format' in lastBody))) {
+        res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: rejectMessage } }))
         return
       }
       if (nextStatus !== 200) {
@@ -135,6 +141,36 @@ describe('HTTP providers', () => {
     }
   })
 
+  it('[R-PROV-12] only a 400 that names stream_options or response_format turns that feature off, and only that one; any other 400 is raised and changes nothing', async () => {
+    const p = createHttpProvider({ id: 'gw', type: 'gateway', protocol: 'openai_compatible', baseURL: `${base}/v1` })
+    const schemaReq: ModelRequest = { ...req, jsonSchema: { type: 'object', properties: { a: { type: 'string' } } } }
+    longPromptMode = true
+    try {
+      hits = 0
+      await expect(p.invoke(schemaReq)).rejects.toMatchObject({ status: 400 })
+      expect(hits).toBe(1)
+    } finally {
+      longPromptMode = false
+    }
+    // The gateway then still gets the modern fields: nothing was switched off by the unrelated 400.
+    hits = 0
+    await p.invoke(schemaReq)
+    expect(hits).toBe(1)
+    expect(lastBody).toHaveProperty('stream_options')
+    expect(lastBody).toHaveProperty('response_format')
+    // A message that names only stream_options turns off only that.
+    rejectModern = true
+    rejectMessage = 'Unrecognized request argument supplied: stream_options'
+    try {
+      const q = createHttpProvider({ id: 'gw2', type: 'gateway', protocol: 'openai_compatible', baseURL: `${base}/v1` })
+      await q.invoke(schemaReq)
+      expect(lastBody).not.toHaveProperty('stream_options')
+    } finally {
+      rejectModern = false
+      rejectMessage = 'Unrecognized request arguments: stream_options, response_format'
+    }
+  })
+
   it('[R-PROV-12] a missing API key fails without retry', async () => {
     const p = createHttpProvider({ id: 'api', type: 'api_key', protocol: 'anthropic', apiKeyEnv: 'ANTHROPIC_API_KEY', apiKey: async () => undefined })
     await expect(p.invoke(req)).rejects.toMatchObject({ message: 'Environment variable ANTHROPIC_API_KEY is missing', retryable: false, problem: { kind: 'key_missing', env: 'ANTHROPIC_API_KEY' } })
@@ -153,12 +189,16 @@ describe('HTTP providers', () => {
   it('[R-PROV-07] health checks: gateway counts models, api_key checks the variable, unreachable explains why', async () => {
     nextStatus = 200
     expect(await createHttpProvider({ id: 'gw', type: 'gateway', protocol: 'openai_compatible', baseURL: `${base}/v1` }).healthCheck()).toEqual({ ok: true, detail: '2 models' })
-    expect(await createHttpProvider({ id: 'k', type: 'api_key', protocol: 'anthropic', apiKeyEnv: 'K', apiKey: async () => 'x' }).healthCheck()).toEqual({ ok: true, detail: 'key from K' })
+    expect(await createHttpProvider({ id: 'k', type: 'api_key', protocol: 'anthropic', baseURL: base, apiKeyEnv: 'K', apiKey: async () => 'x' }).healthCheck()).toEqual({ ok: true, detail: 'key from K · 2 models' })
     expect(await createHttpProvider({ id: 'k', type: 'api_key', protocol: 'anthropic', apiKeyEnv: 'K', apiKey: async () => '' }).healthCheck()).toEqual({
       ok: false,
       detail: 'Environment variable K is missing',
       problem: { kind: 'key_missing', env: 'K' }
     })
+    // R-PROV-07: a key that is there but refused is not healthy.
+    nextStatus = 401
+    expect(await createHttpProvider({ id: 'k', type: 'api_key', protocol: 'anthropic', baseURL: base, apiKeyEnv: 'K', apiKey: async () => 'bad' }).healthCheck()).toMatchObject({ ok: false, problem: { kind: 'http_status', status: 401 } })
+    nextStatus = 200
     const closed = createServer()
     await new Promise<void>((r) => closed.listen(0, '127.0.0.1', () => r()))
     const port = (closed.address() as AddressInfo).port

@@ -35,6 +35,11 @@ export function toProviderError(e: unknown, baseURL?: string): ProviderError {
   return new ProviderError(`Network error${where}: ${err.message ?? String(e)}`, true, undefined, { kind: 'other', message: err.message ?? String(e) })
 }
 
+/** R-PROV-12: which optional request fields a gateway's 400 message complains about. */
+export function unsupportedFeatures(message: string): { usage: boolean; schema: boolean } {
+  return { usage: /stream_options|include_usage/i.test(message), schema: /response_format|json_schema|json schema/i.test(message) }
+}
+
 function openaiContent(content: string | ContentBlock[]): OpenAI.Chat.ChatCompletionContentPart[] | string {
   if (typeof content === 'string') return content
   return content.map((b) =>
@@ -50,6 +55,8 @@ function anthropicContent(content: string | ContentBlock[]): Anthropic.MessagePa
       : { type: 'image' as const, source: { type: 'base64' as const, media_type: b.mediaType as 'image/png', data: b.dataBase64 } }
   )
 }
+
+const HEALTH_TIMEOUT_MS = 8000
 
 const EPHEMERAL = { type: 'ephemeral' as const }
 
@@ -99,8 +106,8 @@ export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
     if (anthropicClient?.key !== k) anthropicClient = { key: k, client: new Anthropic({ apiKey: k, ...(opts.baseURL ? { baseURL: opts.baseURL } : {}), maxRetries: 0 }) }
     return anthropicClient.client
   }
-  // R-PROV-12: set once a gateway has rejected `stream_options` / `json_schema` with a 400, then stays plain.
-  let plainChat = false
+  // R-PROV-12: what this gateway has said, in a 400 that names it, it does not understand. Each is remembered on its own.
+  const unsupported = { usage: false, schema: false }
 
   return {
     id: opts.id,
@@ -108,14 +115,17 @@ export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
 
     async healthCheck() {
       try {
-        if (opts.type === 'api_key') {
-          await key()
-          return { ok: true, detail: opts.apiKeyEnv ? `key from ${opts.apiKeyEnv}` : 'saved key' }
-        }
-        const page = opts.protocol === 'openai_compatible' ? await (await openai()).models.list() : await (await anthropic()).models.list()
+        // R-PROV-07: a key that is present is not a key that works — both kinds ask the service for its models, briefly.
+        if (opts.type === 'api_key') await key()
+        const signal = AbortSignal.timeout(HEALTH_TIMEOUT_MS)
+        const page = opts.protocol === 'openai_compatible' ? await (await openai()).models.list({ signal }) : await (await anthropic()).models.list({}, { signal })
         const count = page.data.length
-        return { ok: true, detail: `${count} models` }
+        return { ok: true, detail: opts.type === 'api_key' ? `${opts.apiKeyEnv ? `key from ${opts.apiKeyEnv}` : 'saved key'} · ${count} models` : `${count} models` }
       } catch (e) {
+        if ((e as { name?: string }).name === 'TimeoutError' || (e as { name?: string }).name === 'AbortError') {
+          const message = `No answer within ${HEALTH_TIMEOUT_MS / 1000} s${opts.baseURL ? ` from ${opts.baseURL}` : ''}`
+          return { ok: false, detail: message, problem: { kind: 'other', message } }
+        }
         const err = toProviderError(e, opts.baseURL)
         return { ok: false, detail: err.message, problem: err.problem ?? { kind: 'other', message: err.message } }
       }
@@ -132,14 +142,14 @@ export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
       try {
         if (opts.protocol === 'openai_compatible') {
           const client = await openai()
-          const create = (plain: boolean) => client.chat.completions.create(
+          const create = (plain: { usage: boolean; schema: boolean }) => client.chat.completions.create(
             {
               model: req.model,
               stream: true,
-              ...(plain ? {} : { stream_options: { include_usage: true } }),
+              ...(plain.usage ? {} : { stream_options: { include_usage: true } }),
               messages: [
-                ...(req.systemPrompt || (plain && req.jsonSchema)
-                  ? [{ role: 'system' as const, content: `${req.systemPrompt}${plain && req.jsonSchema ? schemaInstruction(req.jsonSchema) : ''}` }]
+                ...(req.systemPrompt || (plain.schema && req.jsonSchema)
+                  ? [{ role: 'system' as const, content: `${req.systemPrompt}${plain.schema && req.jsonSchema ? schemaInstruction(req.jsonSchema) : ''}` }]
                   : []),
                 ...req.messages.map((m) =>
                   m.role === 'user'
@@ -147,17 +157,22 @@ export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
                     : { role: 'assistant' as const, content: typeof m.content === 'string' ? m.content : m.content.map((b) => (b.type === 'text' ? b.text : '')).join('') }
                 )
               ],
-              ...(req.jsonSchema && !plain ? { response_format: { type: 'json_schema' as const, json_schema: { name: 'output', schema: req.jsonSchema, strict: false } } } : {})
+              ...(req.jsonSchema && !plain.schema ? { response_format: { type: 'json_schema' as const, json_schema: { name: 'output', schema: req.jsonSchema, strict: false } } } : {})
             },
             req.signal ? { signal: req.signal } : {}
           )
           let stream
           try {
-            stream = await create(plainChat)
+            stream = await create(unsupported)
           } catch (e) {
-            if (plainChat || (e as { status?: number }).status !== 400) throw e
-            plainChat = true
-            stream = await create(true)
+            // Only a 400 that names stream_options or response_format / json_schema is about them; any other 400
+            // (context too long, wrong model, content filter) is a real answer and is raised as it is.
+            const named = (e as { status?: number }).status === 400 ? unsupportedFeatures((e as { message?: string }).message ?? '') : { usage: false, schema: false }
+            const next = { usage: unsupported.usage || named.usage, schema: unsupported.schema || (named.schema && !!req.jsonSchema) }
+            if (next.usage === unsupported.usage && next.schema === unsupported.schema) throw e
+            stream = await create(next)
+            unsupported.usage = next.usage
+            unsupported.schema = next.schema
           }
           let text = ''
           let usage = { prompt_tokens: 0, completion_tokens: 0, prompt_tokens_details: { cached_tokens: 0 } } as OpenAI.CompletionUsage

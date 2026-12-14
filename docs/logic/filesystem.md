@@ -120,6 +120,8 @@ Mastered: 1 / 3
 | 字段 | 默认值 |
 | :--- | :--- |
 | `execution.compile_debounce_ms` | 90000 |
+| `execution.cli_first_output_ms` | 90000 |
+| `execution.cli_total_ms` | 600000 |
 | `execution.max_concurrency` | 3 |
 | `execution.max_retries` | 2 |
 | `execution.circuit_breaker.consecutive_failures` | 4 |
@@ -134,3 +136,7 @@ Mastered: 1 / 3
 ### R-FS-11 不覆盖用户自己写的 INDEX.md
 
 `INDEX.md` 由 Sinter 负责生成。打开已有文件夹时，如果其中的 `INDEX.md` 不是 Sinter 生成的（开头不是 R-FS-07 的标题和说明行），第一次投影前先把它记入快照（`reason: replace user INDEX.md`），之后再覆盖。这样原文件随时可以从快照时间轴恢复。
+
+### R-FS-12 切换工作区失败时保留当前工作区
+- 打开另一个文件夹时，先把目标完整打开（取得锁、读好配置与文件树），成功之后才关掉当前工作区并换上新的；目标被另一个窗口占用、不存在、损坏或没有权限时，打开失败，当前工作区原样保持打开，没有任何数据或状态被关掉。
+- 打开的就是当前这个文件夹时，直接返回当前工作区，不重新打开（也不会因为自己还占着锁而失败）。

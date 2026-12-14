@@ -48,6 +48,9 @@ export class AuditService {
 
   constructor(private readonly deps: AuditServiceDeps) {}
 
+  /** R-AUD-08: manual checks waiting for their turn; the background sweep gives way to them between two entries. */
+  private manualWaiting = 0
+
   private serial<T>(fn: () => Promise<T>): Promise<T> {
     const run = () => fn()
     const p = this.chain.then(run, run)
@@ -84,7 +87,9 @@ export class AuditService {
 
   /** Run (or skip) the audit of one claim or concept. `force` re-runs even when the stored result is current. */
   audit(id: string, force = false): Promise<AuditOutcome> {
+    this.manualWaiting++
     return this.serial(async () => {
+      this.manualWaiting--
       const router = this.router()
       if (!router || !router.hasRoute('evidence_auditor')) return 'unavailable'
       const entry = (await this.targets()).find((t) => t.target.id === id)
@@ -124,6 +129,8 @@ export class AuditService {
       if (!router) return
       for (const entry of await this.targets()) {
         if (this.disposed) return
+        // R-AUD-08: someone pressed "check now" while this sweep was running — let that go first, and pick the sweep up again afterwards.
+        if (this.manualWaiting > 0) return this.schedule()
         const { target, file } = entry
         const stored = await readAudit(this.deps.root, target.id)
         // Concepts are audited in the background only once the person has audited them; claims always.

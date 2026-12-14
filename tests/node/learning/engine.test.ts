@@ -9,7 +9,7 @@ import { InternalWrites, sha256 } from '../../../src/main/fs/internal-writes'
 import { Writer } from '../../../src/main/fs/writer'
 import { BlindSpotStreamFilter, parseBlindSpots } from '../../../src/main/learning/blind-spots'
 import { sessionCacheStats } from '../../../src/main/learning/cache-stats'
-import { routeCandidates } from '../../../src/main/learning/context'
+import { candidateCount, routeCandidates } from '../../../src/main/learning/context'
 import { LearningEngine, SESSION_CONTEXT_DIR, type EngineNotice } from '../../../src/main/learning/engine'
 import { parseSession, serializeSession } from '../../../src/main/learning/session-file'
 import type { Logger } from '../../../src/main/observability/logger'
@@ -104,6 +104,18 @@ describe('blind spots and session files', () => {
     const text = serializeSession(file)
     expect(text).toContain('### user\n<!-- sinter: {"id":"m1","at":"t1"} -->\nLine one')
     expect(parseSession(text)).toEqual(file)
+  })
+
+  it('[R-CTX-03] when there are more than 200 candidates the linked documents share the list evenly instead of the first one filling it, and the cut is counted', () => {
+    const big = Array.from({ length: 250 }, (_, i) => [`s${i}`, `T${i}`, 0, 1] as [string, string, number, number])
+    const linkedA = meta('a', 'raw/a.pdf', big)
+    const linkedB = meta('b', 'raw/b.pdf', big)
+    const c = routeCandidates([linkedA, linkedB], ['raw/a.pdf', 'raw/b.pdf'])
+    expect(c).toHaveLength(200)
+    expect(c.filter((x) => x.meta.id === 'a')).toHaveLength(100)
+    expect(c.filter((x) => x.meta.id === 'b')).toHaveLength(100)
+    expect(c.slice(0, 4).map((x) => `${x.meta.id}:${x.chunk.id}`)).toEqual(['a:s0', 'b:s0', 'a:s1', 'b:s1'])
+    expect(candidateCount([linkedA, linkedB])).toBe(500)
   })
 
   it('[R-CTX-03] candidates prefer documents linked to the concept and cap at 200', () => {
@@ -630,6 +642,30 @@ describe('learning engine', () => {
     expect(e.queue.get(orphan.id)).toMatchObject({ parent_concept_id: null, question: 'Orphan?' })
     expect(e.queue.get(kept.id)!.parent_concept_id).toBe('c_02')
     expect(await e.reconcileAfterRollback()).toBe(0)
+  })
+
+  it('[R-CTX-12] edits to one session file made at the same time all land, and a changed concept is published at once', async () => {
+    const { e } = await engine()
+    const mine = await e.addQuestion('How do knobs pair?')
+    await e.setQuestionConcept(mine.id, 'c_02')
+    const view = await e.startFromQuestion(mine.id)
+    const edit = (e as unknown as { updateSession(id: string, change: (f: { messages: { id: string; role: string; text: string; at: string }[] }) => void): Promise<unknown> }).updateSession.bind(e)
+    await Promise.all(Array.from({ length: 12 }, (_, i) => edit(view.id, (f) => void f.messages.push({ id: `m_${i}`, role: 'user', text: `n${i}`, at: 't' }))))
+    expect((await e.open(view.id)).messages.map((m) => m.text)).toEqual(Array.from({ length: 12 }, (_, i) => `n${i}`))
+    sessions.length = 0
+    await e.setQuestionConcept(mine.id, null)
+    expect(sessions.at(-1)).toMatchObject({ id: view.id, conceptId: null })
+  })
+
+  it('[R-CTX-11] an automatic passage whose source disappeared does not stop other passages being attached or detached', async () => {
+    const { e } = await engine()
+    const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })
+    const view = await e.startFromQuestion(item.id)
+    expect(view.context.routed.map((r) => r.source)).toEqual(['raw/a.pdf'])
+    await rm(join(dir, '.workbench/raw_cache/a'), { recursive: true })
+    const after = await e.setSessionSources(view.id, [{ source: 'raw/b.pdf', chunkId: 's1' }])
+    expect(after.context.routed.map((r) => [r.source, r.manual ?? false])).toEqual([['raw/b.pdf', true]])
+    expect((await e.setSessionSources(view.id, [])).context.routed).toEqual([])
   })
 
   it('[R-Q-01] /q queues without calling the model; bubbles and selections are queued with session context', async () => {

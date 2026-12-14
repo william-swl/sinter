@@ -45,6 +45,8 @@ export const DEFAULT_CONFIG_YAML = `# Providers and the default routing are shar
 
 execution:
   compile_debounce_ms: 90000      # merge window for consecutive turns of one session
+  cli_first_output_ms: 90000      # stop a CLI call that prints nothing for this long (0 = no limit)
+  cli_total_ms: 600000            # stop a CLI call that takes this long in all (0 = no limit)
   max_concurrency: 3              # max parallel background model calls
   max_retries: 2                  # retries per call
   circuit_breaker:

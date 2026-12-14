@@ -64,11 +64,15 @@ export class WorkspaceManager {
     await this.writeRecent((await this.readRecent()).filter((r) => r.root !== root))
   }
 
-  /** Close the current workspace (if any) and open `root`. Calls are serialized. */
+  /**
+   * Open `root` and make it the current workspace, closing the previous one only after the new one is really open (R-FS-12):
+   * a folder that is locked, missing or broken leaves the workspace you are in exactly as it was. Opening the folder that is
+   * already current just returns it. Calls are serialized.
+   */
   open(root: string, { create = false } = {}): Promise<WorkspaceView> {
     const run = async () => {
       if (!isAbsolute(root)) throw new Error('Workspace path must be absolute')
-      await this.closeCurrent()
+      if (this.ws && this.ws.root === root && !create) return this.ws.view()
       // Declared up front: Workspace.open already refreshes (and calls onChange) before it returns.
       let opened: Workspace | null = null
       const ws = await Workspace.open(root, {
@@ -83,6 +87,7 @@ export class WorkspaceManager {
         ...(this.opts.now ? { now: this.opts.now } : {})
       })
       opened = ws
+      await this.closeCurrent()
       this.ws = ws
       const now = (this.opts.now?.() ?? new Date()).toISOString()
       await this.writeRecent([{ root, lastOpenedAt: now }, ...(await this.readRecent()).filter((r) => r.root !== root)])
@@ -106,13 +111,13 @@ export class WorkspaceManager {
     }
   }
 
-  private async closeCurrent(): Promise<void> {
+  private async closeCurrent(announce = true): Promise<void> {
     const ws = this.ws
     if (!ws) return
     this.ws = null
     await this.opts.onClosing?.(ws)
     await ws.close()
-    this.opts.onChange(null)
+    if (announce) this.opts.onChange(null)
   }
 
   close(): Promise<void> {

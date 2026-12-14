@@ -12,7 +12,7 @@ export interface KeySource {
 export function createProviders(config: Config, env: () => Promise<NodeJS.ProcessEnv>, keys?: KeySource): Map<string, ModelProvider> {
   const providers = new Map<string, ModelProvider>()
   for (const [id, p] of Object.entries(config.providers)) {
-    if (p.type === 'cli') providers.set(id, createCliProvider({ id, command: p.command, env }))
+    if (p.type === 'cli') providers.set(id, createCliProvider({ id, command: p.command, env, firstOutputMs: config.execution.cli_first_output_ms, totalMs: config.execution.cli_total_ms }))
     else if (p.type === 'gateway') providers.set(id, createHttpProvider({ id, type: 'gateway', protocol: p.protocol, baseURL: p.base_url }))
     else
       providers.set(

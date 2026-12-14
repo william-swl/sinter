@@ -65,12 +65,17 @@ export interface CompilerDeps {
   onState: (state: CompilerState) => void
 }
 
+/** The concept a batch was meant for no longer exists (deleted, or a rollback removed it): nothing can be written, so the batch is dropped. */
+class ConceptGoneError extends Error {}
+
 export class Compiler {
   private readonly pending = new Map<string, Pending>()
   private readonly jobs: Job[] = []
   private running = false
   private problem: TaskProblem | null = null
   private idleWaiters: (() => void)[] = []
+  /** R-COMP-09: stops a model call that is still running when the workspace goes away. */
+  private readonly shutdown = new AbortController()
 
   constructor(private readonly deps: CompilerDeps) {}
 
@@ -135,9 +140,12 @@ export class Compiler {
     return new Promise((r) => this.idleWaiters.push(r))
   }
 
+  /** R-COMP-09: called once the queue has been given its chance to drain; whatever is still running or waiting is dropped. */
   dispose(): void {
+    this.shutdown.abort()
     for (const p of this.pending.values()) if (p.timer) clearTimeout(p.timer)
     this.pending.clear()
+    this.jobs.length = 0
   }
 
   private release(key: string): void {
@@ -165,14 +173,14 @@ export class Compiler {
   private async conceptFile(conceptId: string): Promise<string> {
     const { concepts } = await readConceptFiles(this.deps.root)
     const concept = concepts.find((c) => c.id === conceptId)
-    if (!concept) throw new TaskError({ kind: 'unreadable', message: `Concept ${conceptId} not found` })
+    if (!concept) throw new ConceptGoneError(conceptId)
     return concept.file
   }
 
   private async compile(batch: Omit<Pending, 'timer' | 'dueAt'>): Promise<void> {
     const { root, writer, logger } = this.deps
     try {
-      const router = this.deps.router()
+      const router = this.deps.router()?.withSignal(this.shutdown.signal) ?? null
       if (!router) throw new TaskError({ kind: 'no_route', task: 'wiki_compiler' })
       const file = await this.conceptFile(batch.conceptId)
       for (let attempt = 0; ; attempt++) {
@@ -211,6 +219,12 @@ export class Compiler {
         return
       }
     } catch (e) {
+      // R-COMP-09: a batch for a concept that is gone, or one stopped by shutdown, is neither retried nor reported as a failure.
+      if (e instanceof ConceptGoneError || this.shutdown.signal.aborted) {
+        logger?.log('compiler.dropped', { session_id: batch.sessionId, concept_id: batch.conceptId, reason: e instanceof ConceptGoneError ? 'concept_gone' : 'shutdown' })
+        if (this.pending.size === 0) this.problem = null
+        return
+      }
       // R-COMP-06: keep the batch waiting for the next attempt.
       this.problem = toTaskProblem(e)
       logger?.log('error.caught', { where: 'compiler', session_id: batch.sessionId, problem: this.problem })

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CompilerState } from '../../../src/shared/workspace'
@@ -146,6 +146,45 @@ describe('compiler', () => {
     expect(String(calls.at(-1)!.messages[0]!.content)).not.toContain('Learner: q\n')
     expect(c.skip()).toBe(1)
     expect(c.state()).toEqual({ state: 'idle' })
+  })
+
+  it('[R-COMP-09] a batch for a concept that was deleted is dropped quietly, and clears a failure it had caused', async () => {
+    let fail = true
+    const { c, calls } = compiler(() => (fail ? 'not json' : body('x')))
+    c.request({ sessionId: 's1', conceptId: 'c_02', turns: [{ id: 'm1', question: 'q', answer: 'a' }] })
+    c.flush()
+    await c.whenIdle()
+    expect(c.state()).toMatchObject({ state: 'error' })
+    await rm(join(dir, 'concepts/kih.md'))
+    c.flush()
+    await c.whenIdle()
+    expect(c.state()).toEqual({ state: 'idle' })
+    expect(events.some((e) => e.event === 'compiler.dropped' && e.payload.reason === 'concept_gone')).toBe(true)
+    fail = false
+    const before = calls.length
+    c.flush()
+    await c.whenIdle()
+    expect(calls.length).toBe(before)
+  })
+
+  it('[R-COMP-09] disposing stops a model call that is still running and drops what waits, without reporting a failure', async () => {
+    let started!: () => void
+    const running = new Promise<void>((r) => (started = r))
+    const { c } = compiler(
+      (req) =>
+        new Promise((_, reject) => {
+          started()
+          req.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+        })
+    )
+    c.request({ sessionId: 's1', conceptId: 'c_02', turns: [{ id: 'm1', question: 'q', answer: 'a' }] })
+    c.request({ sessionId: 's2', conceptId: 'c_02', turns: [{ id: 'm2', question: 'q2', answer: 'a2' }] })
+    c.flush()
+    await running
+    c.dispose()
+    await c.whenIdle()
+    expect(c.state()).toEqual({ state: 'idle' })
+    expect(events.some((e) => e.event === 'compiler.dropped' && e.payload.reason === 'shutdown')).toBe(true)
   })
 
   it('[R-COMP-01] jobs run one at a time in order', async () => {

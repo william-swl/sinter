@@ -15,6 +15,9 @@ export interface CliProviderOptions {
   command: string
   env: () => Promise<NodeJS.ProcessEnv>
   clock?: Clock
+  /** R-PROV-19: how long to wait for the first text, and for the whole call, before the process is stopped. */
+  firstOutputMs?: number
+  totalMs?: number
 }
 
 /** R-PROV-09: the dialect follows the command's file name. */
@@ -220,6 +223,10 @@ function isUnsupportedImage(message: string): boolean {
   return /image|vision|multimodal/i.test(message) && /not support|unsupported|unable to|invalid|does not accept/i.test(message)
 }
 
+/** R-PROV-19: defaults for how long a CLI call may stay silent, and how long it may take in all. */
+export const DEFAULT_FIRST_OUTPUT_MS = 90_000
+export const DEFAULT_TOTAL_MS = 600_000
+
 export function createCliProvider(opts: CliProviderOptions): ModelProvider {
   const dialect = cliDialect(opts.command)
   const clock: Clock = opts.clock ?? systemClock
@@ -278,8 +285,19 @@ export function createCliProvider(opts: CliProviderOptions): ModelProvider {
         let stderr = ''
         let settled = false
         let killTimer: NodeJS.Timeout | null = null
+        // R-PROV-19: a process that goes quiet is stopped, and the call fails (retryably) instead of hanging for ever.
+        let firstTimer: NodeJS.Timeout | null = null
+        let totalTimer: NodeJS.Timeout | null = null
+        const timeoutError = (what: string, ms: number) =>
+          new ProviderError(`${basename(opts.command)} gave no ${what} within ${Math.round(ms / 1000)} s and was stopped`, true, undefined, { kind: 'other', message: `${basename(opts.command)} timed out` })
+        const stopTimers = () => {
+          if (firstTimer) clearTimeout(firstTimer)
+          if (totalTimer) clearTimeout(totalTimer)
+          firstTimer = totalTimer = null
+        }
 
         const cleanup = () => {
+          stopTimers()
           if (killTimer) clearTimeout(killTimer)
           void prepared.cleanup()
         }
@@ -298,6 +316,7 @@ export function createCliProvider(opts: CliProviderOptions): ModelProvider {
         const settle = (outcome: { result: ModelResult } | { error: Error }) => {
           if (settled) return
           settled = true
+          stopTimers()
           req.signal?.removeEventListener('abort', onAbort)
           if ('error' in outcome) reject(outcome.error)
           else resolve(outcome.result)
@@ -336,6 +355,8 @@ export function createCliProvider(opts: CliProviderOptions): ModelProvider {
             if (!ttft) {
               ttft = clock.now() - started
               timings.firstTextMs = ttft
+              if (firstTimer) clearTimeout(firstTimer)
+              firstTimer = null
             }
             onChunk?.(delta)
           }
@@ -347,6 +368,12 @@ export function createCliProvider(opts: CliProviderOptions): ModelProvider {
         child.on('spawn', () => {
           timings.spawnMs = clock.now() - started
         })
+        const firstMs = opts.firstOutputMs ?? DEFAULT_FIRST_OUTPUT_MS
+        const totalMs = opts.totalMs ?? DEFAULT_TOTAL_MS
+        if (firstMs > 0) firstTimer = setTimeout(() => settle({ error: timeoutError('output', firstMs) }), firstMs)
+        if (totalMs > 0) totalTimer = setTimeout(() => settle({ error: timeoutError('complete answer', totalMs) }), totalMs)
+        firstTimer?.unref()
+        totalTimer?.unref()
         child.stdout!.setEncoding('utf8').on('data', (chunk: string) => {
           buffer += chunk
           let nl: number

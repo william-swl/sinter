@@ -12,6 +12,8 @@ describe('config.yaml', () => {
     expect(Object.values(config.routing).every((r) => r!.provider in config.providers)).toBe(true)
     expect(config.execution).toEqual({
       compile_debounce_ms: 90000,
+      cli_first_output_ms: 90000,
+      cli_total_ms: 600000,
       max_concurrency: 3,
       max_retries: 2,
       circuit_breaker: { consecutive_failures: 4, max_tokens_per_10min: 300000 }

@@ -224,13 +224,14 @@ describe('ProviderRouter', () => {
       providers: {
         c: { type: 'cli', command: 'claude' },
         g: { type: 'gateway', protocol: 'openai_compatible', base_url: 'http://127.0.0.1:9/v1' },
-        k: { type: 'api_key', protocol: 'anthropic', api_key_env: 'MY_KEY' }
+        k: { type: 'api_key', protocol: 'anthropic', api_key_env: 'MY_KEY', base_url: 'http://127.0.0.1:9' }
       }
     })
     const providers = createProviders(cfg, async () => ({ MY_KEY: 'sk-ant-xxxxxxxxxxxxxxxxxxxx' }))
     expect([...providers.values()].map((p) => [p.id, p.type])).toEqual([['c', 'cli'], ['g', 'gateway'], ['k', 'api_key']])
     const health = await new ProviderRouter({ config: cfg, providers: new Map([['k', providers.get('k')!]]) }).healthCheckAll()
-    expect(health.get('k')).toEqual({ ok: true, detail: 'key from MY_KEY' })
+    // The key is there, but the service behind it is not: that is no longer a green light (R-PROV-07).
+    expect(health.get('k')).toMatchObject({ ok: false })
   })
 
   it('[R-PROV-05] cached prompt tokens count a tenth against the budget', async () => {

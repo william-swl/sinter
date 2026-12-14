@@ -42,9 +42,9 @@
 | :--- | :--- | :--- |
 | `cli` | 运行 `<command> --version`，10 秒内退出码为 0 | 版本号第一行 |
 | `gateway` | 请求网关的模型列表接口 | `N models` |
-| `api_key` | 环境变量 `api_key_env` 存在且非空 | `key from <变量名>` |
+| `api_key` | 环境变量 `api_key_env` 存在且非空，并且用这个密钥请求一次模型列表（8 秒内）成功 | `key from <变量名> · N models` |
 
-异常时给出人能读懂的原因（例如「无法连接 http://127.0.0.1:8080/v1（连接被拒绝）」）。
+异常时给出人能读懂的原因（例如「无法连接 http://127.0.0.1:8080/v1（连接被拒绝）」）。`api_key` 把三种情况分开：没填密钥、密钥被服务拒绝（401/403）、地址连不上或超时。
 
 Provider 面板有「重新检测」按钮：立刻重新检查全部 Provider，并让登录 shell 环境重新读取（R-PROV-10），所以刚装的命令或刚加的密钥不必重启就能生效；旁边的「打开设置」打开设置对话框（R-PROV-17）。
 
@@ -111,7 +111,7 @@ shell 输出中可能夹杂配置文件打印的其他文字，只取标记 `__S
 `gateway` 与 `api_key` 两种类型共用同一套 HTTP 适配，按 `protocol` 选择 SDK：
 
 - `openai_compatible`：流式 Chat Completions，请求末尾附带用量；`prompt_tokens` → 输入，`completion_tokens` → 输出，`prompt_tokens_details.cached_tokens` → 缓存读取。
-- 每个 Provider 复用同一个 SDK 客户端（密钥变化时才重建）。`openai_compatible` 默认请求带 `stream_options.include_usage` 和 `response_format: json_schema`；网关对此返回 HTTP 400 时，同一次调用立即降级重试一次：去掉这两项，把 JSON Schema 说明追加到系统提示词，之后该 Provider 一直使用降级形式（这种情况下没有用量统计，Token 记 0）。再次 400 才按 R-PROV-03 报错。
+- 每个 Provider 复用同一个 SDK 客户端（密钥变化时才重建）。`openai_compatible` 默认请求带 `stream_options.include_usage` 和 `response_format: json_schema`；网关返回的 HTTP 400 信息里**点名**了 `stream_options`（或 `include_usage`）、或 `response_format`（`json_schema`）时，同一次调用立即降级重试一次：只去掉被点名的那一项（去掉 `response_format` 时把 JSON Schema 说明追加到系统提示词），之后该 Provider 对这一项一直用降级形式（没有 `stream_options` 就没有用量统计，Token 记 0）。其他任何 400（上下文超长、模型名错误、内容过滤等）不降级、不记住，直接按 R-PROV-03 报错；降级重试后再次 400 同样报错。
 - `anthropic`：流式 Messages；`system` 作为带 `cache_control: ephemeral` 的单个文本块发送，多轮对话时再把倒数第二条消息的最后一个内容块标为缓存断点，使上一轮的全部前缀可被下一轮读取；单条消息的请求只缓存 `system`，不为不会被复用的内容付缓存写入费。输出与缓存字段原样对应，输入 Token 同样加上缓存读取与写入（R-PROV-14）。
 
 `gateway` 不要求密钥（本地网关已托管登录态）；`api_key` 从合并后的环境（R-PROV-10）读取 `api_key_env` 指定的变量，缺失时调用失败（不可重试）。
@@ -158,3 +158,6 @@ shell 输出中可能夹杂配置文件打印的其他文字，只取标记 `__S
 - 渲染层只能写入、测试和看到「已保存，末 4 位」，不能读回 Key 全文；日志只记 Provider id，Key 形态的字符串仍按 R-OBS-04 脱敏。
 - 使用时环境变量优先：`api_key_env` 指定的变量有值就用它，否则用保存的 Key。设置里只提示「正在使用环境变量 X」，不会把环境变量里的 Key 导入钥匙串。
 - 「测试连接」用输入框里的 Key（没填则用已保存的 Key 或环境变量）请求模型列表，成功显示模型数量，失败按 R-PROV-03 的分类显示原因；测试不保存任何东西。
+
+### R-PROV-19 CLI 调用的超时
+CLI 子进程（`claude`、`codex`）一次调用有两个时限，写在 `config.yaml` 的 `execution` 里，0 表示不限：`cli_first_output_ms`（默认 90000）——启动后这么久还没有输出第一段文字；`cli_total_ms`（默认 600000）——整次调用最长这么久。任何一个到点，先发 `SIGTERM`，1 秒后仍未退出再 `SIGKILL`，调用以「可重试」的超时错误失败（按 R-PROV-03 重试，仍计入失败与熔断，R-PROV-04）；挂起的进程不会永远占着前台会话或后台编译。用户取消（R-CTX-08）仍是单独处理的。

@@ -85,6 +85,9 @@ export const ConfigSchema = z
     execution: z
       .object({
         compile_debounce_ms: z.number().int().nonnegative().default(90000),
+        /** R-PROV-19: a CLI call that prints nothing for this long, or takes this long in all, is stopped (0 = no limit). */
+        cli_first_output_ms: z.number().int().nonnegative().default(90000),
+        cli_total_ms: z.number().int().nonnegative().default(600000),
         max_concurrency: z.number().int().positive().default(3),
         max_retries: z.number().int().nonnegative().default(2),
         circuit_breaker: z

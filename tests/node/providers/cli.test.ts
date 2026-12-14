@@ -37,6 +37,19 @@ describe('CLI providers', () => {
   const provider = (script: string) =>
     createCliProvider({ id: 'cli', command: join(FIX, script), clock, env: async () => ({ ...process.env, FAKE_CAPTURE: capture, FAKE_MODE: mode }) })
 
+  it('[R-PROV-19] a CLI that prints nothing, or never finishes, is stopped after its time and the call fails so it can be retried', async () => {
+    mode = 'hang'
+    const quiet = createCliProvider({ id: 'cli', command: join(FIX, 'fake-claude.mjs'), clock, firstOutputMs: 150, totalMs: 0, env: async () => ({ ...process.env, FAKE_CAPTURE: capture, FAKE_MODE: mode }) })
+    await expect(quiet.invoke(req())).rejects.toMatchObject({ retryable: true, message: expect.stringContaining('no output within') })
+    mode = 'stubborn'
+    const stubborn = createCliProvider({ id: 'cli', command: join(FIX, 'fake-claude.mjs'), clock, firstOutputMs: 0, totalMs: 150, env: async () => ({ ...process.env, FAKE_CAPTURE: capture, FAKE_MODE: mode }) })
+    await expect(stubborn.invoke(req())).rejects.toMatchObject({ retryable: true, message: expect.stringContaining('no complete answer within') })
+    // A normal call finishes well inside generous limits and leaves nothing running.
+    mode = 'ok'
+    const fine = createCliProvider({ id: 'cli', command: join(FIX, 'fake-claude.mjs'), clock, firstOutputMs: 5000, totalMs: 5000, env: async () => ({ ...process.env, FAKE_CAPTURE: capture, FAKE_MODE: mode }) })
+    expect((await fine.invoke(req())).text).toBe('Hello')
+  })
+
   it('[R-PROV-08] streams Claude text deltas and reads usage from the result line', async () => {
     const chunks: string[] = []
     const result = await provider('fake-claude.mjs').invoke(req(), (d) => chunks.push(d))

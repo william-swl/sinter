@@ -133,6 +133,25 @@ describe('WorkspaceManager', () => {
     expect(recent[0]).toMatchObject({ exists: true, conceptCount: 0 })
   })
 
+  it('[R-FS-12] a failed switch keeps the current workspace open; opening the current folder again just returns it', async () => {
+    await manager.open(a, { create: true })
+    const first = manager.current
+    // A folder that is locked by another live process.
+    await manager.open(b, { create: true })
+    await manager.close()
+    const lock = join(b, '.workbench/lock')
+    await writeFile(lock, JSON.stringify({ pid: process.ppid, hostname: (await import('node:os')).hostname(), started_at: 't' }))
+    await manager.open(a)
+    const current = manager.current
+    expect(current?.root).toBe(a)
+    await expect(manager.open(b)).rejects.toThrow('another')
+    expect(manager.current).toBe(current)
+    expect(manager.current?.root).toBe(a)
+    expect((await manager.open(a)).root).toBe(a)
+    expect(manager.current).toBe(current)
+    expect(first).not.toBe(current)
+  })
+
   it('opening a workspace logs no errors (regression: onChange ran before the workspace was assigned)', async () => {
     await manager.open(a, { create: true })
     await manager.current!.logger.flush()

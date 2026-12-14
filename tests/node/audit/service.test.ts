@@ -9,7 +9,7 @@ import { Writer } from '../../../src/main/fs/writer'
 import { createClaim, readClaim, updateClaim } from '../../../src/main/learning/claims'
 import type { ProviderRouter } from '../../../src/main/providers/router'
 import type { LedgerEntry } from '../../../src/shared/sources'
-import { conceptText, fakeRouter, indexRawFile, tempDir, writeFiles, type Script } from '../helpers'
+import { conceptText, eventually, fakeRouter, indexRawFile, tempDir, writeFiles, type Script } from '../helpers'
 
 describe('audit service', () => {
   let dir: string
@@ -66,6 +66,20 @@ describe('audit service', () => {
     expect(calls).toBe(1)
     expect(await service.audit(claimId, true)).toBe('done')
     expect(calls).toBe(2)
+  })
+
+  it('[R-AUD-09] a check pressed by hand goes ahead of the background sweep, which carries on afterwards', async () => {
+    for (const n of ['Two', 'Three', 'Four']) await createClaim(dir, writer, { title: `Knobs ${n}`, claim: `The CH3 interface forms a knob and a cavity (${n}).`, evidence: [`The CH3 interface forms a knob and a cavity. ${anchor}`], failure_conditions: ['x'] })
+    const sweep = service.checkAll()
+    await new Promise((r) => setTimeout(r, 0))
+    const manual = await service.audit(claimId, true)
+    expect(manual).toBe('done')
+    const during = calls
+    await sweep
+    // The sweep stopped to let the manual check run (it had not audited all four yet), then picks the rest up by itself.
+    expect(during).toBeLessThan(5)
+    await eventually(() => expect(calls).toBeGreaterThanOrEqual(4))
+    await service.checkAll()
   })
 
   it('[R-AUD-05] editing the claim or changing the cited passage makes the next check re-audit; changing the source judgement only recomputes the light', async () => {

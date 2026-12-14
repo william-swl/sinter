@@ -78,14 +78,18 @@ describe('global providers and merged config', () => {
 
   it('[R-PROV-18] a provider takes its key from the environment first, then from the saved key', async () => {
     const keys = new KeyStore(join(dir, 'keys.json'), cipher())
-    const config = parseConfig('providers:\n  api: { type: api_key, protocol: anthropic, api_key_env: MY_KEY }\n').config
+    const server = createServer((_, res) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'm', type: 'model' }], has_more: false })))
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+    const config = parseConfig(`providers:\n  api: { type: api_key, protocol: anthropic, api_key_env: MY_KEY, base_url: ${base} }\n`).config
     const make = (env: NodeJS.ProcessEnv) => createProviders(config, async () => env, keys).get('api')!
     expect(await make({}).healthCheck()).toMatchObject({ ok: false, problem: { kind: 'key_missing', env: 'MY_KEY' } })
     await keys.set('api', 'sk-saved-0000')
-    expect(await make({}).healthCheck()).toEqual({ ok: true, detail: 'key from MY_KEY' })
+    expect(await make({}).healthCheck()).toEqual({ ok: true, detail: 'key from MY_KEY · 1 models' })
     expect(await make({ MY_KEY: 'sk-env' }).healthCheck()).toMatchObject({ ok: true })
     const noEnv = createProviders(parseConfig('providers:\n  api: { type: api_key, protocol: openai_compatible }\n').config, async () => ({}), new KeyStore(join(dir, 'none.json'), cipher())).get('api')!
     expect(await noEnv.healthCheck()).toMatchObject({ ok: false, problem: { kind: 'key_missing', env: '' } })
+    server.close()
   })
 })
 

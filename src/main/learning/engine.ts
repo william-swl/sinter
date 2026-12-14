@@ -63,6 +63,9 @@ interface StoredContext {
   info: ContextInfo
 }
 
+/** How long closing a workspace waits for waiting compile batches before it stops them (R-COMP-09). */
+export const COMPILE_DRAIN_MS = 20_000
+
 const sessionPath = (id: string) => `sessions/${id}.md`
 const contextPath = (id: string) => `${SESSION_CONTEXT_DIR}/${id}.json`
 
@@ -249,8 +252,23 @@ export class LearningEngine {
     }
   }
 
-  private async writeSession(file: SessionFile): Promise<void> {
-    await this.deps.writer.commit([{ path: sessionPath(file.meta.id), content: serializeSession(file) }], { actor: 'system', reason: 'session' })
+  /** R-CTX-12: per-session chain, so two read-modify-write cycles of one session file (a reply landing, a summary, a rename) never interleave. */
+  private readonly sessionLocks = new Map<string, Promise<unknown>>()
+
+  /** Read the session file, let `change` edit it (return false to leave the file alone), write it back — all before any other change to it starts. */
+  private updateSession(id: string, change: (file: SessionFile) => boolean | void | Promise<boolean | void>, meta: { actor: 'user' | 'system'; reason: string } = { actor: 'system', reason: 'session' }): Promise<SessionFile> {
+    const run = async () => {
+      const file = await this.readSession(id)
+      if ((await change(file)) === false) return file
+      await this.deps.writer.commit([{ path: sessionPath(id), content: serializeSession(file) }], meta)
+      return file
+    }
+    const previous = this.sessionLocks.get(id) ?? Promise.resolve()
+    const next = previous.then(run, run)
+    const tail = next.catch(() => undefined)
+    this.sessionLocks.set(id, tail)
+    void tail.then(() => this.sessionLocks.get(id) === tail && this.sessionLocks.delete(id))
+    return next
   }
 
   /** R-OBS-08: cache hit of every session in the workspace (newest first) and of background tasks since launch. */
@@ -325,7 +343,18 @@ export class LearningEngine {
         { question: item?.question ?? file.meta.title, relatedRaw: concept?.related_raw ?? [], parent: item ? await this.parentSummary(item) : null }
       )
       auto = fresh.info.routed.map((r) => candidate((m) => m.id === r.cacheId, r.chunkId))
-    } else auto = stored.info.routed.filter((r) => !r.manual).map((r) => candidate((m) => m.id === r.cacheId, r.chunkId))
+    } else {
+      // R-CTX-11: an automatic passage whose source was deleted or re-ingested since is simply left out; it must not stop the others being changed.
+      auto = stored.info.routed
+        .filter((r) => !r.manual)
+        .flatMap((r) => {
+          try {
+            return [candidate((m) => m.id === r.cacheId, r.chunkId)]
+          } catch {
+            return []
+          }
+        })
+    }
     const autoPart = await renderPicked(this.deps.root, auto)
     const manualPart = await renderPicked(this.deps.root, manual, true)
     const total = [...autoPart.routed, ...manualPart.routed].reduce((n, r) => n + r.chars, 0)
@@ -434,9 +463,9 @@ export class LearningEngine {
     const last = answered.at(-1)
     if (!last || file.meta.summary_upto === last.id) return
     const summary = await summarizeSession(this.requireRouter('session_summarizer'), file.meta.title, file.messages)
-    const fresh = await this.readSession(id)
-    fresh.meta = { ...fresh.meta, summary, summary_final: true, summary_upto: last.id }
-    await this.writeSession(fresh)
+    await this.updateSession(id, (fresh) => {
+      fresh.meta = { ...fresh.meta, summary, summary_final: true, summary_upto: last.id }
+    })
     const children = this.queue
       .all()
       .filter((q) => q.parent_session_id === id && q.status === 'open')
@@ -467,10 +496,12 @@ export class LearningEngine {
     const item = await this.queue.setConcept(id, conceptId)
     if (item.session_id) {
       try {
-        const file = await this.readSession(item.session_id)
-        if (file.meta.concept_id !== conceptId) {
-          await this.deps.writer.commit([{ path: sessionPath(item.session_id), content: serializeSession({ meta: { ...file.meta, concept_id: conceptId }, messages: file.messages }) }], { actor: 'system', reason: `rebind session ${item.session_id}` })
-        }
+        await this.updateSession(item.session_id, (file) => {
+          if (file.meta.concept_id === conceptId) return false
+          file.meta = { ...file.meta, concept_id: conceptId }
+        }, { actor: 'system', reason: `rebind session ${item.session_id}` })
+        // R-Q-11: the open session shows its concept at once, and a new question opened from it follows the change.
+        await this.publish(item.session_id)
       } catch {
         // The session file is gone; the question still moves.
       }
@@ -504,8 +535,9 @@ export class LearningEngine {
       }
       if (!input.trim()) return {}
       if (this.busy.has(id)) throw new Error('A reply is already being generated')
-      file.messages.push({ id: `m_${ulid(this.now().getTime()).toLowerCase()}`, role: 'user', text: input.trim(), at: this.now().toISOString() })
-      await this.writeSession(file)
+      await this.updateSession(id, (current) => {
+        current.messages.push({ id: `m_${ulid(this.now().getTime()).toLowerCase()}`, role: 'user', text: input.trim(), at: this.now().toISOString() })
+      })
       const reply = this.reply(id, attachment)
       this.track(reply)
       await reply
@@ -517,8 +549,9 @@ export class LearningEngine {
   async renameSession(id: string, title: string): Promise<void> {
     const text = title.trim().slice(0, 120)
     if (!text) throw new Error('The title is empty')
-    const file = await this.readSession(id)
-    await this.deps.writer.commit([{ path: sessionPath(id), content: serializeSession({ meta: { ...file.meta, title: text }, messages: file.messages }) }], { actor: 'user', reason: `rename session ${id}` })
+    await this.updateSession(id, (file) => {
+      file.meta = { ...file.meta, title: text }
+    }, { actor: 'user', reason: `rename session ${id}` })
     this.deps.logger?.log('ui.action', { action: 'session.rename', session_id: id }, { actor: 'user' })
   }
 
@@ -542,11 +575,14 @@ export class LearningEngine {
   /** Regenerate a failed reply. */
   retry(id: string): Promise<void> {
     return withTrace(async () => {
-      const file = await this.readSession(id)
-      const last = file.messages.at(-1)
-      if (last?.role !== 'assistant' || !last.error) return
-      file.messages.pop()
-      await this.writeSession(file)
+      let retry = false
+      await this.updateSession(id, (file) => {
+        const last = file.messages.at(-1)
+        if (last?.role !== 'assistant' || !last.error) return false
+        file.messages.pop()
+        retry = true
+      })
+      if (!retry) return
       const reply = this.reply(id)
       this.track(reply)
       await reply
@@ -609,9 +645,9 @@ export class LearningEngine {
     } finally {
       this.controllers.delete(id)
     }
-    const latest = await this.readSession(id)
-    latest.messages.push(message)
-    await this.writeSession(latest)
+    const latest = await this.updateSession(id, (current) => {
+      current.messages.push(message)
+    })
     this.busy.delete(id)
     if (this.active !== id) this.track(withTrace(() => this.finalize(id)))
     await this.publish(id)
@@ -647,8 +683,10 @@ export class LearningEngine {
     const text = message?.bubbles?.[index]
     if (!message || !text) throw new Error('Unknown bubble')
     const { item } = await this.queue.add({ question: text, source: 'bubble', parent_session_id: sessionId, parent_concept_id: file.meta.concept_id })
-    message.queued = [...new Set([...(message.queued ?? []), index])]
-    await this.writeSession(file)
+    await this.updateSession(sessionId, (current) => {
+      const target = current.messages.find((m) => m.id === messageId)
+      if (target) target.queued = [...new Set([...(target.queued ?? []), index])]
+    })
     await this.publish(sessionId)
     return item
   }
@@ -678,7 +716,8 @@ export class LearningEngine {
     if (this.active) await withTrace(() => this.finalize(this.active!)).catch(() => undefined)
     await this.settle().catch(() => undefined)
     this.compiler.flush()
-    await this.compiler.whenIdle()
+    // R-COMP-09: what is already written is given a little time to land; a model call that is still running after that is stopped.
+    await Promise.race([this.compiler.whenIdle(), new Promise((r) => setTimeout(r, COMPILE_DRAIN_MS).unref())])
     this.compiler.dispose()
   }
 }

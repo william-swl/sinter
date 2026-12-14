@@ -69,11 +69,21 @@ export function candidatesOf(meta: RawCacheMeta): RouteCandidate[] {
 }
 
 /** R-CTX-03: candidate chunks, preferring documents linked to the concept. */
+/** R-CTX-03: documents take turns, one chunk each, so a long document cannot push the others out of the candidate list. */
+function interleave(metas: RawCacheMeta[]): RouteCandidate[] {
+  const lists = metas.map(candidatesOf)
+  const out: RouteCandidate[] = []
+  for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length) out.push(l[i]!)
+  return out
+}
+
 export function routeCandidates(metas: RawCacheMeta[], relatedRaw: string[]) {
   const linked = (m: RawCacheMeta) => [m.source, ...m.aliases].some((s) => relatedRaw.includes(s))
-  const ordered = [...metas.filter(linked), ...metas.filter((m) => !linked(m))]
-  return ordered.flatMap(candidatesOf).slice(0, MAX_ROUTE_CANDIDATES)
+  return [...interleave(metas.filter(linked)), ...interleave(metas.filter((m) => !linked(m)))].slice(0, MAX_ROUTE_CANDIDATES)
 }
+
+/** How many candidate chunks exist in all (before the list is cut at MAX_ROUTE_CANDIDATES). */
+export const candidateCount = (metas: RawCacheMeta[]) => metas.reduce((n, m) => n + candidatesOf(m).length, 0)
 
 /** R-CTX-03: question words that carry no topic; they never make a chunk relevant on their own. */
 const STOPWORDS = new Set([
@@ -139,19 +149,24 @@ export async function assembleContext(
   input: AssembleInput
 ): Promise<{ system: string; info: ContextInfo }> {
   const index = await readFile(join(deps.root, INDEX_FILE), 'utf-8').catch(() => '')
-  const candidates = routeCandidates(await listMetas(deps.root), input.relatedRaw)
+  const metas = await listMetas(deps.root)
+  const candidates = routeCandidates(metas, input.relatedRaw)
+  const truncated = Math.max(0, candidateCount(metas) - candidates.length)
 
   let route: 'none' | 'local' | 'model' = 'none'
   let picked: RouteCandidate[] = []
   if (candidates.length) {
-    const texts = new Map<string, string>()
-    for (const c of candidates) if (!texts.has(c.meta.id)) texts.set(c.meta.id, await readCacheText(deps.root, c.meta.id))
-    const textOf = (c: RouteCandidate) => texts.get(c.meta.id)!
     // R-CTX-03: one chunk that clearly answers the question and fits whole is selected without the model.
+    // Documents are read one at a time and not kept, and reading stops as soon as a second hit shows there is no single answer.
     const matcher = termMatcher(questionTerms(input.question))
-    const hits = matcher
-      ? candidates.filter((c) => matcher.test(`${c.section.title}\n${c.section.summary}\n${chunkText(textOf(c), c.chunk)}`.normalize('NFKC').toLowerCase()))
-      : []
+    const hits: RouteCandidate[] = []
+    if (matcher) {
+      for (const id of new Set(candidates.map((c) => c.meta.id))) {
+        if (hits.length > 1) break
+        const text = await readCacheText(deps.root, id)
+        for (const c of candidates) if (c.meta.id === id && matcher.test(`${c.section.title}\n${c.section.summary}\n${chunkText(text, c.chunk)}`.normalize('NFKC').toLowerCase())) hits.push(c)
+      }
+    }
     const only = hits.length === 1 ? hits[0]! : null
     if (only?.fits) {
       route = 'local'
@@ -213,7 +228,9 @@ export async function assembleContext(
       title: r.title,
       chars: r.chars
     })),
-    total_chars: info.totalChars
+    total_chars: info.totalChars,
+    // R-CTX-03: chunks that did not fit into the candidate list at all.
+    truncated_candidates: truncated
   })
   return { system, info }
 }
