@@ -54,3 +54,30 @@ it('[R-BRW-04] Ingest waits for its answer: pressed twice it sends once, and it 
   act(() => fake().emit('browser:update', { id: 'web_1', notice: 'download' }))
   expect(await screen.findByRole('button', { name: 'Ingest page' })).toBeEnabled()
 })
+
+it('[R-BRW-04] if the Ingest request itself fails the button is ready again at once, and a new page also frees it', async () => {
+  tab()
+  act(() => fake().emit('browser:update', { id: 'web_1', url: 'https://a.example/p', title: 'A' }))
+  vi.mocked(fake().browser).mockRejectedValueOnce(new Error('gone'))
+  fireEvent.click(screen.getByRole('button', { name: 'Ingest page' }))
+  expect(await screen.findByRole('button', { name: 'Ingest page' })).toBeEnabled()
+  expect(useToasts.getState().toasts.length).toBeGreaterThan(0)
+  fireEvent.click(screen.getByRole('button', { name: 'Ingest page' }))
+  expect(screen.getByRole('button', { name: 'Ingesting…' })).toBeDisabled()
+  act(() => fake().emit('browser:update', { id: 'web_1', url: 'https://a.example/next', title: 'B' }))
+  expect(await screen.findByRole('button', { name: 'Ingest page' })).toBeEnabled()
+})
+
+it('[R-BRW-04] the half-minute fallback of a waiting Ingest button does not outlive the tab', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const { unmount } = tab()
+    act(() => fake().emit('browser:update', { id: 'web_1', url: 'https://a.example/p', title: 'A' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Ingest page' }))
+    expect(vi.getTimerCount()).toBeGreaterThan(0)
+    unmount()
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    vi.useRealTimers()
+  }
+})

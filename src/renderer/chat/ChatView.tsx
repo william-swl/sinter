@@ -335,7 +335,7 @@ export function ChatView({ session }: { session: SessionView }) {
   const input = useLearning((s) => s.drafts[session.id] ?? '')
   const setInput = (text: string) => useLearning.setState((s) => ({ drafts: { ...s.drafts, [session.id]: text } }))
   const scrollRef = useRef<HTMLDivElement>(null)
-  useFindHighlight(scrollRef, true, [session.messages.length])
+  useFindHighlight(scrollRef, true, [session.messages.length], session.id)
   const composer = useRef<HTMLTextAreaElement>(null)
   // R-CTX-10: follow the newest text only while the reader is at the bottom.
   const [following, setFollowing] = useState(true)

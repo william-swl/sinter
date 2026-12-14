@@ -32,6 +32,9 @@ export function ClaimEditor({ id }: { id: string }) {
   const draft = useDrafts((s) => s.claims[id])
   const [mode, setMode] = useState<'read' | 'edit'>(draft || openInEdit.delete(id) ? 'edit' : 'read')
   const [deleting, setDeleting] = useState(false)
+  // R-DESK-07: one save at a time; a second press while the first is on its way would send the old hash again and report a conflict that is not there.
+  const savingRef = useRef(false)
+  const [saving, setSaving] = useState(false)
 
   const load = useCallback(
     () =>
@@ -61,7 +64,7 @@ export function ClaimEditor({ id }: { id: string }) {
   const text = draft?.body ?? disk?.body ?? ''
   const citations = useCitations(text, mode === 'read')
   const readRef = useRef<HTMLElement>(null)
-  useFindHighlight(readRef, mode === 'read' && !!disk, [text])
+  useFindHighlight(readRef, mode === 'read' && !!disk, [text], id)
   if (disk === undefined) return <p className="p-4">{t('desk.loading')}</p>
   if (disk === null) return <p className="p-4">{t('desk.fail')}</p>
   const shown: Pick<ClaimEdit, 'title' | 'body' | 'related_concepts' | 'related_raw'> = draft ?? disk
@@ -75,10 +78,18 @@ export function ClaimEditor({ id }: { id: string }) {
       }
     }))
   const send = async (edit: ClaimEdit, hash: string) => {
-    const outcome = await window.sinter.claims.update({ id, hash, title: edit.title, body: edit.body, related_concepts: edit.related_concepts, related_raw: edit.related_raw })
-    if (outcome !== 'ok') return void toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
-    if (edit === useDrafts.getState().claims[id]) discard([id])
-    await refresh()
+    if (savingRef.current) return
+    savingRef.current = true
+    setSaving(true)
+    try {
+      const outcome = await window.sinter.claims.update({ id, hash, title: edit.title, body: edit.body, related_concepts: edit.related_concepts, related_raw: edit.related_raw })
+      if (outcome !== 'ok') return void toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
+      if (edit === useDrafts.getState().claims[id]) discard([id])
+      await refresh()
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+    }
   }
   const save = () => (draft && !conflict ? send(draft, draft.hash) : undefined)
   // R-DESK-07: keep my version on purpose; it is saved against the file's current version.
@@ -92,6 +103,8 @@ export function ClaimEditor({ id }: { id: string }) {
     try {
       const outcome = await window.sinter.claims.delete({ id, hash: disk.hash })
       if (outcome !== 'ok') return void toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
+      // R-DESK-15: a claim that is gone leaves no draft behind to be asked about when closing or switching.
+      discard([id])
       useLearning.getState().dropTabs({ id })
     } catch {
       toast({ tone: 'warn', title: t('desk.deleteFailed') })
@@ -122,7 +135,7 @@ export function ClaimEditor({ id }: { id: string }) {
             <span className="ml-auto text-meta text-exploring" data-testid="unsaved">
               {t('desk.unsaved')}
             </span>
-            <button className="l-btn l-btn-sm l-btn-primary" disabled={conflict} onClick={() => void save()}>
+            <button className="l-btn l-btn-sm l-btn-primary" disabled={conflict || saving} aria-busy={saving} onClick={() => void save()}>
               {t('desk.save')} ⌘S
             </button>
           </>
@@ -181,7 +194,7 @@ export function ClaimEditor({ id }: { id: string }) {
             value={shown.body}
             onChange={(e) => patch({ body: e.target.value })}
           />
-          <button className="l-btn l-btn-primary self-end px-3" disabled={!draft || conflict} onClick={() => void save()}>
+          <button className="l-btn l-btn-primary self-end px-3" disabled={!draft || conflict || saving} aria-busy={saving} onClick={() => void save()}>
             {t('desk.save')} ⌘S
           </button>
         </>

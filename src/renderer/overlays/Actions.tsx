@@ -162,7 +162,7 @@ export function Actions() {
     const learning = useLearning.getState()
     if (target.kind === 'hit') {
       const h = target.hit
-      useFind.getState().set(value.trim())
+      useFind.getState().set(value.trim(), h.kind === 'raw' ? sourceTabId(h.source, h.chunkId) : h.id)
       if (h.kind === 'concept') learning.show({ id: h.id, title: h.slug + '.md', data: 'concept' })
       else if (h.kind === 'claim') learning.show({ id: h.id, title: h.title, data: 'claim' })
       else if (h.kind === 'session') void learning.openSession(h.id)

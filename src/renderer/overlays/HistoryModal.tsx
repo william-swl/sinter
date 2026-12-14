@@ -50,20 +50,23 @@ export function HistoryModal({ close }: { close: () => void }) {
     if (w.kind === 'yesterday') return t('history.yesterday', { time: w.time })
     return `${w.date} ${w.time}`
   }
-  const [entries, set] = useState<TimelineEntry[]>([])
+  // R-SNAP-06: "nothing yet" is only said once the list has really arrived; a preview and a restore each show that they are under way.
+  const [entries, set] = useState<TimelineEntry[] | null>(null)
+  const [restoring, setRestoring] = useState(false)
   const [id, select] = useState('')
-  const [files, show] = useState<Awaited<ReturnType<typeof window.sinter.preview>>>([])
+  const [loaded, show] = useState<{ id: string; files: Awaited<ReturnType<typeof window.sinter.preview>> }>({ id: '', files: [] })
+  const files = loaded.id === id ? loaded.files : []
   const [confirm, ask] = useState(false)
   const [error, fail] = useState(false)
   useEffect(() => {
-    void window.sinter.history.list().then(set)
+    void window.sinter.history.list().then(set, () => set([]))
   }, [])
   useEffect(() => {
     let live = true
     if (id)
       void window.sinter.preview(id).then(
         (data) => {
-          if (live) show(data)
+          if (live) show({ id, files: data })
         },
         () => {
           if (live) fail(true)
@@ -75,9 +78,9 @@ export function HistoryModal({ close }: { close: () => void }) {
   }, [id])
   return (
     <>
-      {!entries.length && t('desk.empty')}
+      {entries === null ? <p role="status">{t('desk.loading')}</p> : !entries.length && t('desk.empty')}
       <div className="max-h-40 overflow-auto">
-        {entries.map((e) => (
+        {(entries ?? []).map((e) => (
           <button
             className="block w-full text-left py-2 aria-pressed:text-accent-soft"
             key={e.snapshot_id}
@@ -85,7 +88,6 @@ export function HistoryModal({ close }: { close: () => void }) {
             onClick={() => {
               select(e.snapshot_id)
               ask(false)
-              show([])
               fail(false)
             }}
           >
@@ -93,6 +95,7 @@ export function HistoryModal({ close }: { close: () => void }) {
           </button>
         ))}
       </div>
+      {id && loaded.id !== id && !error && <p role="status" data-testid="history-loading">{t('desk.loading')}</p>}
       {files.map((f) => (
         <FileChange key={f.file} file={f.file} before={f.before} after={f.after} />
       ))}
@@ -102,21 +105,26 @@ export function HistoryModal({ close }: { close: () => void }) {
         <div className="flex items-center gap-2">
           <button
             className="l-btn l-btn-primary px-3"
+            disabled={restoring}
+            aria-busy={restoring}
             onClick={async () => {
+              if (restoring) return
               if (!confirm) return ask(true)
-              if (await guard())
-                try {
-                  await window.sinter.history.restore(id)
-                  close()
-                } catch {
-                  fail(true)
-                }
+              if (!(await guard())) return
+              setRestoring(true)
+              try {
+                await window.sinter.history.restore(id)
+                close()
+              } catch {
+                fail(true)
+                setRestoring(false)
+              }
             }}
           >
-            {t(confirm ? 'desk.confirm' : 'desk.restore')}
+            {restoring ? t('desk.restoring') : t(confirm ? 'desk.confirm' : 'desk.restore')}
           </button>
           {confirm && (
-            <button className="l-btn l-btn-subtle px-3" onClick={() => ask(false)}>
+            <button className="l-btn l-btn-subtle px-3" disabled={restoring} onClick={() => ask(false)}>
               {t('desk.cancel')}
             </button>
           )}

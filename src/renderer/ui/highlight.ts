@@ -2,11 +2,12 @@ import { useEffect, type RefObject } from 'react'
 import { create } from 'zustand'
 
 /** R-DESK-17: the word a body-search result was found by; the page it opens marks it and scrolls to it. */
-export const useFind = create<{ term: string; nonce: number; set(term: string): void; clear(): void }>((set) => ({
+export const useFind = create<{ term: string; targetId: string; nonce: number; set(term: string, targetId?: string): void; clear(): void }>((set) => ({
   term: '',
+  targetId: '',
   nonce: 0,
-  set: (term) => set((s) => ({ term, nonce: s.nonce + 1 })),
-  clear: () => set({ term: '' })
+  set: (term, targetId = '') => set((s) => ({ term, targetId, nonce: s.nonce + 1 })),
+  clear: () => set({ term: '', targetId: '' })
 }))
 
 const NAME = 'find-hit'
@@ -37,12 +38,14 @@ export function findRanges(root: Node, term: string): Range[] {
  * R-DESK-17: while `ready`, mark the pending search word inside `ref` with the `find-hit` highlight, scroll the first match
  * into view, and let the mark fade after a few seconds. Does nothing where the browser has no custom highlights.
  */
-export function useFindHighlight(ref: RefObject<HTMLElement | null>, ready: boolean, deps: unknown[] = []): void {
-  const { term, nonce } = useFind()
+export function useFindHighlight(ref: RefObject<HTMLElement | null>, ready: boolean, deps: unknown[] = [], id = ''): void {
+  const { term, targetId, nonce } = useFind()
+  // R-DESK-17: with several tabs open side by side only the one the result was opened in marks and scrolls.
+  const mine = !targetId || targetId === id
   useEffect(() => {
     const reg = registry()
     const root = ref.current
-    if (!reg || !root || !ready || !term) return
+    if (!reg || !root || !ready || !term || !mine) return
     const ranges = findRanges(root, term)
     if (!ranges.length) return
     const Highlight = (globalThis as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight
@@ -60,5 +63,5 @@ export function useFindHighlight(ref: RefObject<HTMLElement | null>, ready: bool
     }
     // `deps` is what makes the page's content count as changed (a loaded note, a new message).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ref, ready, term, nonce, ...deps])
+  }, [ref, ready, term, mine, nonce, ...deps])
 }

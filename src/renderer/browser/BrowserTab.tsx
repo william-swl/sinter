@@ -26,8 +26,23 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
     updateTitle.current = rename
   })
   const hidden = info.state === 'failed' || info.state === 'blocked'
+  // R-BRW-04: the half-minute fallback of a waiting Ingest button lives in a ref, so any answer, a new page or closing the tab can cancel it.
+  const ingestTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const finishIngest = () => {
+    if (ingestTimer.current) clearTimeout(ingestTimer.current)
+    ingestTimer.current = null
+    setIngesting(false)
+  }
+  useEffect(() => () => void (ingestTimer.current && clearTimeout(ingestTimer.current)), [])
+  useEffect(() => {
+    if (ingestTimer.current) finishIngest()
+  }, [info.url])
+  /** Resolves true when main took the request, false (after telling the person) when it could not. */
   const send = (op: Action['op'], extra: Partial<Action> = {}) =>
-    window.sinter.browser({ id, root, op, ...extra }).catch(() => toast({ title: t('desk.unreadable'), tone: 'warn' }))
+    window.sinter.browser({ id, root, op, ...extra }).then(
+      () => true,
+      () => (toast({ title: t('desk.unreadable'), tone: 'warn' }), false)
+    )
   useEffect(() => {
     const off = window.sinter.on('browser:update', (e) => {
       if (e.id !== id) return
@@ -39,7 +54,7 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
         return
       }
       if (e.notice) {
-        if (e.notice !== 'queued') setIngesting(false)
+        if (e.notice !== 'queued') finishIngest()
         toast({
           tone: ['download', 'queued'].includes(e.notice) ? 'success' : 'warn',
           title: i18n.t('desk.' + (e.notice === 'empty' ? 'emptySelection' : e.notice))
@@ -158,8 +173,8 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
           onClick={() => {
             // One ingest at a time: the button waits for the answer (a notice) or, failing that, half a minute.
             setIngesting(true)
-            setTimeout(() => setIngesting(false), 30_000)
-            void send('ingest')
+            ingestTimer.current = setTimeout(finishIngest, 30_000)
+            void send('ingest').then((ok) => ok || finishIngest())
           }}
         >
           {t(ingesting ? 'desk.ingesting' : 'desk.ingest')}

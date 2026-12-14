@@ -52,3 +52,27 @@ it('[R-DESK-17] a page opened from a body match marks the word, scrolls to it, a
   expect(del).toHaveBeenCalledWith('find-hit')
   expect(useFind.getState().term).toBe('')
 })
+
+it('[R-DESK-17] with two pages open only the one the result was opened in marks the word', () => {
+  function Two() {
+    const a = useRef<HTMLElement>(null)
+    const b = useRef<HTMLElement>(null)
+    useFindHighlight(a, true, [], 'tab_a')
+    useFindHighlight(b, true, [], 'tab_b')
+    return (
+      <>
+        <article ref={a}>mispairing in A</article>
+        <article ref={b}>mispairing in B</article>
+      </>
+    )
+  }
+  render(<Two />)
+  act(() => useFind.getState().set('mispairing', 'tab_b'))
+  expect(set).toHaveBeenCalledTimes(1)
+  const highlight = set.mock.calls[0]![1] as { ranges: Range[] }
+  expect(highlight.ranges[0]!.startContainer.textContent).toBe('mispairing in B')
+  // Without a target (a search from elsewhere) every open page may mark it.
+  set.mockClear()
+  act(() => useFind.getState().set('mispairing'))
+  expect(set).toHaveBeenCalledTimes(2)
+})

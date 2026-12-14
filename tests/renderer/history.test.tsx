@@ -70,3 +70,32 @@ it('[R-SNAP-06] after pressing Restore the confirmation can be cancelled without
   fireEvent.click(screen.getByRole('button', { name: 'Confirm restore' }))
   await waitFor(() => expect(fake().history.restore).toHaveBeenCalledWith('snap_1'))
 })
+
+it('[R-SNAP-06] the list says it is loading before it says there is nothing, a preview shows it is loading, and Restore cannot be sent twice', async () => {
+  let listed!: (v: never[]) => void
+  vi.mocked(fake().history.list).mockImplementation(() => new Promise((r) => (listed = r as never)))
+  const first = render(<HistoryModal close={() => {}} />)
+  expect(screen.getByRole('status')).toHaveTextContent('Loading…')
+  expect(screen.queryByText(/Nothing|empty/i)).not.toBeInTheDocument()
+  listed([])
+  await waitFor(() => expect(screen.queryByText('Loading…')).not.toBeInTheDocument())
+  first.unmount()
+  const entries = [{ snapshot_id: 'snap_1', ts: new Date(Date.now() - 12 * 60000).toISOString(), actor: 'user' as const, reason: 'edit', affected_files: ['concepts/a.md'], absent: [] }]
+  vi.mocked(fake().history.list).mockResolvedValue(entries as never)
+  let shown!: (v: unknown) => void
+  vi.mocked(fake().preview).mockImplementation(() => new Promise((r) => (shown = r as (v: unknown) => void)))
+  let restored!: () => void
+  vi.mocked(fake().history.restore).mockImplementation(() => new Promise<undefined>((r) => (restored = () => r(undefined))))
+  const close = vi.fn()
+  render(<HistoryModal close={close} />)
+  fireEvent.click(await screen.findByRole('button', { name: /min ago/ }))
+  expect(await screen.findByTestId('history-loading')).toBeInTheDocument()
+  shown([{ file: 'concepts/a.md', before: 'a\n', after: 'b\n' }])
+  fireEvent.click(await screen.findByRole('button', { name: 'Restore' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm restore' }))
+  expect(await screen.findByRole('button', { name: 'Restoring…' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Restoring…' }))
+  expect(fake().history.restore).toHaveBeenCalledTimes(1)
+  restored()
+  await waitFor(() => expect(close).toHaveBeenCalled())
+})

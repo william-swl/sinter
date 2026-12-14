@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { ClaimEditor } from '../../src/renderer/claims/ClaimEditor'
@@ -43,5 +43,30 @@ it('[R-DESK-07] a claim with unsaved text shows the mark and a Save button in th
   expect(screen.getByTestId('unsaved')).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: /^Save/ }))
   await waitFor(() => expect(fake().claims.update).toHaveBeenCalled())
+  await waitFor(() => expect(draftIds()).toEqual([]))
+})
+
+it('[R-DESK-07] pressing save twice sends one request while the first is on its way, and a claim that is deleted leaves no draft', async () => {
+  const user = userEvent.setup()
+  let finish!: (v: 'ok') => void
+  vi.mocked(fake().claims.read).mockResolvedValue(claim as never)
+  vi.mocked(fake().claims.update).mockImplementation(() => new Promise((r) => (finish = r)))
+  render(<ClaimEditor id="cl_1" />)
+  await user.click(await screen.findByRole('button', { name: 'Edit' }))
+  fireEvent.change(screen.getByLabelText('Markdown'), { target: { value: 'half written' } })
+  const editor = screen.getByTestId('claim-editor')
+  fireEvent.keyDown(editor, { key: 's', metaKey: true })
+  fireEvent.keyDown(editor, { key: 's', metaKey: true })
+  await user.click(screen.getByRole('button', { name: /^Save/ }))
+  expect(fake().claims.update).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole('button', { name: /^Save/ })).toBeDisabled()
+  finish('ok')
+  await waitFor(() => expect(draftIds()).toEqual([]))
+  // Deleting a claim that still has unsaved text clears that text, so quitting never asks about it.
+  fireEvent.change(screen.getByLabelText('Markdown'), { target: { value: 'again' } })
+  expect(draftIds()).toEqual(['cl_1'])
+  await user.click(screen.getByRole('button', { name: 'Delete' }))
+  await user.click(within(screen.getByTestId('confirm-delete')).getByRole('button', { name: 'Delete' }))
+  await waitFor(() => expect(fake().claims.delete).toHaveBeenCalled())
   await waitFor(() => expect(draftIds()).toEqual([]))
 })

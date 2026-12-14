@@ -83,7 +83,7 @@ export function ConceptEditor({ id }: { id: string }) {
   const note = draft ?? disk
   const citations = useCitations(note?.body ?? '', mode === 'read')
   const readRef = useRef<HTMLElement>(null)
-  useFindHighlight(readRef, mode === 'read' && !!note, [note?.body])
+  useFindHighlight(readRef, mode === 'read' && !!note, [note?.body], id)
   if (!note) return <p className="p-4">{t(disk === null ? 'desk.fail' : 'desk.loading')}</p>
   const conflict = draft && disk !== undefined && draft.hash !== disk?.hash
   function patch(value: Partial<Note>) {

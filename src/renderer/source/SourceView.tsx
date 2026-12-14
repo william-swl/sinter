@@ -2,6 +2,7 @@ import { CircleAlert, FileSearch, RotateCw, ShieldCheck } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SourceOutline, SourcePassage } from '../../shared/workspace'
+import { useLearning } from '../store/learning'
 import { toast } from '../store/toasts'
 import { useFindHighlight } from '../ui/highlight'
 import { SourcePanel } from './SourcePanel'
@@ -153,10 +154,12 @@ export function SourceView({ id }: { id: string }) {
     reader.current?.scrollTo?.({ top: 0 })
   }, [chunkId, source])
   const ready = !!passage
-  useFindHighlight(reader, ready, [passage?.text])
+  useFindHighlight(reader, ready, [passage?.text], id)
   useEffect(() => {
-    if (ready) root.current?.focus({ preventScroll: true })
-  }, [source, ready])
+    // R-ING-26: the page takes the keyboard only when it is the tab being looked at and nobody is typing elsewhere (a split view or a tab opened behind must not steal the focus).
+    const typing = document.activeElement?.closest('input, textarea, select, [contenteditable="true"]')
+    if (ready && !typing && useLearning.getState().active?.id === id) root.current?.focus({ preventScroll: true })
+  }, [source, ready, id])
 
   useEffect(() => {
     if (!source) return

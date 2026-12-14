@@ -98,7 +98,9 @@ it('[R-ING-25] a queued or running file has a cancel button; one that is not bei
 it('[R-ING-26] each fragment opens at its top, and ← / → turn the page unless a text box is in use', async () => {
   const scrollTo = vi.fn()
   Element.prototype.scrollTo = scrollTo as never
-  render(<SourceView id={sourceTabId('raw/paper.pdf', 'p2_chunk1')} />)
+  const id = sourceTabId('raw/paper.pdf', 'p2_chunk1')
+  useLearning.setState({ active: { id, title: 'Paper', data: 'source' } })
+  render(<SourceView id={id} />)
   expect(await screen.findByText('text of p2_chunk1')).toBeInTheDocument()
   expect(document.activeElement).toBe(screen.getByTestId('source-view'))
   scrollTo.mockClear()
@@ -113,4 +115,24 @@ it('[R-ING-26] each fragment opens at its top, and ← / → turn the page unles
   expect(screen.getByText('text of p3_chunk1')).toBeInTheDocument()
   fireEvent.keyDown(screen.getByTestId('source-view'), { key: 'ArrowLeft' })
   expect(await screen.findByText('text of p2_chunk1')).toBeInTheDocument()
+})
+
+it('[R-ING-26] a source page takes the keyboard only when it is the tab being looked at and nobody is typing elsewhere', async () => {
+  const id = sourceTabId('raw/paper.pdf', 'p2_chunk1')
+  // Another tab is the active one: this page, opened beside it, leaves the focus alone.
+  useLearning.setState({ active: { id: 'c_02', title: 'x.md', data: 'concept' } })
+  const first = render(<SourceView id={id} />)
+  expect(await screen.findByText('text of p2_chunk1')).toBeInTheDocument()
+  expect(document.activeElement).not.toBe(screen.getByTestId('source-view'))
+  first.unmount()
+  // It is the active tab but a text box somewhere has the focus: still not taken.
+  useLearning.setState({ active: { id, title: 'Paper', data: 'source' } })
+  const box = document.createElement('input')
+  document.body.append(box)
+  box.focus()
+  const second = render(<SourceView id={id} />)
+  expect(await screen.findByText('text of p2_chunk1')).toBeInTheDocument()
+  expect(document.activeElement).toBe(box)
+  second.unmount()
+  box.remove()
 })

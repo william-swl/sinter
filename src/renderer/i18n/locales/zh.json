@@ -423,6 +423,7 @@
     "unsaved": "有未保存的修改",
     "searching": "搜索中…",
     "addFailed": {"conflict": "已经有同名的概念了，换一个标题吧。", "invalid": "父概念已不存在，或标题不被允许。", "fail": "概念没有创建成功，请重试。"},
+    "restoring": "正在恢复…",
     "closeBusyTitle": "还在生成，仍要关闭？",
     "closeBusy": "这个会话还在生成回复。关闭会中止生成并保留已收到的部分，会话记录仍在 sessions/。",
     "changedOnly": "只看改动的行",
