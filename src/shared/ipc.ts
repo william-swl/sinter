@@ -55,6 +55,7 @@ export const IpcChannel = {
   ingestFile: 'ingest:file',
   ingestReingest: 'ingest:reingest',
   ingestCancel: 'ingest:cancel',
+  ingestDelete: 'ingest:delete',
   ingestStatus: 'ingest:status',
   sourceOutline: 'source:outline',
   sourceCitations: 'source:citations',
@@ -66,6 +67,7 @@ export const IpcChannel = {
   claimRead: 'claim:read',
   claimDraft: 'claim:draft',
   claimCreate: 'claim:create',
+  claimDelete: 'claim:delete',
   claimUpdate: 'claim:update',
   claimStatus: 'claim:status',
   claimRigor: 'claim:rigor',
@@ -93,6 +95,8 @@ export const IpcChannel = {
   sessionSend: 'session:send',
   sessionRetry: 'session:retry',
   sessionCancel: 'session:cancel',
+  sessionRename: 'session:rename',
+  sessionDelete: 'session:delete',
   sessionQueueBubble: 'session:queueBubble',
   sessionQueueSelection: 'session:queueSelection',
   compilerState: 'compiler:state',
@@ -189,6 +193,8 @@ export interface SinterApi {
     reingest(path: string): Promise<void>
     /** Take a queued file out of the queue, or stop the one being ingested (R-ING-25). */
     cancel(path: string): Promise<void>
+    /** Delete a raw file and what was derived from it (R-DESK-15). */
+    delete(path: string): Promise<void>
     status(): Promise<IngestStatus[]>
   }
   source: {
@@ -215,6 +221,8 @@ export interface SinterApi {
     read(id: string): Promise<import('./claims').ClaimDoc>
     /** Ask the model for wording to start from. Writes nothing (R-CLM-05). */
     draft(input: import('./claims').ClaimDraftRequest): Promise<import('./claims').ClaimDraft>
+    /** Delete a claim with its audit records; History can bring the file back (R-DESK-15). */
+    delete(input: { id: string; hash: string }): Promise<import('./claims').ClaimOutcome>
     /** Create a hypothesis from wording the person confirmed (R-CLM-04). */
     create(input: import('./claims').ClaimCreateInput): Promise<{ id: string; file: string } | 'invalid'>
     /** Save edited words; never changes the status or the lights. */
@@ -275,6 +283,10 @@ export interface SinterApi {
     retry(id: string): Promise<void>
     /** Stop the active reply; the partial answer is kept (R-CTX-08). */
     cancel(id: string): Promise<void>
+    /** Change the title shown for a session (R-DESK-15). */
+    rename(id: string, title: string): Promise<void>
+    /** Delete the transcript; it is not kept in History (R-DESK-15). */
+    delete(id: string): Promise<void>
     queueBubble(id: string, messageId: string, index: number): Promise<QueueItem>
     queueSelection(id: string, text: string): Promise<QueueItem | null>
   }

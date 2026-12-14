@@ -30,10 +30,10 @@ export function RelatedRaw({ value, files, onChange }: { value: string[]; files:
       <div className="flex flex-wrap gap-1 mt-1">
         {value.map((file) => (
           <span key={file} className="inline-flex items-center gap-1 px-2 rounded-full bg-[var(--bg-selected)] text-meta">
-            {file}
+            <span className={files.includes(file) ? '' : 'line-through text-fg-3'}>{file}</span>
             {!files.includes(file) && (
-              <span className="text-danger" title={t('desk.relatedMissing')}>
-                ⚠
+              <span className="text-danger" title={t('desk.relatedMissing')} data-testid="source-deleted">
+                ⚠ {t('desk.sourceDeleted')}
               </span>
             )}
             <button type="button" aria-label={`${t('desk.removeRelated')} ${file}`} onClick={() => toggle(file)}>

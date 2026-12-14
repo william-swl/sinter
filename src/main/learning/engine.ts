@@ -16,6 +16,7 @@ import { Compiler } from './compiler'
 import { assembleContext, type ParentSummary } from './context'
 import { runKickoff } from './kickoff'
 import { shouldMaster } from './mastery'
+import { deleteRaw } from './entities'
 import { TaskError, toTaskProblem } from './problems'
 import { parseSlashQ } from './queue-machine'
 import { QueueStore } from './queue-store'
@@ -173,6 +174,13 @@ export class LearningEngine {
   cancelIngest(file: string): void {
     if (!file.startsWith('raw/') || file.includes('..')) throw new Error('Only files inside raw/ can be cancelled')
     this.pipeline.cancel(file)
+  }
+
+  /** R-DESK-15 */
+  async deleteRaw(file: string): Promise<void> {
+    await this.pipeline.stop(file)
+    await deleteRaw({ root: this.deps.root, writer: this.deps.writer }, file)
+    this.deps.logger?.log('ui.action', { action: 'raw.delete', file }, { actor: 'user' })
   }
 
   ingest(file: string): void {
@@ -449,6 +457,26 @@ export class LearningEngine {
       await reply
       return {}
     })
+  }
+
+  /** R-DESK-15: rename a session; only the title in its file changes. */
+  async renameSession(id: string, title: string): Promise<void> {
+    const text = title.trim().slice(0, 120)
+    if (!text) throw new Error('The title is empty')
+    const file = await this.readSession(id)
+    await this.deps.writer.commit([{ path: sessionPath(id), content: serializeSession({ meta: { ...file.meta, title: text }, messages: file.messages }) }], { actor: 'user', reason: `rename session ${id}` })
+    this.deps.logger?.log('ui.action', { action: 'session.rename', session_id: id }, { actor: 'user' })
+  }
+
+  /** R-DESK-15: stop the reply, delete the transcript and its stored context, release the cards that pointed at it. */
+  async deleteSession(id: string): Promise<void> {
+    await this.readSession(id)
+    this.cancel(id)
+    while (this.busy.has(id)) await new Promise((r) => setTimeout(r, 10))
+    while (this.background.size) await Promise.all([...this.background])
+    await this.deps.writer.commit([{ path: sessionPath(id), content: null }, { path: contextPath(id), content: null }], { actor: 'user', reason: `delete session ${id}` })
+    await this.queue.detachSession(id)
+    this.deps.logger?.log('ui.action', { action: 'session.delete', session_id: id }, { actor: 'user' })
   }
 
   /** R-CTX-08: user cancellation stops the foreground call and keeps the partial answer. */

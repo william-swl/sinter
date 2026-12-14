@@ -143,6 +143,12 @@ export class IngestPipeline {
     } else if (this.job?.file === file) this.job.controller.abort()
   }
 
+  /** Cancel a file and wait until it is no longer being worked on, so nothing it was writing lands after a delete. */
+  async stop(file: string): Promise<void> {
+    this.cancel(file)
+    while (this.job?.file === file) await new Promise((r) => setTimeout(r, 10))
+  }
+
   /** The router for the current file: its calls stop when that file is cancelled. */
   private router(): ProviderRouter | null {
     const router = this.deps.router()

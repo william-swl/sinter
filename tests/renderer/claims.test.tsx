@@ -216,12 +216,12 @@ describe('claim draft dialog', () => {
 })
 
 describe('claims in the workbench', () => {
-  it('[R-CLM-01][R-CLM-06] the claims section is hidden with no claims and lists claims with their status once there are some', async () => {
+  it('[R-CLM-01][R-CLM-06] the claims section has no rows without claims and lists claims with their status once there are some', async () => {
     fake().state.view = sampleView()
     fake().state.recent = []
     const { unmount } = render(<App />)
     await screen.findByTestId('left-tree')
-    expect(screen.queryByTestId('claims-section')).toBeNull()
+    expect(within(screen.getByTestId('claims-section')).queryByRole('button', { name: /Knobs/ })).toBeNull()
     unmount()
     useWorkspace.setState({ ready: false, view: null, recent: [], providers: null, traceId: null })
     fake().state.view = sampleView({

@@ -47,6 +47,7 @@ const api: SinterApi = {
     file: (path) => invoke(IpcChannel.ingestFile, path),
     reingest: (path) => invoke(IpcChannel.ingestReingest, path),
     cancel: (path) => invoke(IpcChannel.ingestCancel, path),
+    delete: (path) => invoke(IpcChannel.ingestDelete, path),
     status: () => invoke(IpcChannel.ingestStatus)
   },
   source: {
@@ -66,6 +67,7 @@ const api: SinterApi = {
     read: (id) => invoke(IpcChannel.claimRead, id),
     draft: (input) => invoke(IpcChannel.claimDraft, input),
     create: (input) => invoke(IpcChannel.claimCreate, input),
+    delete: (input) => invoke(IpcChannel.claimDelete, input),
     update: (input) => invoke(IpcChannel.claimUpdate, input),
     setStatus: (input) => invoke(IpcChannel.claimStatus, input),
     runRigor: (id, confirmEvidence) => invoke(IpcChannel.claimRigor, id, confirmEvidence),
@@ -107,6 +109,8 @@ const api: SinterApi = {
     send: (id, text, attachment) => invoke(IpcChannel.sessionSend, id, text, attachment),
     retry: (id) => invoke(IpcChannel.sessionRetry, id),
     cancel: (id) => invoke(IpcChannel.sessionCancel, id),
+    rename: (id, title) => invoke(IpcChannel.sessionRename, id, title),
+    delete: (id) => invoke(IpcChannel.sessionDelete, id),
     queueBubble: (id, messageId, index) => invoke(IpcChannel.sessionQueueBubble, id, messageId, index),
     queueSelection: (id, text) => invoke(IpcChannel.sessionQueueSelection, id, text)
   },

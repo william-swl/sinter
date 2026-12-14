@@ -135,6 +135,23 @@ export class QueueStore {
     })
   }
 
+  /** R-DESK-15: a deleted session no longer backs any card; questions it answered can be explored again. */
+  detachSession(sessionId: string): Promise<void> {
+    return this.mutate(() => {
+      for (const item of this.items) {
+        if (item.session_id === sessionId) item.session_id = null
+        if (item.parent_session_id === sessionId) item.parent_session_id = null
+      }
+    })
+  }
+
+  /** R-DESK-15: the open challenges of a deleted claim have nothing left to point at; they are archived, not erased. */
+  archiveClaimChallenges(claimId: string): Promise<void> {
+    return this.mutate(() => {
+      for (const item of this.items) if (item.source === 'claim_challenge' && item.source_ref?.id_or_url === claimId && item.status !== 'resolved') item.archived = true
+    })
+  }
+
   /** R-Q-11: a question not yet resolved can be moved under another concept, or out of any. */
   setConcept(id: string, conceptId: string | null): Promise<QueueItem> {
     return this.mutate(() => {

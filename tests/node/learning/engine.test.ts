@@ -576,6 +576,24 @@ describe('learning engine', () => {
     await expect(e.setQuestionConcept(mine.id, null)).rejects.toThrow('resolved')
   })
 
+  it('[R-DESK-15] a session can be renamed, and deleting it removes the transcript and context and frees the card that pointed at it', async () => {
+    const { e } = await engine()
+    const mine = await e.addQuestion('How do knobs pair?')
+    const view = await e.startFromQuestion(mine.id)
+    await e.send(view.id, 'Explain')
+    await e.settle()
+    await e.renameSession(view.id, '  Knobs and holes  ')
+    expect((await e.open(view.id)).title).toBe('Knobs and holes')
+    await expect(e.renameSession(view.id, '   ')).rejects.toThrow('empty')
+    expect(e.queue.get(mine.id)!.session_id).toBe(view.id)
+    await e.deleteSession(view.id)
+    await expect(e.open(view.id)).rejects.toThrow()
+    await expect(readFile(join(dir, `.workbench/session_context/${view.id}.json`))).rejects.toThrow()
+    expect(e.queue.get(mine.id)!.session_id).toBeNull()
+    expect((await e.startFromQuestion(mine.id)).id).not.toBe(view.id)
+    await expect(e.deleteSession('sess_missing')).rejects.toThrow()
+  })
+
   it('[R-Q-01] /q queues without calling the model; bubbles and selections are queued with session context', async () => {
     const { e, calls } = await engine()
     const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })

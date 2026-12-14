@@ -23,6 +23,9 @@ interface LearningState {
   active: TabNode<Kind> | null
   target: TabNode<Kind> | null
   show(tab: TabNode<Kind>): void
+  /** Tabs of something that was just deleted: the tab with this id, or every tab showing this raw file (R-DESK-15). */
+  dropped: { id?: string; file?: string } | null
+  dropTabs(what: { id?: string; file?: string }): void
   hydrate(id: string): Promise<void>
   queueFilter: 'active' | 'archived'
   init(): () => void
@@ -49,6 +52,10 @@ export const useLearning = create<LearningState>((set, get) => ({
   target: null,
   show(target) {
     set({ target: { ...target } })
+  },
+  dropped: null,
+  dropTabs(what) {
+    set({ dropped: what })
   },
   async hydrate(id) {
     const epoch = sessionRequest

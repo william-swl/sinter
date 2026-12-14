@@ -1,7 +1,11 @@
 import { useRef, useState } from 'react'
 import { useLearning } from '../store/learning'
 import { useNewConcept } from '../store/newConcept'
-import { BookMarked, BookOpen, ChevronDown, ChevronRight, File, Plus, FileCode, FileSpreadsheet, FileText, Globe, MessageSquare, Presentation, Scale, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { toast } from '../store/toasts'
+import i18n from '../i18n'
+import { openInEdit } from '../claims/new'
+import { ConfirmDelete } from '../ui/ConfirmDelete'
+import { BookMarked, BookOpen, ChevronDown, ChevronRight, File, Pencil, Plus, Trash2, FileCode, FileSpreadsheet, FileText, Globe, MessageSquare, Presentation, Scale, TriangleAlert, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { RawKind } from '../../shared/workspace'
@@ -49,6 +53,68 @@ export function activeTarget(active: { id: string; data?: string } | null): { id
 /** R-DESK-13: the rows ↑ / ↓ can land on — those not inside a folded (hidden) section. */
 export function navRows(root: ParentNode | null | undefined): HTMLElement[] {
   return [...(root?.querySelectorAll<HTMLElement>('[data-nav]') ?? [])].filter((el) => !el.closest('[hidden]'))
+}
+
+/** R-DESK-15: a blank claim, straight into the editor — no model, no draft dialog. */
+async function newClaim() {
+  const made = await window.sinter.claims.create({ title: i18n.t('desk.untitledClaim'), claim: i18n.t('desk.newClaimBody') })
+  if (made === 'invalid') return void toast({ tone: 'warn', title: i18n.t('desk.deleteFailed') })
+  openInEdit.add(made.id)
+  useLearning.getState().show({ id: made.id, title: i18n.t('desk.untitledClaim'), data: 'claim' })
+}
+
+/** R-DESK-15: a session in the list, with a rename and a delete that show on hover. */
+function SessionRow({ session: s, active }: { session: { id: string; file: string; title: string }; active: boolean }) {
+  const { t } = useTranslation()
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const fail = (e: unknown) => toast({ tone: 'warn', title: t('desk.deleteFailed'), detail: (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') })
+  const commit = async (title: string) => {
+    setRenaming(null)
+    if (title.trim() && title.trim() !== s.title) await window.sinter.session.rename(s.id, title.trim()).catch(fail)
+  }
+  if (renaming !== null)
+    return (
+      <input
+        autoFocus
+        className="l-input !mt-0"
+        aria-label={t('desk.rename')}
+        value={renaming}
+        maxLength={120}
+        onChange={(e) => setRenaming(e.target.value)}
+        onBlur={() => void commit(renaming)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setRenaming(null)
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) void commit(renaming)
+        }}
+      />
+    )
+  return (
+    <div className={`l-row reveal-host ${active ? 'active' : ''}`} title={s.file}>
+      <button type="button" data-nav className="flex flex-1 min-w-0 items-center gap-2 text-left" onClick={() => void useLearning.getState().openSession(s.id)}>
+        <MessageSquare className="w-3.5 h-3.5 text-accent-fg shrink-0" />
+        <span className="truncate flex-1 text-ui">{s.title}</span>
+      </button>
+      <button className="reveal text-fg-3 hover:text-fg shrink-0" title={t('desk.rename')} aria-label={`${t('desk.rename')} · ${s.title}`} onClick={() => setRenaming(s.title)}>
+        <Pencil className="w-3 h-3" />
+      </button>
+      <button className="reveal text-fg-3 hover:text-fg shrink-0" title={t('desk.delete')} aria-label={`${t('desk.delete')} · ${s.title}`} onClick={() => setDeleting(true)}>
+        <Trash2 className="w-3 h-3" />
+      </button>
+      {deleting && (
+        <ConfirmDelete
+          title={t('desk.deleteSessionTitle', { name: s.title })}
+          onClose={() => setDeleting(false)}
+          onConfirm={() => {
+            setDeleting(false)
+            void window.sinter.session.delete(s.id).then(() => useLearning.getState().dropTabs({ id: s.id }), fail)
+          }}
+        >
+          <p>{t('desk.deleteSessionBody')}</p>
+        </ConfirmDelete>
+      )}
+    </div>
+  )
 }
 
 export function LeftPane() {
@@ -222,9 +288,20 @@ export function LeftPane() {
             </div>
           </div>
 
-          {view.claims.length > 0 && (
+          {(
             <div data-testid="claims-section">
-              <SectionHeader id="claims" label={t('claims.list.title')} count={view.claims.length} folded={isFolded('claims')} onToggle={() => fold('claims')} />
+              <SectionHeader
+                id="claims"
+                label={t('claims.list.title')}
+                count={view.claims.length}
+                folded={isFolded('claims')}
+                onToggle={() => fold('claims')}
+                extra={
+                  <button className="text-fg-3 hover:text-fg" title={t('desk.newClaim')} aria-label={t('desk.newClaim')} onClick={() => void newClaim()}>
+                    <Plus className="w-3 h-3" />
+                  </button>
+                }
+              />
               <div className="space-y-0.5" id="left-claims" hidden={isFolded('claims')}>
                 {view.claims.filter((c) => hit(c.title, c.id)).map((c) => (
                   <button
@@ -248,10 +325,7 @@ export function LeftPane() {
             <SectionHeader id="sessions" label="sessions/" count={view.sessions.length} folded={isFolded('sessions')} onToggle={() => fold('sessions')} />
             <div className="space-y-0.5" id="left-sessions" hidden={isFolded('sessions')}>
               {view.sessions.filter((s) => hit(s.title, s.id)).map((s) => (
-                <button key={s.file} data-nav onClick={() => void useLearning.getState().openSession(s.id)} className={`l-row w-full text-left ${active.id === s.id ? 'active' : ''}`} title={s.file}>
-                  <MessageSquare className="w-3.5 h-3.5 text-accent-fg shrink-0" />
-                  <span className="truncate flex-1 text-ui">{s.title}</span>
-                </button>
+                <SessionRow key={s.file} session={s} active={active.id === s.id} />
               ))}
             </div>
           </div>

@@ -45,11 +45,11 @@ export function createFakeSinter(): FakeSinter {
       })
     },
     providers: { status: vi.fn(async () => state.providers), resume: vi.fn(async () => undefined), recheck: vi.fn(async () => undefined) },
-    ingest: { pick: vi.fn(), importFiles: vi.fn(), file: vi.fn(), reingest: vi.fn(), cancel: vi.fn(async () => {}), status: vi.fn(async () => []) },
+    ingest: { pick: vi.fn(), importFiles: vi.fn(), file: vi.fn(), reingest: vi.fn(), cancel: vi.fn(async () => {}), delete: vi.fn(async () => {}), status: vi.fn(async () => []) },
     source: { read: vi.fn(), outline: vi.fn(async () => null), citations: vi.fn(async () => []) },
     brief: { preview: vi.fn(), export: vi.fn() },
     audit: { status: vi.fn(async () => ({ audit: null, current: false, configured: false })), run: vi.fn(async () => 'unavailable' as const) },
-    claims: { read: vi.fn(), draft: vi.fn(), create: vi.fn(), update: vi.fn(), setStatus: vi.fn(), runRigor: vi.fn(), handleChallenge: vi.fn(), markVerified: vi.fn(), impacts: vi.fn(async () => []), acknowledgeImpact: vi.fn() },
+    claims: { read: vi.fn(), draft: vi.fn(), create: vi.fn(), delete: vi.fn(async () => 'ok' as const), update: vi.fn(), setStatus: vi.fn(), runRigor: vi.fn(), handleChallenge: vi.fn(), markVerified: vi.fn(), impacts: vi.fn(async () => []), acknowledgeImpact: vi.fn() },
     sources: {
       ledger: vi.fn(async () => ({ entries: [], problem: null, path: '~/.workbench/sources.yaml' })),
       saveLedger: vi.fn(async () => {}),
@@ -62,7 +62,7 @@ export function createFakeSinter(): FakeSinter {
       cancelLinks: vi.fn(async () => {})
     },
     queue: { list: vi.fn(async () => []), setFlags: vi.fn(), confirm: vi.fn(), reject: vi.fn(), explore: vi.fn(), add: vi.fn(), setConcept: vi.fn(), reword: vi.fn(), delete: vi.fn(async () => {}) },
-    session: { open: vi.fn(), send: vi.fn(), retry: vi.fn(), cancel: vi.fn(), queueBubble: vi.fn(), queueSelection: vi.fn() },
+    session: { open: vi.fn(), send: vi.fn(), retry: vi.fn(), cancel: vi.fn(), rename: vi.fn(async () => {}), delete: vi.fn(async () => {}), queueBubble: vi.fn(), queueSelection: vi.fn() },
     compiler: { state: vi.fn(async () => ({ state: 'idle' as const })), flush: vi.fn() },
     history: { list: vi.fn(async () => []), restore: vi.fn(async () => undefined) },
     logUiAction: vi.fn(async () => undefined),

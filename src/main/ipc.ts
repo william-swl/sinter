@@ -152,6 +152,7 @@ export function createIpcHandlers(deps: IpcDeps) {
       return s.learning().importFiles(paths.map(absolutePath))
     },
     [IpcChannel.ingestFile]: (file: unknown) => s.learning().ingest(rawFile(file)),
+    [IpcChannel.ingestDelete]: (file: unknown) => s.learning().deleteRaw(rawFile(file)),
     [IpcChannel.ingestCancel]: (file: unknown) => s.cancelIngest(rawFile(file)),
     [IpcChannel.ingestReingest]: (file: unknown) => s.reingest(rawFile(file)),
     [IpcChannel.ingestStatus]: () => s.ingestStatus(),
@@ -168,6 +169,7 @@ export function createIpcHandlers(deps: IpcDeps) {
     [IpcChannel.claimRead]: (id: unknown) => s.claims().read(matching(id, CLAIM_ID, 'claim id')),
     [IpcChannel.claimDraft]: (input: unknown) => s.claims().draft(input),
     [IpcChannel.claimCreate]: (input: unknown) => s.claims().create(input),
+    [IpcChannel.claimDelete]: (input: unknown) => s.claims().delete(input),
     [IpcChannel.claimUpdate]: (input: unknown) => s.claims().update(input),
     [IpcChannel.claimStatus]: (input: unknown) => s.claims().setStatus(input),
     [IpcChannel.claimRigor]: (id: unknown, confirm?: unknown) => s.claims().runRigor(matching(id, CLAIM_ID, 'claim id'), confirm === true),
@@ -217,6 +219,8 @@ export function createIpcHandlers(deps: IpcDeps) {
       return attachment === undefined ? s.learning().send(key, text(input)) : s.learning().send(key, text(input), text(attachment))
     },
     [IpcChannel.sessionRetry]: (id: unknown) => s.learning().retry(matching(id, SESSION_ID, 'session id')),
+    [IpcChannel.sessionRename]: (id: unknown, title: unknown) => s.learning().renameSession(matching(id, SESSION_ID, 'session id'), text(title)),
+    [IpcChannel.sessionDelete]: (id: unknown) => s.learning().deleteSession(matching(id, SESSION_ID, 'session id')),
     [IpcChannel.sessionCancel]: (id: unknown) => s.cancelSession(matching(id, SESSION_ID, 'session id')),
     [IpcChannel.sessionQueueBubble]: (id: unknown, messageId: unknown, index: unknown) => {
       if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index > 10) throw new Error('Invalid bubble index')

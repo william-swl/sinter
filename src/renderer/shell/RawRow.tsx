@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { Link2 } from 'lucide-react'
+import { Link2, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { IngestState, IngestStatus, WorkspaceView } from '../../shared/workspace'
@@ -7,6 +7,8 @@ import { useLearning } from '../store/learning'
 import { linksTabId } from '../source/tab'
 import { openRawFile } from '../source/open'
 import { taskProblemText } from '../workspace/problems'
+import { toast } from '../store/toasts'
+import { ConfirmDelete } from '../ui/ConfirmDelete'
 
 type RawFile = WorkspaceView['raw'][number]
 
@@ -35,6 +37,16 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
   const ingest = () => void window.sinter.ingest.file(file.file)
   const cancel = () => void window.sinter.ingest.cancel(file.file)
   const open = () => openRawFile(file.file, file.name, { indexed: file.indexed, busy: !!status, t })
+  const [deleting, setDeleting] = useState(false)
+  const remove = async () => {
+    setDeleting(false)
+    try {
+      await window.sinter.ingest.delete(file.file)
+      useLearning.getState().dropTabs({ file: file.file })
+    } catch (e) {
+      toast({ tone: 'warn', title: t('desk.deleteFailed'), detail: (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') })
+    }
+  }
 
   return (
     <div className={`l-row reveal-host !block ${active ? 'active' : ''}`} title={file.file} data-testid="raw-row">
@@ -43,6 +55,9 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
         <Icon className="w-3.5 h-3.5 text-fg-3 shrink-0" />
         <button type="button" data-nav className="truncate flex-1 text-ui text-left" onClick={() => void open()}>
           {file.name}
+        </button>
+        <button className="reveal text-fg-3 hover:text-fg shrink-0" title={t('desk.delete')} aria-label={`${t('desk.delete')} · ${file.name}`} onClick={() => setDeleting(true)}>
+          <Trash2 className="w-3 h-3" />
         </button>
         {file.indexed && !failed && (
           <button
@@ -84,6 +99,11 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
           </button>
         )}
       </div>
+      {deleting && (
+        <ConfirmDelete title={t('desk.deleteRawTitle', { name: file.name })} onConfirm={() => void remove()} onClose={() => setDeleting(false)}>
+          <p>{t('desk.deleteRawBody')}</p>
+        </ConfirmDelete>
+      )}
       {status && !failed && (
         <div className={`mt-0.5 ml-5 text-meta ${running ? 'text-accent-soft' : 'text-fg-3'}`} data-testid="raw-state">
           {t('ingest.' + status.state)}

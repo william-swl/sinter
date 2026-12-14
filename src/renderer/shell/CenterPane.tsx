@@ -1,6 +1,6 @@
 import { BrowserTab } from '../browser/BrowserTab'
 import { ConceptEditor } from '../editor/ConceptEditor'
-import { guard, useDrafts } from '../editor/drafts'
+import { discard, guard, useDrafts } from '../editor/drafts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Workspace, useWorkspaceRef, type TabNode } from 'react-resizable-panels'
 import { useTranslation } from 'react-i18next'
@@ -11,7 +11,7 @@ import { NoSession } from '../chat/NoSession'
 import { ClaimEditor } from '../claims/ClaimEditor'
 import { LedgerView } from '../source/LedgerView'
 import { LinksView } from '../source/LinksView'
-import { parseLinksTabId } from '../source/tab'
+import { parseLinksTabId, parseSourceTabId } from '../source/tab'
 import { SourceView } from '../source/SourceView'
 import { useLearning } from '../store/learning'
 import { useWorkspace } from '../store/workspace'
@@ -75,6 +75,23 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   )
+  // R-DESK-15: what was deleted has no tab left, whatever unsaved text it had.
+  const dropped = useLearning((s) => s.dropped)
+  useEffect(() => {
+    if (!dropped) return
+    useLearning.setState({ dropped: null })
+    const dock = ref.current
+    const ids = dock ? leaves(dock.getModel().root).flatMap((l) => l.tabs.map((tab) => tab.id)) : []
+    for (const id of ids) {
+      if (id === dropped.id || (dropped.file && (parseSourceTabId(id)?.source === dropped.file || parseLinksTabId(id) === dropped.file))) {
+        discard([id])
+        closeTab(id)
+      }
+    }
+    if (dropped.id) discard([dropped.id])
+    // closeTab only reaches a ref and a ref-guarded flag.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dropped])
   const isBusy = (id: string) => !!useLearning.getState().sessions[id]?.busy
   /** R-DESK-08: a chat tab asks before closing only while its reply is still being written; a saved, idle one just closes. */
   function requestClose(tab: { id: string; data?: Kind }) {

@@ -14,6 +14,8 @@ import { EvidencePanel } from './EvidencePanel'
 import { ImpactPanel } from './ImpactPanel'
 import { Lamp } from './Lamp'
 import { RigorPanel } from './RigorPanel'
+import { ConfirmDelete } from '../ui/ConfirmDelete'
+import { openInEdit } from './new'
 
 /**
  * R-CLM-04 / R-DESK-07: edit a claim's words. Its status is changed here by you, and nowhere else.
@@ -25,7 +27,8 @@ export function ClaimEditor({ id }: { id: string }) {
   // The claim as the file says now; the draft remembers the version it started from.
   const [disk, setDisk] = useState<ClaimDoc | null | undefined>()
   const draft = useDrafts((s) => s.claims[id])
-  const [mode, setMode] = useState<'read' | 'edit'>(draft ? 'edit' : 'read')
+  const [mode, setMode] = useState<'read' | 'edit'>(draft || openInEdit.delete(id) ? 'edit' : 'read')
+  const [deleting, setDeleting] = useState(false)
 
   const load = useCallback(
     () =>
@@ -80,6 +83,16 @@ export function ClaimEditor({ id }: { id: string }) {
     if (outcome !== 'ok') toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
     await refresh()
   }
+  const remove = async () => {
+    setDeleting(false)
+    try {
+      const outcome = await window.sinter.claims.delete({ id, hash: disk.hash })
+      if (outcome !== 'ok') return void toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
+      useLearning.getState().dropTabs({ id })
+    } catch {
+      toast({ tone: 'warn', title: t('desk.deleteFailed') })
+    }
+  }
   const openCitation = (c: Citation) => useLearning.getState().show({ id: sourceTabId(c.source, c.chunkId), title: sourceTabTitle(c.source, c.page), data: 'source' })
 
   return (
@@ -98,7 +111,10 @@ export function ClaimEditor({ id }: { id: string }) {
         <Lamp kind="evidence" value={disk.evidence_light} />
         <Lamp kind="rigor" value={disk.rigor_light} />
         {disk.impact_alert && <span className="px-2 rounded-full border border-danger/40 text-meta text-danger">⚠ {t('claims.impact')}</span>}
-        <span className="ml-auto inline-flex rounded-md border border-line overflow-hidden" role="group" aria-label={t('desk.mode')}>
+        <button className="l-btn l-btn-subtle l-btn-sm ml-auto" onClick={() => setDeleting(true)}>
+          {t('desk.delete')}
+        </button>
+        <span className="inline-flex rounded-md border border-line overflow-hidden" role="group" aria-label={t('desk.mode')}>
           {(['read', 'edit'] as const).map((m) => (
             <button key={m} type="button" aria-pressed={mode === m} className="px-3 py-0.5 aria-pressed:bg-[var(--bg-selected)]" onClick={() => setMode(m)}>
               {t('desk.' + m)}
@@ -106,6 +122,11 @@ export function ClaimEditor({ id }: { id: string }) {
           ))}
         </span>
       </div>
+      {deleting && (
+        <ConfirmDelete title={t('desk.deleteClaimTitle', { name: shown.title })} onConfirm={() => void remove()} onClose={() => setDeleting(false)}>
+          <p>{t('desk.deleteClaimBody')}</p>
+        </ConfirmDelete>
+      )}
       <ImpactPanel doc={disk} reload={refresh} />
       <EvidencePanel id={id} />
       <RigorPanel doc={disk} reload={refresh} />
