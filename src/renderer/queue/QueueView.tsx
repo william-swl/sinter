@@ -1,3 +1,4 @@
+import { isMod } from '../../shared/shortcuts'
 import { openWeb } from '../browser/BrowserTab'
 import { nested } from './nesting'
 import { useTranslation } from 'react-i18next'
@@ -170,7 +171,7 @@ export function QueueView() {
                 style={{ marginLeft: Math.min(4, depth) * 12 }}
                 tabIndex={0}
                 onKeyDown={(e) => {
-                  if (e.metaKey && e.key === 'Enter' && q.status !== 'resolved') {
+                  if (isMod(e) && e.key === 'Enter' && q.status !== 'resolved') {
                     e.preventDefault()
                     void explore()
                   }

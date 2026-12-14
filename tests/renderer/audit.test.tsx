@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { EvidencePanel } from '../../src/renderer/claims/EvidencePanel'
 import { setLanguage } from '../../src/renderer/i18n'
@@ -174,4 +174,25 @@ it('[R-BRIEF-02] previews the chosen items, exports the previewed text by hash a
   expect(await screen.findByText(/The project changed since the preview/)).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Export Markdown' }))
   expect(await screen.findByText('Saved to /tmp/b.md')).toBeVisible()
+})
+
+it('[R-BRIEF-02] with nothing chosen export and copy are off, and a background refresh of the workspace does not wipe the “Saved to” note', async () => {
+  useWorkspace.setState({
+    view: sampleView({ claims: [{ id: 'cl_1', title: 'Knobs drive pairing', status: 'hypothesis', slug: 'k', file: 'claims/k.md', evidence_light: 'pending', rigor_light: 'untested', impact_alert: false, related_concepts: [] }] })
+  })
+  vi.mocked(fake().brief.preview).mockImplementation(async (r) => ({ title: 't', markdown: `# brief for ${r.claims.join(',') || 'nothing'}\n`, hash: `h-${r.claims.length}`, flagged: 0 }))
+  vi.mocked(fake().brief.export).mockResolvedValue({ status: 'saved', path: '/tmp/b.md' })
+  render(<BriefDialog />)
+  await waitFor(() => expect(screen.getByTestId('brief-preview')).toHaveTextContent('# brief for nothing'))
+  expect(screen.getByRole('button', { name: 'Export Markdown' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: /^Copy/ })).toBeDisabled()
+  fireEvent.click(screen.getByLabelText('Knobs drive pairing'))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Export Markdown' })).toBeEnabled())
+  fireEvent.click(screen.getByRole('button', { name: 'Export Markdown' }))
+  expect(await screen.findByText('Saved to /tmp/b.md')).toBeVisible()
+  // The workspace is refreshed in the background (a new view object, same content): the note stays.
+  const refreshed = { ...useWorkspace.getState().view! }
+  await act(async () => useWorkspace.setState({ view: refreshed }))
+  await waitFor(() => expect(fake().brief.preview).toHaveBeenCalledTimes(3))
+  expect(screen.getByText('Saved to /tmp/b.md')).toBeVisible()
 })

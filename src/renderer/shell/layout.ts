@@ -1,3 +1,4 @@
+import { isMod } from '../../shared/shortcuts'
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { usePanelRef, type PanelImperativeHandle } from 'react-resizable-panels'
 
@@ -71,7 +72,7 @@ const PANE_KEYS: Record<string, PaneId> = { '1': 'left', '2': 'center', '3': 'ri
 export function usePaneShortcuts(onFocusPane: (pane: PaneId) => void, onToggleLeft?: () => void): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!e.metaKey || e.shiftKey || e.altKey || e.ctrlKey) return
+      if (!isMod(e) || e.shiftKey || e.altKey) return
       if ((e.key.toLowerCase() === 'b' || e.key === '\\') && onToggleLeft) {
         e.preventDefault()
         return onToggleLeft()

@@ -39,6 +39,9 @@ const L = {
     status: { hypothesis: 'hypothesis', contested: 'contested', supported_conditional: 'supported (conditions apply)', falsified: 'falsified' } as Record<string, string>,
     light: { pending: 'pending', green: 'green', yellow: 'yellow', red: 'red', untested: 'untested', challenged: 'challenged', verified: 'verified' } as Record<string, string>,
     scope: 'Scope',
+    conceptStatus: { blind_spot: 'blind spot', exploring: 'exploring', mastered: 'mastered', needs_review: 'needs review' } as Record<string, string>,
+    doubt: { data_missing: 'data missing', conflict_of_interest: 'conflict of interest', hint_only: 'for inspiration only' } as Record<string, string>,
+    outOfDomain: 'out of domain',
     noEvidence: '_No evidence recorded._',
     noCondition: '_No failure condition recorded._',
     unverifiedMissing: '[unverified: source missing]',
@@ -78,6 +81,9 @@ const L = {
     status: { hypothesis: '假说', contested: '有争议', supported_conditional: '有条件成立', falsified: '已证伪' } as Record<string, string>,
     light: { pending: '待审', green: '绿', yellow: '黄', red: '红', untested: '未测', challenged: '有待处置', verified: '已完成' } as Record<string, string>,
     scope: '适用范围',
+    conceptStatus: { blind_spot: '盲区', exploring: '探索中', mastered: '已掌握', needs_review: '待复习' } as Record<string, string>,
+    doubt: { data_missing: '缺数据', conflict_of_interest: '利益冲突', hint_only: '仅作启发' } as Record<string, string>,
+    outOfDomain: '跨领域',
     noEvidence: '_未记录证据。_',
     noCondition: '_未记录失效条件。_',
     unverifiedMissing: '[未核实：来源缺失]',
@@ -127,7 +133,7 @@ export async function buildBrief(deps: { root: string; ledger: readonly LedgerEn
     const tier = resolved.tier ? l.tier[resolved.tier]! : l.undecided
     const where = resolved.judgement?.origin_url ?? file
     if (!sourceRows.has(file)) {
-      const extras = [...resolved.doubts.map((d) => d.replace(/_/g, ' ')), ...(resolved.out_of_domain ? ['out of domain'] : [])]
+      const extras = [...resolved.doubts.map((d) => l.doubt[d] ?? d.replace(/_/g, ' ')), ...(resolved.out_of_domain ? [l.outOfDomain] : [])]
       sourceRows.set(file, `- ${file} · ${tier} · ${where}${extras.length ? ` · ${extras.join(', ')}` : ''}`)
     }
     return { tier, where }
@@ -152,7 +158,7 @@ export async function buildBrief(deps: { root: string; ledger: readonly LedgerEn
     return out
   }
 
-  const background = concepts.length ? concepts.map((c) => `- **${c.title}** (${c.status}) — ${firstParagraph(c.body) || l.notRecorded}`).join('\n') : l.none
+  const background = concepts.length ? concepts.map((c) => `- **${c.title}** (${l.conceptStatus[c.status] ?? c.status}) — ${firstParagraph(c.body) || l.notRecorded}`).join('\n') : l.none
   const stakes = claims.length
     ? claims.map((c) => `- **${c.title}** — ${/^Scope:\s*(.+)$/m.exec(claimSections(c.body).Claim)?.[1]?.trim() ?? l.notRecorded}`).join('\n')
     : l.none

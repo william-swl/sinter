@@ -168,6 +168,15 @@ describe('batch link fetch', () => {
     expect(again.find((r) => r.url.endsWith('/ok'))).toMatchObject({ state: 'done' })
   })
 
+  it('[R-SRC-05] the body of an error answer (401 or any non-200) is released, not left open', async () => {
+    let cancelled = 0
+    const answer = (status: number) =>
+      new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode('x'.repeat(100))), cancel: () => void cancelled++ }), { status })
+    const h = harness((url) => answer(url.includes('/401') ? 401 : 404))
+    await h.fetcher.fetch(['https://a.example/401', 'https://a.example/404'])
+    expect(cancelled).toBe(2)
+  })
+
   it('[R-SRC-05] enforces the size limit, the time limit and the concurrency limit', async () => {
     const big = harness(() => new Response(Buffer.alloc(2000), { status: 200 }), { maxBytes: 1000 })
     expect((await big.fetcher.fetch(['https://a.example/big']))[0]).toMatchObject({ state: 'failed', detail: 'too_large' })

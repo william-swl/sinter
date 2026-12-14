@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { findSoffice, renderPptxToPdf, RenderError } from '../../../src/main/ingest/office-render'
@@ -12,6 +12,32 @@ const workDir = async (log: string) => /--outdir (\S+)/.exec(await readFile(log,
 const exists = (path: string) => stat(path).then(() => true, () => false)
 
 describe('LibreOffice rendering', () => {
+  it('[R-ING-21] on Windows PATH is split at semicolons and soffice.exe is looked for, also under Program Files', async () => {
+    const { dir, cleanup } = await tempDir()
+    try {
+      const none = join(dir, 'no-such-bundle')
+      const a = join(dir, 'a')
+      const b = join(dir, 'b')
+      const program = join(dir, 'pf', 'LibreOffice', 'program')
+      await mkdir(a, { recursive: true })
+      await mkdir(b, { recursive: true })
+      await mkdir(program, { recursive: true })
+      await writeFile(join(b, 'soffice.exe'), '#!/bin/sh\n', { mode: 0o755 })
+      await writeFile(join(a, 'soffice'), '#!/bin/sh\n', { mode: 0o755 })
+      // `a;b` is one entry for a Unix split (':'), two for Windows; only b has soffice.exe.
+      expect(await findSoffice({ PATH: `${a};${b}` }, none, 'win32')).toBe(join(b, 'soffice.exe'))
+      expect(await findSoffice({ PATH: `${a};${b}` }, none, 'linux')).toBeNull()
+      await writeFile(join(program, 'soffice.exe'), '#!/bin/sh\n', { mode: 0o755 })
+      expect(await findSoffice({ PATH: '', ProgramFiles: join(dir, 'pf') }, none, 'win32')).toBe(join(program, 'soffice.exe'))
+      // The Mac bundle is not a Windows place.
+      const bundle = await fakeSoffice({ exit: 0 })
+      expect(await findSoffice({ PATH: '' }, bundle.path, 'win32')).toBeNull()
+      expect(await findSoffice({ PATH: '' }, bundle.path, 'darwin')).toBe(bundle.path)
+    } finally {
+      await cleanup()
+    }
+  })
+
   it('[R-ING-21] finds soffice from SINTER_SOFFICE, then PATH, and reports none when absent', async () => {
     const { dir, cleanup } = await tempDir()
     try {

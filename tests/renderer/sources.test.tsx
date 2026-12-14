@@ -187,3 +187,14 @@ it('[R-DESK-12] the source panel starts as a single summary line with the grade,
   fireEvent.click(screen.getByRole('button', { name: 'Done' }))
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
 })
+
+it('[R-SRC-05] a page over the size limit names the limit and offers the browser instead of a retry', async () => {
+  vi.mocked(fake().sources.links).mockResolvedValue([{ url: 'https://a.example/gone', kind: 'web' as const, places: [] }])
+  render(<LinksView file="raw/report.md" />)
+  await screen.findAllByTestId('link-row')
+  act(() => fake().emit('sources:linksProgress', { file: 'raw/report.md', results: [{ url: 'https://a.example/gone', state: 'failed', detail: 'too_large' }] }))
+  const state = screen.getAllByTestId('link-state')[0]!
+  expect(state).toHaveTextContent('Larger than 15 MiB')
+  expect(within(state).getByRole('button', { name: /browser/i })).toBeInTheDocument()
+  expect(within(state).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+})

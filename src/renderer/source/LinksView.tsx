@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { MAX_LINKS_PER_FETCH, type LinkCandidate, type LinkResult } from '../../shared/sources'
+import { MAX_LINK_BYTES, MAX_LINKS_PER_FETCH, type LinkCandidate, type LinkResult } from '../../shared/sources'
 import { openWeb } from '../browser/BrowserTab'
 import { SourcePanel } from './SourcePanel'
 
@@ -80,13 +80,20 @@ export function LinksView({ file }: { file: string }) {
               </div>
               {r && (
                 <div className="ml-6 mt-1 flex flex-wrap items-center gap-2 text-meta" data-testid="link-state">
-                  <span className="text-fg">{t(`sources.links.state.${r.state}`, { detail: r.detail ?? '' })}</span>
+                  <span className="text-fg">
+                    {r.state === 'failed' && r.detail === 'too_large' ? t('sources.links.tooLarge', { mb: MAX_LINK_BYTES / 1024 / 1024 }) : t(`sources.links.state.${r.state}`, { detail: r.detail ?? '' })}
+                  </span>
                   {r.state === 'login_required' && (
                     <button className="l-btn l-btn-subtle h-6 px-2" onClick={() => openWeb(l.url)}>
                       {t('sources.links.openBrowser')}
                     </button>
                   )}
-                  {(r.state === 'failed' || r.state === 'cancelled') && (
+                  {r.state === 'failed' && r.detail === 'too_large' && (
+                    <button className="l-btn l-btn-subtle h-6 px-2" onClick={() => openWeb(l.url)}>
+                      {t('sources.links.openBrowser')}
+                    </button>
+                  )}
+                  {(r.state === 'cancelled' || (r.state === 'failed' && r.detail !== 'too_large')) && (
                     <button className="l-btn l-btn-subtle h-6 px-2" onClick={() => fetchSelected([l.url])}>
                       {t('sources.links.retry')}
                     </button>

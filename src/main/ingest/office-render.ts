@@ -28,9 +28,20 @@ async function runnable(path: string): Promise<boolean> {
   )
 }
 
-/** R-ING-21: `SINTER_SOFFICE`, then the macOS app bundle, then `soffice` on PATH. Null when none is executable. */
-export async function findSoffice(env: NodeJS.ProcessEnv = process.env, bundle = MAC_APP): Promise<string | null> {
-  const candidates = [env.SINTER_SOFFICE, bundle, ...(env.PATH ?? '').split(':').filter(Boolean).map((dir) => join(dir, 'soffice'))]
+/** R-ING-21: where LibreOffice usually lives on Windows, under Program Files (and its 32-bit twin). */
+function windowsInstalls(env: NodeJS.ProcessEnv): string[] {
+  return [env.ProgramFiles ?? 'C:\\Program Files', env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)'].map((dir) => join(dir, 'LibreOffice', 'program', 'soffice.exe'))
+}
+
+/**
+ * R-ING-21: `SINTER_SOFFICE`, then the macOS app bundle (Mac) or the Program Files install (Windows), then `soffice` on PATH
+ * (`soffice.exe` on Windows; PATH entries are split by the platform's own separator). Null when none is executable.
+ */
+export async function findSoffice(env: NodeJS.ProcessEnv = process.env, bundle = MAC_APP, platform: NodeJS.Platform = process.platform): Promise<string | null> {
+  const win = platform === 'win32'
+  const pathValue = env.PATH ?? env.Path ?? ''
+  const dirs = pathValue.split(win ? ';' : ':').filter(Boolean)
+  const candidates = [env.SINTER_SOFFICE, win ? undefined : bundle, ...(win ? windowsInstalls(env) : []), ...dirs.map((dir) => join(dir, win ? 'soffice.exe' : 'soffice'))]
   for (const candidate of candidates) if (candidate && (await runnable(candidate))) return candidate
   return null
 }

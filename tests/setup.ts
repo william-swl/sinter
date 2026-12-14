@@ -5,6 +5,8 @@ import { createFakeSinter } from './renderer/fake-sinter'
 
 // jsdom lacks these browser APIs; give deterministic stand-ins.
 if (typeof window !== 'undefined') {
+  // The app is developed and tested as on a Mac: ⌘ is the main modifier (isMod, R-DESK-21).
+  Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: true })
   let prefersDark = true
   const listeners = new Set<(e: MediaQueryListEvent) => void>()
 

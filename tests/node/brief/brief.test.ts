@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildBrief } from '../../../src/main/brief/brief'
 import { InternalWrites } from '../../../src/main/fs/internal-writes'
+import { listMetas } from '../../../src/main/ingest/cache'
+import { patchJudgement } from '../../../src/main/sources/judgements'
 import { Writer } from '../../../src/main/fs/writer'
 import { createClaim, readClaim, setClaimStatus, updateClaim } from '../../../src/main/learning/claims'
 import type { LedgerEntry } from '../../../src/shared/sources'
@@ -99,6 +101,17 @@ describe('research brief', () => {
     expect(b.markdown).toContain('状态（由你设定）：假说')
     expect(b.markdown).toContain(`${gone} [未核实：来源缺失]`)
     expect(b.markdown).toContain('## 来源')
+  })
+
+  it('[R-BRIEF-01] a Chinese brief carries no English enum words: concept status, source doubts and “out of domain” are translated', async () => {
+    const [meta] = await listMetas(dir)
+    await patchJudgement(writer, dir, meta!.id, { doubts: ['data_missing', 'hint_only'], out_of_domain: true })
+    const zh = await brief({ zh: true, concepts: ['c_01'] })
+    expect(zh.markdown).toMatch(/\*\*KiH\*\* \((盲区|探索中|已掌握|待复习)\)/)
+    expect(zh.markdown).toContain('缺数据, 仅作启发, 跨领域')
+    expect(zh.markdown).not.toMatch(/data missing|hint only|out of domain|blind_spot|exploring/)
+    const en = await brief({ concepts: ['c_01'] })
+    expect(en.markdown).toContain('data missing, for inspiration only, out of domain')
   })
 
   it('[R-BRIEF-01] the same project gives the same text and hash; any change in what it shows changes the hash', async () => {

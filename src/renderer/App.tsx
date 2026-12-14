@@ -1,3 +1,4 @@
+import { isMod } from '../shared/shortcuts'
 import { SettingsDialog } from './settings/SettingsDialog'
 import { useSettingsDialog } from './store/settings'
 import { draftIds, guard, useDrafts } from './editor/drafts'
@@ -55,11 +56,11 @@ export function App() {
   // ⌘O opens a folder from anywhere (prototype shortcut).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey && !e.shiftKey && !e.altKey && e.key === ',') {
+      if (isMod(e) && !e.shiftKey && !e.altKey && e.key === ',') {
         e.preventDefault()
         useSettingsDialog.getState().show()
       }
-      if (e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'o') {
+      if (isMod(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'o') {
         e.preventDefault()
         void useWorkspace.getState().openFolder()
       }

@@ -1,3 +1,4 @@
+import { isMod } from '../../shared/shortcuts'
 import 'katex/dist/katex.min.css'
 import { Children, createContext, isValidElement, useContext, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -93,7 +94,7 @@ function Anchor({ href, children }: ComponentProps<'a'>) {
       className="text-accent-fg underline underline-offset-2"
       onClick={(e) => {
         e.preventDefault()
-        if (e.altKey || e.metaKey) window.open(href, '_blank', 'noopener')
+        if (e.altKey || isMod(e)) window.open(href, '_blank', 'noopener')
         else openWeb(href)
       }}
     >

@@ -1,3 +1,4 @@
+import { isMacPlatform } from '../../shared/shortcuts'
 import { perFrame } from './frame'
 import { useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
@@ -33,7 +34,7 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
       if (e.open) return openWeb(e.open)
       if (e.shortcut) {
         window.dispatchEvent(
-          new KeyboardEvent('keydown', { key: e.shortcut.split('+').at(-1), metaKey: true, shiftKey: e.shortcut.startsWith('shift+') })
+          new KeyboardEvent('keydown', { key: e.shortcut.split('+').at(-1), [isMacPlatform() ? 'metaKey' : 'ctrlKey']: true, shiftKey: e.shortcut.startsWith('shift+') })
         )
         return
       }

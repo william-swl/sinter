@@ -608,6 +608,7 @@
         "footnote": "脚注 {{index}}",
         "reference": "参考文献 {{index}}"
       },
+      "tooLarge": "超过 {{mb}} MiB —— 请在浏览器里保存后导入 raw/",
       "state": {
         "queued": "排队中",
         "fetching": "读取中",

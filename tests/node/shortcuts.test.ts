@@ -1,16 +1,27 @@
 import { describe, expect, it } from 'vitest'
-import { FORWARDED_SHORTCUTS, forwardedShortcut } from '../../src/shared/shortcuts'
+import { FORWARDED_SHORTCUTS, forwardedShortcut, isMod } from '../../src/shared/shortcuts'
 
 describe('shortcuts the embedded browser hands back to the page', () => {
   it('[R-DESK-21] forwards the page-level ⌘ shortcuts, including the sidebar toggle and settings, and nothing else', () => {
-    const key = (k: string, shift = false) => forwardedShortcut({ meta: true, shift, key: k })
+    const key = (k: string, shift = false) => forwardedShortcut({ meta: true, shift, key: k }, true)
     expect(['k', '1', '2', '3', 'o', 'b', '\\', ','].map((k) => key(k))).toEqual(['k', '1', '2', '3', 'o', 'b', '\\', ','])
     expect(key('F', true)).toBe('shift+f')
     expect(key('Z', true)).toBe('shift+z')
     for (const k of ['c', 'v', 'a', 'w', 'j', 'r']) expect(key(k)).toBeNull()
     expect(key('w', true)).toBeNull()
-    expect(forwardedShortcut({ meta: false, shift: false, key: 'k' })).toBeNull()
-    expect(forwardedShortcut({ meta: true, shift: false, alt: true, key: 'k' })).toBeNull()
+    expect(forwardedShortcut({ meta: false, shift: false, key: 'k' }, true)).toBeNull()
+    expect(forwardedShortcut({ meta: true, shift: false, alt: true, key: 'k' }, true)).toBeNull()
     expect(FORWARDED_SHORTCUTS).toContain('b')
+  })
+
+  it('[R-DESK-21] the main modifier is ⌘ on a Mac and Ctrl elsewhere, and the other one does not count', () => {
+    expect(isMod({ metaKey: true, ctrlKey: false }, true)).toBe(true)
+    expect(isMod({ metaKey: false, ctrlKey: true }, true)).toBe(false)
+    expect(isMod({ metaKey: true, ctrlKey: true }, true)).toBe(false)
+    expect(isMod({ metaKey: false, ctrlKey: true }, false)).toBe(true)
+    expect(isMod({ metaKey: true, ctrlKey: false }, false)).toBe(false)
+    expect(forwardedShortcut({ meta: false, control: true, shift: false, key: 'b' }, false)).toBe('b')
+    expect(forwardedShortcut({ meta: true, control: false, shift: false, key: 'b' }, false)).toBeNull()
+    expect(forwardedShortcut({ meta: false, control: true, shift: false, key: 'b' }, true)).toBeNull()
   })
 })

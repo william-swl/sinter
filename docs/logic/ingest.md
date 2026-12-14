@@ -184,7 +184,7 @@ DOCX、XLSX 与 PPTX 共用同一套检查（`ooxml.ts`）。
 
 只对 PPTX 生效。含 SmartArt、连线或图片的**可见**幻灯片才送去渲染；隐藏页不导出，不渲染，仍只保留 R-ING-20 的风险标记。
 
-- **查找**：环境变量 `SINTER_SOFFICE`，然后 `/Applications/LibreOffice.app/Contents/MacOS/soffice`，最后 `PATH` 中的 `soffice`，取第一个可执行的。
+- **查找**：环境变量 `SINTER_SOFFICE`，然后（Mac）`/Applications/LibreOffice.app/Contents/MacOS/soffice`，或（Windows）`Program Files` 与 `Program Files (x86)` 下的 `LibreOffice\program\soffice.exe`，最后 `PATH` 中的 `soffice`（Windows 上是 `soffice.exe`；`PATH` 按各系统自己的分隔符 `:` 或 `;` 拆开），取第一个可执行的。
 - **隔离**：每次转换在一个仅当前用户可读写的临时目录里完成，输入文件、一次性的 `-env:UserInstallation` 用户配置和输出都在其中，参数为 `--headless --norestore --convert-to pdf`，环境变量只带 `PATH`、临时 `HOME` 和 `LANG`。不使用用户自己的 LibreOffice 配置，不读 `raw/` 以外的文件，不联网，不执行宏。超过 90 秒杀掉整个进程组；无论成功失败，目录都会删除。辅助 PDF 不写入项目。
 - **页映射**：LibreOffice 不导出隐藏页，因此 PDF 第 k 页对应第 k 张可见幻灯片。PDF 页数与可见幻灯片数不等时，不猜测，整份降级为 `mapping`。
 - **视觉转录**：映射成立后，用 R-ING-07 的批次、页图缓存和 `pdf_vision` 转录风险页，结果作为该页的 `Visual:` 对象加入（一个片段，类型 `paragraph`，id 接在原生对象之后），该页路由记为 `vision`。原生文本、表格与图表数值不被覆盖。原本没有原生文字的页因此也能被引用。

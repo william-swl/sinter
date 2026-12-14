@@ -1,3 +1,4 @@
+import { isMod } from '../../shared/shortcuts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ClaimDoc } from '../../shared/claims'
@@ -105,7 +106,7 @@ export function ClaimEditor({ id }: { id: string }) {
       className="h-full flex flex-col overflow-auto p-4 gap-3 text-ui"
       data-testid="claim-editor"
       onKeyDown={(e) => {
-        if (e.metaKey && e.key === 's' && (mode === 'edit' || draft)) {
+        if (isMod(e) && e.key === 's' && (mode === 'edit' || draft)) {
           e.preventDefault()
           void save()
         }

@@ -1,3 +1,4 @@
+import { isMod } from '../../shared/shortcuts'
 import { useOverlayRequest } from '../store/overlay'
 import { useSettingsDialog } from '../store/settings'
 import { openWeb, usePage } from '../browser/BrowserTab'
@@ -64,7 +65,7 @@ export function Actions() {
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.key === 'Escape') return set('')
-      if (!e.metaKey) return
+      if (!isMod(e)) return
       const action = ({ k: 'command', F: 'pin', Z: 'history' } as Record<string, string>)[e.shiftKey ? e.key.toUpperCase() : e.key.toLowerCase()]
       if (action) {
         e.preventDefault()

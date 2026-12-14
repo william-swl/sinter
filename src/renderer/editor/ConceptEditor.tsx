@@ -1,3 +1,4 @@
+import { isMod } from '../../shared/shortcuts'
 import { useState, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Note } from '../../shared/desktop'
@@ -104,7 +105,7 @@ export function ConceptEditor({ id }: { id: string }) {
     <div
       className="h-full flex flex-col overflow-auto p-4 gap-3 text-ui"
       onKeyDown={(e) => {
-        if (e.metaKey && e.key === 's' && (mode === 'edit' || draft)) {
+        if (isMod(e) && e.key === 's' && (mode === 'edit' || draft)) {
           e.preventDefault()
           void save()
         }

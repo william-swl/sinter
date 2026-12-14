@@ -123,7 +123,7 @@ export class BrowserOrchestrator {
     })
     wc.on('before-input-event', (e, input) => {
       if (!input.meta || input.type !== 'keyDown') return
-      const shortcut = forwardedShortcut(input)
+      const shortcut = forwardedShortcut(input, process.platform === 'darwin')
       if (!input.shift && input.key.toLowerCase() === 'j') {
         e.preventDefault()
         void this.queue(g).catch(() => this.emit(g, { notice: 'empty' }))

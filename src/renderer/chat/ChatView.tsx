@@ -1,3 +1,4 @@
+import { isMod } from '../../shared/shortcuts'
 import { usePage } from '../browser/BrowserTab'
 import { useWorkspace } from '../store/workspace'
 import { ArrowUp, Check, CircleAlert, Copy, CornerDownRight, PlusCircle, RotateCw, Scale, Sparkles } from 'lucide-react'
@@ -177,7 +178,7 @@ function SelectionPill({ sessionId, scrollRef }: { sessionId: string; scrollRef:
       setPos({ x, y: below ? rect.bottom : rect.top, text: hit.text, below })
     }
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey || e.key.toLowerCase() !== 'j') return
+      if (!isMod(e) || e.key.toLowerCase() !== 'j') return
       const hit = selectedText()
       if (!hit) return
       e.preventDefault()

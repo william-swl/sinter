@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useWorkspace } from '../store/workspace'
 
@@ -32,10 +32,18 @@ export function BriefDialog() {
   const zh = i18n.language === 'zh'
   const request = { concepts: [...concepts].sort(), claims: [...claims].sort(), zh }
 
+  // R-BRIEF-02: the preview follows the choice (and the workspace); what was said about the last export stays until the text itself changes.
+  const lastHash = useRef('')
+  const nothing = concepts.size === 0 && claims.size === 0
   useEffect(() => {
     let live = true
     void window.sinter.brief.preview({ concepts: [...concepts].sort(), claims: [...claims].sort(), zh }).then(
-      (p) => live && (setPreview(p), setMessage('')),
+      (p) => {
+        if (!live) return
+        setPreview(p)
+        if (lastHash.current !== p.hash) setMessage('')
+        lastHash.current = p.hash
+      },
       () => live && setMessage(t('brief.failed'))
     )
     return () => {
@@ -103,7 +111,7 @@ export function BriefDialog() {
         <span className="flex-1" />
         <button
           className="l-btn px-3"
-          disabled={!preview?.markdown}
+          disabled={!preview?.markdown || nothing}
           onClick={() => {
             void navigator.clipboard.writeText(preview?.markdown ?? '').then(() => {
               setCopied(true)
@@ -113,7 +121,7 @@ export function BriefDialog() {
         >
           {copied ? t('chat.copied') : t('brief.copy')}
         </button>
-        <button className="l-btn l-btn-primary px-3" disabled={!preview || exporting} aria-busy={exporting} onClick={() => void exportBrief()}>
+        <button className="l-btn l-btn-primary px-3" disabled={!preview || exporting || nothing} aria-busy={exporting} onClick={() => void exportBrief()}>
           {t(exporting ? 'brief.exporting' : 'brief.export')}
         </button>
       </div>

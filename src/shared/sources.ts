@@ -3,6 +3,8 @@ import { z } from 'zod'
 /** R-SRC-01: how much weight a source can carry as evidence. */
 /** Most links one fetch request may carry. */
 export const MAX_LINKS_PER_FETCH = 20
+/** R-SRC-05: the largest page or file a link fetch (or the browser's document ingest) will take: 15 MiB. */
+export const MAX_LINK_BYTES = 15 * 1024 * 1024
 
 export const TIERS = ['primary', 'secondary', 'tertiary', 'synthetic_research', 'synthetic_dialogue'] as const
 export const TierSchema = z.enum(TIERS)

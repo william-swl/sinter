@@ -2,12 +2,12 @@ import { lookup as lookupCallback } from 'node:dns'
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import { Agent, fetch as undiciFetch } from 'undici'
-import type { LinkResult } from '../../shared/sources'
+import { MAX_LINK_BYTES, type LinkResult } from '../../shared/sources'
 import { documentExtension } from '../ingest/detect'
 import { decodeHtml, webPageToRaw } from '../ingest/html'
 import { normalizeUrl } from './links'
 
-export const MAX_BYTES = 5 * 1024 * 1024
+export const MAX_BYTES = MAX_LINK_BYTES
 export const TIMEOUT_MS = 20_000
 export const CONCURRENCY = 3
 export const MAX_HOPS = 5
@@ -216,13 +216,20 @@ export class LinkFetcher {
         current = next
         continue
       }
-      if (response.status === 401) throw new Stop('login_required', '401')
+      // R-SRC-05: whatever is not going to be read is released at once, so no connection stays tied up by an error page.
+      if (response.status === 401) {
+        await response.body?.cancel().catch(() => {})
+        throw new Stop('login_required', '401')
+      }
       if (response.status === 403) {
         // A 403 is a login wall only when the page asks for a password; otherwise the site is refusing a robot.
         const page = await this.read(response, signal, timeout, cancelled).catch(() => Buffer.alloc(0))
         throw new Stop(PASSWORD_FORM.test(page.toString('utf-8', 0, 200_000)) ? 'login_required' : 'failed', '403')
       }
-      if (!response.ok) throw new Stop('failed', String(response.status))
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {})
+        throw new Stop('failed', String(response.status))
+      }
       const bytes = await this.read(response, signal, timeout, cancelled)
       const extension = await documentExtension(bytes)
       if (extension === '.html' && PASSWORD_FORM.test(bytes.toString('utf-8', 0, 200_000))) throw new Stop('login_required', 'password_form')
