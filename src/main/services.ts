@@ -1,3 +1,4 @@
+import { searchWorkspace } from './workspace/search'
 import { deleteClaim } from './learning/entities'
 import { diffLines } from 'diff'
 import { feedback } from './observability/feedback'
@@ -305,6 +306,9 @@ export class AppServices {
   }
   readSource(source: string, chunkId: string) {
     return readSourcePassage(this.workspace().root, source, chunkId)
+  }
+  search(query: string) {
+    return searchWorkspace(this.workspace().root, query)
   }
   reingest(file: string) {
     this.learning().pipeline.enqueue(file, { reingest: true })

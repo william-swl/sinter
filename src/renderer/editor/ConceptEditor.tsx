@@ -12,6 +12,7 @@ import { useWorkspace } from '../store/workspace'
 import type { Citation } from '../../shared/workspace'
 import { commit, discard, draftTitle, useDrafts } from './drafts'
 import { ConflictBar, RelatedRaw, useCitations } from './shared'
+import { Backlinks, ReadRelated } from './Backlinks'
 
 export function DraftPrompt() {
   const { t } = useTranslation()
@@ -122,6 +123,10 @@ export function ConceptEditor({ id }: { id: string }) {
           <h1 className="text-display font-semibold text-fg mb-2">{note.title}</h1>
           <div className="text-body leading-[1.7] text-fg-body">
             <RichText text={note.body} citations={citations} onCitation={openCitation} />
+          </div>
+          <div className="mt-4 space-y-3">
+            <ReadRelated concepts={[]} raw={note.related_raw} />
+            <Backlinks conceptId={id} />
           </div>
         </article>
       ) : (

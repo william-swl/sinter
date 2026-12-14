@@ -25,6 +25,7 @@ export interface IpcDeps {
     | 'openDialog'
     | 'openRecent'
     | 'removeRecent'
+    | 'search'
     | 'providerStatus'
     | 'resume'
     | 'recheck'
@@ -145,6 +146,7 @@ export function createIpcHandlers(deps: IpcDeps) {
     [IpcChannel.workspaceOpenDialog]: () => s.openDialog('open'),
     [IpcChannel.workspaceCreateDialog]: () => s.openDialog('create'),
     [IpcChannel.workspaceOpenRecent]: (root: unknown) => s.openRecent(absolutePath(root)),
+    [IpcChannel.workspaceSearch]: (query: unknown) => s.search(text(query).slice(0, 200)),
     [IpcChannel.workspaceRemoveRecent]: (root: unknown) => s.removeRecent(absolutePath(root)),
     [IpcChannel.providersStatus]: () => s.providerStatus(),
     [IpcChannel.providersResume]: () => s.resume(),

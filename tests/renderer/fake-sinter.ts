@@ -22,7 +22,7 @@ export function createFakeSinter(): FakeSinter {
     setTheme: vi.fn().mockResolvedValue(undefined),
     layout: vi.fn(),
     readSession: vi.fn(),
-    settings: { get: vi.fn(), saveProvider: vi.fn(async () => {}), removeProvider: vi.fn(async () => {}), setRoute: vi.fn(async () => {}), test: vi.fn(), useShared: vi.fn(async () => {}) },
+    settings: { get: vi.fn(async () => ({ secure: true, providers: [{ id: 'claude_cli' }], routing: { chat_primary: { provider: 'claude_cli', model: 'm' } }, overrides: null, tasks: [], errors: [] }) as never), saveProvider: vi.fn(async () => {}), removeProvider: vi.fn(async () => {}), setRoute: vi.fn(async () => {}), test: vi.fn(), useShared: vi.fn(async () => {}) },
     cacheStats: vi.fn(async () => ({ sessions: [], background: [] })),
     focusSession: vi.fn(),
     note: vi.fn(),
@@ -40,6 +40,7 @@ export function createFakeSinter(): FakeSinter {
       openDialog: vi.fn(async () => ({ status: 'canceled' as const })),
       createDialog: vi.fn(async () => ({ status: 'canceled' as const })),
       openRecent: vi.fn(async () => ({ status: 'canceled' as const })),
+      search: vi.fn(async () => []),
       removeRecent: vi.fn(async (root: string) => {
         state.recent = state.recent.filter((r) => r.root !== root)
       })

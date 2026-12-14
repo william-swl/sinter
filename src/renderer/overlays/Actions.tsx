@@ -14,7 +14,8 @@ import { search, type Entry } from './search'
 import { pushRecent, readRecent, recentFor } from './recent'
 import { useNewConcept } from '../store/newConcept'
 import { useNewQuestion } from '../store/newQuestion'
-import { parseSourceTabId } from '../source/tab'
+import { parseSourceTabId, sourceTabId, sourceTabTitle } from '../source/tab'
+import type { SearchHit } from '../../shared/workspace'
 
 const commands = ['newConcept', 'newQuestion', 'importSource', 'history', 'pin', 'report', 'brief', 'browse', 'compile', 'open', 'settings', 'config']
 const tags = ['slow', 'wrong', 'miss', 'topic', 'lag', 'helpful']
@@ -101,7 +102,7 @@ export function Actions() {
   const view = useWorkspace((s) => s.view)!
   const ingest = useLearning((s) => s.ingest)
   // R-DESK-09: ⌘K reaches commands and everything in the project — concepts, claims, files and sessions.
-  type Target = { kind: 'command'; id: string } | { kind: 'concept'; id: string; slug: string; title: string } | { kind: 'claim'; id: string; title: string } | { kind: 'raw'; file: string; name: string; indexed: boolean } | { kind: 'session'; id: string }
+  type Target = { kind: 'command'; id: string } | { kind: 'concept'; id: string; slug: string; title: string } | { kind: 'claim'; id: string; title: string } | { kind: 'raw'; file: string; name: string; indexed: boolean } | { kind: 'session'; id: string } | { kind: 'hit'; hit: SearchHit }
   const entries: Entry<Target>[] = [
     ...commands.map((c) => ({ group: 'commands', label: label(c), value: { kind: 'command', id: c } as Target })),
     ...view.concepts.map((c) => ({ group: 'concepts', label: c.title, detail: c.slug, value: { kind: 'concept', id: c.id, slug: c.slug, title: c.title } as Target })),
@@ -115,7 +116,26 @@ export function Actions() {
     const found = entries.find((e) => e.group !== 'commands' && (r.kind === 'raw' ? e.value.kind === 'raw' && e.value.file === r.id : e.value.kind === (r.kind === 'session' ? 'session' : r.kind) && 'id' in e.value && e.value.id === r.id))
     return found ? [{ ...found, group: 'recent' }] : []
   })
-  const list = value.trim() ? search(value, entries, GROUPS) : [...recent, ...entries.filter((e) => e.group === 'commands')]
+  const titles = value.trim() ? search(value, entries, GROUPS) : [...recent, ...entries.filter((e) => e.group === 'commands')]
+  // R-DESK-17: below the title matches, where the words are found in the text itself (150 ms after the last key).
+  const [found, setFound] = useState<{ query: string; hits: SearchHit[] }>({ query: '', hits: [] })
+  const query = value.trim()
+  useEffect(() => {
+    if (mode !== 'command' || query.length < 2) return
+    let live = true
+    const timer = setTimeout(() => {
+      void window.sinter.workspace.search(query).then(
+        (hits) => live && setFound({ query, hits }),
+        () => live && setFound({ query, hits: [] })
+      )
+    }, 150)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [mode, query])
+  const body: Entry<Target>[] = mode === 'command' && found.query === query ? found.hits.map((hit) => ({ group: 'body', label: hit.title, value: { kind: 'hit', hit } as Target })) : []
+  const list = [...titles, ...body]
   // R-DESK-14: the highlighted row stays in view as the arrow keys move it down a long list.
   useEffect(() => {
     document.querySelector('[data-testid="palette"] [aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' })
@@ -135,6 +155,14 @@ export function Actions() {
     close()
     if (target.kind === 'command') return run(target.id)
     const learning = useLearning.getState()
+    if (target.kind === 'hit') {
+      const h = target.hit
+      if (h.kind === 'concept') learning.show({ id: h.id, title: h.slug + '.md', data: 'concept' })
+      else if (h.kind === 'claim') learning.show({ id: h.id, title: h.title, data: 'claim' })
+      else if (h.kind === 'session') void learning.openSession(h.id)
+      else if (h.chunkId) learning.show({ id: sourceTabId(h.source, h.chunkId), title: sourceTabTitle(h.source, h.page), data: 'source' })
+      return
+    }
     if (target.kind === 'concept') learning.show({ id: target.id, title: target.slug + '.md', data: 'concept' })
     else if (target.kind === 'claim') learning.show({ id: target.id, title: target.title, data: 'claim' })
     else if (target.kind === 'session') void learning.openSession(target.id)
@@ -194,7 +222,15 @@ export function Actions() {
                         className="w-full text-left rounded px-2 py-1.5 aria-selected:bg-[var(--bg-selected)] flex items-baseline gap-2"
                       >
                         <span className="truncate">{e.label}</span>
-                        {e.detail && e.detail !== e.label && <span className="truncate font-mono-num text-xs text-fg-3">{e.detail}</span>}
+                        {e.value.kind === 'hit' ? (
+                          <span className="truncate text-xs text-fg-3" data-testid="body-hit">
+                            {e.value.hit.before}
+                            <mark className="bg-transparent text-fg font-medium">{e.value.hit.match}</mark>
+                            {e.value.hit.after}
+                          </span>
+                        ) : (
+                          e.detail && e.detail !== e.label && <span className="truncate font-mono-num text-xs text-fg-3">{e.detail}</span>
+                        )}
                       </button>
                     </div>
                   ))}

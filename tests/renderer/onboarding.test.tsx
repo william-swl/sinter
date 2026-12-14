@@ -1,0 +1,37 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { NoSession } from '../../src/renderer/chat/NoSession'
+import { setLanguage } from '../../src/renderer/i18n'
+import { useSettingsDialog } from '../../src/renderer/store/settings'
+import { useWorkspace } from '../../src/renderer/store/workspace'
+import { fake, sampleView } from './fake-sinter'
+
+const empty = { secure: true, providers: [], routing: {}, overrides: null, tasks: [], errors: [] }
+
+beforeEach(async () => {
+  await setLanguage('en')
+  useWorkspace.setState({ view: sampleView({ raw: [] }), providers: null })
+})
+
+it('[R-DESK-19] with no model configured the empty page shows three steps and makes “Configure a model first” the main action', async () => {
+  const user = userEvent.setup()
+  vi.mocked(fake().settings.get).mockResolvedValue(empty as never)
+  render(<NoSession onOpenQueue={() => {}} />)
+  const steps = await screen.findByTestId('onboarding')
+  expect(steps).toHaveTextContent('1. Configure a model')
+  expect(steps).toHaveTextContent('2. Import a source')
+  expect(steps).toHaveTextContent('3. Start exploring')
+  expect(steps.querySelector('[aria-current="step"]')).toHaveTextContent('Configure a model')
+  await user.click(screen.getByRole('button', { name: 'Configure a model first' }))
+  expect(useSettingsDialog.getState().open).toBe(true)
+  expect(screen.getByRole('button', { name: 'Open queue' })).not.toHaveClass('l-btn-primary')
+})
+
+it('[R-DESK-19] with a model routed for chat the steps are not shown and the queue stays the main action', async () => {
+  render(<NoSession onOpenQueue={() => {}} />)
+  await waitFor(() => expect(fake().settings.get).toHaveBeenCalled())
+  expect(screen.queryByTestId('onboarding')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Configure a model first' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Open queue' })).toHaveClass('l-btn-primary')
+})

@@ -139,3 +139,31 @@ it('[R-DESK-14] the highlighted row is scrolled into view as the arrows move it'
   await user.keyboard('{ArrowDown}')
   expect(scroll).toHaveBeenCalledWith({ block: 'nearest' })
 })
+
+it('[R-DESK-17] typing also searches the text itself: matches show below the title matches with a snippet, and open the concept, session or the source at that passage', async () => {
+  const user = userEvent.setup()
+  vi.mocked(fake().workspace.search).mockResolvedValue([
+    { kind: 'concept', id: 'c_02', title: 'Chain pairing', slug: 'chain-pairing', before: 'reduces ', match: 'mispairing', after: ' of heavy chains', at: 3 },
+    { kind: 'raw', id: 'raw/paper_2025.pdf', title: 'Paper', source: 'raw/paper_2025.pdf', chunkId: 'p2_chunk1', page: 2, before: 'the ', match: 'mispairing', after: ' rate rises', at: 9 }
+  ])
+  render(<Actions />)
+  await user.click(screen.getByRole('button', { name: /Command/i }))
+  await user.type(await screen.findByPlaceholderText(/./), 'mispairing')
+  const list = await screen.findByTestId('palette')
+  await waitFor(() => expect(within(list).getAllByTestId('body-hit')).toHaveLength(2))
+  expect(fake().workspace.search).toHaveBeenCalledWith('mispairing')
+  expect(within(list).getByText('Body matches')).toBeInTheDocument()
+  expect(within(list).getAllByTestId('body-hit')[1]).toHaveTextContent('the mispairing rate rises')
+  await user.click(within(list).getAllByRole('option', { name: /Paper/ })[0]!)
+  expect(useLearning.getState().target).toMatchObject({ id: sourceTabId('raw/paper_2025.pdf', 'p2_chunk1'), data: 'source' })
+})
+
+it('[R-DESK-17] a single typed letter does not search the text', async () => {
+  const user = userEvent.setup()
+  vi.mocked(fake().workspace.search).mockClear()
+  render(<Actions />)
+  await user.click(screen.getByRole('button', { name: /Command/i }))
+  await user.type(await screen.findByPlaceholderText(/./), 'm')
+  await new Promise((r) => setTimeout(r, 250))
+  expect(fake().workspace.search).not.toHaveBeenCalled()
+})

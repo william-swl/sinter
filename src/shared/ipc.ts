@@ -44,6 +44,7 @@ export const IpcChannel = {
   workspaceCreateDialog: 'workspace:createDialog',
   workspaceOpenRecent: 'workspace:openRecent',
   workspaceRemoveRecent: 'workspace:removeRecent',
+  workspaceSearch: 'workspace:search',
   providersStatus: 'providers:status',
   providersResume: 'providers:resume',
   providersRecheck: 'providers:recheck',
@@ -172,6 +173,8 @@ export interface SinterApi {
     createDialog(): Promise<OpenResult>
     openRecent(root: string): Promise<OpenResult>
     removeRecent(root: string): Promise<void>
+    /** The first match of a word in each concept, claim, session and ingested source (R-DESK-17). */
+    search(query: string): Promise<import('./workspace').SearchHit[]>
   }
   providers: {
     status(): Promise<ProviderStatus>

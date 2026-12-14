@@ -15,6 +15,7 @@ import { ImpactPanel } from './ImpactPanel'
 import { Lamp } from './Lamp'
 import { RigorPanel } from './RigorPanel'
 import { ConfirmDelete } from '../ui/ConfirmDelete'
+import { ReadRelated } from '../editor/Backlinks'
 import { openInEdit } from './new'
 
 /**
@@ -149,6 +150,9 @@ export function ClaimEditor({ id }: { id: string }) {
           <h1 className="text-display font-semibold text-fg mb-2">{shown.title}</h1>
           <div className="text-body leading-[1.7] text-fg-body">
             <RichText text={shown.body} citations={citations} onCitation={openCitation} />
+          </div>
+          <div className="mt-4">
+            <ReadRelated concepts={shown.related_concepts} raw={shown.related_raw} />
           </div>
         </article>
       ) : (

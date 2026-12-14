@@ -28,7 +28,8 @@ const api: SinterApi = {
     openDialog: () => invoke(IpcChannel.workspaceOpenDialog),
     createDialog: () => invoke(IpcChannel.workspaceCreateDialog),
     openRecent: (root) => invoke(IpcChannel.workspaceOpenRecent, root),
-    removeRecent: (root) => invoke(IpcChannel.workspaceRemoveRecent, root)
+    removeRecent: (root) => invoke(IpcChannel.workspaceRemoveRecent, root),
+    search: (query) => invoke(IpcChannel.workspaceSearch, query)
   },
   providers: {
     status: () => invoke(IpcChannel.providersStatus),

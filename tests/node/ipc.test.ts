@@ -62,6 +62,7 @@ function fakeServices(): IpcDeps['services'] {
     openDialog: vi.fn(async () => ({ status: 'canceled' as const })),
     openRecent: vi.fn(async () => ({ status: 'canceled' as const })),
     removeRecent: vi.fn(async () => undefined),
+    search: vi.fn(async () => []),
     settings: {} as never,
     cancelIngest: vi.fn(),
     readOutline: vi.fn(),

@@ -152,6 +152,15 @@ export interface SourceOutline {
   chunks: { id: string; sectionId: string; page: number | null }[]
 }
 
+/** R-DESK-17: where a word is found in the workspace's text. `before`/`match`/`after` are one line around the first match. */
+export const MAX_SEARCH_HITS = 30
+type HitBase = { id: string; title: string; before: string; match: string; after: string; at: number }
+export type SearchHit =
+  | (HitBase & { kind: 'concept'; slug: string })
+  | (HitBase & { kind: 'claim' })
+  | (HitBase & { kind: 'session' })
+  | (HitBase & { kind: 'raw'; source: string; chunkId: string; page: number | null })
+
 /** R-CTX-11: passages attached by hand to a session, and the characters all of its excerpts together may take. */
 export const MAX_MANUAL_SOURCES = 5
 export const SOURCE_BUDGET_CHARS = 20000
