@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ClaimDoc } from '../../shared/claims'
 import { useLearning } from '../store/learning'
-import { sourceTabId } from '../source/tab'
+import { sourceTabId, sourceTabTitle } from '../source/tab'
+import { parseAnchor } from './ClaimDraftDialog'
 import { useWorkspace } from '../store/workspace'
 import { toast } from '../store/toasts'
 
@@ -15,6 +16,8 @@ export function ImpactPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Prom
   const [records, setRecords] = useState<Impact[]>([])
   // R-AUD-07: one acknowledgement at a time.
   const [acting, setActing] = useState(false)
+  // Acknowledging clears the red mark, so it asks first.
+  const [asking, setAsking] = useState(false)
   useEffect(() => {
     let live = true
     void window.sinter.claims.impacts(doc.id).then((r) => live && setRecords(r), () => live && setRecords([]))
@@ -32,13 +35,16 @@ export function ImpactPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Prom
       const outcome = await window.sinter.claims.acknowledgeImpact({ id: doc.id, hash: doc.hash })
       if (outcome !== 'ok') toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
       await reload()
+    } catch {
+      toast({ tone: 'warn', title: t('claims.actionFailed') })
     } finally {
+      setAsking(false)
       setActing(false)
     }
   }
   const openEvidence = (anchor: string) => {
-    const m = /^\[\^([^\]]+?)#([^\]\s]+)\]$/.exec(anchor)
-    if (m) useLearning.getState().show({ id: sourceTabId(m[1]!, m[2]!), title: m[1]!.split('/').pop() ?? m[1]!, data: 'source' })
+    const a = parseAnchor(anchor)
+    if (a) useLearning.getState().show({ id: sourceTabId(a.source, a.chunkId), title: sourceTabTitle(a.source, null), data: 'source' })
   }
   return (
     <section className="p-3 rounded-lg border-l-[3px] border-danger bg-danger/5 space-y-2" role="alert" data-testid="impact-panel" aria-label={t('claims.impactPanel.title')}>
@@ -51,17 +57,31 @@ export function ImpactPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Prom
           <div className="text-meta text-fg-3">{t('claims.impactPanel.evidence')}</div>
           <mark className="block px-1">{r.excerpt}</mark>
           <div className="font-mono-num text-meta text-fg-2 break-all">{r.anchor}</div>
-          {r.anchor.startsWith('[^') && (
+          {parseAnchor(r.anchor) && (
             <button className="l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => openEvidence(r.anchor)}>
               {t('claims.impactPanel.open')}
             </button>
           )}
         </div>
       ))}
-      <div className="flex justify-end">
-        <button className="l-btn h-6 px-3 text-meta" disabled={acting} aria-busy={acting} onClick={() => void acknowledge()}>
-          {t('claims.impactPanel.ack')}
-        </button>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {asking ? (
+          <>
+            <span className="text-meta text-fg-2" data-testid="impact-ask">
+              {t('claims.impactPanel.ackAsk')}
+            </span>
+            <button className="l-btn l-btn-subtle h-6 px-2 text-meta" disabled={acting} onClick={() => setAsking(false)}>
+              {t('desk.cancel')}
+            </button>
+            <button className="l-btn h-6 px-3 text-meta" disabled={acting} aria-busy={acting} autoFocus onClick={() => void acknowledge()}>
+              {t('claims.impactPanel.ackConfirm')}
+            </button>
+          </>
+        ) : (
+          <button className="l-btn h-6 px-3 text-meta" onClick={() => setAsking(true)}>
+            {t('claims.impactPanel.ack')}
+          </button>
+        )}
       </div>
     </section>
   )

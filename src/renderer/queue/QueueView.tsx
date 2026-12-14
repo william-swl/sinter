@@ -25,6 +25,7 @@ function NewQuestion() {
   // R-Q-11: the form always opens following what is being read; a choice made for one question is not kept for the next.
   const close = () => {
     setPicked(null)
+    setText('')
     setOpen(false)
   }
   const submit = async () => {
@@ -34,7 +35,6 @@ function NewQuestion() {
     try {
       const item = await window.sinter.queue.add(question, concept || null)
       toast({ tone: 'success', title: t('queue.added'), detail: item.question })
-      setText('')
       close()
     } catch {
       toast({ tone: 'warn', title: t('queue.addFailed') })
@@ -56,6 +56,7 @@ function NewQuestion() {
         placeholder={t('queue.newPlaceholder')}
         value={text}
         maxLength={500}
+        disabled={busy}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
@@ -81,7 +82,7 @@ function NewQuestion() {
       </div>
       {!concept && <p className="text-meta text-fg-3">{t('queue.unassignedHint')}</p>}
       <div className="flex justify-end gap-1.5">
-        <button className="l-btn l-btn-subtle px-2" onClick={() => close()}>
+        <button className="l-btn l-btn-subtle px-2" disabled={busy} onClick={() => close()}>
           {t('settings.cancel')}
         </button>
         <button className="l-btn l-btn-primary px-3" disabled={!text.trim() || busy} onClick={() => void submit()}>
@@ -103,12 +104,34 @@ export function QueueView() {
   // R-Q-10: the question being reworded, and the one asking to be deleted.
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  // One change to a question at a time per question; a failure is said out loud.
+  const [working, setWorking] = useState<Set<string>>(new Set())
+  const act = async (id: string, job: () => Promise<unknown>) => {
+    if (working.has(id)) return
+    setWorking((s) => new Set(s).add(id))
+    try {
+      await job()
+    } catch {
+      toast({ tone: 'warn', title: t('queue.actionFailed') })
+    } finally {
+      setWorking((s) => {
+        const next = new Set(s)
+        next.delete(id)
+        return next
+      })
+    }
+  }
   const saveEdit = async (id: string, text: string) => {
+    if (saving) return
+    setSaving(true)
     try {
       await window.sinter.queue.reword(id, text)
       setEditing(null)
     } catch (e) {
       toast({ tone: 'warn', title: (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') })
+    } finally {
+      setSaving(false)
     }
   }
   const removeQuestion = async (id: string) => {
@@ -146,7 +169,7 @@ export function QueueView() {
       {Array.from(groups, ([id, items]) => (
         <section key={id ?? ''} className="space-y-2">
           <h3 className="text-meta text-fg-2 truncate">
-            {concepts?.find((c) => c.id === id)?.title ?? id ?? t('queue.general')} · {items.length}
+            {concepts?.find((c) => c.id === id)?.title ?? (id ? t('queue.deletedConcept') : t('queue.general'))} · {items.length}
           </h3>
           {nested(
             items.sort(
@@ -176,6 +199,8 @@ export function QueueView() {
                 style={{ marginLeft: Math.min(4, depth) * 12 }}
                 tabIndex={0}
                 onKeyDown={(e) => {
+                  // Keys typed into the reword box are the box's own; they never start an exploration.
+                  if (editing?.id === q.id) return
                   if (isMod(e) && e.key === 'Enter' && q.status !== 'resolved') {
                     e.preventDefault()
                     void explore()
@@ -205,6 +230,7 @@ export function QueueView() {
                       }
                     >
                       <option value="">{t('queue.general')}</option>
+                      {q.parent_concept_id && !concepts.some((c) => c.id === q.parent_concept_id) && <option value={q.parent_concept_id}>{t('queue.deletedConcept')}</option>}
                       {concepts.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.title}
@@ -215,14 +241,16 @@ export function QueueView() {
                   <button
                     className={`l-btn ${q.pinned ? '' : 'reveal'}`}
                     aria-label={t(q.pinned ? 'queue.unpin' : 'queue.pin')}
-                    onClick={() => void api.setFlags(q.id, { pinned: !q.pinned })}
+                    disabled={working.has(q.id)}
+                    onClick={() => void act(q.id, () => api.setFlags(q.id, { pinned: !q.pinned }))}
                   >
                     <PinIcon size={13} />
                   </button>
                   <button
                     className={`l-btn ${q.archived ? '' : 'reveal'}`}
                     aria-label={t(q.archived ? 'queue.restore' : 'queue.archive')}
-                    onClick={() => void api.setFlags(q.id, { archived: !q.archived })}
+                    disabled={working.has(q.id)}
+                    onClick={() => void act(q.id, () => api.setFlags(q.id, { archived: !q.archived }))}
                   >
                     <ArchiveIcon size={13} />
                   </button>
@@ -236,16 +264,22 @@ export function QueueView() {
                       value={editing.text}
                       maxLength={500}
                       onChange={(e) => setEditing({ id: q.id, text: e.target.value })}
+                      disabled={saving}
                       onKeyDown={(e) => {
-                        if (e.key === 'Escape') setEditing(null)
+                        // The box keeps its keys: Escape cancels only this edit, and ⌘Enter does not reach the card around it.
+                        if (e.key === 'Escape') {
+                          e.stopPropagation()
+                          setEditing(null)
+                        }
+                        if (e.key === 'Enter' && isMod(e)) e.stopPropagation()
                         if (e.key === 'Enter' && !e.nativeEvent.isComposing && editing.text.trim()) void saveEdit(q.id, editing.text)
                       }}
                     />
                     <div className="flex justify-end gap-1.5">
-                      <button className="l-btn l-btn-subtle l-btn-sm" onClick={() => setEditing(null)}>
+                      <button className="l-btn l-btn-subtle l-btn-sm" disabled={saving} onClick={() => setEditing(null)}>
                         {t('settings.cancel')}
                       </button>
-                      <button className="l-btn l-btn-primary l-btn-sm" disabled={!editing.text.trim()} onClick={() => void saveEdit(q.id, editing.text)}>
+                      <button className="l-btn l-btn-primary l-btn-sm" disabled={!editing.text.trim() || saving} aria-busy={saving} onClick={() => void saveEdit(q.id, editing.text)}>
                         {t('desk.save')}
                       </button>
                     </div>
@@ -299,12 +333,14 @@ export function QueueView() {
                         {Math.round(evidence.confidence * 100)}% · {evidence.draft_answer}
                       </p>
                     )}
-                    <button className="l-btn px-2 text-mastered" onClick={() => void api.confirm(q.id)}>
-                      {t('queue.confirm')}
-                    </button>
-                    <button className="l-btn px-2" onClick={() => void api.reject(q.id)}>
-                      {t('queue.reject')}
-                    </button>
+                    <div className="mt-2 flex gap-2">
+                      <button className="l-btn px-2 text-mastered" disabled={working.has(q.id)} onClick={() => void act(q.id, () => api.confirm(q.id))}>
+                        {t('queue.confirm')}
+                      </button>
+                      <button className="l-btn px-2" disabled={working.has(q.id)} onClick={() => void act(q.id, () => api.reject(q.id))}>
+                        {t('queue.reject')}
+                      </button>
+                    </div>
                   </div>
                 )}
                 {q.status === 'resolved' && (

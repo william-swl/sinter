@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { openRawFile } from '../source/open'
 import { useLearning } from '../store/learning'
+import { toast } from '../store/toasts'
 import { useWorkspace } from '../store/workspace'
 
 /** R-DESK-18: what the page points at — related concepts and files — as chips that open them; a file that is gone is struck through. */
@@ -46,6 +47,8 @@ export function Backlinks({ conceptId }: { conceptId: string }) {
   const view = useWorkspace((s) => s.view)
   const queue = useLearning((s) => s.queue)
   // R-DESK-18: starting an exploration takes a moment; while it is on its way the same question cannot be started again.
+  // Open or folded follows the person's choice once they make one; until then it opens when there is something to show.
+  const [userOpen, setUserOpen] = useState<boolean | null>(null)
   const [starting, setStarting] = useState<Set<string>>(new Set())
   if (!view) return null
   const claims = view.claims.filter((c) => c.related_concepts.includes(conceptId))
@@ -61,7 +64,7 @@ export function Backlinks({ conceptId }: { conceptId: string }) {
       <div>
         <div className="mt-2 mb-0.5 text-xs text-fg-3">{label}</div>
         {items.map((i) => (
-          <button key={i.key} type="button" disabled={i.busy} aria-busy={i.busy} className="block w-full truncate rounded px-1.5 py-1 text-left text-dense hover:bg-hover disabled:opacity-60" onClick={i.onOpen}>
+          <button key={i.key} type="button" title={i.text} disabled={i.busy} aria-busy={i.busy} className="block w-full truncate rounded px-1.5 py-1 text-left text-dense hover:bg-hover disabled:opacity-60" onClick={i.onOpen}>
             {i.busy ? `${t('queue.opening')} ` : ''}
             {i.text}
           </button>
@@ -69,7 +72,7 @@ export function Backlinks({ conceptId }: { conceptId: string }) {
       </div>
     )
   return (
-    <details open={total > 0} className="rounded-lg border border-line-subtle p-2.5" data-testid="backlinks">
+    <details open={userOpen ?? total > 0} onToggle={(e) => setUserOpen(e.currentTarget.open)} className="rounded-lg border border-line-subtle p-2.5" data-testid="backlinks">
       <summary className="cursor-pointer select-none text-ui font-medium">
         {t('desk.backlinks')} <span className="font-mono-num text-meta text-fg-3">{total}</span>
       </summary>
@@ -90,6 +93,7 @@ export function Backlinks({ conceptId }: { conceptId: string }) {
             void useLearning
               .getState()
               .explore(q.id)
+              .catch(() => toast({ tone: 'warn', title: t('desk.addFailed') }))
               .finally(() =>
                 setStarting((s) => {
                   const next = new Set(s)

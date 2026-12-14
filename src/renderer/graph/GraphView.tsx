@@ -1,6 +1,6 @@
 import { ReactFlow, Background, Controls, MiniMap, useNodesState, type Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Lamp } from '../claims/Lamp'
 import { useWorkspace } from '../store/workspace'
@@ -29,6 +29,8 @@ export function GraphView() {
   const { t } = useTranslation()
   const [selected, select] = useState('')
   const [title, setTitle] = useState('')
+  const [adding, setAdding] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [removing, remove] = useState(false)
   const [minimap, setMinimap] = useState(false)
   // R-GRAPH-03: while a concept is dragged over another, say what letting go would do.
@@ -37,10 +39,40 @@ export function GraphView() {
   const graph = view.graph
   const c = view.concepts.find((n) => n.id === selected)
   const cl = view.claims.find((n) => n.id === selected)
+  const related = view.claims.filter((k) => (k.related_concepts ?? []).includes(selected))
   const refs = useLearning((s) => s.queue.filter((q) => q.parent_concept_id === selected).length)
   const children = view.concepts.filter((n) => n.parent_id === selected).length
+  // R-GRAPH-03: a concept is hidden when any ancestor is folded, however the list happens to be ordered.
+  const hiddenIds = useMemo(() => {
+    const parentOf = new Map(view.concepts.map((c) => [c.id, c.parent_id]))
+    const out = new Set<string>()
+    for (const n of view.concepts) {
+      const seen = new Set<string>()
+      for (let at = parentOf.get(n.id); at && !seen.has(at); at = parentOf.get(at)) {
+        if (graph?.nodes[at]?.collapsed) {
+          out.add(n.id)
+          break
+        }
+        seen.add(at)
+      }
+    }
+    return out
+  }, [view.concepts, graph])
+  // How many concepts each folded one is hiding, for its badge.
+  const hiddenUnder = useMemo(() => {
+    const parentOf = new Map(view.concepts.map((c) => [c.id, c.parent_id]))
+    const count = new Map<string, number>()
+    for (const n of view.concepts) {
+      if (!hiddenIds.has(n.id)) continue
+      const seen = new Set<string>()
+      for (let at = parentOf.get(n.id); at && !seen.has(at); at = parentOf.get(at)) {
+        if (graph?.nodes[at]?.collapsed && !hiddenIds.has(at)) count.set(at, (count.get(at) ?? 0) + 1)
+        seen.add(at)
+      }
+    }
+    return count
+  }, [view.concepts, graph, hiddenIds])
   useEffect(() => {
-    const hidden = new Set<string>()
     const claimNodes: Node[] = view.claims.map((c, i) => {
       const point = graph?.nodes[c.id]
       return {
@@ -72,24 +104,30 @@ export function GraphView() {
         }
       }
     })
-    // R-GRAPH-03: a concept is hidden when any ancestor is folded, however the list happens to be ordered.
-    const parentOf = new Map(view.concepts.map((c) => [c.id, c.parent_id]))
-    const collapsedAbove = (id: string): boolean => {
-      const seen = new Set<string>()
-      for (let at = parentOf.get(id); at && !seen.has(at); at = parentOf.get(at)) {
-        if (graph?.nodes[at]?.collapsed) return true
-        seen.add(at)
-      }
-      return false
-    }
     setNodes([
       ...view.concepts.map((n, i) => {
         const point = graph?.nodes[n.id]
-        if (collapsedAbove(n.id)) hidden.add(n.id)
+        const folded = hiddenUnder.get(n.id)
         return {
           id: n.id,
-          hidden: hidden.has(n.id),
-          data: { label: <NodeLabel title={n.title} badges={<span>{t('desk.' + n.status)}</span>} /> },
+          hidden: hiddenIds.has(n.id),
+          data: {
+            label: (
+              <NodeLabel
+                title={n.title}
+                badges={
+                  <>
+                    <span>{t('desk.' + n.status)}</span>
+                    {folded ? (
+                      <span className="px-1 rounded bg-ink/10 text-fg" data-testid="fold-badge" title={t('desk.hiddenCount', { count: folded })}>
+                        +{folded}
+                      </span>
+                    ) : null}
+                  </>
+                }
+              />
+            )
+          },
           position: point ? { x: point.x, y: point.y } : { x: n.depth * 40 + 10, y: i * 85 + 10 },
           style: {
             background: 'var(--bg-surface)',
@@ -100,7 +138,7 @@ export function GraphView() {
       }),
       ...claimNodes
     ])
-  }, [view, graph, setNodes, selected, t])
+  }, [view, graph, setNodes, selected, t, hiddenIds, hiddenUnder])
   /** R-GRAPH-03: whether the change was really saved (it reports its own failure; the caller must not announce a success then). */
   async function edit(id: string, patch: { parent_id?: string; status?: ConceptStatus }): Promise<boolean> {
     try {
@@ -111,15 +149,35 @@ export function GraphView() {
       return false
     }
   }
+  // Not a drop target: the dragged concept's own parent (dropping there changes nothing) and everything below it (that would be a loop).
+  function skipFor(id: string): Set<string> {
+    const skip = new Set<string>()
+    const parent = view.concepts.find((n) => n.id === id)?.parent_id
+    if (parent) skip.add(parent)
+    const grow = (of: string) =>
+      view.concepts
+        .filter((n) => n.parent_id === of && !skip.has(n.id))
+        .forEach((n) => {
+          skip.add(n.id)
+          grow(n.id)
+        })
+    grow(id)
+    return skip
+  }
   function position(id: string, point: { x: number; y: number }, collapsed = graph?.nodes[id]?.collapsed) {
     if (graph) void commit(view.root, { kind: 'graph', graph: { ...graph, nodes: { ...graph.nodes, [id]: { ...point, collapsed } } } })
   }
   // R-GRAPH-03: lay the whole map out again; only positions change.
   async function tidy() {
     if (!graph) return
-    const placed = autoLayout(view.concepts, view.claims)
-    const nodes = Object.fromEntries(Object.entries(placed).map(([id, p]) => [id, { ...p, collapsed: graph.nodes[id]?.collapsed }]))
-    await commit(view.root, { kind: 'graph', graph: { ...graph, nodes } })
+    const folded = new Set(Object.entries(graph.nodes).filter(([, p]) => p.collapsed).map(([id]) => id))
+    const placed = autoLayout(view.concepts, view.claims, folded)
+    // What is out of sight behind a fold keeps its place; everything else is laid out again.
+    const nodes = { ...graph.nodes, ...Object.fromEntries(Object.entries(placed).map(([id, p]) => [id, { ...p, collapsed: graph.nodes[id]?.collapsed }])) }
+    const before = graph
+    if (!(await commit(view.root, { kind: 'graph', graph: { ...graph, nodes } }))) return
+    // Tidying moves every node, so it can be taken back in one step.
+    toast({ tone: 'success', title: t('desk.tidied'), action: { label: t('desk.undoTidy'), run: () => void commit(view.root, { kind: 'graph', graph: before }) } })
   }
   return (
     <div className="h-full flex flex-col text-ui">
@@ -127,7 +185,13 @@ export function GraphView() {
         className="flex gap-2 p-2"
         onSubmit={async (e) => {
           e.preventDefault()
-          if (await commit(view.root, { kind: 'add', title, parent: c?.id ?? 'root' })) setTitle('')
+          if (!title.trim() || adding) return
+          setAdding(true)
+          try {
+            if (await commit(view.root, { kind: 'add', title: title.trim(), parent: c?.id ?? 'root' })) setTitle('')
+          } finally {
+            setAdding(false)
+          }
         }}
       >
         <input
@@ -143,7 +207,9 @@ export function GraphView() {
             ✕
           </button>
         )}
-        <button className="l-btn">{t('desk.add')}</button>
+        <button className="l-btn" disabled={adding || !title.trim()} aria-busy={adding}>
+          {t('desk.add')}
+        </button>
       </form>
       <div className="flex items-center gap-2 px-2 pb-1 text-meta">
         <button className="l-btn l-btn-subtle px-2" onClick={() => void tidy()}>
@@ -162,8 +228,8 @@ export function GraphView() {
         <ReactFlow
           nodes={nodes}
           edges={[
-            ...view.concepts.filter((n) => n.parent_id && n.parent_id !== 'root').map((n) => ({ id: n.id, source: n.parent_id!, target: n.id })),
-            ...view.claims.flatMap((k) => (k.related_concepts ?? []).filter((id) => view.concepts.some((n) => n.id === id)).map((id) => ({ id: `${k.id}-${id}`, source: id, target: k.id, style: { strokeDasharray: '4 3' } })))
+            ...view.concepts.filter((n) => n.parent_id && n.parent_id !== 'root').map((n) => ({ id: n.id, source: n.parent_id!, target: n.id, hidden: hiddenIds.has(n.id) || hiddenIds.has(n.parent_id!) })),
+            ...view.claims.flatMap((k) => (k.related_concepts ?? []).filter((id) => view.concepts.some((n) => n.id === id)).map((id) => ({ id: `${k.id}-${id}`, source: id, target: k.id, hidden: hiddenIds.has(id), style: { strokeDasharray: '4 3' } })))
           ]}
           onNodesChange={onNodesChange}
           nodesConnectable={false}
@@ -187,14 +253,14 @@ export function GraphView() {
           }}
           onNodeDrag={(_, node) => {
             if (node.id.startsWith('cl_')) return
-            const target = dropTarget(nodes, node)
+            const target = dropTarget(nodes, node, skipFor(node.id))
             setHint(target ? { node: node.id, target: target.id } : null)
             setNodes((prev) => prev.map((n) => ({ ...n, className: n.id === target?.id ? 'ring-2 ring-accent' : '' })))
           }}
           onNodeDragStop={async (_, node) => {
             setHint(null)
             if (node.id.startsWith('cl_')) return position(node.id, node.position)
-            const target = dropTarget(nodes, node)
+            const target = dropTarget(nodes, node, skipFor(node.id))
             if (target) {
               const dragged = view.concepts.find((n) => n.id === node.id)
               const into = view.concepts.find((n) => n.id === target.id)
@@ -236,18 +302,26 @@ export function GraphView() {
       {c && (
         <div className="p-3 border-t border-line space-y-2">
           <b>{c.title}</b>
+          <p className="m-0 text-meta text-fg-2" data-testid="concept-claim-stats">
+            {t('desk.claimStats', { count: related.length, alerts: related.filter((k) => k.impact_alert).length })}
+          </p>
           <div className="flex gap-2 flex-wrap">
-            <select className="l-select !mt-0 !w-auto" value={c.status} onChange={(e) => void edit(c.id, { status: e.target.value as ConceptStatus })}>
+            <button className="l-btn" onClick={() => useLearning.getState().show({ id: c.id, title: c.slug + '.md', data: 'concept' })}>
+              {t('desk.openConcept')}
+            </button>
+            <select className="l-select !mt-0 !w-auto" aria-label={t('desk.statusOf', { title: c.title })} value={c.status} onChange={(e) => void edit(c.id, { status: e.target.value as ConceptStatus })}>
               {CONCEPT_STATUSES.map((s) => (
                 <option key={s} value={s}>
                   {t('desk.' + s)}
                 </option>
               ))}
             </select>
-            <button onClick={() => position(c.id, nodes.find((n) => n.id === c.id)!.position, !graph?.nodes[c.id]?.collapsed)}>
-              {t(graph?.nodes[c.id]?.collapsed ? 'desk.expand' : 'desk.collapse')}
-            </button>
-            <button className="text-danger" onClick={() => remove(true)}>
+            {(children > 0 || graph?.nodes[c.id]?.collapsed) && (
+              <button className="l-btn" onClick={() => position(c.id, nodes.find((n) => n.id === c.id)!.position, !graph?.nodes[c.id]?.collapsed)}>
+                {t(graph?.nodes[c.id]?.collapsed ? 'desk.expand' : 'desk.collapse')}
+              </button>
+            )}
+            <button className="l-btn l-btn-danger" onClick={() => remove(true)}>
               {t('desk.remove')}
             </button>
           </div>
@@ -255,16 +329,27 @@ export function GraphView() {
             <div>
               {t('desk.impact', { children, refs })}
               <p>{t(children || refs ? 'desk.referenced' : 'desk.deleteConfirm')}</p>
-              <button onClick={() => remove(false)}>{t('desk.cancel')}</button>{' '}
+              <button className="l-btn l-btn-subtle" onClick={() => remove(false)}>
+                {t('desk.cancel')}
+              </button>{' '}
               {!children && !refs && (
                 <button
-                  className="text-danger"
+                  className="l-btn l-btn-danger"
+                  disabled={deleting}
+                  aria-busy={deleting}
                   onClick={async () => {
-                    if (await guard([c.id]))
-                      await commit(view.root, { kind: 'remove', id: c.id, hash: (await window.sinter.note(view.root, c.id)).hash })
+                    if (deleting) return
+                    setDeleting(true)
+                    try {
+                      if (await guard([c.id])) await commit(view.root, { kind: 'remove', id: c.id, hash: (await window.sinter.note(view.root, c.id)).hash })
+                    } catch {
+                      toast({ tone: 'warn', title: t('desk.deleteFailed') })
+                    } finally {
+                      setDeleting(false)
+                    }
                   }}
                 >
-                  {t('desk.remove')}
+                  {t(deleting ? 'desk.removing' : 'desk.remove')}
                 </button>
               )}
             </div>

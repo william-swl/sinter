@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { isMod } from '../../shared/shortcuts'
 import { useTranslation } from 'react-i18next'
 import { claimSections } from '../../shared/claim-text'
 import { parseChallenges } from '../../shared/challenges'
@@ -18,7 +19,16 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
   const [busy, setBusy] = useState(false)
   // The challenge being archived, and the rebuttal typed so far (R-AUD-06: archiving needs one).
   const [archiving, setArchiving] = useState<string | null>(null)
-  const [rebuttal, setRebuttal] = useState('')
+  // What is typed is kept per challenge, so opening another one and coming back does not lose it.
+  const [rebuttals, setRebuttals] = useState<Record<string, string>>({})
+  const rebuttal = archiving ? (rebuttals[archiving] ?? '') : ''
+  const dropRebuttal = (id: string) =>
+    setRebuttals((r) => {
+      const next = { ...r }
+      delete next[id]
+      return next
+    })
+  const setRebuttal = (text: string) => archiving && setRebuttals((r) => ({ ...r, [archiving]: text }))
   const challenges = parseChallenges(claimSections(doc.body)['Pending challenges'])
   const open = challenges.filter((c) => c.state === 'open')
 
@@ -30,6 +40,8 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
       setWarn(r.outcome === 'evidence_warning')
       if (r.outcome === 'failed' || r.outcome === 'discarded') toast({ tone: 'warn', title: t(`claims.rigor.outcome.${r.outcome}`), ...(r.problem ? { detail: taskProblemText(t, r.problem) } : {}) })
       await reload()
+    } catch {
+      toast({ tone: 'warn', title: t('claims.rigor.outcome.failed') })
     } finally {
       setBusy(false)
     }
@@ -41,6 +53,9 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
     setActing(true)
     try {
       return await job()
+    } catch {
+      toast({ tone: 'warn', title: t('claims.actionFailed') })
+      return undefined
     } finally {
       setActing(false)
     }
@@ -82,7 +97,7 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
       {warn && (
         <div role="alert" className="p-2 rounded border-l-[3px] border-exploring bg-ink/[0.04] text-dense space-y-1" data-testid="rigor-warning">
           <div>{t('claims.rigor.evidenceWarning')}</div>
-          <button className="l-btn l-btn-sm" onClick={() => void run(true)}>
+          <button className="l-btn l-btn-sm" disabled={busy} onClick={() => void run(true)}>
             {t('claims.rigor.runAnyway')}
           </button>
         </div>
@@ -110,10 +125,14 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
                       e.stopPropagation()
                       setArchiving(null)
                     }
-                    // Enter sends; Shift+Enter keeps writing.
-                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && rebuttal.trim()) {
+                    // Enter breaks the line; ⌘Enter (Ctrl+Enter) sends.
+                    if (e.key === 'Enter' && isMod(e) && !e.nativeEvent.isComposing && rebuttal.trim() && !acting) {
                       e.preventDefault()
-                      void act(c.id, 'archive', rebuttal.trim()).then((ok) => ok && setArchiving(null))
+                      void act(c.id, 'archive', rebuttal.trim()).then((ok) => {
+                        if (!ok) return
+                        setArchiving(null)
+                        dropRebuttal(c.id)
+                      })
                     }
                   }}
                 />
@@ -121,7 +140,14 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
                   <button className="l-btn l-btn-subtle l-btn-sm" onClick={() => setArchiving(null)}>
                     {t('settings.cancel')}
                   </button>
-                  <button className="l-btn l-btn-primary l-btn-sm" disabled={!rebuttal.trim() || acting} onClick={() => void act(c.id, 'archive', rebuttal.trim()).then((ok) => ok && setArchiving(null))}>
+                  <button className="l-btn l-btn-primary l-btn-sm" disabled={!rebuttal.trim() || acting} onClick={() =>
+                      void act(c.id, 'archive', rebuttal.trim()).then((ok) => {
+                        if (!ok) return
+                        setArchiving(null)
+                        dropRebuttal(c.id)
+                      })
+                    }
+                  >
                     {t('claims.rigor.archive')}
                   </button>
                 </div>
@@ -132,7 +158,7 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
                 <button className="l-btn l-btn-subtle l-btn-sm" disabled={acting} onClick={() => void act(c.id, 'question')}>
                   {t('claims.rigor.toQuestion')}
                 </button>
-                <button className="l-btn l-btn-subtle l-btn-sm" aria-pressed={archiving === c.id} onClick={() => (setArchiving(archiving === c.id ? null : c.id), setRebuttal(''))}>
+                <button className="l-btn l-btn-subtle l-btn-sm" aria-pressed={archiving === c.id} onClick={() => setArchiving(archiving === c.id ? null : c.id)}>
                   {t('claims.rigor.archive')}
                 </button>
                 <button className="l-btn l-btn-subtle l-btn-sm" disabled={acting} onClick={() => void act(c.id, 'ignore')}>

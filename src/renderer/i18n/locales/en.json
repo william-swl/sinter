@@ -356,6 +356,8 @@
     }
   },
   "queue": {
+    "actionFailed": "That did not go through. Try again.",
+    "deletedConcept": "Deleted concept",
     "edit": "Edit",
     "delete": "Delete",
     "deleteAsk": "Delete this question? It cannot be brought back.",
@@ -399,6 +401,24 @@
     "compileNow": "Compile now"
   },
   "desk": {
+    "removing": "Removing…",
+    "claimStats": "{{count}} claims, {{alerts}} hit by changes",
+    "statusOf": "Status of {{title}}",
+    "openConcept": "Open",
+    "hiddenCount": "{{count}} hidden",
+    "undoTidy": "Undo",
+    "tidied": "Layout tidied",
+    "fieldConcepts": "Related concepts",
+    "fieldRelated": "Related files",
+    "fieldStatus": "Status",
+    "fieldParent": "Parent",
+    "fieldTitle": "Title",
+    "metaChanges": "Other fields that differ",
+    "discardAsk": "Drop your version and show the file as it is now?",
+    "saveFailedToast": "Could not save {{name}}.",
+    "copied": "Copied",
+    "copyText": "Copy my text",
+    "diskGone": "This concept’s file is no longer on disk. What you wrote here is still safe.",
     "opFailedIngest": "Could not capture this page.",
     "opFailedAuto": "Could not change the download setting.",
     "opFailedExternal": "Could not open the page in your browser.",
@@ -673,6 +693,9 @@
     }
   },
   "claims": {
+    "actionFailed": "That did not go through. Try again.",
+    "statusFailed": "The status could not be changed.",
+    "saveFailed": "The claim could not be saved.",
     "label": "Claim",
     "evidence": "Evidence",
     "rigor": {
@@ -744,6 +767,10 @@
       "open": "Open claim"
     },
     "draft": {
+      "openSource": "Open in a tab",
+      "keepEditing": "Keep editing",
+      "discard": "Discard",
+      "discardAsk": "Discard what you wrote here?",
       "addCondition": "Add a failure condition…",
       "addConditionButton": "Add",
       "readSource": "Open the cited passage",
@@ -779,6 +806,8 @@
     },
     "rigorLabel": "Rigor",
     "impactPanel": {
+      "ackConfirm": "Mark as seen",
+      "ackAsk": "Mark these as seen? The alert goes away; the records stay.",
       "title": "New material may hit a failure condition",
       "help": "Review it. Nothing has been changed for you: the status, the lights and concept mastery stay as they are.",
       "condition": "Failure condition you confirmed",
@@ -788,6 +817,8 @@
     }
   },
   "audit": {
+    "runFailed": "The evidence check failed to run.",
+    "loadFailed": "Could not read the evidence check.",
     "title": "Evidence check",
     "run": "Run evidence check",
     "running": "Checking…",

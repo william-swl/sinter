@@ -20,39 +20,50 @@ export function DraftPrompt() {
   const { t } = useTranslation()
   const prompt = useDrafts((s) => s.confirm)
   const root = useWorkspace((s) => s.view?.root)
+  const [saving, setSaving] = useState(false)
   if (!prompt || !root) return null
+  // Whatever happens, the prompt is answered: a save that throws must not leave the guard waiting forever.
   const save = async () => {
-    for (const id of prompt.ids) {
-      const { notes, claims } = useDrafts.getState()
-      const note = notes[id]
-      const claim = claims[id]
-      if (note && !(await commit(root, { kind: 'edit', note }))) {
-        prompt.done(false)
-        return
-      }
-      if (claim) {
-        const outcome = await window.sinter.claims.update({ id, hash: claim.hash, title: claim.title, body: claim.body, related_concepts: claim.related_concepts, related_raw: claim.related_raw })
-        if (outcome !== 'ok') {
-          toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
+    if (saving) return
+    setSaving(true)
+    try {
+      for (const id of prompt.ids) {
+        const { notes, claims } = useDrafts.getState()
+        const note = notes[id]
+        const claim = claims[id]
+        if (note && !(await commit(root, { kind: 'edit', note }))) {
           prompt.done(false)
           return
         }
+        if (claim) {
+          const outcome = await window.sinter.claims.update({ id, hash: claim.hash, title: claim.title, body: claim.body, related_concepts: claim.related_concepts, related_raw: claim.related_raw })
+          if (outcome !== 'ok') {
+            toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
+            prompt.done(false)
+            return
+          }
+        }
+        discard([id])
       }
-      discard([id])
+      prompt.done(true)
+    } catch {
+      toast({ tone: 'warn', title: t('desk.saveFailedToast', { name: prompt.ids.map((id) => draftTitle(id)).join(', ') }) })
+      prompt.done(false)
+    } finally {
+      setSaving(false)
     }
-    prompt.done(true)
   }
   return (
-    <Modal title={t('desk.dirty')} width="w-[440px]" onClose={() => prompt.done(false)} onConfirm={() => void save()}>
+    <Modal title={t('desk.dirty')} width="w-[440px]" onClose={() => !saving && prompt.done(false)} onConfirm={() => void save()}>
       <p className="m-0 text-fg-body">{prompt.ids.map((id) => draftTitle(id)).join(', ')}</p>
       <div className="flex gap-2 mt-4 justify-end">
-        <button className="l-btn l-btn-subtle px-3" onClick={() => prompt.done(false)}>
+        <button className="l-btn l-btn-subtle px-3" disabled={saving} onClick={() => prompt.done(false)}>
           {t('desk.cancel')}
         </button>
-        <button className="l-btn l-btn-danger px-3" onClick={() => prompt.done(true)}>
+        <button className="l-btn l-btn-danger px-3" disabled={saving} onClick={() => prompt.done(true)}>
           {t('desk.discard')}
         </button>
-        <button className="l-btn l-btn-primary px-3" autoFocus onClick={() => void save()}>
+        <button className="l-btn l-btn-primary px-3" autoFocus disabled={saving} aria-busy={saving} onClick={() => void save()}>
           {t('desk.save')}
         </button>
       </div>
@@ -66,6 +77,9 @@ export function ConceptEditor({ id }: { id: string }) {
   const draft = useDrafts((s) => s.notes[id])
   // R-DESK-06: concepts open for reading; a draft in progress reopens in the editor.
   const [mode, setMode] = useState<'read' | 'edit'>(draft ? 'edit' : 'read')
+  // One save at a time: a second press would send the old hash again and report a conflict that is not there.
+  const savingRef = useRef(false)
+  const [saving, setSaving] = useState(false)
   useEffect(() => {
     let active = true
     void window.sinter.note(view.root, id).then(
@@ -85,21 +99,37 @@ export function ConceptEditor({ id }: { id: string }) {
   const readRef = useRef<HTMLElement>(null)
   useFindHighlight(readRef, mode === 'read' && !!note, [note?.body], id)
   if (!note) return <p className="p-4">{t(disk === null ? 'desk.fail' : 'desk.loading')}</p>
-  const conflict = draft && disk !== undefined && draft.hash !== disk?.hash
+  // The file was removed (or cannot be read) while this text was being written.
+  const gone = !!draft && disk === null
+  const conflict = draft && disk !== undefined && disk !== null && draft.hash !== disk.hash
   function patch(value: Partial<Note>) {
-    if (note) useDrafts.setState((s) => ({ notes: { ...s.notes, [id]: { ...note, ...value } } }))
+    if (!note) return
+    const next = { ...note, ...value }
+    // Typing the text back to what the file says leaves nothing unsaved.
+    const same = disk && next.title === disk.title && next.parent_id === disk.parent_id && next.status === disk.status && next.body === disk.body && next.related_raw.join('\n') === disk.related_raw.join('\n')
+    if (same && !conflict) discard([id])
+    else useDrafts.setState((s) => ({ notes: { ...s.notes, [id]: next } }))
   }
-  async function save() {
-    if (draft && !conflict && (await commit(view.root, { kind: 'edit', note: draft }))) {
-      if (draft === useDrafts.getState().notes[id]) discard([id])
+  async function write(note: Note) {
+    if (savingRef.current) return
+    savingRef.current = true
+    setSaving(true)
+    try {
+      if (await commit(view.root, { kind: 'edit', note })) {
+        if (draft === useDrafts.getState().notes[id]) discard([id])
+      }
+    } finally {
+      savingRef.current = false
+      setSaving(false)
     }
   }
+  const save = () => (draft && !conflict && !gone ? write(draft) : undefined)
   // R-DESK-06: keep my version on purpose: it is saved on top of whatever is on disk now, and the disk version stays in the history snapshot.
-  async function overwrite() {
-    if (draft && disk && (await commit(view.root, { kind: 'edit', note: { ...draft, hash: disk.hash } }))) {
-      if (draft === useDrafts.getState().notes[id]) discard([id])
-    }
-  }
+  const overwrite = () => (draft && disk ? write({ ...draft, hash: disk.hash }) : undefined)
+  // Descendants cannot be a parent: they come right after it in the tree with a greater depth.
+  const here = view.concepts.findIndex((c) => c.id === id)
+  const below = new Set<string>()
+  if (here >= 0) for (let i = here + 1; i < view.concepts.length && view.concepts[i]!.depth > view.concepts[here]!.depth; i++) below.add(view.concepts[i]!.id)
   const openCitation = (c: Citation) => useLearning.getState().show({ id: sourceTabId(c.source, c.chunkId), title: sourceTabTitle(c.source, c.page), data: 'source' })
   return (
     <div
@@ -117,7 +147,7 @@ export function ConceptEditor({ id }: { id: string }) {
             <span className="text-meta text-exploring" data-testid="unsaved">
               {t('desk.unsaved')}
             </span>
-            <button className="l-btn l-btn-sm l-btn-primary" disabled={!!conflict} onClick={() => void save()}>
+            <button className="l-btn l-btn-sm l-btn-primary" disabled={!!conflict || gone || saving} aria-busy={saving} onClick={() => void save()}>
               {t('desk.save')} {modLabel('S')}
             </button>
           </>
@@ -130,7 +160,26 @@ export function ConceptEditor({ id }: { id: string }) {
           ))}
         </span>
       </div>
-      {conflict && <ConflictBar disk={disk?.body ?? ''} mine={note.body} onOverwrite={() => void overwrite()} onDiscard={() => discard([id])} />}
+      {gone && (
+        <div role="alert" className="p-2 rounded border-l-[3px] border-danger bg-danger/5 text-dense flex flex-wrap items-center gap-2" data-testid="concept-gone">
+          <span className="flex-1">{t('desk.diskGone')}</span>
+          <button
+            className="l-btn l-btn-sm"
+            onClick={() =>
+              void navigator.clipboard.writeText(`# ${note.title}\n\n${note.body}`).then(
+                () => toast({ tone: 'success', title: t('desk.copied') }),
+                () => toast({ tone: 'warn', title: t('chat.copyFailed') })
+              )
+            }
+          >
+            {t('desk.copyText')}
+          </button>
+          <button className="l-btn l-btn-subtle l-btn-sm" onClick={() => discard([id])}>
+            {t('desk.discard')}
+          </button>
+        </div>
+      )}
+      {conflict && disk && <ConflictBar disk={disk.body} mine={note.body} facts={[{ label: t('desk.fieldTitle'), disk: disk.title, mine: note.title }, { label: t('desk.fieldParent'), disk: disk.parent_id, mine: note.parent_id }, { label: t('desk.fieldStatus'), disk: disk.status, mine: note.status }, { label: t('desk.fieldRelated'), disk: disk.related_raw.join(', '), mine: note.related_raw.join(', ') }]} onOverwrite={() => void overwrite()} onDiscard={() => discard([id])} />}
       <EvidencePanel id={id} />
       {mode === 'read' ? (
         <article ref={readRef} className="select-text" data-testid="concept-read">
@@ -150,7 +199,7 @@ export function ConceptEditor({ id }: { id: string }) {
             <select className="l-select !mt-0 !w-auto" aria-label={t('desk.parentId')} value={note.parent_id} onChange={(e) => patch({ parent_id: e.target.value })}>
               <option value="root">{t('desk.root')}</option>
               {view.concepts
-                .filter((c) => c.id !== id)
+                .filter((c) => c.id !== id && !below.has(c.id))
                 .map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.title}
@@ -172,7 +221,7 @@ export function ConceptEditor({ id }: { id: string }) {
             value={note.body}
             onChange={(e) => patch({ body: e.target.value })}
           />
-          <button className="l-btn l-btn-primary self-end px-3" disabled={!draft || !!conflict} onClick={() => void save()}>
+          <button className="l-btn l-btn-primary self-end px-3" disabled={!draft || !!conflict || gone || saving} aria-busy={saving} onClick={() => void save()}>
             {t('desk.save')} {modLabel('S')}
           </button>
         </>

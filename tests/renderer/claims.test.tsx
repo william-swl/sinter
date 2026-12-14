@@ -80,6 +80,7 @@ describe('claim editor', () => {
     expect(screen.getByLabelText('Markdown')).toHaveValue('my edit')
     expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Load disk version' }))
+    fireEvent.click(within(screen.getByTestId('discard-ask')).getByRole('button', { name: 'Load disk version' }))
     await waitFor(() => expect(screen.getByLabelText('Markdown')).toHaveValue('changed elsewhere'))
   })
 })

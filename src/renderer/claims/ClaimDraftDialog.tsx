@@ -23,6 +23,55 @@ export function parseAnchor(raw: string): { source: string; chunkId: string } | 
   return m ? { source: m[1]!, chunkId: m[2]! } : null
 }
 
+/** A passage shown right under the anchor that cites it, so the dialog never has to be left to check it. */
+function AnchorPreview({ anchor }: { anchor: string }) {
+  const { t } = useTranslation()
+  const a = parseAnchor(anchor)
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState<string | null | undefined>()
+  useEffect(() => {
+    if (!open || !a) return
+    let live = true
+    void window.sinter.source.read(a.source, a.chunkId).then(
+      (p) => live && setText(p.text),
+      () => live && setText(null)
+    )
+    return () => {
+      live = false
+    }
+    // `a` is derived from `anchor` alone.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, anchor])
+  return (
+    <div>
+      <button
+        type="button"
+        disabled={!a}
+        aria-expanded={open}
+        className="font-mono-num break-all text-left underline decoration-dotted underline-offset-2 text-accent-fg hover:text-accent-soft disabled:no-underline disabled:text-fg-3"
+        title={t('claims.draft.readSource')}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {anchor}
+      </button>
+      {open && a && (
+        <div className="mt-1 ml-3 border-l-2 border-line pl-2 text-xs text-fg-2 whitespace-pre-wrap max-h-32 overflow-auto select-text" data-testid="anchor-preview">
+          {text === undefined ? t('desk.loading') : text === null ? t('desk.fail') : text.slice(0, 800)}
+          <div>
+            <button
+              type="button"
+              className="underline"
+              onClick={() => useLearning.getState().show({ id: sourceTabId(a.source, a.chunkId), title: sourceTabTitle(a.source, null), data: 'source' })}
+            >
+              {t('claims.draft.openSource')}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function DraftForm({ request }: { request: ClaimDraftRequest }) {
   const { t } = useTranslation()
   const close = useClaimDraft((s) => s.close)
@@ -40,6 +89,10 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
   const [newCondition, setNewCondition] = useState('')
   const [related, setRelated] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
+  // Closing with text the person wrote asks first; a dialog nobody typed in closes at once.
+  const [asking, setAsking] = useState(false)
+  const dirty = !!draft && (title !== draft.title || claim !== draft.claim || scope !== draft.scope || custom.length > 0 || !!newCondition.trim() || related.size > 0 || ticked.size > 0)
+  const requestClose = () => (dirty && !busy ? setAsking(true) : close())
 
   useEffect(() => {
     let live = true
@@ -73,6 +126,9 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
   }
   const create = async () => {
     if (!draft) return
+    // A condition still sitting in the box counts: it would otherwise be lost without a word.
+    const pendingText = newCondition.trim()
+    const conditions = [...draft.failure_conditions.filter((_, i) => ticked.has(i)), ...custom, ...(pendingText && !custom.includes(pendingText) ? [pendingText] : [])]
     setBusy(true)
     try {
       const made = await window.sinter.claims.create({
@@ -80,7 +136,7 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
         claim,
         scope,
         evidence: draft.evidence,
-        failure_conditions: [...draft.failure_conditions.filter((_, i) => ticked.has(i)), ...custom],
+        failure_conditions: conditions,
         related_concepts: [...related],
         related_raw: draft.related_raw
       })
@@ -95,11 +151,6 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
       setBusy(false)
     }
   }
-  const read = (anchor: string) => {
-    const a = parseAnchor(anchor)
-    if (a) useLearning.getState().show({ id: sourceTabId(a.source, a.chunkId), title: sourceTabTitle(a.source, null), data: 'source' })
-  }
-
   return (
     <Modal
       title={
@@ -111,7 +162,7 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
       label={t('claims.draft.title')}
       testId="claim-draft"
       width="w-[600px]"
-      onClose={close}
+      onClose={requestClose}
     >
       <div className="space-y-3">
         <p className="m-0 text-meta text-fg-2">{t('claims.draft.help')}</p>
@@ -179,11 +230,7 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
               <span className="text-fg-3">{t('claims.draft.evidence')}</span>
               {draft.evidence.length === 0 && <div>{t('claims.draft.noEvidence')}</div>}
               {draft.evidence.map((e) => (
-                <div key={e}>
-                  <button type="button" className="font-mono-num break-all text-left underline decoration-dotted underline-offset-2 text-accent-fg hover:text-accent-soft" title={t('claims.draft.readSource')} onClick={() => read(e)}>
-                    {e}
-                  </button>
-                </div>
+                <AnchorPreview key={e} anchor={e} />
               ))}
               {draft.unresolved.length > 0 && (
                 <div role="alert" className="text-review">
@@ -206,8 +253,19 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
             )}
           </>
         )}
+        {asking && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-danger" data-testid="draft-discard">
+            <span>{t('claims.draft.discardAsk')}</span>
+            <button className="l-btn l-btn-sm" autoFocus onClick={() => setAsking(false)}>
+              {t('claims.draft.keepEditing')}
+            </button>
+            <button className="l-btn l-btn-danger l-btn-sm" onClick={close}>
+              {t('claims.draft.discard')}
+            </button>
+          </div>
+        )}
         <div className="flex gap-3 justify-end pt-1">
-          <button className="l-btn l-btn-subtle px-3" onClick={close}>
+          <button className="l-btn l-btn-subtle px-3" onClick={requestClose}>
             {t('desk.cancel')}
           </button>
           <button className="l-btn l-btn-primary px-3" disabled={!draft || busy || !title.trim() || !claim.trim()} onClick={() => void create()}>

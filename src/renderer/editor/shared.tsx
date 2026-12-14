@@ -109,20 +109,45 @@ export function Compare({ disk, mine }: { disk: string; mine: string }) {
   const { t } = useTranslation()
   return (
     <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap select-text text-meta" data-testid="conflict-diff" aria-label={`${t('desk.disk')} → ${t('desk.mine')}`}>
-      {diffLines(disk, mine).map((d, i) => (
-        <span key={i} className={d.added ? 'text-mastered' : d.removed ? 'text-danger' : 'text-fg-3'}>
-          {d.added ? '+ ' : d.removed ? '− ' : '  '}
-          {d.value}
-        </span>
-      ))}
+      {diffLines(disk, mine).flatMap((d, i) =>
+        // A chunk of several lines gets its sign on every line, not only the first.
+        d.value
+          .replace(/\n$/, '')
+          .split('\n')
+          .map((line, j) => (
+            <span key={`${i}-${j}`} className={d.added ? 'text-mastered' : d.removed ? 'text-danger' : 'text-fg-3'}>
+              {d.added ? '+ ' : d.removed ? '− ' : '  '}
+              {line}
+              {'\n'}
+            </span>
+          ))
+      )}
     </pre>
   )
 }
 
 /** R-DESK-06 / R-DESK-07: the file changed under an unsaved draft; compare, keep mine, or take the file's version. */
-export function ConflictBar({ disk, mine, testId, onOverwrite, onDiscard }: { disk: string; mine: string; testId?: string; onOverwrite: () => void; onDiscard: () => void }) {
+export function ConflictBar({
+  disk,
+  mine,
+  testId,
+  onOverwrite,
+  onDiscard,
+  facts = []
+}: {
+  disk: string
+  mine: string
+  testId?: string
+  onOverwrite: () => void
+  onDiscard: () => void
+  /** The fields other than the text, as the file has them and as the draft has them; only the ones that differ are shown. */
+  facts?: { label: string; disk: string; mine: string }[]
+}) {
   const { t } = useTranslation()
   const [comparing, setComparing] = useState(false)
+  // Dropping a draft cannot be taken back, so it asks.
+  const [asking, setAsking] = useState(false)
+  const differing = facts.filter((f) => f.disk !== f.mine)
   return (
     <div role="alert" className="border-l-[3px] border-exploring bg-inset rounded p-2" data-testid={testId}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -134,11 +159,34 @@ export function ConflictBar({ disk, mine, testId, onOverwrite, onDiscard }: { di
           <button className="l-btn l-btn-primary px-2" onClick={onOverwrite}>
             {t('desk.overwrite')}
           </button>
-          <button className="l-btn l-btn-subtle px-2" onClick={onDiscard}>
+          <button className="l-btn l-btn-subtle px-2" onClick={() => setAsking(true)}>
             {t('desk.reload')}
           </button>
         </span>
       </div>
+      {asking && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-danger" role="alert" data-testid="discard-ask">
+          <span>{t('desk.discardAsk')}</span>
+          <button className="l-btn l-btn-sm" autoFocus onClick={() => setAsking(false)}>
+            {t('desk.cancel')}
+          </button>
+          <button className="l-btn l-btn-danger l-btn-sm" onClick={onDiscard}>
+            {t('desk.reload')}
+          </button>
+        </div>
+      )}
+      {comparing && differing.length > 0 && (
+        <dl className="mt-2 m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-meta" data-testid="conflict-facts" aria-label={t('desk.metaChanges')}>
+          {differing.map((f) => (
+            <div key={f.label} className="contents">
+              <dt className="text-fg-3">{f.label}</dt>
+              <dd className="m-0 break-words">
+                <span className="text-danger">− {f.disk || '∅'}</span> <span className="text-mastered">+ {f.mine || '∅'}</span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
       {comparing && <Compare disk={disk} mine={mine} />}
     </div>
   )

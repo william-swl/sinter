@@ -3,7 +3,8 @@ export function nested(items: QueueItem[]) {
   const bySession = new Map(items.filter((q) => q.session_id).map((q) => [q.session_id, q]))
   const children = new Map<QueueItem | undefined, QueueItem[]>()
   for (const item of items) {
-    const parent = item.parent_session_id ? bySession.get(item.parent_session_id) : undefined
+    // A pinned question stays where it was pinned — at the top — whatever it descends from; its own follow-ups still nest under it.
+    const parent = item.parent_session_id && !item.pinned ? bySession.get(item.parent_session_id) : undefined
     const group = children.get(parent) ?? []
     group.push(item)
     children.set(parent, group)

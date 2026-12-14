@@ -356,6 +356,8 @@
     }
   },
   "queue": {
+    "actionFailed": "操作没有成功，请再试一次。",
+    "deletedConcept": "已删除的概念",
     "edit": "编辑",
     "delete": "删除",
     "deleteAsk": "删除这个问题？删除后无法恢复。",
@@ -399,6 +401,24 @@
     "compileNow": "立即编译"
   },
   "desk": {
+    "removing": "正在删除…",
+    "claimStats": "{{count}} 条论断，{{alerts}} 条受新资料冲击",
+    "statusOf": "{{title}} 的状态",
+    "openConcept": "打开",
+    "hiddenCount": "{{count}} 个已隐藏",
+    "undoTidy": "撤销",
+    "tidied": "已整理布局",
+    "fieldConcepts": "关联概念",
+    "fieldRelated": "关联文件",
+    "fieldStatus": "状态",
+    "fieldParent": "父概念",
+    "fieldTitle": "标题",
+    "metaChanges": "其他不同的字段",
+    "discardAsk": "放弃你的版本，改看文件现在的内容？",
+    "saveFailedToast": "无法保存 {{name}}。",
+    "copied": "已复制",
+    "copyText": "复制我的文字",
+    "diskGone": "这个概念的文件已经不在磁盘上了，你在这里写的内容还在。",
     "opFailedIngest": "无法采集这个页面。",
     "opFailedAuto": "无法更改下载入库设置。",
     "opFailedExternal": "无法在系统浏览器中打开。",
@@ -673,6 +693,9 @@
     }
   },
   "claims": {
+    "actionFailed": "操作没有成功，请再试一次。",
+    "statusFailed": "状态没有改成。",
+    "saveFailed": "论断没有保存成功。",
     "label": "论断",
     "evidence": "证据",
     "rigor": {
@@ -744,6 +767,10 @@
       "open": "打开论断"
     },
     "draft": {
+      "openSource": "在标签页打开",
+      "keepEditing": "继续编辑",
+      "discard": "放弃",
+      "discardAsk": "放弃在这里写的内容？",
       "addCondition": "添加一条失败条件…",
       "addConditionButton": "添加",
       "readSource": "打开被引用的原文",
@@ -779,6 +806,8 @@
     },
     "rigorLabel": "抗压",
     "impactPanel": {
+      "ackConfirm": "标记已看",
+      "ackAsk": "标记为已看过？告警会消失，记录会保留。",
       "title": "新资料可能命中失效条件",
       "help": "请查看。系统没有替你改动任何内容：论断状态、灯值和概念掌握度都保持不变。",
       "condition": "你确认的失效条件",
@@ -788,6 +817,8 @@
     }
   },
   "audit": {
+    "runFailed": "证据核查没能运行。",
+    "loadFailed": "无法读取证据核查。",
     "title": "证据检查",
     "run": "运行证据检查",
     "running": "检查中…",

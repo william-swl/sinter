@@ -35,6 +35,7 @@ export function ClaimEditor({ id }: { id: string }) {
   // R-DESK-07: one save at a time; a second press while the first is on its way would send the old hash again and report a conflict that is not there.
   const savingRef = useRef(false)
   const [saving, setSaving] = useState(false)
+  const [statusBusy, setStatusBusy] = useState(false)
 
   const load = useCallback(
     () =>
@@ -86,6 +87,8 @@ export function ClaimEditor({ id }: { id: string }) {
       if (outcome !== 'ok') return void toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
       if (edit === useDrafts.getState().claims[id]) discard([id])
       await refresh()
+    } catch {
+      toast({ tone: 'warn', title: t('claims.saveFailed') })
     } finally {
       savingRef.current = false
       setSaving(false)
@@ -95,9 +98,25 @@ export function ClaimEditor({ id }: { id: string }) {
   // R-DESK-07: keep my version on purpose; it is saved against the file's current version.
   const overwrite = () => (draft ? send(draft, disk.hash) : undefined)
   const setStatus = async (status: ClaimStatus) => {
-    const outcome = await window.sinter.claims.setStatus({ id, hash: disk.hash, status })
-    if (outcome !== 'ok') toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
-    await refresh()
+    if (statusBusy) return
+    setStatusBusy(true)
+    try {
+      const outcome = await window.sinter.claims.setStatus({ id, hash: disk.hash, status })
+      if (outcome !== 'ok') toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
+      const before = disk
+      const doc = await load()
+      if (!doc) return
+      setDisk(doc)
+      // Changing the status rewrites the file but not its words: a draft started from the old version is still on top of the same text, so it is not a conflict.
+      useDrafts.setState((s) => {
+        const mine = s.claims[id]
+        return mine && mine.hash === before.hash && doc.body === before.body ? { claims: { ...s.claims, [id]: { ...mine, hash: doc.hash } } } : s
+      })
+    } catch {
+      toast({ tone: 'warn', title: t('claims.statusFailed') })
+    } finally {
+      setStatusBusy(false)
+    }
   }
   const remove = async () => {
     try {
@@ -162,7 +181,7 @@ export function ClaimEditor({ id }: { id: string }) {
       <div className="flex flex-wrap items-center gap-2">
         <label className="inline-flex items-center gap-2">
           <span className="text-meta text-fg-3">{t('claims.status.label')}</span>
-          <select className="l-select !mt-0 !w-auto" aria-label={t('claims.status.label')} value={disk.status} onChange={(e) => void setStatus(e.target.value as ClaimStatus)}>
+          <select className="l-select !mt-0 !w-auto" aria-label={t('claims.status.label')} disabled={statusBusy} value={disk.status} onChange={(e) => void setStatus(e.target.value as ClaimStatus)}>
             {CLAIM_STATUSES.map((s) => (
               <option key={s} value={s}>
                 {t(`claims.status.${s}`)}
@@ -172,7 +191,7 @@ export function ClaimEditor({ id }: { id: string }) {
         </label>
         <span className="text-meta text-fg-2">{t('claims.status.onlyYou')}</span>
       </div>
-      {conflict && <ConflictBar testId="claim-conflict" disk={disk.body} mine={shown.body} onOverwrite={() => void overwrite()} onDiscard={() => discard([id])} />}
+      {conflict && <ConflictBar testId="claim-conflict" disk={disk.body} mine={shown.body} facts={[{ label: t('desk.fieldTitle'), disk: disk.title, mine: shown.title }, { label: t('desk.fieldConcepts'), disk: disk.related_concepts.join(', '), mine: shown.related_concepts.join(', ') }, { label: t('desk.fieldRelated'), disk: disk.related_raw.join(', '), mine: shown.related_raw.join(', ') }]} onOverwrite={() => void overwrite()} onDiscard={() => discard([id])} />}
       {mode === 'read' ? (
         <article ref={readRef} className="select-text" data-testid="claim-read">
           <h1 className="text-display font-semibold text-fg mb-2">{shown.title}</h1>

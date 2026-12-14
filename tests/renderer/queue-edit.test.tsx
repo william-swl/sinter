@@ -5,6 +5,7 @@ import { setLanguage } from '../../src/renderer/i18n'
 import { QueueView } from '../../src/renderer/queue/QueueView'
 import { Toasts } from '../../src/renderer/shell/Toasts'
 import { useLearning } from '../../src/renderer/store/learning'
+import { useNewQuestion } from '../../src/renderer/store/newQuestion'
 import { toast, useToasts } from '../../src/renderer/store/toasts'
 import { useWorkspace } from '../../src/renderer/store/workspace'
 import { QueueItemSchema } from '../../src/shared/schema'
@@ -139,4 +140,46 @@ it('[R-Q-11] a concept picked for one new question is not kept for the next: the
   await waitFor(() => expect(fake().queue.add).toHaveBeenCalledWith('Why?', other))
   act(() => useNewQuestion.getState().setOpen(true))
   expect(within(screen.getByTestId('new-question')).getByRole('combobox', { name: 'Concept' })).toHaveValue(cid)
+})
+
+it('[R-Q-10] while a question is being reworded its keys stay in the box: ⌘Enter does not start an exploration, and a save in flight locks the box', async () => {
+  const user = userEvent.setup()
+  useLearning.setState({ queue: [item({ id: 'q_m', question: 'How do knobs pair?', source: 'manual' })] })
+  let finish!: () => void
+  vi.mocked(fake().queue.reword).mockImplementationOnce(() => new Promise((r) => (finish = r as never)))
+  render(<QueueView />)
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  const box = within(screen.getByTestId('question-edit')).getByRole('textbox')
+  fireEvent.keyDown(box, { key: 'Enter', metaKey: true })
+  expect(fake().queue.explore).not.toHaveBeenCalled()
+  expect(box).toBeDisabled()
+  fireEvent.keyDown(box, { key: 'Enter' })
+  expect(fake().queue.reword).toHaveBeenCalledTimes(1)
+  await act(async () => finish())
+})
+
+it('[R-Q-09] cancelling the new-question box clears what was typed', async () => {
+  const user = userEvent.setup()
+  useLearning.setState({ queue: [] })
+  useNewQuestion.getState().setOpen(false)
+  render(<QueueView />)
+  await user.click(screen.getByRole('button', { name: /New question/ }))
+  await user.type(screen.getByRole('textbox'), 'half a thought')
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+  await user.click(screen.getByRole('button', { name: /New question/ }))
+  expect(screen.getByRole('textbox')).toHaveValue('')
+})
+
+it('[R-Q-10] a question of a deleted concept is grouped under a readable name, a failed pin says so, and a pinned follow-up is shown first', async () => {
+  const user = userEvent.setup()
+  const parent = item({ id: 'q_p', question: 'Parent', session_id: 's1', parent_concept_id: 'c_gone' })
+  const child = item({ id: 'q_c', question: 'Pinned child', parent_session_id: 's1', parent_concept_id: 'c_gone', pinned: true })
+  const other = item({ id: 'q_o', question: 'Plain child', parent_session_id: 's1', parent_concept_id: 'c_gone' })
+  useLearning.setState({ queue: [other, parent, child] })
+  vi.mocked(fake().queue.setFlags).mockRejectedValueOnce(new Error('x'))
+  render(<QueueView />)
+  expect(screen.getByText(/Deleted concept · 3/)).toBeInTheDocument()
+  expect(screen.getAllByRole('article').map((a) => a.querySelector('p')?.textContent)).toEqual(['Pinned child', 'Parent', 'Plain child'])
+  await user.click(within(screen.getAllByRole('article')[0]!).getByRole('button', { name: 'Unpin' }))
+  await waitFor(() => expect(useToasts.getState().toasts.map((x) => x.title)).toContain('That did not go through. Try again.'))
 })

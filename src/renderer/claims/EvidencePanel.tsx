@@ -26,16 +26,37 @@ export function EvidencePanel({ id }: { id: string }) {
   const [running, setRunning] = useState(false)
   const [outcome, setOutcome] = useState<AuditOutcome | null>(null)
 
-  const load = useCallback(() => window.sinter.audit.status(id).then(setStatus, () => setStatus(null)), [id])
+  const [failed, setFailed] = useState(false)
+  const load = useCallback(
+    () =>
+      window.sinter.audit.status(id).then(
+        (s) => (setStatus(s), setFailed(false)),
+        () => setFailed(true)
+      ),
+    [id]
+  )
   useEffect(() => {
     void load()
   }, [load, view])
-  if (!status) return null
+  if (!status)
+    return failed ? (
+      <section className="p-3 rounded-lg border border-line-subtle flex items-center gap-2 text-meta" role="alert" data-testid="evidence-panel">
+        <span className="text-danger">{t('audit.loadFailed')}</span>
+        <button className="l-btn l-btn-sm" onClick={() => void load()}>
+          {t('desk.retry')}
+        </button>
+      </section>
+    ) : null
   const run = async () => {
+    if (running) return
+    // The last verdict is not left on screen while the next one is being made.
+    setOutcome(null)
     setRunning(true)
     try {
       setOutcome(await window.sinter.audit.run(id))
       await load()
+    } catch {
+      setOutcome('failed')
     } finally {
       setRunning(false)
     }
@@ -95,7 +116,7 @@ export function EvidencePanel({ id }: { id: string }) {
                 {s.reason && <div className="text-meta text-fg-2">{s.reason}</div>}
                 {s.pairs.map((p) => (
                   <div key={p.anchor} className="font-mono-num text-meta text-fg-2 break-all">
-                    <button type="button" className="text-left underline decoration-dotted underline-offset-2 text-accent-fg hover:text-accent-soft" title={t('claims.draft.readSource')} onClick={() => readAnchor(p.anchor)}>
+                    <button type="button" disabled={!parseAnchor(p.anchor)} className="text-left underline decoration-dotted underline-offset-2 text-accent-fg hover:text-accent-soft disabled:no-underline disabled:text-fg-3" title={t('claims.draft.readSource')} onClick={() => readAnchor(p.anchor)}>
                       {p.anchor}
                     </button>{' '}
                     · {p.status === 'valid' ? t(p.supports ? 'audit.pair.supports' : 'audit.pair.doesNot') : t('audit.pair.invalid', { status: p.status })}

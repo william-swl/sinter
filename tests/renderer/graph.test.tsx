@@ -152,3 +152,79 @@ it('[R-GRAPH-03] a move that was refused is not announced as done, and what is u
   const hidden = Object.fromEntries((flowProps.nodes as unknown as { id: string; hidden?: boolean }[]).map((n) => [n.id, !!n.hidden]))
   expect(hidden).toMatchObject({ child: true, mid: true, g: false })
 })
+
+it('[R-GRAPH-03] a drop never lands on a hidden concept, on the dragged one’s own parent, or on something below it', () => {
+  const nodes = [
+    { id: 'p', position: { x: 0, y: 0 } },
+    { id: 'hidden', hidden: true, position: { x: 0, y: 0 } },
+    { id: 'child', position: { x: 0, y: 0 } },
+    { id: 'free', position: { x: 0, y: 0 } }
+  ]
+  const dragged = { id: 'd', position: { x: 5, y: 5 } }
+  expect(dropTarget(nodes, dragged, new Set(['p', 'child']))?.id).toBe('free')
+  expect(dropTarget(nodes, dragged, new Set(['p', 'child', 'free']))).toBeUndefined()
+})
+
+it('[R-GRAPH-03] the tidy layout gives a folded concept’s descendants no row, and leaves them where they were', () => {
+  const concepts = [
+    { id: 'a', parent_id: 'root' },
+    { id: 'b', parent_id: 'a' },
+    { id: 'c', parent_id: 'b' },
+    { id: 'd', parent_id: 'root' }
+  ]
+  const placed = autoLayout(concepts, [], new Set(['a']))
+  expect(Object.keys(placed).sort()).toEqual(['a', 'd'])
+  expect(placed.d).toEqual({ x: 0, y: 76 })
+})
+
+it('[R-GRAPH-03] a folded concept shows how many it hides, its edges go too, and a concept without children has nothing to fold', async () => {
+  useWorkspace.setState({
+    view: sampleView({
+      graph: { nodes: { c_01: { x: 0, y: 0, collapsed: true }, c_02: { x: 40, y: 85 } }, viewport: { x: 0, y: 0, zoom: 1 } },
+      concepts: [
+        { id: 'c_01', title: 'Core architecture', status: 'mastered', slug: 'core', file: 'concepts/core.md', depth: 0, parent_id: 'root' },
+        { id: 'c_02', title: 'Chain pairing', status: 'exploring', slug: 'kih', file: 'concepts/kih.md', depth: 1, parent_id: 'c_01' },
+        { id: 'c_03', title: 'Light chains', status: 'blind_spot', slug: 'light', file: 'concepts/light.md', depth: 0, parent_id: 'root' }
+      ]
+    })
+  })
+  render(<GraphView />)
+  const node = (flowProps.nodes as unknown as { id: string; hidden?: boolean; data: { label: React.ReactElement } }[]).find((n) => n.id === 'c_01')!
+  const { container } = render(node.data.label)
+  expect(container.querySelector('[data-testid="fold-badge"]')).toHaveTextContent('+1')
+  const edges = (flowProps as unknown as { edges: { id: string; hidden?: boolean }[] }).edges
+  expect(edges.find((e) => e.id === 'c_02')?.hidden).toBe(true)
+  act(() => void (flowProps.onNodeClick as (e: unknown, n: { id: string }) => void)({}, { id: 'c_03' }))
+  expect(screen.queryByRole('button', { name: 'Collapse' })).not.toBeInTheDocument()
+  act(() => void (flowProps.onNodeClick as (e: unknown, n: { id: string }) => void)({}, { id: 'c_01' }))
+  expect(screen.getByRole('button', { name: 'Expand' })).toBeInTheDocument()
+})
+
+it('[R-GRAPH-03] tidy layout can be undone in one step, and a concept opens from its panel with its claims counted', async () => {
+  render(<GraphView />)
+  fireEvent.click(screen.getByRole('button', { name: 'Tidy layout' }))
+  await waitFor(() => expect(useToasts.getState().toasts[0]?.title).toBe('Layout tidied'))
+  vi.mocked(fake().change).mockClear()
+  useToasts.getState().toasts[0]!.action!.run()
+  await waitFor(() =>
+    expect(fake().change).toHaveBeenCalledWith(expect.any(String), { kind: 'graph', graph: expect.objectContaining({ nodes: { c_01: { x: 0, y: 0 }, c_02: { x: 40, y: 85 } } }) })
+  )
+  act(() => void (flowProps.onNodeClick as (e: unknown, n: { id: string }) => void)({}, { id: 'c_02' }))
+  expect(screen.getByTestId('concept-claim-stats')).toHaveTextContent('0 claims')
+  fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+  const { useLearning } = await import('../../src/renderer/store/learning')
+  expect(useLearning.getState().target).toMatchObject({ id: 'c_02', data: 'concept' })
+})
+
+it('[R-GRAPH-03] a new concept needs a name and is not sent twice', async () => {
+  let finish!: (v: 'ok') => void
+  vi.mocked(fake().change).mockImplementationOnce(() => new Promise((r) => (finish = r as never)))
+  render(<GraphView />)
+  const add = screen.getByRole('button', { name: 'Add concept' })
+  expect(add).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('New top-level concept…'), { target: { value: '  Name  ' } })
+  fireEvent.click(add)
+  expect(add).toBeDisabled()
+  expect(fake().change).toHaveBeenCalledWith(expect.any(String), { kind: 'add', title: 'Name', parent: 'root' })
+  await act(async () => finish('ok'))
+})

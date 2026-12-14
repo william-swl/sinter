@@ -85,5 +85,6 @@ it('[R-DESK-06] “Overwrite with my version” saves the draft against the curr
   await waitFor(() => expect(useDrafts.getState().notes.c_02).toBeUndefined())
   useDrafts.setState({ notes: { c_02: { ...disk, hash: 'h0', body: 'mine again' } } })
   fireEvent.click(await screen.findByRole('button', { name: 'Load disk version' }))
+  fireEvent.click(within(screen.getByTestId('discard-ask')).getByRole('button', { name: 'Load disk version' }))
   expect(useDrafts.getState().notes.c_02).toBeUndefined()
 })
