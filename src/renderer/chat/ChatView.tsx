@@ -34,6 +34,23 @@ function AssistantMessage({ session, message }: { session: SessionView; message:
   const retry = useLearning((s) => s.retry)
   const isLast = session.messages.at(-1)?.id === message.id
   const [copied, setCopied] = useState(false)
+  // R-CTX-06: a suggestion goes to the queue once; while it is on its way a second press is ignored, and a failure is shown.
+  const [queuing, setQueuing] = useState<Set<number>>(new Set())
+  const queueBubble = (i: number, text: string) => {
+    if (queuing.has(i)) return
+    setQueuing((s) => new Set(s).add(i))
+    window.sinter.session
+      .queueBubble(session.id, message.id, i)
+      .then(() => toast({ tone: 'success', title: t('queue.added'), detail: text }))
+      .catch(() => toast({ tone: 'warn', title: t('queue.addFailed') }))
+      .finally(() =>
+        setQueuing((s) => {
+          const next = new Set(s)
+          next.delete(i)
+          return next
+        })
+      )
+  }
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(message.text)
@@ -119,12 +136,9 @@ function AssistantMessage({ session, message }: { session: SessionView; message:
                 <button
                   key={i}
                   type="button"
-                  disabled={added}
-                  onClick={() =>
-                    void window.sinter.session
-                      .queueBubble(session.id, message.id, i)
-                      .then(() => toast({ tone: 'success', title: t('queue.added'), detail: b }))
-                  }
+                  disabled={added || queuing.has(i)}
+                  aria-busy={queuing.has(i)}
+                  onClick={() => queueBubble(i, b)}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-dense border text-left transition-colors ${
                     added
                       ? 'bg-mastered/8 border-mastered/35 text-fg-body'

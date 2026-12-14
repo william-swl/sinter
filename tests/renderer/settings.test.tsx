@@ -108,6 +108,30 @@ describe('settings dialog', () => {
     expect(fake().settings.useShared).toHaveBeenCalled()
   })
 
+  it('[R-PROV-17] going back to the shared settings saves a route edit that was still being typed first, and cannot be sent twice', async () => {
+    const user = userEvent.setup()
+    let finish!: () => void
+    vi.mocked(fake().settings.get).mockResolvedValue(
+      view({ providers: [...view().providers, { id: 'local_magpie', type: 'gateway', protocol: 'openai_compatible', base_url: 'http://127.0.0.1:8080/v1', key: 'not_needed', scope: 'project' } as never], overrides: { raw_router: { provider: 'claude_cli', model: 'tiny' } } })
+    )
+    vi.mocked(fake().settings.useShared).mockImplementation(() => new Promise<void>((r) => (finish = r)))
+    vi.mocked(fake().settings.setRoute).mockClear()
+    render(<SettingsDialog />)
+    const banner = await screen.findByTestId('project-banner')
+    const model = screen.getAllByRole('textbox').find((b) => (b as HTMLInputElement).value === 'tiny') as HTMLInputElement | undefined
+    expect(model).toBeDefined()
+    await user.clear(model!)
+    await user.type(model!, 'tiny-2')
+    const button = within(banner).getByRole('button', { name: 'Use shared settings' })
+    await user.click(button)
+    expect(within(banner).getByRole('button', { name: 'Use shared settings' })).toBeDisabled()
+    await user.click(within(banner).getByRole('button', { name: 'Use shared settings' }))
+    expect(fake().settings.useShared).toHaveBeenCalledTimes(1)
+    expect(fake().settings.setRoute).toHaveBeenCalledWith(expect.objectContaining({ task: 'raw_router', route: expect.objectContaining({ model: 'tiny-2' }) }))
+    expect(vi.mocked(fake().settings.setRoute).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(fake().settings.useShared).mock.invocationCallOrder[0]!)
+    finish()
+  })
+
   it('[R-PROV-17] a project that follows the shared settings shows no banner', async () => {
     vi.mocked(fake().settings.get).mockResolvedValue(view({ overrides: {} }))
     render(<SettingsDialog />)

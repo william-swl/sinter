@@ -48,6 +48,18 @@ function Dialog() {
       setError(clean(e as Error))
     }
   }
+  // R-PROV-17: removing a provider or going back to the shared settings is one change at a time, and first saves any route text that was typed but not yet committed.
+  const [busy, setBusy] = useState(false)
+  const change = async (job: () => Promise<unknown>) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await flush.current().catch(() => {})
+      await run(job)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <Modal title={t('settings.title')} subtitle={`${t('settings.tab')} · ${t('settings.keysNote')}`} onClose={() => void close()} width="w-[680px]">
@@ -67,7 +79,7 @@ function Dialog() {
         {view && ownCount(view) > 0 && (
           <div className="mt-3 p-2.5 rounded-lg border-l-[3px] border-exploring bg-ink/[0.04] text-meta text-fg-body flex items-center justify-between gap-3" data-testid="project-banner">
             <span>{t('settings.projectBanner', { routes: Object.keys(view.overrides ?? {}).length, providers: view.providers.filter((p) => p.scope === 'project').length })}</span>
-            <button className="l-btn px-3 shrink-0" onClick={() => void run(() => window.sinter.settings.useShared())}>
+            <button className="l-btn px-3 shrink-0" disabled={busy} aria-busy={busy} onClick={() => void change(() => window.sinter.settings.useShared())}>
               {t('settings.useShared')}
             </button>
           </div>
@@ -98,9 +110,11 @@ function Dialog() {
                   <>
                     <button
                       className="l-btn px-2 border-danger text-danger"
+                      disabled={busy}
+                      aria-busy={busy}
                       onClick={() => {
                         setRemoving(null)
-                        void run(() => window.sinter.settings.removeProvider(p.id))
+                        void change(() => window.sinter.settings.removeProvider(p.id))
                       }}
                     >
                       {t('settings.confirmRemove')}

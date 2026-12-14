@@ -103,3 +103,30 @@ it('[R-DESK-15] while a delete is under way the buttons are disabled and it cann
   done()
   await waitFor(() => expect(screen.queryByTestId('confirm-delete')).not.toBeInTheDocument())
 })
+
+it('[R-DESK-15] while a session is being renamed the arrows stay in the text box, Enter and the blur after it rename once, and a failure says it was the rename', async () => {
+  const user = userEvent.setup()
+  vi.mocked(fake().session.rename).mockClear()
+  vi.mocked(fake().session.rename).mockRejectedValueOnce(new Error('Error invoking remote method \'session:rename\': Error: The title is empty'))
+  render(<LeftPane />)
+  const view = useWorkspace.getState().view!
+  const title = view.sessions[0]!.title
+  await user.click(screen.getByRole('button', { name: `Rename · ${title}` }))
+  const box = screen.getByRole('textbox', { name: 'Rename' })
+  await user.clear(box)
+  await user.type(box, 'Half{ArrowDown}{ArrowUp}')
+  expect(document.activeElement).toBe(box)
+  expect(box).toHaveValue('Half')
+  await user.type(box, ' title{Enter}')
+  await waitFor(() => expect(fake().session.rename).toHaveBeenCalledTimes(1))
+  expect(fake().session.rename).toHaveBeenCalledWith(view.sessions[0]!.id, 'Half title')
+  await waitFor(() => expect(useToasts.getState().toasts[0]).toMatchObject({ title: 'Could not rename the session', detail: 'The title is empty' }))
+})
+
+it('[R-DESK-15] a blank claim that could not be made says so in its own words', async () => {
+  const user = userEvent.setup()
+  vi.mocked(fake().claims.create).mockRejectedValueOnce(new Error('x'))
+  render(<LeftPane />)
+  await user.click(screen.getByRole('button', { name: 'New claim' }))
+  await waitFor(() => expect(useToasts.getState().toasts[0]).toMatchObject({ title: 'Could not create the claim' }))
+})

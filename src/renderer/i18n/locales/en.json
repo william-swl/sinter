@@ -424,6 +424,8 @@
     "searching": "Searching…",
     "addFailed": {"conflict": "A concept with this title already exists. Pick another title.", "invalid": "The parent concept is gone or the title is not allowed.", "fail": "The concept could not be created. Please try again."},
     "restoring": "Restoring…",
+    "renameFailed": "Could not rename the session",
+    "newClaimFailed": "Could not create the claim",
     "closeBusyTitle": "Close while it is still writing?",
     "closeBusy": "This session is still writing a reply. Closing it stops the reply and keeps what has arrived; the transcript stays in sessions/.",
     "changedOnly": "Changed lines only",
@@ -609,6 +611,7 @@
         "footnote": "footnote {{index}}",
         "reference": "refs {{index}}"
       },
+      "fetchFailed": "Could not fetch the links. Nothing was changed — try again.",
       "tooLarge": "Larger than {{mb}} MiB — save it from your browser and import it into raw/",
       "state": {
         "queued": "Queued",
@@ -721,6 +724,7 @@
       "concepts": "Related concepts",
       "create": "Create claim (hypothesis)",
       "created": "Claim created",
+      "createFailed": "Could not create the claim. Your text is still here — try again.",
       "invalid": "Check the wording and try again",
       "action": "Draft claim",
       "nothing": "Nothing to draft from yet. Write /claim followed by the statement."

@@ -127,3 +127,28 @@ it('[R-GRAPH-03] the tidy layout puts each level in a column and each concept on
   expect(dropTarget(nodes, { id: 'q', position: { x: 300, y: 300 } })).toBeUndefined()
   expect(dropTarget(nodes, { id: 'cl_1', position: { x: 0, y: 0 } })).toBeUndefined()
 })
+
+it('[R-GRAPH-03] a move that was refused is not announced as done, and what is under a folded ancestor is hidden whatever the order of the list', async () => {
+  vi.mocked(fake().change).mockResolvedValue('conflict')
+  render(<GraphView />)
+  const dragged = { id: 'c_03', position: { x: nodePos('c_02').x + 10, y: nodePos('c_02').y + 5 } }
+  await act(async () => void (await (flowProps.onNodeDragStop as (e: unknown, n: unknown) => Promise<void>)({}, dragged)))
+  await waitFor(() => expect(fake().change).toHaveBeenCalled())
+  expect(useToasts.getState().toasts.map((t) => t.title)).not.toContain('“Light chains” moved under “Chain pairing”')
+  expect(useToasts.getState().toasts.length).toBe(1)
+
+  // The grandchild is listed before its parent and grandparent; folding the grandparent still hides both.
+  useWorkspace.setState({
+    view: sampleView({
+      graph: { nodes: { g: { x: 0, y: 0, collapsed: true } }, viewport: { x: 0, y: 0, zoom: 1 } },
+      concepts: [
+        { id: 'child', title: 'Child', status: 'blind_spot', slug: 'child', file: 'concepts/child.md', depth: 2, parent_id: 'mid' },
+        { id: 'mid', title: 'Mid', status: 'blind_spot', slug: 'mid', file: 'concepts/mid.md', depth: 1, parent_id: 'g' },
+        { id: 'g', title: 'Grand', status: 'blind_spot', slug: 'g', file: 'concepts/g.md', depth: 0, parent_id: 'root' }
+      ]
+    })
+  })
+  await waitFor(() => expect((flowProps.nodes as unknown as { id: string; hidden?: boolean }[]).find((n) => n.id === 'child')?.hidden).toBe(true))
+  const hidden = Object.fromEntries((flowProps.nodes as unknown as { id: string; hidden?: boolean }[]).map((n) => [n.id, !!n.hidden]))
+  expect(hidden).toMatchObject({ child: true, mid: true, g: false })
+})

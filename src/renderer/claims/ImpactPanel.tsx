@@ -13,6 +13,8 @@ export function ImpactPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Prom
   const { t } = useTranslation()
   const view = useWorkspace((s) => s.view)
   const [records, setRecords] = useState<Impact[]>([])
+  // R-AUD-07: one acknowledgement at a time.
+  const [acting, setActing] = useState(false)
   useEffect(() => {
     let live = true
     void window.sinter.claims.impacts(doc.id).then((r) => live && setRecords(r), () => live && setRecords([]))
@@ -24,9 +26,15 @@ export function ImpactPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Prom
   if (!doc.impact_alert && open.length === 0) return null
 
   const acknowledge = async () => {
-    const outcome = await window.sinter.claims.acknowledgeImpact({ id: doc.id, hash: doc.hash })
-    if (outcome !== 'ok') toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
-    await reload()
+    if (acting) return
+    setActing(true)
+    try {
+      const outcome = await window.sinter.claims.acknowledgeImpact({ id: doc.id, hash: doc.hash })
+      if (outcome !== 'ok') toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
+      await reload()
+    } finally {
+      setActing(false)
+    }
   }
   const openEvidence = (anchor: string) => {
     const m = /^\[\^([^\]]+?)#([^\]\s]+)\]$/.exec(anchor)
@@ -51,7 +59,7 @@ export function ImpactPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Prom
         </div>
       ))}
       <div className="flex justify-end">
-        <button className="l-btn h-6 px-3 text-meta" onClick={() => void acknowledge()}>
+        <button className="l-btn h-6 px-3 text-meta" disabled={acting} aria-busy={acting} onClick={() => void acknowledge()}>
           {t('claims.impactPanel.ack')}
         </button>
       </div>

@@ -198,3 +198,46 @@ it('[R-SRC-05] a page over the size limit names the limit and offers the browser
   expect(within(state).getByRole('button', { name: /browser/i })).toBeInTheDocument()
   expect(within(state).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
 })
+
+it('[R-SRC-01] a rule that could not be saved is not cleared from the form', async () => {
+  vi.mocked(fake().sources.ledger).mockResolvedValue(ledger())
+  vi.mocked(fake().sources.saveLedger).mockRejectedValueOnce(new Error('disk'))
+  render(<LedgerView />)
+  await screen.findAllByTestId('ledger-row')
+  const match = screen.getByLabelText('Identity match', { selector: 'input' })
+  fireEvent.change(match, { target: { value: 'arxiv.org' } })
+  fireEvent.change(screen.getByLabelText('Authorized domains', { selector: 'input[placeholder]' }), { target: { value: 'physics' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+  await waitFor(() => expect(fake().sources.saveLedger).toHaveBeenCalled())
+  const { useToasts } = await import('../../src/renderer/store/toasts')
+  await waitFor(() => expect(useToasts.getState().toasts.some((t) => t.title === 'Could not save the ledger')).toBe(true))
+  expect(match).toHaveValue('arxiv.org')
+  expect(screen.getByLabelText('Authorized domains', { selector: 'input[placeholder]' })).toHaveValue('physics')
+})
+
+it('[R-SRC-05] retrying one link keeps the other ticked links ticked, and a fetch that fails altogether says so', async () => {
+  const links = [
+    { url: 'https://a.example/one', kind: 'web' as const, places: [] },
+    { url: 'https://a.example/two', kind: 'web' as const, places: [] },
+    { url: 'https://a.example/three', kind: 'web' as const, places: [] }
+  ]
+  vi.mocked(fake().sources.links).mockResolvedValue(links)
+  vi.mocked(fake().sources.fetchLinks).mockResolvedValueOnce([{ url: 'https://a.example/one', state: 'done', saved: 'raw/one.md' }])
+  render(<LinksView file="raw/report.md" />)
+  await screen.findAllByTestId('link-row')
+  act(() => fake().emit('sources:linksProgress', { file: 'raw/report.md', results: [{ url: 'https://a.example/one', state: 'failed', detail: '404' }] }))
+  const boxes = screen.getAllByRole('checkbox')
+  fireEvent.click(boxes[1]!)
+  fireEvent.click(boxes[2]!)
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(fake().sources.fetchLinks).toHaveBeenCalledWith('raw/report.md', ['https://a.example/one']))
+  await waitFor(() => expect(screen.getByRole('button', { name: /Fetch 2/ })).toBeEnabled())
+  expect(screen.getAllByRole('checkbox')[1]).toBeChecked()
+  expect(screen.getAllByRole('checkbox')[2]).toBeChecked()
+  const { useToasts } = await import('../../src/renderer/store/toasts')
+  useToasts.setState({ toasts: [] })
+  vi.mocked(fake().sources.fetchLinks).mockRejectedValueOnce(new Error('down'))
+  fireEvent.click(screen.getByRole('button', { name: /Fetch 2/ }))
+  await waitFor(() => expect(useToasts.getState().toasts.some((t) => t.title.includes('Could not fetch'))).toBe(true))
+  expect(screen.getAllByRole('checkbox')[1]).toBeChecked()
+})

@@ -81,8 +81,8 @@ function ClaimSummary({ claims, value, onChange }: { claims: WorkspaceView['clai
 
 /** R-DESK-15: a blank claim, straight into the editor — no model, no draft dialog. */
 async function newClaim() {
-  const made = await window.sinter.claims.create({ title: i18n.t('desk.untitledClaim'), claim: i18n.t('desk.newClaimBody') })
-  if (made === 'invalid') return void toast({ tone: 'warn', title: i18n.t('desk.deleteFailed') })
+  const made = await window.sinter.claims.create({ title: i18n.t('desk.untitledClaim'), claim: i18n.t('desk.newClaimBody') }).catch(() => 'invalid' as const)
+  if (made === 'invalid') return void toast({ tone: 'warn', title: i18n.t('desk.newClaimFailed') })
   openInEdit.add(made.id)
   useLearning.getState().show({ id: made.id, title: i18n.t('desk.untitledClaim'), data: 'claim' })
 }
@@ -92,10 +92,15 @@ function SessionRow({ session: s, active }: { session: { id: string; file: strin
   const { t } = useTranslation()
   const [renaming, setRenaming] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
-  const fail = (e: unknown) => toast({ tone: 'warn', title: t('desk.deleteFailed'), detail: (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') })
+  const why = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+  const fail = (e: unknown) => toast({ tone: 'warn', title: t('desk.deleteFailed'), detail: why(e) })
+  // R-DESK-15: Enter and the blur that follows it are one commit, not two.
+  const committed = useRef(false)
   const commit = async (title: string) => {
+    if (committed.current) return
+    committed.current = true
     setRenaming(null)
-    if (title.trim() && title.trim() !== s.title) await window.sinter.session.rename(s.id, title.trim()).catch(fail)
+    if (title.trim() && title.trim() !== s.title) await window.sinter.session.rename(s.id, title.trim()).catch((e) => toast({ tone: 'warn', title: t('desk.renameFailed'), detail: why(e) }))
   }
   if (renaming !== null)
     return (
@@ -119,7 +124,7 @@ function SessionRow({ session: s, active }: { session: { id: string; file: strin
         <MessageSquare className="w-3.5 h-3.5 text-accent-fg shrink-0" />
         <span className="truncate flex-1 text-ui">{s.title}</span>
       </button>
-      <button className="reveal text-fg-3 hover:text-fg shrink-0" title={t('desk.rename')} aria-label={`${t('desk.rename')} · ${s.title}`} onClick={() => setRenaming(s.title)}>
+      <button className="reveal text-fg-3 hover:text-fg shrink-0" title={t('desk.rename')} aria-label={`${t('desk.rename')} · ${s.title}`} onClick={() => ((committed.current = false), setRenaming(s.title))}>
         <Pencil className="w-3 h-3" />
       </button>
       <button className="reveal text-fg-3 hover:text-fg shrink-0" title={t('desk.delete')} aria-label={`${t('desk.delete')} · ${s.title}`} onClick={() => setDeleting(true)}>
@@ -209,8 +214,11 @@ export function LeftPane() {
           data-testid="left-tree"
           onKeyDown={(e) => {
             // ↑ / ↓ move between the rows; Enter on a row opens it (it is a button); Esc in the filter clears it.
-            if (e.key === 'Escape' && q && e.target instanceof HTMLInputElement) return setFilter('')
+            const typing = e.target instanceof HTMLElement && !e.target.dataset.filter && e.target.closest('input, textarea, select')
+            if (e.key === 'Escape' && q && e.target instanceof HTMLElement && e.target.dataset.filter) return setFilter('')
             if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+            // R-DESK-13: a text box other than the filter (renaming a session) keeps its own arrow keys.
+            if (typing) return
             const rows = navRows(tree.current)
             if (!rows.length) return
             e.preventDefault()
@@ -220,6 +228,7 @@ export function LeftPane() {
           }}
         >
           <input
+            data-filter
             className="l-input !mt-0"
             aria-label={t('left.filter')}
             placeholder={t('left.filter')}

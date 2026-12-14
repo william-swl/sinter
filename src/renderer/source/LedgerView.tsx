@@ -82,7 +82,12 @@ export function LedgerView() {
   }, [])
   if (!state) return null
 
-  const persist = (entries: LedgerEntry[]) => window.sinter.sources.saveLedger(entries).catch(() => toast({ title: t('sources.ledger.saveFailed'), tone: 'warn' }))
+  /** R-SRC-01: true when the ledger was really written; a failure says so and tells the caller to keep what was typed. */
+  const persist = (entries: LedgerEntry[]): Promise<boolean> =>
+    window.sinter.sources.saveLedger(entries).then(
+      () => true,
+      () => (toast({ title: t('sources.ledger.saveFailed'), tone: 'warn' }), false)
+    )
   const split = (text: string) => text.split(/[,，]/).map((d) => d.trim()).filter(Boolean)
   const update = (i: number, patch: Partial<LedgerEntry>) => void persist(state.entries.map((e, k) => (k === i ? { ...e, ...patch } : e)))
 
@@ -123,7 +128,8 @@ export function LedgerView() {
         onSubmit={(ev) => {
           ev.preventDefault()
           if (!match.trim()) return
-          void persist([...state.entries, { match: match.trim(), tier, domains: split(domains) }]).then(() => {
+          void persist([...state.entries, { match: match.trim(), tier, domains: split(domains) }]).then((saved) => {
+            if (!saved) return
             setMatch('')
             setDomains('')
           })

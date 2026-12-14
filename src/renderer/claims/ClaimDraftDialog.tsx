@@ -88,6 +88,9 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
       close()
       toast({ tone: 'success', title: t('claims.draft.created') })
       useLearning.getState().show({ id: made.id, title, data: 'claim' })
+    } catch {
+      // The dialog stays open with everything typed, so the claim can be tried again.
+      toast({ tone: 'warn', title: t('claims.draft.createFailed') })
     } finally {
       setBusy(false)
     }
@@ -102,7 +105,7 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
       title={
         <span className="inline-flex items-center gap-2">
           {t('claims.draft.title')}
-          <span className="px-2 rounded-full border border-line-subtle text-meta font-normal">hypothesis</span>
+          <span className="px-2 rounded-full border border-line-subtle text-meta font-normal">{t('claims.status.hypothesis')}</span>
         </span>
       }
       label={t('claims.draft.title')}

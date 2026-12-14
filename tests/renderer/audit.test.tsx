@@ -196,3 +196,20 @@ it('[R-BRIEF-02] with nothing chosen export and copy are off, and a background r
   await waitFor(() => expect(fake().brief.preview).toHaveBeenCalledTimes(3))
   expect(screen.getByText('Saved to /tmp/b.md')).toBeVisible()
 })
+
+it('[R-AUD-07] acknowledging cannot be sent twice while it is on its way', async () => {
+  vi.mocked(fake().claims.impacts).mockResolvedValue([
+    { condition_id: 'a', condition: 'Homodimer ≥ 30%.', anchor: '[^raw/new.pdf#p6_chunk2]', excerpt: 'Homodimer reached 34%.', detected_at: 't', acknowledged: false }
+  ])
+  let finish!: (v: 'ok') => void
+  vi.mocked(fake().claims.acknowledgeImpact).mockReset()
+  vi.mocked(fake().claims.acknowledgeImpact).mockImplementation(() => new Promise((r) => (finish = r as (v: 'ok') => void)))
+  render(<ImpactPanel doc={claim({ impact_alert: true })} reload={async () => undefined} />)
+  await screen.findAllByTestId('impact-record')
+  fireEvent.click(screen.getByRole('button', { name: 'Acknowledge' }))
+  expect(screen.getByRole('button', { name: 'Acknowledge' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Acknowledge' }))
+  expect(fake().claims.acknowledgeImpact).toHaveBeenCalledTimes(1)
+  finish('ok')
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Acknowledge' })).toBeEnabled())
+})

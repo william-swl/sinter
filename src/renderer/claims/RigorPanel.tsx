@@ -33,16 +33,31 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
       setBusy(false)
     }
   }
-  const act = async (challenge_id: string, action: 'question' | 'archive' | 'ignore', note?: string) => {
-    const outcome = await window.sinter.claims.handleChallenge({ id: doc.id, hash: doc.hash, challenge_id, action, ...(note ? { note } : {}) })
-    if (outcome !== 'ok') toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
-    await reload()
+  // R-AUD-06: one decision at a time; a second press while the first is on its way would be sent with a hash that is already out of date.
+  const [acting, setActing] = useState(false)
+  const guarded = async <T,>(job: () => Promise<T>): Promise<T | undefined> => {
+    if (acting) return undefined
+    setActing(true)
+    try {
+      return await job()
+    } finally {
+      setActing(false)
+    }
   }
-  const verify = async () => {
-    const outcome = await window.sinter.claims.markVerified({ id: doc.id, hash: doc.hash })
-    if (outcome !== 'ok') toast({ tone: 'warn', title: t(`claims.rigor.outcome.${outcome}`) })
-    await reload()
-  }
+  /** Resolves true when the decision was taken; on a conflict it says so and keeps whatever was typed. */
+  const act = (challenge_id: string, action: 'question' | 'archive' | 'ignore', note?: string): Promise<boolean> =>
+    guarded(async () => {
+      const outcome = await window.sinter.claims.handleChallenge({ id: doc.id, hash: doc.hash, challenge_id, action, ...(note ? { note } : {}) })
+      if (outcome !== 'ok') toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
+      await reload()
+      return outcome === 'ok'
+    }).then((ok) => ok === true)
+  const verify = () =>
+    guarded(async () => {
+      const outcome = await window.sinter.claims.markVerified({ id: doc.id, hash: doc.hash })
+      if (outcome !== 'ok') toast({ tone: 'warn', title: t(`claims.rigor.outcome.${outcome}`) })
+      await reload()
+    })
 
   return (
     <section className="p-3 rounded-lg border border-line-subtle space-y-2" data-testid="rigor-panel" aria-label={t('claims.rigor.title')}>
@@ -97,7 +112,7 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
                     // Enter sends; Shift+Enter keeps writing.
                     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && rebuttal.trim()) {
                       e.preventDefault()
-                      void act(c.id, 'archive', rebuttal.trim()).then(() => setArchiving(null))
+                      void act(c.id, 'archive', rebuttal.trim()).then((ok) => ok && setArchiving(null))
                     }
                   }}
                 />
@@ -105,7 +120,7 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
                   <button className="l-btn l-btn-subtle l-btn-sm" onClick={() => setArchiving(null)}>
                     {t('settings.cancel')}
                   </button>
-                  <button className="l-btn l-btn-primary l-btn-sm" disabled={!rebuttal.trim()} onClick={() => void act(c.id, 'archive', rebuttal.trim()).then(() => setArchiving(null))}>
+                  <button className="l-btn l-btn-primary l-btn-sm" disabled={!rebuttal.trim() || acting} onClick={() => void act(c.id, 'archive', rebuttal.trim()).then((ok) => ok && setArchiving(null))}>
                     {t('claims.rigor.archive')}
                   </button>
                 </div>
@@ -113,13 +128,13 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
             )}
             {c.state === 'open' && (
               <div className="flex gap-2">
-                <button className="l-btn l-btn-subtle l-btn-sm" onClick={() => void act(c.id, 'question')}>
+                <button className="l-btn l-btn-subtle l-btn-sm" disabled={acting} onClick={() => void act(c.id, 'question')}>
                   {t('claims.rigor.toQuestion')}
                 </button>
                 <button className="l-btn l-btn-subtle l-btn-sm" aria-pressed={archiving === c.id} onClick={() => (setArchiving(archiving === c.id ? null : c.id), setRebuttal(''))}>
                   {t('claims.rigor.archive')}
                 </button>
-                <button className="l-btn l-btn-subtle l-btn-sm" onClick={() => void act(c.id, 'ignore')}>
+                <button className="l-btn l-btn-subtle l-btn-sm" disabled={acting} onClick={() => void act(c.id, 'ignore')}>
                   {t('claims.rigor.ignore')}
                 </button>
               </div>
@@ -131,7 +146,7 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
         <div className="flex items-center gap-3 text-meta text-fg-2">
           <span>{t('claims.rigor.verifyHint')}</span>
           <span className="flex-1" />
-          <button className="l-btn l-btn-sm" disabled={open.length > 0 || doc.rigor_light === 'verified'} onClick={() => void verify()}>
+          <button className="l-btn l-btn-sm" disabled={open.length > 0 || doc.rigor_light === 'verified' || acting} onClick={() => void verify()}>
             {t('claims.rigor.verify')}
           </button>
         </div>

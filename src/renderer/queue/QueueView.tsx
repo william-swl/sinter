@@ -22,6 +22,11 @@ function NewQuestion() {
   // R-Q-11: the concept being read, or the one the open session belongs to, unless the reader picks another.
   const [picked, setPicked] = useState<string | null>(null)
   const concept = picked ?? (concepts.some((c) => c.id === here) ? here : '')
+  // R-Q-11: the form always opens following what is being read; a choice made for one question is not kept for the next.
+  const close = () => {
+    setPicked(null)
+    setOpen(false)
+  }
   const submit = async () => {
     const question = text.trim()
     if (!question || busy) return
@@ -30,7 +35,7 @@ function NewQuestion() {
       const item = await window.sinter.queue.add(question, concept || null)
       toast({ tone: 'success', title: t('queue.added'), detail: item.question })
       setText('')
-      setOpen(false)
+      close()
     } catch {
       toast({ tone: 'warn', title: t('queue.addFailed') })
     } finally {
@@ -57,7 +62,7 @@ function NewQuestion() {
             e.preventDefault()
             void submit()
           }
-          if (e.key === 'Escape') setOpen(false)
+          if (e.key === 'Escape') close()
         }}
         className="w-full bg-transparent text-fg placeholder:text-fg-2 outline-none"
       />
@@ -76,7 +81,7 @@ function NewQuestion() {
       </div>
       {!concept && <p className="text-meta text-fg-3">{t('queue.unassignedHint')}</p>}
       <div className="flex justify-end gap-1.5">
-        <button className="l-btn l-btn-subtle px-2" onClick={() => setOpen(false)}>
+        <button className="l-btn l-btn-subtle px-2" onClick={() => close()}>
           {t('settings.cancel')}
         </button>
         <button className="l-btn l-btn-primary px-3" disabled={!text.trim() || busy} onClick={() => void submit()}>

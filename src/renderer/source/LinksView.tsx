@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MAX_LINK_BYTES, MAX_LINKS_PER_FETCH, type LinkCandidate, type LinkResult } from '../../shared/sources'
 import { openWeb } from '../browser/BrowserTab'
+import { toast } from '../store/toasts'
 import { SourcePanel } from './SourcePanel'
 
 /** R-SRC-04 / R-SRC-05: links found in a report. Nothing is requested until some are selected and fetched. */
@@ -42,10 +43,12 @@ export function LinksView({ file }: { file: string }) {
       .fetchLinks(file, urls)
       .then((done) => {
         // R-SRC-05: what was fetched is no longer selected, so another click cannot fetch it twice; failures stay selected for a retry.
-        const again = new Set(done.filter((r) => urls.includes(r.url) && (r.state === 'failed' || r.state === 'cancelled')).map((r) => r.url))
-        setSelected(again)
+        // Only this request's links change: the others that were ticked (a single retry must not wipe them) stay ticked.
+        const again = done.filter((r) => urls.includes(r.url) && (r.state === 'failed' || r.state === 'cancelled')).map((r) => r.url)
+        setSelected((prev) => new Set([...[...prev].filter((u) => !urls.includes(u)), ...again]))
         return reload()
       })
+      .catch(() => toast({ tone: 'warn', title: t('sources.links.fetchFailed') }))
       .finally(() => setBusy(false))
   }
   // The first links, in the order of the report, that have not been fetched yet; never more than one request may carry.

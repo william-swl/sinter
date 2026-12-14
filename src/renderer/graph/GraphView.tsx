@@ -72,10 +72,20 @@ export function GraphView() {
         }
       }
     })
+    // R-GRAPH-03: a concept is hidden when any ancestor is folded, however the list happens to be ordered.
+    const parentOf = new Map(view.concepts.map((c) => [c.id, c.parent_id]))
+    const collapsedAbove = (id: string): boolean => {
+      const seen = new Set<string>()
+      for (let at = parentOf.get(id); at && !seen.has(at); at = parentOf.get(at)) {
+        if (graph?.nodes[at]?.collapsed) return true
+        seen.add(at)
+      }
+      return false
+    }
     setNodes([
       ...view.concepts.map((n, i) => {
         const point = graph?.nodes[n.id]
-        if (n.parent_id && (hidden.has(n.parent_id) || graph?.nodes[n.parent_id]?.collapsed)) hidden.add(n.id)
+        if (collapsedAbove(n.id)) hidden.add(n.id)
         return {
           id: n.id,
           hidden: hidden.has(n.id),
@@ -91,9 +101,15 @@ export function GraphView() {
       ...claimNodes
     ])
   }, [view, graph, setNodes, selected, t])
-  async function edit(id: string, patch: { parent_id?: string; status?: ConceptStatus }) {
-    const note = await window.sinter.note(view.root, id)
-    await commit(view.root, { kind: 'edit', note: { ...note, ...patch } })
+  /** R-GRAPH-03: whether the change was really saved (it reports its own failure; the caller must not announce a success then). */
+  async function edit(id: string, patch: { parent_id?: string; status?: ConceptStatus }): Promise<boolean> {
+    try {
+      const note = await window.sinter.note(view.root, id)
+      return await commit(view.root, { kind: 'edit', note: { ...note, ...patch } })
+    } catch {
+      toast({ tone: 'warn', title: t('desk.fail') })
+      return false
+    }
   }
   function position(id: string, point: { x: number; y: number }, collapsed = graph?.nodes[id]?.collapsed) {
     if (graph) void commit(view.root, { kind: 'graph', graph: { ...graph, nodes: { ...graph.nodes, [id]: { ...point, collapsed } } } })
@@ -188,7 +204,8 @@ export function GraphView() {
                 y: 10 + 85 * view.concepts.findIndex((n) => n.id === node.id)
               }
               setNodes((prev) => prev.map((n) => ({ ...n, className: '', position: n.id === node.id ? old : n.position })))
-              await edit(node.id, { parent_id: target.id })
+              // R-GRAPH-03: only a move that was saved is announced; a refused one has already said so.
+              if (!(await edit(node.id, { parent_id: target.id }))) return
               // R-GRAPH-03: a move is never final the moment it is made.
               toast({
                 tone: 'success',

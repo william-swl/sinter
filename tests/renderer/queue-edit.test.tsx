@@ -115,3 +115,28 @@ it('[R-Q-11] a new question is filed under the concept being read, which can be 
   await user.selectOptions(within(screen.getAllByRole('article')[0]!).getByRole('combobox', { name: 'Move to concept' }), cid)
   await waitFor(() => expect(fake().queue.setConcept).toHaveBeenCalledWith('q_m', cid))
 })
+
+it('[R-Q-11] a concept picked for one new question is not kept for the next: the form follows what is being read again', async () => {
+  const user = userEvent.setup()
+  const cid = useWorkspace.getState().view!.concepts[0]!.id
+  const other = useWorkspace.getState().view!.concepts[1]!.id
+  vi.mocked(fake().queue.add).mockResolvedValue(item({ id: 'q_n', question: 'Why?', source: 'manual' }))
+  useLearning.setState({ active: { id: cid, title: 'x.md', data: 'concept' }, queue: [] })
+  const { useNewQuestion } = await import('../../src/renderer/store/newQuestion')
+  act(() => useNewQuestion.getState().setOpen(true))
+  render(<QueueView />)
+  await user.selectOptions(within(screen.getByTestId('new-question')).getByRole('combobox', { name: 'Concept' }), other)
+  await user.click(within(screen.getByTestId('new-question')).getByRole('button', { name: 'Cancel' }))
+  act(() => useNewQuestion.getState().setOpen(true))
+  expect(within(screen.getByTestId('new-question')).getByRole('combobox', { name: 'Concept' })).toHaveValue(cid)
+  await user.selectOptions(within(screen.getByTestId('new-question')).getByRole('combobox', { name: 'Concept' }), other)
+  await user.click(within(screen.getByTestId('new-question')).getByRole('textbox'))
+  await user.keyboard('{Escape}')
+  act(() => useNewQuestion.getState().setOpen(true))
+  expect(within(screen.getByTestId('new-question')).getByRole('combobox', { name: 'Concept' })).toHaveValue(cid)
+  await user.selectOptions(within(screen.getByTestId('new-question')).getByRole('combobox', { name: 'Concept' }), other)
+  await user.type(within(screen.getByTestId('new-question')).getByRole('textbox'), 'Why?{Enter}')
+  await waitFor(() => expect(fake().queue.add).toHaveBeenCalledWith('Why?', other))
+  act(() => useNewQuestion.getState().setOpen(true))
+  expect(within(screen.getByTestId('new-question')).getByRole('combobox', { name: 'Concept' })).toHaveValue(cid)
+})
