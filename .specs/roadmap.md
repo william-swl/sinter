@@ -122,7 +122,7 @@ v0.1.x 不引入 Python Sidecar、浏览器插件、独立文档解析服务或�
   - 已定：熔断按 Provider 隔离、只计后台失败、Token 预算仍全局；只为 SourcePicker 多选预览与命中高亮出一份原型（`.specs/prototype/0.1.8-source-picker-and-highlight.html`）。
   - 已知限制：命中高亮依赖 Chromium 的自定义高亮（Electron 内可用），不支持时只定位不标色；SourcePicker 不显示字符用量（片段大小要读取后才知道），超出预算由后端拒绝并提示；回退后若某个概念被移除，打开着的它的标签显示加载失败，需手动关闭；废纸篓不可用的卷上删除资料会整体拒绝。
 - [ ] I · v0.1.9 底层可靠性、跨平台与交互边界修复（计划见 `.specs/plans/0.1.9-reliability-and-edge-cases.md`，待确认）。
-  - 来源：`Downloads/0_1_9_reliability_and_edge_cases_plan.md`，基线 `51122b2`，已对照代码核实：切换工作区失败会先关掉旧的；编译器无取消、死批次永久报红；会话文件读-改-写无串行；HTTP 一次 400 永久降级；`api_key` 假绿灯；CLI 无超时；`soffice` 查找只认 `:`；抓取错误响应不释放；简报有硬写英文；浏览器摄入的兜底定时器不可取消；图谱折叠顺序相关；多处裸 `metaKey`。`SettingsDialog` 的路由刷盘已经存在，其余少数项需实现时先复现。
+  - 来源：`Downloads/0_1_9_reliability_and_edge_cases_plan.md`，基线 `51122b2`，已对照代码核实：切换工作区失败会先关掉旧的；编译器无取消、死批次永久报红；会话文件读-改-写无串行；HTTP 一次 400 永久降级；`api_key` 假绿灯；CLI 无超时；`soffice` 查找只认 `:`；抓取错误响应不释放；简报有硬写英文；浏览器摄入的兜底定时器不可取消；图谱折叠顺序相关；多处裸 `metaKey`。其余少数项（设置弹窗的写操作锁、历史弹窗状态、气泡连点等）需实现时先复现。
   - 已定：Windows 项做且 macOS 行为不变（全应用统一 `isMod`）；CLI 首字 90 秒、总长 10 分钟，可在 `execution` 配置；不新增界面，不出原型。
 - [ ] v0.2 实现 L1.5 共驾、标签休眠、问题去重与聚类、快照可视化 Diff，范围见 §7.4。
 
