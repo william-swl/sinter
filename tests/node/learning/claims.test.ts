@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { claimSections } from '../../../src/main/fs/claims'
 import { InternalWrites } from '../../../src/main/fs/internal-writes'
-import { Writer } from '../../../src/main/fs/writer'
+import { VersionConflict, Writer } from '../../../src/main/fs/writer'
 import { createClaim, readClaim, setClaimStatus, updateClaim } from '../../../src/main/learning/claims'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { sha256 } from '../../../src/main/fs/internal-writes'
@@ -71,6 +71,15 @@ describe('claim lifecycle', () => {
     const a = await createClaim(dir, writer, input, now)
     const b = await createClaim(dir, writer, input, now)
     expect([a, b].map((x) => (x === 'invalid' ? x : x.file))).toEqual(['claims/knobs-drive-pairing.md', 'claims/knobs-drive-pairing-2.md'])
+  })
+
+  it('[R-CLM-04] a create that loses the race for a file name tries the next name', async () => {
+    let first = true
+    const flaky = { commit: async (c: never, m: never) => (first ? ((first = false), Promise.reject(new VersionConflict('x'))) : writer.commit(c, m)) } as unknown as Writer
+    const made = await createClaim(dir, flaky, input, now)
+    expect(made === 'invalid' ? made : made.file).toBe('claims/knobs-drive-pairing.md')
+    const always = { commit: async () => Promise.reject(new VersionConflict('x')) } as unknown as Writer
+    await expect(createClaim(dir, always, input, now)).rejects.toBeInstanceOf(VersionConflict)
   })
 
   it('[R-CLM-04] editing the words keeps status and lights; a stale hash is a conflict', async () => {

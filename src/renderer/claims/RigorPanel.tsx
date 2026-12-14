@@ -5,6 +5,7 @@ import { parseChallenges } from '../../shared/challenges'
 import type { ClaimDoc } from '../../shared/claims'
 import { useSettingsDialog } from '../store/settings'
 import { toast } from '../store/toasts'
+import { taskProblemText } from '../workspace/problems'
 import { Lamp } from './Lamp'
 
 type Block = 'no_route' | 'family_missing' | 'compiler_family_unknown' | 'same_family'
@@ -27,7 +28,7 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
       const r = await window.sinter.claims.runRigor(doc.id, confirm)
       setBlock(r.outcome === 'blocked' ? (r.block ?? 'no_route') : null)
       setWarn(r.outcome === 'evidence_warning')
-      if (r.outcome === 'failed' || r.outcome === 'discarded') toast({ tone: 'warn', title: t(`claims.rigor.outcome.${r.outcome}`) })
+      if (r.outcome === 'failed' || r.outcome === 'discarded') toast({ tone: 'warn', title: t(`claims.rigor.outcome.${r.outcome}`), ...(r.problem ? { detail: taskProblemText(t, r.problem) } : {}) })
       await reload()
     } finally {
       setBusy(false)

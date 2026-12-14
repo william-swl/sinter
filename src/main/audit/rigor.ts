@@ -6,6 +6,9 @@ import { claimSections, readClaimFiles } from '../fs/claims'
 import { parseClaimFile, splitFrontmatter, updateFrontmatter } from '../fs/frontmatter'
 import { VersionConflict, type Writer } from '../fs/writer'
 import { invokeJson } from '../learning/structured'
+import { toTaskProblem } from '../learning/problems'
+import type { Logger } from '../observability/logger'
+import type { TaskProblem } from '../../shared/workspace'
 import type { QueueStore } from '../learning/queue-store'
 import type { ProviderRouter } from '../providers/router'
 
@@ -57,6 +60,8 @@ export interface RigorResult {
   outcome: RigorOutcome
   block?: RigorBlock
   added?: number
+  /** Why a failed run failed, for the renderer to localize. */
+  problem?: TaskProblem
 }
 
 /**
@@ -64,7 +69,7 @@ export interface RigorResult {
  * rigor light to `challenged`, and never touches the status. A yellow or red evidence light asks for a go-ahead first.
  */
 export async function runRigor(
-  deps: { root: string; writer: Writer; router: ProviderRouter | null; now?: () => Date },
+  deps: { root: string; writer: Writer; router: ProviderRouter | null; now?: () => Date; logger?: Logger },
   id: string,
   options: { confirmEvidence?: boolean } = {}
 ): Promise<RigorResult> {
@@ -85,8 +90,9 @@ export async function runRigor(
       { systemPrompt: SYSTEM, messages: [{ role: 'user', content: `CLAIM:\n${sections.Claim}\n\nEVIDENCE:\n${sections.Evidence || '(none)'}\n\nFAILURE CONDITIONS:\n${sections['Failure conditions'] || '(none)'}` }] },
       OutputSchema
     )
-  } catch {
-    return { outcome: 'failed' }
+  } catch (e) {
+    deps.logger?.log('error.caught', { where: 'audit.rigor', id, error: e as Error })
+    return { outcome: 'failed', problem: toTaskProblem(e) }
   }
   const current = await readFile(join(deps.root, claim.file), 'utf-8')
   if (sha256(current) !== startHash) return { outcome: 'discarded' }
@@ -135,7 +141,12 @@ export async function handleChallenge(
   const challenges = parseChallenges(claimSections(file.body)['Pending challenges'])
   const target = challenges.find((c) => c.id === a.challenge_id)
   if (!target) return 'invalid'
-  if (a.action === 'question') {
+  const state: ChallengeState = a.action === 'question' ? 'queued' : a.action === 'archive' ? 'archived' : 'ignored'
+  const next = challenges.map((c) => (c.id === target.id ? { ...c, state, note: a.action === 'archive' ? (a.note ?? '').trim() : c.note } : c))
+  // The claim is marked first: a lost race then leaves nothing in the queue, instead of a question with no challenge behind it.
+  const outcome = await writeChallenges(deps.writer, claim.file, current, file.body, next)
+  if (outcome !== 'ok' || a.action !== 'question') return outcome
+  try {
     await deps.queue.add({
       question: target.text,
       source: 'claim_challenge',
@@ -144,10 +155,17 @@ export async function handleChallenge(
       impact: target.kind === 'critical_value' || target.kind === 'counterexample' ? 'high' : 'medium',
       conflict_flag: false
     })
+  } catch (e) {
+    // The question never reached the queue: put the challenge back to open so it can be tried again.
+    const now = await readFile(join(deps.root, claim.file), 'utf-8')
+    const parsedNow = parseClaimFile(now)
+    if (parsedNow.ok) {
+      const reopened = parseChallenges(claimSections(parsedNow.body)['Pending challenges']).map((c) => (c.id === target.id ? { ...c, state: 'open' as const } : c))
+      await writeChallenges(deps.writer, claim.file, now, parsedNow.body, reopened)
+    }
+    throw e
   }
-  const state: ChallengeState = a.action === 'question' ? 'queued' : a.action === 'archive' ? 'archived' : 'ignored'
-  const next = challenges.map((c) => (c.id === target.id ? { ...c, state, note: a.action === 'archive' ? (a.note ?? '').trim() : c.note } : c))
-  return writeChallenges(deps.writer, claim.file, current, file.body, next)
+  return 'ok'
 }
 
 async function writeChallenges(writer: Writer, path: string, current: string, body: string, challenges: Challenge[]): Promise<'ok' | 'conflict'> {

@@ -105,7 +105,10 @@ describe('rigor check', () => {
   })
 
   it('[R-AUD-06] bad model output fails without changing the claim, and a result for a claim that moved on is dropped', async () => {
-    expect(await runRigor(deps(router({ adversarial_auditor: () => 'nope' })), claimId)).toEqual({ outcome: 'failed' })
+    const logged: unknown[] = []
+    const failed = await runRigor({ ...deps(router({ adversarial_auditor: () => 'nope' })), logger: { log: (...a: unknown[]) => void logged.push(a), flush: async () => {} } as never }, claimId)
+    expect(failed).toMatchObject({ outcome: 'failed', problem: { kind: 'invalid_output' } })
+    expect(logged[0]).toEqual(['error.caught', expect.objectContaining({ where: 'audit.rigor', id: claimId })])
     expect((await readClaim(dir, claimId)).rigor_light).toBe('untested')
     const moving = router({
       adversarial_auditor: async () => {
@@ -137,6 +140,17 @@ describe('rigor check', () => {
     expect(await markRigorVerified({ root: dir, writer }, { id: claimId, hash: 'stale' })).toBe('conflict')
     expect(await markRigorVerified({ root: dir, writer }, { id: claimId, hash: (await readClaim(dir, claimId)).hash })).toBe('ok')
     expect(await readClaim(dir, claimId)).toMatchObject({ rigor_light: 'verified', status: 'hypothesis' })
+  })
+
+  it('[R-AUD-06] turning a challenge into a question marks the claim first: a lost race queues nothing, a queue failure reopens it', async () => {
+    await runRigor(deps(router()), claimId)
+    const [first, second] = parseChallenges(claimSections((await readClaim(dir, claimId)).body)['Pending challenges'])
+    const queue = new QueueStore(dir, writer)
+    expect(await handleChallenge({ root: dir, writer, queue }, { id: claimId, hash: 'stale', challenge_id: first!.id, action: 'question' })).toBe('conflict')
+    expect(queue.all()).toHaveLength(0)
+    const broken = { add: async () => Promise.reject(new Error('disk full')) }
+    await expect(handleChallenge({ root: dir, writer, queue: broken }, { id: claimId, hash: (await readClaim(dir, claimId)).hash, challenge_id: second!.id, action: 'question' })).rejects.toThrow('disk full')
+    expect(parseChallenges(claimSections((await readClaim(dir, claimId)).body)['Pending challenges']).map((c) => c.state)).toEqual(['open', 'open'])
   })
 
   it('[R-AUD-06] changing the claim or its failure conditions sends a finished check back to untested; other edits do not', async () => {

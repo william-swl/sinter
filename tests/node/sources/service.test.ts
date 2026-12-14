@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { InternalWrites, sha256 } from '../../../src/main/fs/internal-writes'
-import { Writer } from '../../../src/main/fs/writer'
+import { VersionConflict, Writer } from '../../../src/main/fs/writer'
 import { cacheIdFor, cachePath, listMetas } from '../../../src/main/ingest/cache'
 import { readJudgements } from '../../../src/main/sources/judgements'
 import { LedgerStore } from '../../../src/main/sources/ledger'
@@ -118,6 +118,25 @@ describe('sources service', () => {
     expect(links.at(-1)).toEqual({ url: 'https://publisher.example/x', kind: 'web', places: [] })
     await service.fetchLinks('raw/report.md', ['https://publisher.example/x'])
     expect(requests).toEqual(['https://doi.example/10.1/x', 'https://publisher.example/x'])
+  })
+
+  it('[R-SRC-05] two reports fetched one after the other keep their own progress and `via_report`', async () => {
+    await index('raw/second.md', '# Second\n\nSee https://other.example/page.\n')
+    await service.fetchLinks('raw/report.md', ['https://blog.example/knobs'])
+    const reportRuns = progress.length
+    await service.fetchLinks('raw/second.md', ['https://other.example/page'])
+    expect(progress.slice(reportRuns).every((r) => r.every((x) => x.url === 'https://other.example/page'))).toBe(true)
+    const items = Object.values((await readJudgements(dir)).items)
+    expect(items.map((i) => i.via_report).sort()).toEqual(['raw/report.md', 'raw/second.md'])
+  })
+
+  it('[R-SRC-05] two fetches that pick the same free name at once both succeed under different names', async () => {
+    let conflicts = 0
+    const flaky = { commit: async (c: never, m: never) => (conflicts++ === 0 ? Promise.reject(new VersionConflict('raw/p.html')) : writer.commit(c, m)) } as unknown as Writer
+    expect(await saveFetchedRaw(dir, flaky, 'p.html', Buffer.from('<p>x</p>'))).toBe('raw/p.html')
+    expect(conflicts).toBe(2)
+    const hopeless = { commit: async () => Promise.reject(new VersionConflict('raw/q.html')) } as unknown as Writer
+    await expect(saveFetchedRaw(dir, hopeless, 'q.html', Buffer.from('x'))).rejects.toBeInstanceOf(VersionConflict)
   })
 
   it('[R-SRC-05] after dispose nothing is requested or written', async () => {

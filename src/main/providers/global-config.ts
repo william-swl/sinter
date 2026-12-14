@@ -15,6 +15,9 @@ export interface LoadedGlobal {
 
 /** R-PROV-17: the providers and default routing shared by every project. API keys are never in this file. */
 export class GlobalProviders {
+  /** True while the last load failed to read an existing file: saving then would overwrite it with defaults. */
+  private unreadable = false
+
   constructor(readonly path: string = defaultProvidersPath()) {}
 
   /** Reads the file, creating it from the defaults on first use; a damaged file falls back to the defaults and is reported. */
@@ -22,7 +25,15 @@ export class GlobalProviders {
     let text: string
     try {
       text = await readFile(this.path, 'utf-8')
-    } catch {
+      this.unreadable = false
+    } catch (e) {
+      // Only a missing file is created; a file that exists but cannot be read right now is left exactly as it is.
+      const code = (e as NodeJS.ErrnoException).code
+      if (code !== 'ENOENT') {
+        this.unreadable = true
+        return { config: DEFAULT_GLOBAL, errors: [`providers.yaml: cannot be read (${code ?? (e as Error).message})`] }
+      }
+      this.unreadable = false
       await mkdir(dirname(this.path), { recursive: true })
       await writeFileAtomic(this.path, DEFAULT_PROVIDERS_YAML)
       return { config: DEFAULT_GLOBAL, errors: [] }
@@ -37,6 +48,7 @@ export class GlobalProviders {
   }
 
   async save(config: GlobalConfig): Promise<void> {
+    if (this.unreadable) throw new Error('providers.yaml could not be read, so it was not overwritten; fix the file and try again')
     const valid = GlobalConfigSchema.parse(config)
     await mkdir(dirname(this.path), { recursive: true })
     await writeFileAtomic(this.path, stringify(valid))

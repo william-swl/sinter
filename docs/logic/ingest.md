@@ -78,6 +78,7 @@
 - 回查状态：`valid`、`source_missing`、`chunk_missing`、`fingerprint_changed`、`source_changed`。只有 `valid` 可用于定位原文；其他状态在界面提示复核，不得悄悄指向新段落或新版本。
 - 混排 PDF 的引用显示被引用页的提取方式和风险。有页级记录时，文字页为 `text`，视觉提取页为 `vision`。
 - 引用随回答写入会话文件；编译概念时保留回答中的锚点原文。旧缓存没有片段时，锚点指向章节 id 也无法通过回查（`chunk_missing`），提示用户显式重摄入。
+- 锚点里的文件名可以含空格（如 `[^raw/Q4 Report.pdf#p3_chunk1]`），但锚点不能跨行；主进程与对话渲染用同一条正则（`src/shared/citations.ts`）。
 
 ### R-ING-13 页级路由与缓存版本
 

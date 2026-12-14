@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { InternalWrites, sha256 } from '../../src/main/fs/internal-writes'
 import { Writer } from '../../src/main/fs/writer'
@@ -7,7 +7,7 @@ import { cacheIdFor } from '../../src/main/ingest/cache'
 import { readJudgements } from '../../src/main/sources/judgements'
 import { Downloads } from '../../src/main/browser/session'
 import { withProvenance } from '../../src/main/ingest/html'
-import { tempDir } from './helpers'
+import { eventually, tempDir } from './helpers'
 import { it, expect, describe } from 'vitest'
 import { bounds, webUrl } from '../../src/shared/browser'
 import { fetchDocument, readLimited } from '../../src/main/browser/l1'
@@ -49,6 +49,37 @@ describe('guest', () => {
       expect(ingested).toEqual(['raw/p.md'])
       expect((await readFile(join(dir, 'raw/p.md'), 'utf-8')).startsWith('---\nsource_url: https://a.example/p')).toBe(true)
       expect((await readJudgements(dir)).items[cacheIdFor(sha256(bytes))]).toMatchObject({ origin_url: 'https://a.example/p' })
+    } finally {
+      await cleanup()
+    }
+  })
+  it('[R-BRW-02] a finished download remembers its address, a restart finishes it with that address and sweeps what never completed', async () => {
+    const { dir, cleanup } = await tempDir()
+    try {
+      await mkdir(join(dir, '.workbench'), { recursive: true })
+      const writer = new Writer(dir, new InternalWrites())
+      const ws = { writer, root: dir }
+      const downloads = new Downloads({ workspace: () => ws, manager: { current: ws }, learning: () => ({ ingest: () => {} }) } as never)
+      let done: (e: unknown, state: string) => void = () => {}
+      let savePath = ''
+      const item = { getFilename: () => 'p.md', getURL: () => 'https://a.example/p.md', setSavePath: (p: string) => void (savePath = p), once: (_: string, f: typeof done) => void (done = f) }
+      const notes: boolean[] = []
+      downloads.accept(item as never, dir, true, (ok) => notes.push(ok))
+      await writeFile(savePath, 'hello')
+      await eventually(async () => expect(await readFile(savePath.replace(/\.part$/, '.origin'), 'utf-8')).toBe('https://a.example/p.md'))
+      done({}, 'completed')
+      await eventually(() => expect(notes).toEqual([true]))
+      const bytes = Buffer.from('hello')
+      expect((await readJudgements(dir)).items[cacheIdFor(sha256(bytes))]).toMatchObject({ origin_url: 'https://a.example/p.md' })
+      expect((await readdir(join(dir, '.workbench'))).filter((n) => n.startsWith('download-'))).toEqual([])
+      // A crash left one finished download (with its address) and one that never completed.
+      const id = '0123456789abcdef0123456789abcdef0123'
+      await writeFile(join(dir, '.workbench', `download-${id}-q.md`), 'recovered')
+      await writeFile(join(dir, '.workbench', `download-${id}-q.md.origin`), 'https://b.example/q.md')
+      await writeFile(join(dir, '.workbench', `download-fedcba9876543210fedcba9876543210fedc-z.pdf.part`), 'half')
+      await downloads.resume(dir)
+      expect((await readdir(join(dir, '.workbench'))).filter((n) => n.startsWith('download-'))).toEqual([])
+      expect((await readJudgements(dir)).items[cacheIdFor(sha256(Buffer.from('recovered')))]).toMatchObject({ origin_url: 'https://b.example/q.md' })
     } finally {
       await cleanup()
     }

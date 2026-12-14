@@ -2,7 +2,7 @@ import { listMetas, readCacheText } from '../ingest/cache'
 import { uniqueRawName } from '../ingest/pipeline'
 import { cacheIdFor } from '../ingest/cache'
 import { sha256 } from '../fs/internal-writes'
-import type { Writer } from '../fs/writer'
+import { VersionConflict, type Writer } from '../fs/writer'
 import {
   JudgementPatchSchema,
   MAX_LINKS_PER_FETCH,
@@ -19,9 +19,16 @@ import { extractLinks, normalizeUrl } from './links'
 
 /** R-SRC-05: write a fetched page into raw/ under a unique name. It only stores the bytes; ingesting is the person's choice. */
 export async function saveFetchedRaw(root: string, writer: Writer, name: string, bytes: Buffer): Promise<string> {
-  const path = await uniqueRawName(root, name)
-  await writer.commit([{ path, content: bytes, expected: null }], { actor: 'user', reason: 'link fetch' })
-  return path
+  // Two fetches can pick the same free name at once; the loser asks for a fresh one.
+  for (let attempt = 1; ; attempt++) {
+    const path = await uniqueRawName(root, name)
+    try {
+      await writer.commit([{ path, content: bytes, expected: null }], { actor: 'user', reason: 'link fetch' })
+      return path
+    } catch (e) {
+      if (!(e instanceof VersionConflict) || attempt >= 5) throw e
+    }
+  }
 }
 
 export interface SourcesDeps {
@@ -41,7 +48,9 @@ export interface SourcesDeps {
  * One instance per workspace; `dispose` stops any fetch so nothing is written into the next project.
  */
 export class SourcesService {
-  private fetcher: LinkFetcher | null = null
+  /** One fetcher per report: its progress, results and `via_report` can never be mixed up with another report's. */
+  private readonly fetchers = new Map<string, LinkFetcher>()
+  private lastFile: string | null = null
   /** Cross-site redirect targets are allowed to be fetched later, per report file. */
   private readonly candidates = new Map<string, Set<string>>()
   private disposed = false
@@ -90,7 +99,9 @@ export class SourcesService {
   }
 
   private fetcherFor(file: string): LinkFetcher {
-    this.fetcher ??= new LinkFetcher({
+    const existing = this.fetchers.get(file)
+    if (existing) return existing
+    const fetcher = new LinkFetcher({
       ...this.deps.network,
       save: async (name, bytes, url) => {
         const saved = await this.deps.saveRaw(name, bytes)
@@ -103,7 +114,8 @@ export class SourcesService {
         this.deps.emitLinks({ file, results })
       }
     })
-    return this.fetcher
+    this.fetchers.set(file, fetcher)
+    return fetcher
   }
   private addCandidate(file: string, url: string) {
     const set = this.candidates.get(file) ?? new Set<string>()
@@ -116,20 +128,21 @@ export class SourcesService {
     const allowed = new Set((await this.links(file)).map((l) => l.url))
     const chosen = [...new Set(urls.map((u) => normalizeUrl(u)))].filter((u): u is string => !!u && allowed.has(u))
     if (new Set(urls).size > MAX_LINKS_PER_FETCH) throw new Error(`At most ${MAX_LINKS_PER_FETCH} links can be fetched at once`)
-    if (!chosen.length || this.disposed) return this.fetcher?.list() ?? []
+    if (!chosen.length || this.disposed) return this.fetchers.get(file)?.list() ?? []
+    this.lastFile = file
     return this.fetcherFor(file).fetch(chosen)
   }
 
   cancelLinks(): void {
-    this.fetcher?.cancel()
+    for (const f of this.fetchers.values()) f.cancel()
   }
 
   linkResults(): LinkResult[] {
-    return this.fetcher?.list() ?? []
+    return (this.lastFile ? this.fetchers.get(this.lastFile)?.list() : null) ?? []
   }
 
   dispose(): void {
     this.disposed = true
-    this.fetcher?.dispose()
+    for (const f of this.fetchers.values()) f.dispose()
   }
 }

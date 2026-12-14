@@ -44,7 +44,14 @@ export async function readConceptFiles(root: string): Promise<{ concepts: Concep
   const invalid: InvalidFile[] = []
   for (const name of names) {
     const file = `${CONCEPTS_DIR}/${name}`
-    const parsed = parseConceptFile(await readFile(join(root, file), 'utf-8'))
+    let text: string
+    try {
+      text = await readFile(join(root, file), 'utf-8')
+    } catch {
+      // Removed or locked between the listing and the read: skip it rather than fail the whole refresh; the next one picks it up.
+      continue
+    }
+    const parsed = parseConceptFile(text)
     if (parsed.ok) concepts.push({ ...parsed.frontmatter, slug: name.slice(0, -3), file, body: parsed.body })
     else invalid.push({ file, reason: parsed.reason, problem: parsed.problem })
   }

@@ -61,7 +61,6 @@ export async function createClaim(root: string, writer: Writer, input: unknown, 
   if (!parsed.success) return 'invalid'
   const c = parsed.data
   const id = `cl_${ulid()}`
-  const file = await uniqueClaimPath(root, c.title)
   const content = stringifyConcept(
     {
       id,
@@ -76,8 +75,16 @@ export async function createClaim(root: string, writer: Writer, input: unknown, 
     },
     claimBody(c)
   )
-  await writer.commit([{ path: file, content, expected: null }], { actor: 'user', reason: 'create claim' })
-  return { id, file }
+  // Two creates with the same title can pick the same free name; the loser takes the next one.
+  for (let attempt = 1; ; attempt++) {
+    const file = await uniqueClaimPath(root, c.title)
+    try {
+      await writer.commit([{ path: file, content, expected: null }], { actor: 'user', reason: 'create claim' })
+      return { id, file }
+    } catch (e) {
+      if (!(e instanceof VersionConflict) || attempt >= 5) throw e
+    }
+  }
 }
 
 async function locate(root: string, id: string) {

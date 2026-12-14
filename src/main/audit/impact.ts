@@ -9,6 +9,7 @@ import { VersionConflict, type Writer } from '../fs/writer'
 import { listMetas, readCacheText } from '../ingest/cache'
 import { chunkAnchor } from '../ingest/chunks'
 import { invokeJson } from '../learning/structured'
+import type { Logger } from '../observability/logger'
 import type { ProviderRouter } from '../providers/router'
 
 export const IMPACT_DIR = '.workbench/impacts'
@@ -91,6 +92,7 @@ export interface ImpactDeps {
   writer: Writer
   router: ProviderRouter | null
   now?: () => Date
+  logger?: Logger
 }
 
 async function setAlert(writer: Writer, root: string, claim: Claim, value: boolean): Promise<void> {
@@ -127,13 +129,18 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
   if (!router || !router.hasRoute('evidence_auditor')) return { checked: 0, alerts: 0 }
 
   const newMetas = metas.filter((m) => !state.raw.includes(m.id))
-  const changed = concepts.filter((c) => state.concepts[c.id] !== undefined && state.concepts[c.id] !== conceptHashes[c.id])
+  // A concept created since the last scan has no recorded hash, so it counts as changed too.
+  const changed = concepts.filter((c) => state.concepts[c.id] !== conceptHashes[c.id])
+  // What could not be checked keeps its old mark, so the next scan tries again.
+  const failedRaw = new Set<string>()
+  const failedConcepts = new Set<string>()
   let checked = 0
   let alerts = 0
   const now = (deps.now?.() ?? new Date()).toISOString()
 
-  const material: { related: (claim: Claim) => boolean; candidates: () => Promise<Candidate[]> }[] = [
+  const material: { related: (claim: Claim) => boolean; candidates: () => Promise<Candidate[]>; failed: () => void }[] = [
     ...newMetas.map((meta) => ({
+      failed: () => failedRaw.add(meta.id),
       related: (claim: Claim) => claim.related_raw.some((f) => f === meta.source || meta.aliases.includes(f)) || concepts.some((c) => claim.related_concepts.includes(c.id) && c.related_raw.some((f) => f === meta.source || meta.aliases.includes(f))),
       candidates: async (): Promise<Candidate[]> => {
         const text = await readCacheText(root, meta.id)
@@ -141,6 +148,7 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
       }
     })),
     ...changed.map((c) => ({
+      failed: () => failedConcepts.add(c.id),
       related: (claim: Claim) => claim.related_concepts.includes(c.id),
       candidates: async (): Promise<Candidate[]> =>
         c.body
@@ -166,7 +174,9 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
         let out
         try {
           out = await invokeJson(router, 'evidence_auditor', { systemPrompt: SYSTEM, messages: [{ role: 'user', content: `PASSAGES:\n${listing}\n\nCONDITION: ${condition}` }] }, OutputSchema)
-        } catch {
+        } catch (e) {
+          deps.logger?.log('error.caught', { where: 'audit.impact', id: claim.id, error: e as Error })
+          item.failed()
           continue
         }
         const hit = out.hit ? picks.find((p) => p.anchor === out.anchor) : undefined
@@ -185,7 +195,12 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
       }
     }
   }
-  await save({ raw: metas.map((m) => m.id), concepts: conceptHashes })
+  const kept = { ...conceptHashes }
+  for (const id of failedConcepts) {
+    if (state.concepts[id] !== undefined) kept[id] = state.concepts[id]
+    else delete kept[id]
+  }
+  await save({ raw: metas.filter((m) => !failedRaw.has(m.id)).map((m) => m.id), concepts: kept })
   return { checked, alerts }
 }
 
@@ -197,9 +212,15 @@ export async function acknowledgeImpact(deps: { root: string; writer: Writer }, 
   const raw = await readFile(join(deps.root, claim.file), 'utf-8')
   if (sha256(raw) !== input.hash) return 'conflict'
   const records = (await readImpacts(deps.root, claim.id)).map((r) => ({ ...r, acknowledged: true }))
-  await deps.writer.commit([{ path: recordPath(claim.id), content: `${JSON.stringify(records, null, 2)}\n` }], { actor: 'user', reason: `acknowledge impact ${claim.id}` })
+  // One commit for both files: the alert and the list it points to can never disagree.
   try {
-    await deps.writer.commit([{ path: claim.file, content: updateFrontmatter(raw, { impact_alert: false }), expected: input.hash }], { actor: 'user', reason: 'impact acknowledged' })
+    await deps.writer.commit(
+      [
+        { path: recordPath(claim.id), content: `${JSON.stringify(records, null, 2)}\n` },
+        { path: claim.file, content: updateFrontmatter(raw, { impact_alert: false }), expected: input.hash }
+      ],
+      { actor: 'user', reason: `acknowledge impact ${claim.id}` }
+    )
   } catch (e) {
     if (e instanceof VersionConflict) return 'conflict'
     throw e

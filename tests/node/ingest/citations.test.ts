@@ -50,6 +50,11 @@ describe('citations', () => {
     ])
   })
 
+  it('[R-ING-14] a file name with spaces is one anchor, and an anchor never spans lines', () => {
+    expect(parseCitations('See [^raw/Q4 Report.pdf#p3_chunk1].')).toEqual([{ raw: '[^raw/Q4 Report.pdf#p3_chunk1]', source: 'raw/Q4 Report.pdf', chunkId: 'p3_chunk1' }])
+    expect(parseCitations('[^raw/a.pdf\nb#p1_chunk1]')).toEqual([])
+  })
+
   it('[R-ING-14] resolves a valid chunk with its page and accepts aliases', async () => {
     const m = await cache('raw/paper.pdf', 'PDF', { aliases: ['raw/copy.pdf'] })
     expect(await resolveCitations(dir, 'Use [^raw/paper.pdf#p12_chunk3] and [^raw/copy.pdf#p12_chunk3].')).toEqual([

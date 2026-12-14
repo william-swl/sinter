@@ -8,6 +8,7 @@ import { readClaimFiles, type Claim } from '../fs/claims'
 import { loadConceptTree } from '../fs/concepts'
 import { sha256 } from '../fs/internal-writes'
 import { listMetas } from '../ingest/cache'
+import { CITATION_ANCHOR as ANCHOR } from '../../shared/citations'
 import { readSourcePassage, resolveCitations } from '../ingest/citations'
 import { readJudgements, resolveSource } from '../sources/judgements'
 
@@ -111,7 +112,6 @@ const L = {
 
 const firstParagraph = (body: string) => body.split(/\n\s*\n/).map((p) => p.trim()).find((p) => p && !p.startsWith('#'))?.replace(/\s+/g, ' ').slice(0, 600) ?? ''
 const sentence = (text: string) => (/^(.+?[.!?。！？])(\s|$)/s.exec(text.trim())?.[1] ?? text.trim()).replace(/\s+/g, ' ')
-const ANCHOR = /\[\^[^\]]+?#[^\]\s]+\]/g
 
 /**
  * R-BRIEF-01: a Markdown research brief of the chosen concepts and claims, built only from what the project holds:

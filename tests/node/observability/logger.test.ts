@@ -2,7 +2,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createLogger, LOGS_DIR, logFileName, pruneLogs } from '../../../src/main/observability/logger'
+import { createLogger, LOGS_DIR, logFileName, pruneLogs, readLogs } from '../../../src/main/observability/logger'
 import { REDACTED, sanitize } from '../../../src/main/observability/sanitizer'
 import { currentTraceId, withTrace } from '../../../src/main/observability/trace'
 import { tempDir, writeFiles } from '../helpers'
@@ -115,6 +115,13 @@ describe('logger', () => {
     const deleted = await pruneLogs(join(dir, LOGS_DIR), new Date('2026-12-12T10:00:00Z'), 7, 1e9)
     expect(deleted).toEqual(['2026-12-04.jsonl', '2026-12-05.jsonl'])
     expect((await readdir(join(dir, LOGS_DIR))).sort()).toEqual(['2026-12-06.jsonl', '2026-12-12.jsonl'])
+  })
+
+  it('[R-OBS-06] a missing log folder reads as empty, and a file another process already removed does not stop the pruning', async () => {
+    expect(await readLogs(dir, false)).toEqual([])
+    expect(await pruneLogs(join(dir, LOGS_DIR), new Date('2026-12-12T10:00:00Z'), 7, 1e9)).toEqual([])
+    await writeFiles(dir, { [`${LOGS_DIR}/2026-12-01.jsonl`]: '{}\n', [`${LOGS_DIR}/2026-12-12.jsonl`]: '{}\n' })
+    expect(await pruneLogs(join(dir, LOGS_DIR), new Date('2026-12-12T10:00:00Z'), 7, 1e9)).toEqual(['2026-12-01.jsonl'])
   })
 
   it('[R-OBS-07] deletes the oldest files until under the size cap, never today', async () => {

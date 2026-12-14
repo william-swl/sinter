@@ -252,7 +252,7 @@ export class AppServices {
       update: (input: unknown) => updateClaim(ws.root, ws.writer, input),
       delete: (input: unknown) => deleteClaim({ root: ws.root, writer: ws.writer, queue: this.learning().queue }, input),
       setStatus: (input: unknown) => setClaimStatus(ws.root, ws.writer, input),
-      runRigor: (id: string, confirmEvidence: boolean) => runRigor({ root: ws.root, writer: ws.writer, router: this.router }, id, { confirmEvidence }),
+      runRigor: (id: string, confirmEvidence: boolean) => runRigor({ root: ws.root, writer: ws.writer, router: this.router, logger: ws.logger }, id, { confirmEvidence }),
       handleChallenge: (input: unknown) => handleChallenge({ root: ws.root, writer: ws.writer, queue: this.learning().queue }, input),
       markVerified: (input: { id: string; hash: string }) => markRigorVerified({ root: ws.root, writer: ws.writer }, input),
       impacts: (id: string) => readImpacts(ws.root, id),

@@ -29,6 +29,16 @@ export function logFileName(ts: Date): string {
   return `${ts.toISOString().slice(0, 10)}.jsonl`
 }
 
+async function remove(path: string): Promise<boolean> {
+  try {
+    await unlink(path)
+    return true
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw e
+  }
+}
+
 /** R-OBS-06 / R-OBS-07: delete files outside the retention window, then oldest files until under the size cap. */
 export async function pruneLogs(dir: string, now: Date, retentionDays: number, maxBytes: number): Promise<string[]> {
   const today = now.toISOString().slice(0, 10)
@@ -43,17 +53,19 @@ export async function pruneLogs(dir: string, now: Date, retentionDays: number, m
   const kept: { name: string; size: number }[] = []
   for (const name of names) {
     if (name.slice(0, 10) < cutoff) {
-      await unlink(join(dir, name))
-      deleted.push(name)
+      if (await remove(join(dir, name))) deleted.push(name)
     } else {
-      kept.push({ name, size: (await stat(join(dir, name))).size })
+      try {
+        kept.push({ name, size: (await stat(join(dir, name))).size })
+      } catch {
+        // Pruned by another process in the meantime.
+      }
     }
   }
   let total = kept.reduce((sum, f) => sum + f.size, 0)
   for (const f of kept) {
     if (total <= maxBytes || f.name.slice(0, 10) === today) break
-    await unlink(join(dir, f.name))
-    deleted.push(f.name)
+    if (await remove(join(dir, f.name))) deleted.push(f.name)
     total -= f.size
   }
   return deleted
@@ -97,7 +109,7 @@ export function createLogger(opts: LoggerOptions): Logger {
 
 export async function readLogs(root: string, todayOnly = true) {
   const dir = join(root, LOGS_DIR)
-  const names = todayOnly ? [logFileName(new Date())] : (await readdir(dir)).filter((f) => FILE.test(f)).sort()
+  const names = todayOnly ? [logFileName(new Date())] : (await readdir(dir).catch(() => [] as string[])).filter((f) => FILE.test(f)).sort()
   const events: LogEvent[] = []
   for (const name of names) {
     const text = await readFile(join(dir, name), 'utf8').catch(() => '')

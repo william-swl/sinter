@@ -145,7 +145,7 @@ export class AuditService {
         }
       }
       // New material or a rewritten concept may meet a failure condition (R-AUD-07); cheap when nothing is new.
-      if (!this.disposed) await scanImpacts({ root: this.deps.root, writer: this.deps.writer, router, ...(this.deps.now ? { now: this.deps.now } : {}) })
+      if (!this.disposed) await scanImpacts({ root: this.deps.root, writer: this.deps.writer, router, ...(this.deps.now ? { now: this.deps.now } : {}), ...(this.deps.logger ? { logger: this.deps.logger } : {}) })
     })
   }
 

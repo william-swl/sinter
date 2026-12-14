@@ -99,19 +99,21 @@ const services = new AppServices({
     await shell.openPath(path)
   },
   async saveBrief(body) {
-    const result = await dialog.showSaveDialog({
+    const options: Electron.SaveDialogOptions = {
       defaultPath: join(app.getPath('downloads'), 'Sinter-Brief-' + Date.now() + '.md'),
       filters: [{ name: 'Markdown', extensions: ['md'] }]
-    })
+    }
+    const result = mainWindow ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options)
     if (result.canceled || !result.filePath) return null
     await writeFile(result.filePath, body, 'utf8')
     return result.filePath
   },
   async saveReport(body) {
-    const result = await dialog.showSaveDialog({
+    const options: Electron.SaveDialogOptions = {
       defaultPath: join(app.getPath('downloads'), 'Sinter-' + Date.now() + '.md'),
       filters: [{ name: 'Markdown', extensions: ['md'] }]
-    })
+    }
+    const result = mainWindow ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options)
     if (result.canceled || !result.filePath) return null
     await writeFile(result.filePath, body, 'utf8')
     return result.filePath

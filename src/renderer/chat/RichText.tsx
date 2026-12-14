@@ -6,11 +6,11 @@ import ReactMarkdown, { type Components } from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
+import { CITATION_ANCHOR as CITATION } from '../../shared/citations'
 import type { Citation } from '../../shared/workspace'
 import { openWeb } from '../browser/BrowserTab'
 import { toast } from '../store/toasts'
 
-const CITATION = /\[\^[^\]\s]+#[^\]\s]+\]/g
 const MARK = '#sinter-cite-'
 
 // Code is left exactly as written: fenced blocks (an unclosed one, while the answer is still streaming, runs to the end) and `inline` spans.

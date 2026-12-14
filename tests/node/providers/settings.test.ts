@@ -64,6 +64,17 @@ describe('global providers and merged config', () => {
     expect((await g.load()).errors).toEqual(['providers.yaml: routing.chat_primary.provider: provider "ghost" is not defined'])
   })
 
+  it('[R-PROV-17] a file that exists but cannot be read is never overwritten, and saving is refused until it can be', async () => {
+    const g = new GlobalProviders(join(dir, 'providers.yaml'))
+    await mkdir(g.path) // a directory in its place: reading fails with EISDIR, not ENOENT
+    const loaded = await g.load()
+    expect(loaded.config).toEqual(DEFAULT_GLOBAL)
+    expect(loaded.errors[0]).toMatch(/^providers\.yaml: cannot be read/)
+    expect((await stat(g.path)).isDirectory()).toBe(true)
+    await expect(g.save(DEFAULT_GLOBAL)).rejects.toThrow('not overwritten')
+    expect((await stat(g.path)).isDirectory()).toBe(true)
+  })
+
   it('[R-PROV-17] a project overrides the shared routing task by task and may add its own provider', () => {
     const merged = parseConfig(
       'providers:\n  local: { type: gateway, protocol: openai_compatible, base_url: "http://127.0.0.1:1/v1" }\nrouting:\n  raw_router: { provider: local, model: tiny }\n'
@@ -175,6 +186,20 @@ describe('settings service', () => {
     expect(view.overrides).toEqual({})
     expect(await readFile(join(dir, 'project', CONFIG_FILE), 'utf-8')).not.toContain('routing')
     await expect(service.setRoute({ task: 'raw_router', scope: 'global', route: { provider: 'ghost', model: 'm' } })).rejects.toThrow('Unknown provider')
+  })
+
+  it('[R-PROV-17] a project provider can be routed to and tested, and neither it nor a shared one is removed while a project route uses it', async () => {
+    await service.saveProvider({ id: 'mine', type: 'gateway', protocol: 'openai_compatible', base_url: base, scope: 'project' })
+    await service.setRoute({ task: 'raw_router', scope: 'project', route: { provider: 'mine', model: 'm' } })
+    expect((await service.get()).overrides).toEqual({ raw_router: { provider: 'mine', model: 'm' } })
+    await expect(service.setRoute({ task: 'raw_router', scope: 'global', route: { provider: 'mine', model: 'm' } })).rejects.toThrow('Unknown provider')
+    expect(await service.test({ id: 'mine', type: 'gateway', protocol: 'openai_compatible', base_url: base })).toMatchObject({ ok: true })
+    await expect(service.removeProvider('mine')).rejects.toThrow('still used by raw_router')
+    await service.setRoute({ task: 'raw_router', scope: 'project', route: { provider: 'claude_cli', model: 'm' } })
+    await expect(service.removeProvider('claude_cli')).rejects.toThrow('raw_router (this project)')
+    await service.setRoute({ task: 'raw_router', scope: 'project', route: null })
+    await service.removeProvider('mine')
+    expect((await service.get()).providers.find((p) => p.id === 'mine')).toBeUndefined()
   })
 
   it('[R-PROV-17] a project config written by an older version shadows the shared settings; it is listed as the project’s own and one call clears it', async () => {

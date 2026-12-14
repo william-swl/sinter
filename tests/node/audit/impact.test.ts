@@ -131,6 +131,40 @@ describe('impact scan', () => {
     expect(await scanImpacts(deps())).toEqual({ checked: 1, alerts: 1 })
   })
 
+  it('[R-AUD-07] a concept created after the first scan is checked too', async () => {
+    await scanImpacts(deps())
+    await writeFiles(dir, { 'concepts/kih.md': conceptText({ id: 'c_09', title: 'KiH' }, `${PASSAGE}\n`) })
+    const claim = await makeClaim({ title: 'Cites new concept', related_raw: [], related_concepts: ['c_09'] })
+    reply = { hit: true, anchor: '[[kih]]' }
+    expect(await scanImpacts(deps())).toMatchObject({ alerts: 1 })
+    expect((await readImpacts(dir, claim))[0]).toMatchObject({ anchor: '[[kih]]' })
+  })
+
+  it('[R-AUD-07] a check that fails is logged and retried by the next scan, and does not advance the mark', async () => {
+    await scanImpacts(deps())
+    const anchor = await indexRawFile(dir, 'raw/b.md', PASSAGE)
+    const logged: unknown[][] = []
+    const broken = fakeRouter({ evidence_auditor: () => 'not json' }).router
+    const result = await scanImpacts({ ...deps(broken), logger: { log: (...a: unknown[]) => void logged.push(a), flush: async () => {} } as never })
+    expect(result).toEqual({ checked: 1, alerts: 0 })
+    expect(logged[0]).toEqual(['error.caught', expect.objectContaining({ where: 'audit.impact' })])
+    reply = { hit: true, anchor }
+    expect(await scanImpacts(deps())).toEqual({ checked: 1, alerts: 1 })
+  })
+
+  it('[R-AUD-07] acknowledging is one commit: both files change together or neither does', async () => {
+    await scanImpacts(deps())
+    const anchor = await indexRawFile(dir, 'raw/b.md', PASSAGE)
+    reply = { hit: true, anchor }
+    await scanImpacts(deps())
+    const doc = await readClaim(dir, claimId)
+    const commits: number[] = []
+    const spy = { commit: (changes: unknown[], meta: unknown) => (commits.push(changes.length), writer.commit(changes as never, meta as never)) } as unknown as Writer
+    expect(await acknowledgeImpact({ root: dir, writer: spy }, { id: claimId, hash: doc.hash })).toBe('ok')
+    expect(commits).toEqual([2])
+    expect((await readImpacts(dir, claimId)).every((r) => r.acknowledged)).toBe(true)
+  })
+
   it('[R-AUD-07] acknowledging clears the alert, keeps the record, and the same hit is never raised again', async () => {
     await scanImpacts(deps())
     const anchor = await indexRawFile(dir, 'raw/b.md', PASSAGE)

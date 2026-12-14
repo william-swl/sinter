@@ -92,6 +92,8 @@ describe('Workspace', () => {
     expect(['a.pdf', 'b.html', 'c.md', 'd.py', 'e.bin'].map(rawKind)).toEqual(['pdf', 'web', 'text', 'code', 'other'])
     expect(displayPath('/Users/me/Sinter/x', '/Users/me')).toBe('~/Sinter/x')
     expect(displayPath('/Volumes/x', '/Users/me')).toBe('/Volumes/x')
+    expect(displayPath('/Users/me', '/Users/me')).toBe('~')
+    expect(displayPath('/Users/meow/x', '/Users/me')).toBe('/Users/meow/x')
   })
 
   it('reports config errors on open', async () => {

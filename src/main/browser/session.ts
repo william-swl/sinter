@@ -2,7 +2,7 @@ import { sha256 } from '../fs/internal-writes'
 import { cacheIdFor } from '../ingest/cache'
 import { patchJudgement } from '../sources/judgements'
 import { basename, join } from 'node:path'
-import { readdir, unlink, rename } from 'node:fs/promises'
+import { readdir, unlink, rename, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import type { AppServices } from '../services'
 import type { DownloadItem } from 'electron'
@@ -21,7 +21,12 @@ export const MAX_SAVE_ATTEMPTS = 5
 /** `download-<uuid>-<name>` → `<name>`. */
 export const pendingName = (file: string): string => file.replace(/^download-[a-f0-9-]{36}-/, '')
 
+/** The sidecar that remembers where a pending download came from, so a restart still records it. */
+const originFile = (pending: string) => pending + '.origin'
+
 export class Downloads {
+  /** Partial files of downloads running right now; the start-up sweep must not touch them. */
+  private readonly active = new Set<string>()
   constructor(private services: AppServices) {}
   async save(root: string, name: string, content: Buffer, origin?: string) {
     const ws = this.services.workspace(root)
@@ -42,7 +47,13 @@ export class Downloads {
   async resume(root: string) {
     const dir = join(root, '.workbench')
     for (const name of await readdir(dir)) {
-      if (!/^download-[a-f0-9-]{36}-/.test(name) || name.endsWith('.part')) continue
+      if (!/^download-[a-f0-9-]{36}-/.test(name) || name.endsWith('.origin')) continue
+      const path = join(dir, name)
+      if (name.endsWith('.part')) {
+        // A download the last run never completed: nothing in it can be trusted.
+        if (!this.active.has(path)) await Promise.all([unlink(path), unlink(originFile(path.slice(0, -5)))].map((p) => p.catch(() => {})))
+        continue
+      }
       await this.finish(root, join(dir, name)).catch(() =>
         this.services.manager.current?.logger.log('error.caught', { where: 'download.resume', name })
       )
@@ -51,16 +62,23 @@ export class Downloads {
   private async finish(root: string, path: string) {
     if (this.services.manager.current?.root !== root) return
     const bytes = await readFile(path)
-    await this.save(root, pendingName(basename(path)), bytes)
+    const origin = (await readFile(originFile(path), 'utf-8').catch(() => '')).trim() || undefined
+    await this.save(root, pendingName(basename(path)), bytes, origin)
     await unlink(path)
+    await unlink(originFile(path)).catch(() => {})
   }
   accept(item: DownloadItem, root: string, enabled: boolean, notify: (ok: boolean) => void) {
     const route = routeDownload(root, enabled, item.getFilename())
     if (!route) return
     item.setSavePath(route.temp)
+    this.active.add(route.temp)
+    const origin = item.getURL()
+    const remembered = /^https?:/i.test(origin) ? writeFile(originFile(route.pending), origin, 'utf-8').catch(() => {}) : Promise.resolve()
     item.once('done', (_, state) => {
+      this.active.delete(route.temp)
       if (state !== 'completed') {
         void unlink(route.temp).catch(() => {})
+        void remembered.then(() => unlink(originFile(route.pending))).catch(() => {})
         notify(false)
         return
       }

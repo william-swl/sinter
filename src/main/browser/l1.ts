@@ -18,7 +18,7 @@ export async function pageContent(guest: WebContents) {
     const timer = setTimeout(() => {
       guest.ipc.off('guest:content', done)
       reject(new Error('No document'))
-    }, 2500)
+    }, PAGE_CONTENT_TIMEOUT_MS)
     guest.ipc.on('guest:content', done)
     guest.send('guest:read', id)
   })
@@ -26,10 +26,15 @@ export async function pageContent(guest: WebContents) {
   return { url, title, selected, markdown_content: htmlToMarkdown(html, title).markdown, extracted_at: new Date().toISOString() }
 }
 export const DOCUMENT_TIMEOUT_MS = 30_000
+/** Script-heavy pages need longer than a quiet one to answer the content request. */
+export const PAGE_CONTENT_TIMEOUT_MS = 8000
 
 /** R-BRW-02: a document is read as a stream and abandoned as soon as it exceeds the size limit. */
 export async function readLimited(response: Response, maxBytes: number): Promise<Buffer> {
-  if (Number(response.headers.get('content-length') ?? 0) > maxBytes) throw new Error('Document too large')
+  if (Number(response.headers.get('content-length') ?? 0) > maxBytes) {
+    await response.body?.cancel().catch(() => {})
+    throw new Error('Document too large')
+  }
   const reader = response.body?.getReader()
   if (!reader) return Buffer.alloc(0)
   const chunks: Buffer[] = []
@@ -50,7 +55,10 @@ export async function readLimited(response: Response, maxBytes: number): Promise
 export async function fetchDocument(guest: WebContents, url: string, maxBytes = MAX_BYTES) {
   const signal = AbortSignal.timeout(DOCUMENT_TIMEOUT_MS)
   const response = await guest.session.fetch(url, { cache: 'force-cache', signal })
-  if (!response.ok) throw new Error('Read failed')
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {})
+    throw new Error('Read failed')
+  }
   const bytes = await readLimited(response, maxBytes)
   return { bytes, extension: await documentExtension(bytes) }
 }

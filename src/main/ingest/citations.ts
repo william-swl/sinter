@@ -1,12 +1,10 @@
 import { readFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
+import { CITATION_ANCHOR as ANCHOR } from '../../shared/citations'
 import type { Citation, SourceOutline, SourcePassage } from '../../shared/workspace'
 import { sha256 } from '../fs/internal-writes'
 import { listMetas, readCacheText } from './cache'
 import { chunkAnchor } from './chunks'
-
-/** R-ING-14: readable anchors emitted by the model, e.g. `[^raw/paper.pdf#p12_chunk3]`. */
-const ANCHOR = /\[\^([^\]]+?)#([^\]\s]+)\]/g
 
 export interface ParsedAnchor {
   raw: string

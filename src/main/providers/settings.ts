@@ -150,13 +150,23 @@ export class SettingsService {
       doc.deleteIn(['providers', id])
       const providers = doc.getIn(['providers']) as { items?: unknown[] } | null | undefined
       if (providers && Array.isArray(providers.items) && providers.items.length === 0) doc.deleteIn(['providers'])
+      const projectUses = Object.entries((await this.projectRaw())?.routing ?? {})
+        .filter(([, r]) => (r as { provider?: unknown } | null)?.provider === id)
+        .map(([t]) => t)
+      if (projectUses.length) throw new Error(`"${id}" is still used by ${projectUses.join(', ')}; route those tasks elsewhere first`)
       await project.writer.commit([{ path: CONFIG_FILE, content: String(doc) }], { actor: 'user', reason: `remove project provider ${id}` })
       return this.deps.changed()
     }
     const { config } = await this.deps.globals.load()
-    const used = Object.entries(config.routing)
-      .filter(([, r]) => r?.provider === id)
-      .map(([t]) => t)
+    const own = (await this.projectRaw())?.routing ?? {}
+    const used = [
+      ...Object.entries(config.routing)
+        .filter(([, r]) => r?.provider === id)
+        .map(([t]) => t),
+      ...Object.entries(own)
+        .filter(([, r]) => (r as { provider?: unknown } | null)?.provider === id)
+        .map(([t]) => `${t} (this project)`)
+    ]
     if (used.length) throw new Error(`"${id}" is still used by ${used.join(', ')}; route those tasks elsewhere first`)
     const providers = { ...config.providers }
     delete providers[id]
@@ -168,7 +178,8 @@ export class SettingsService {
   async setRoute(input: unknown): Promise<void> {
     const v = SetRouteSchema.parse(input)
     const { config } = await this.deps.globals.load()
-    if (v.route && !(v.route.provider in config.providers)) throw new Error(`Unknown provider "${v.route.provider}"`)
+    const own = v.scope === 'project' ? ((await this.projectRaw())?.providers ?? {}) : {}
+    if (v.route && !(v.route.provider in config.providers) && !(v.route.provider in own)) throw new Error(`Unknown provider "${v.route.provider}"`)
     if (v.scope === 'global') {
       const routing = { ...config.routing }
       if (v.route) routing[v.task] = routeOf(v.route)
@@ -195,7 +206,8 @@ export class SettingsService {
     let key = v.type === 'gateway' ? 'sk-local-gateway' : v.api_key?.trim()
     if (!key && v.id) {
       const { config } = await this.deps.globals.load()
-      const p = config.providers[v.id]
+      const mine = ProviderConfigSchema.safeParse((await this.projectRaw())?.providers[v.id])
+      const p = mine.success ? mine.data : config.providers[v.id]
       const envName = p?.type === 'api_key' ? p.api_key_env : undefined
       key = (envName ? (await this.deps.env())[envName] : undefined) || (await this.deps.keys.get(v.id))
     }
