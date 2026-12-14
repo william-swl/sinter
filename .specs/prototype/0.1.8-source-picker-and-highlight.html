@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<!-- 状态：已确认（用户，2026-12-14）。范围：v0.1.8 SourcePicker 的片段预览与多选、提交条、正文命中高亮。
+     颜色、间距、按钮一律复用 src/renderer/styles 的 tokens 与 .l-btn/.l-input，本页只示意结构。 -->
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sinter · v0.1.8 source picker and highlight (prototype)</title>
+<style>
+:root{--bg:#0C0D10;--panel:#13151B;--line:rgba(255,255,255,.1);--fg:#F5F6F9;--fg2:#9599A6;--fg3:#828796;--acc:#818CF8;--hit:rgba(245,158,11,.35)}
+:root[data-theme=light]{--bg:#F6F7F9;--panel:#fff;--line:rgba(0,0,0,.12);--fg:#14161B;--fg2:#4B5160;--fg3:#5F6677;--acc:#4F5BD5;--hit:rgba(245,158,11,.4)}
+body{margin:0;padding:16px;background:var(--bg);color:var(--fg);font:13px/1.5 system-ui,sans-serif}
+h2{font-size:12px;color:var(--fg2);text-transform:uppercase;letter-spacing:.06em;margin:20px 0 6px}
+.bar{display:flex;gap:8px;margin-bottom:8px}.bar button{background:none;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:2px 10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;max-width:540px}
+.row{display:flex;gap:8px;align-items:flex-start;padding:5px 6px;border-radius:6px}.row:hover{background:rgba(127,127,127,.12)}
+.grow{flex:1;min-width:0}.meta{color:var(--fg3);font-size:11px}.btn{border:1px solid var(--line);background:none;color:var(--fg);border-radius:6px;padding:3px 10px;height:28px}.btn.p{background:var(--acc);color:#fff;border-color:transparent}
+.preview{margin:4px 0 2px 22px;padding:6px 8px;border-left:2px solid var(--line);color:var(--fg2);font-size:12px;white-space:pre-wrap}
+.foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px;border-top:1px solid var(--line);padding-top:8px}
+mark{background:var(--hit);color:inherit;border-radius:2px;padding:0 1px}.fade{animation:f 3s forwards}@keyframes f{to{background:transparent}}
+</style></head><body>
+<div class="bar"><button onclick="document.documentElement.dataset.theme=document.documentElement.dataset.theme=='dark'?'light':'dark'">Dark / Light</button>
+<button onclick="document.querySelectorAll('[data-zh]').forEach(e=>{const t=e.textContent;e.textContent=e.dataset.zh;e.dataset.zh=t})">EN / 中</button></div>
+<h2 data-zh="1 · 片段列表：勾选多段，展开看正文">1 · Passage list: tick several, expand to read</h2>
+<div class="card">
+<div class="row"><input type="checkbox" checked><div class="grow">Methods <span class="meta">p.2 · p2_chunk1</span></div><button class="btn" data-zh="收起预览">Hide preview</button></div>
+<div class="preview">The mispairing rate rises when the knob is missing; we measured …</div>
+<div class="row"><input type="checkbox"><div class="grow">Results <span class="meta">p.5 · p5_chunk2</span></div><button class="btn" data-zh="预览">Preview</button></div>
+<div class="row"><input type="checkbox" checked disabled><div class="grow">Introduction <span class="meta" data-zh="p.1 · 已附加">p.1 · attached</span></div></div>
+<div class="foot"><span class="meta" data-zh="已选 2 / 5 段 · 7,400 / 20,000 字符">2 of 5 passages · 7,400 / 20,000 characters</span><button class="btn p" data-zh="附加所选 1 段">Attach 1 selected</button></div></div>
+<h2 data-zh="2 · 超出限制时：禁用提交并说明">2 · Over the limit: submit disabled with the reason</h2>
+<div class="card"><div class="foot" style="border:0;margin:0;padding:0"><span class="meta" style="color:#F87171" data-zh="超出字符预算：21,000 / 20,000">Over the budget: 21,000 / 20,000 characters</span><button class="btn p" disabled style="opacity:.5" data-zh="附加所选 3 段">Attach 3 selected</button></div></div>
+<h2 data-zh="3 · 正文命中高亮（几秒后淡出）">3 · Match highlight (fades after a few seconds)</h2>
+<div class="card">…the <mark class="fade">mispairing</mark> rate rises when the knob is missing; heavy chains with <mark class="fade">mispairing</mark> …</div>
+</body></html>
