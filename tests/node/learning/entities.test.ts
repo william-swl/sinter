@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFile, readdir, stat } from 'node:fs/promises'
+import { readFile, readdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { InternalWrites, sha256 } from '../../../src/main/fs/internal-writes'
@@ -20,6 +20,14 @@ describe('deleting a claim and a raw file', () => {
     writer = new Writer(dir, new InternalWrites())
   })
   afterEach(() => cleanup())
+  let trashed: string[]
+  const trash = async (abs: string) => {
+    trashed.push(abs)
+    await rm(abs)
+  }
+  beforeEach(() => {
+    trashed = []
+  })
 
   it('[R-DESK-15] a claim goes with its audit and impact records, the other claim stays, and History can bring it back', async () => {
     const text = claimText({ id: 'cl_9' })
@@ -50,22 +58,31 @@ describe('deleting a claim and a raw file', () => {
       '.workbench/source_judgements.json': JSON.stringify({ version: 1, items: { abc: { tier: 'primary', updated_at: 't' }, other: { tier: 'secondary', updated_at: 't' } } }),
       'concepts/kih.md': '---\nid: c_01\nrelated_raw: [raw/a.md]\n---\nbody\n'
     })
-    await deleteRaw({ root: dir, writer }, 'raw/a.md')
+    await deleteRaw({ root: dir, writer, trash }, 'raw/a.md')
+    expect(trashed).toEqual([join(dir, 'raw/a.md')])
     expect(await exists(join(dir, 'raw/a.md'))).toBe(false)
     expect(await exists(join(dir, '.workbench/raw_cache/abc'))).toBe(false)
     const judgements = JSON.parse(await readFile(join(dir, '.workbench/source_judgements.json'), 'utf-8')) as { items: Record<string, unknown> }
     expect(Object.keys(judgements.items)).toEqual(['other'])
     expect(await readFile(join(dir, 'concepts/kih.md'), 'utf-8')).toContain('related_raw: [raw/a.md]')
-    await expect(deleteRaw({ root: dir, writer }, 'raw/a.md')).rejects.toThrow('already gone')
-    await expect(deleteRaw({ root: dir, writer }, '../x')).rejects.toThrow('inside raw/')
+    await expect(deleteRaw({ root: dir, writer, trash }, 'raw/a.md')).rejects.toThrow('already gone')
+    await expect(deleteRaw({ root: dir, writer, trash }, '../x')).rejects.toThrow('inside raw/')
   })
 
   it('[R-DESK-15] a file whose content is shared with another name only gives up its own name', async () => {
     await writeFiles(dir, { 'raw/a.md': 'alpha', 'raw/b.md': 'alpha', '.workbench/raw_cache/abc/meta.json': JSON.stringify(meta({ aliases: ['raw/b.md'] })), '.workbench/raw_cache/abc/text.md': 'alpha' })
-    await deleteRaw({ root: dir, writer }, 'raw/a.md')
+    await deleteRaw({ root: dir, writer, trash }, 'raw/a.md')
     const kept = JSON.parse(await readFile(join(dir, '.workbench/raw_cache/abc/meta.json'), 'utf-8')) as { source: string; aliases: string[] }
     expect(kept).toMatchObject({ source: 'raw/b.md', aliases: [] })
     expect(await readdir(join(dir, '.workbench/raw_cache/abc'))).toContain('text.md')
     expect(await exists(join(dir, 'raw/b.md'))).toBe(true)
+  })
+
+  it('[R-DESK-15] when the Trash cannot take the file, or there is none, nothing is deleted — not the file, not its cache', async () => {
+    await writeFiles(dir, { 'raw/a.md': 'alpha', '.workbench/raw_cache/abc/meta.json': JSON.stringify(meta({})), '.workbench/raw_cache/abc/text.md': 'alpha' })
+    await expect(deleteRaw({ root: dir, writer, trash: async () => Promise.reject(new Error('no trash on this volume')) }, 'raw/a.md')).rejects.toThrow('nothing was deleted')
+    await expect(deleteRaw({ root: dir, writer }, 'raw/a.md')).rejects.toThrow('not available')
+    expect(await exists(join(dir, 'raw/a.md'))).toBe(true)
+    expect(await exists(join(dir, '.workbench/raw_cache/abc/text.md'))).toBe(true)
   })
 })

@@ -10,6 +10,7 @@ import { VersionConflict, type FileChange, type Writer } from '../fs/writer'
 import { cachePath, listMetas } from '../ingest/cache'
 import { JUDGEMENTS_FILE, readJudgements } from '../sources/judgements'
 import type { QueueStore } from './queue-store'
+import { clearSearchCache } from '../workspace/search'
 
 const ClaimDeleteSchema = z.object({ id: z.string().regex(/^cl_[0-9A-Za-z]+$/), hash: z.string().min(1) })
 
@@ -31,6 +32,7 @@ export async function deleteClaim(deps: { root: string; writer: Writer; queue: Q
     if (e instanceof VersionConflict) return 'conflict'
     throw e
   }
+  clearSearchCache(deps.root, file)
   await deps.queue.archiveClaimChallenges(id)
   return 'ok'
 }
@@ -46,7 +48,7 @@ async function filesUnder(root: string, dir: string): Promise<string[]> {
  * R-DESK-15: delete a raw file and what was derived from it. A cache shared with another file (same content) only loses this name;
  * otherwise the whole cache and the source judgement go. Concepts and claims that cite the file are left as written.
  */
-export async function deleteRaw(deps: { root: string; writer: Writer }, file: string): Promise<void> {
+export async function deleteRaw(deps: { root: string; writer: Writer; trash?: (absPath: string) => Promise<void> }, file: string): Promise<void> {
   if (!/^raw\/[^/].*$/.test(file) || file.split('/').includes('..')) throw new Error('Only files inside raw/ can be deleted')
   if (!(await stat(join(deps.root, file)).then((s) => s.isFile(), () => false))) throw new Error('The file is already gone')
   const meta = (await listMetas(deps.root)).find((m) => m.source === file || m.aliases.includes(file))
@@ -67,6 +69,16 @@ export async function deleteRaw(deps: { root: string; writer: Writer }, file: st
       }
     }
   }
+  // R-DESK-15: the original goes to the system Trash first; if that cannot be done nothing at all is removed.
+  if (!deps.trash) throw new Error('The system Trash is not available, so the file was not deleted')
+  try {
+    await deps.trash(join(deps.root, file))
+  } catch (e) {
+    throw new Error(`Could not move the file to the Trash, so nothing was deleted: ${(e as Error).message}`, { cause: e })
+  }
   await deps.writer.commit(changes, { actor: 'user', reason: `delete ${file}` })
-  if (dropDir) await rm(join(deps.root, dropDir), { recursive: true, force: true })
+  if (dropDir) {
+    await rm(join(deps.root, dropDir), { recursive: true, force: true })
+    clearSearchCache(deps.root, dropDir)
+  }
 }

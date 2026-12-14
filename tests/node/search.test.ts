@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MAX_SEARCH_HITS } from '../../src/shared/workspace'
-import { searchWorkspace, snippet } from '../../src/main/workspace/search'
+import { SEARCH_CACHE_FILES, clearSearchCache, searchCacheSize, searchWorkspace, snippet } from '../../src/main/workspace/search'
 import { claimText, conceptText, tempDir, writeFiles } from './helpers'
 
 describe('workspace search', () => {
@@ -46,5 +46,25 @@ describe('workspace search', () => {
   it('[R-DESK-17] a snippet is one line around the first match', () => {
     expect(snippet('a\n\nb  needle  c', 'needle')).toMatchObject({ before: 'a b ', match: 'needle', after: ' c' })
     expect(snippet('nothing', 'needle')).toBeNull()
+  })
+})
+
+describe('search read cache', () => {
+  it('[R-DESK-17] is bounded to a number of files, drops what was deleted, and is emptied when the workspace goes', async () => {
+    const { dir, cleanup } = await tempDir()
+    try {
+      const files: Record<string, string> = {}
+      for (let i = 0; i < SEARCH_CACHE_FILES + 20; i++) files[`concepts/n${i}.md`] = conceptText({ id: `c_${100 + i}`, title: `N${i}` }, 'plain body\n')
+      for (let i = 0; i < SEARCH_CACHE_FILES + 20; i++) files[`claims/k${i}.md`] = claimText({ id: `cl_${100 + i}` }, 'plain claim\n')
+      await writeFiles(dir, files)
+      await searchWorkspace(dir, 'nothing-here')
+      expect(searchCacheSize().files).toBe(SEARCH_CACHE_FILES)
+      clearSearchCache(dir, 'claims/k219.md')
+      expect(searchCacheSize().files).toBeLessThanOrEqual(SEARCH_CACHE_FILES)
+      clearSearchCache(dir)
+      expect(searchCacheSize()).toEqual({ files: 0, chars: 0 })
+    } finally {
+      await cleanup()
+    }
   })
 })

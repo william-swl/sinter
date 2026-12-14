@@ -41,6 +41,20 @@ it('[R-DESK-02] routes interleaved streams and ignores late deltas', () => {
   off()
   store.reset()
 })
+it('[R-DESK-02] a session that was never opened still keeps its updates and streamed text, and ignores late deltas once it has finished', () => {
+  const store = useLearning.getState()
+  const off = store.init()
+  fake().emit('chat:delta', { sessionId: 'z', messageId: 'm', delta: 'ab' })
+  fake().emit('chat:delta', { sessionId: 'z', messageId: 'm', delta: 'cd' })
+  expect(useLearning.getState().streams.z?.text).toBe('abcd')
+  fake().emit('session:changed', { id: 'z', busy: false, title: 'Z' } as SessionView)
+  expect(useLearning.getState().sessions.z).toMatchObject({ title: 'Z' })
+  expect(useLearning.getState().streams.z).toBeUndefined()
+  fake().emit('chat:delta', { sessionId: 'z', messageId: 'm', delta: 'late' })
+  expect(useLearning.getState().streams.z).toBeUndefined()
+  off()
+  store.reset()
+})
 it('[R-DESK-03] nests children once and promotes filtered orphans', () => {
   const a = QueueItemSchema.parse({ id: 'a', source: 'slash', question: 'A', session_id: 's', created_at: '', status: 'open' })
   const b = { ...a, id: 'b', parent_session_id: 's', session_id: 't' }

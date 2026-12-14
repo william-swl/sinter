@@ -28,19 +28,23 @@ export function ProviderPanel() {
 
   return (
     <div className="p-2 border-t border-line-subtle bg-inset text-meta shrink-0 space-y-1" data-testid="provider-panel">
-      {open && (
-        <div className="mb-1.5 p-2 rounded-md border border-exploring/30 bg-exploring/8" role="status">
+      {/* R-PROV-06: one card per pause — each provider's own, and the shared token budget. */}
+      {[
+        ...(status.circuit.providers ?? []).map((p) => ({ key: p.id, label: p.id, cause: p.cause, provider: p.id })),
+        ...(status.circuit.cause?.kind === 'tokens' ? [{ key: 'budget', label: '', cause: status.circuit.cause, provider: undefined }] : [])
+      ].map((card) => (
+        <div key={card.key} className="mb-1.5 p-2 rounded-md border border-exploring/30 bg-exploring/8" role="status">
           <div className="flex items-center gap-1.5 text-exploring font-medium">
             <CirclePause className="w-3.5 h-3.5" />
-            {t('providers.paused')}
+            {card.provider ? t('providers.pausedProvider', { id: card.provider }) : t('providers.paused')}
           </div>
-          <div className="mt-0.5 text-fg-2 leading-snug">{circuitCauseText(t, status.circuit.cause)}</div>
-          <button type="button" className="mt-1.5 l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => void resume()}>
+          <div className="mt-0.5 text-fg-2 leading-snug">{circuitCauseText(t, card.cause)}</div>
+          <button type="button" className="mt-1.5 l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => void resume(card.provider)}>
             <Play className="w-3 h-3" />
             {t('providers.resume')}
           </button>
         </div>
-      )}
+      ))}
 
       {status.configErrors.map((e) => (
         <div key={e} className="text-danger leading-snug" title={e}>

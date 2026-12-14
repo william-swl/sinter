@@ -102,11 +102,13 @@ export const useLearning = create<LearningState>((set, get) => ({
           })
       }),
       api().on('session:changed', (view) => {
-        if (!get().sessions[view.id]) return
+        // R-DESK-02: a session nobody has opened yet still keeps what main reports (a background summary, a reply finishing in an unfocused tab).
         set((s) => ({ sessions: { ...s.sessions, [view.id]: view }, streams: view.busy ? s.streams : { ...s.streams, [view.id]: undefined } }))
       }),
       api().on('chat:delta', ({ sessionId, messageId, delta }) => {
-        if (!get().sessions[sessionId]?.busy) return
+        // A session that is loaded and not writing ignores late deltas; one not loaded yet keeps them until it is opened.
+        const known = get().sessions[sessionId]
+        if (known && !known.busy) return
         const prev = get().streams[sessionId]
         const text = prev?.messageId === messageId ? prev.text + delta : delta
         set((s) => ({ streams: { ...s.streams, [sessionId]: { sessionId, messageId, text } } }))

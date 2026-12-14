@@ -103,10 +103,10 @@ describe('ProviderRouter', () => {
     expect(hard.provider.calls).toHaveLength(1)
   })
 
-  it('[R-PROV-04] trips after N consecutive failed calls; a success resets the count', async () => {
+  it('[R-PROV-04] a provider is paused after N consecutive failed background calls; a success of its own resets the count; chat failures do not count', async () => {
     let mode: 'fail' | 'ok' = 'fail'
     const { router, circuit } = setup(() => (mode === 'fail' ? Promise.reject(new ProviderError('x', false)) : Promise.resolve(ok())))
-    await expect(router.invoke('chat_primary', ask)).rejects.toThrow()
+    for (let i = 0; i < 5; i++) await expect(router.invoke('chat_primary', ask)).rejects.toThrow()
     await expect(router.invoke('queue_resolver', ask)).rejects.toThrow()
     mode = 'ok'
     await router.invoke('queue_resolver', ask)
@@ -114,10 +114,34 @@ describe('ProviderRouter', () => {
     await expect(router.invoke('queue_resolver', ask)).rejects.toThrow()
     await expect(router.invoke('queue_resolver', ask)).rejects.toThrow()
     expect(router.circuitState.open).toBe(false)
-    await expect(router.invoke('chat_primary', ask)).rejects.toThrow()
-    const tripped = { open: true, reason: '3 consecutive model calls failed', cause: { kind: 'failures', count: 3 } }
+    await expect(router.invoke('queue_resolver', ask)).rejects.toThrow()
+    const cause = { kind: 'failures', count: 3 }
+    const tripped = { open: true, reason: '3 consecutive background calls to fake failed', cause, providers: [{ id: 'fake', reason: '3 consecutive background calls to fake failed', cause }] }
     expect(router.circuitState).toEqual(tripped)
     expect(circuit).toEqual([tripped])
+  })
+
+  it('[R-PROV-04] only the failing provider is paused; another provider keeps its background calls, and resuming one provider leaves the others', async () => {
+    const bad = fakeProvider(() => Promise.reject(new ProviderError('x', false)))
+    const good = fakeProvider(async () => ok())
+    const router = new ProviderRouter({
+      config: ConfigSchema.parse({
+        providers: { bad: { type: 'cli', command: 'x' }, good: { type: 'cli', command: 'y' } },
+        routing: { chat_primary: { provider: 'good', model: 'big' }, queue_resolver: { provider: 'bad', model: 'small' }, session_summarizer: { provider: 'good', model: 'small' } },
+        execution: { max_retries: 0, max_concurrency: 2, circuit_breaker: { consecutive_failures: 3, max_tokens_per_10min: 1000 } }
+      }),
+      providers: new Map([['bad', bad], ['good', good]]),
+      sleep: async () => {}
+    })
+    for (let i = 0; i < 3; i++) await expect(router.invoke('queue_resolver', ask)).rejects.toThrow('x')
+    await expect(router.invoke('queue_resolver', ask)).rejects.toThrow('Background tasks are paused')
+    expect(bad.calls).toHaveLength(3)
+    await expect(router.invoke('session_summarizer', ask)).resolves.toMatchObject({ text: 'ok' })
+    expect(router.circuitState.providers?.map((p) => p.id)).toEqual(['bad'])
+    router.resume('good')
+    expect(router.circuitState.open).toBe(true)
+    router.resume('bad')
+    expect(router.circuitState).toEqual({ open: false })
   })
 
   it('[R-PROV-05] trips when background tokens exceed the 10-minute budget; old usage slides out', async () => {

@@ -17,6 +17,7 @@ import { EXCERPT_BUDGET, MAX_MANUAL, assembleContext, candidatesOf, renderPicked
 import { runKickoff } from './kickoff'
 import { shouldMaster } from './mastery'
 import { deleteRaw } from './entities'
+import { clearSearchCache } from '../workspace/search'
 import { listMetas } from '../ingest/cache'
 import { TaskError, toTaskProblem } from './problems'
 import { parseSlashQ } from './queue-machine'
@@ -51,6 +52,8 @@ export interface EngineDeps {
   router: () => ProviderRouter | null
   /** The login shell's environment, for finding LibreOffice. */
   env?: () => Promise<NodeJS.ProcessEnv>
+  /** R-DESK-15: moves a file to the system Trash. Without it nothing in raw/ is ever deleted. */
+  trash?: (absPath: string) => Promise<void>
   events: EngineEvents
   now?: () => Date
 }
@@ -180,7 +183,7 @@ export class LearningEngine {
   /** R-DESK-15 */
   async deleteRaw(file: string): Promise<void> {
     await this.pipeline.stop(file)
-    await deleteRaw({ root: this.deps.root, writer: this.deps.writer }, file)
+    await deleteRaw({ root: this.deps.root, writer: this.deps.writer, ...(this.deps.trash ? { trash: this.deps.trash } : {}) }, file)
     this.deps.logger?.log('ui.action', { action: 'raw.delete', file }, { actor: 'user' })
   }
 
@@ -214,6 +217,12 @@ export class LearningEngine {
     const { concepts } = await readConceptFiles(this.deps.root)
     const concept = concepts.find((c) => c.id === conceptId)
     if (concept && shouldMaster(concept.status, this.queue.all(), conceptId)) this.compiler.setStatus(conceptId, 'mastered', 'exploring')
+  }
+
+  /** R-SNAP-07: after a rollback, questions whose concept is gone stay but belong to no concept. */
+  async reconcileAfterRollback(): Promise<number> {
+    const { concepts } = await readConceptFiles(this.deps.root)
+    return this.queue.releaseMissingConcepts(new Set(concepts.map((c) => c.id)))
   }
 
   compileNow(): void {
@@ -520,6 +529,7 @@ export class LearningEngine {
     while (this.busy.has(id)) await new Promise((r) => setTimeout(r, 10))
     while (this.background.size) await Promise.all([...this.background])
     await this.deps.writer.commit([{ path: sessionPath(id), content: null }, { path: contextPath(id), content: null }], { actor: 'user', reason: `delete session ${id}` })
+    clearSearchCache(this.deps.root, sessionPath(id))
     await this.queue.detachSession(id)
     this.deps.logger?.log('ui.action', { action: 'session.delete', session_id: id }, { actor: 'user' })
   }

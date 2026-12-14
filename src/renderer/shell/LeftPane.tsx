@@ -129,9 +129,15 @@ function SessionRow({ session: s, active }: { session: { id: string; file: strin
         <ConfirmDelete
           title={t('desk.deleteSessionTitle', { name: s.title })}
           onClose={() => setDeleting(false)}
-          onConfirm={() => {
-            setDeleting(false)
-            void window.sinter.session.delete(s.id).then(() => useLearning.getState().dropTabs({ id: s.id }), fail)
+          onConfirm={async () => {
+            try {
+              await window.sinter.session.delete(s.id)
+              useLearning.getState().dropTabs({ id: s.id })
+            } catch (e) {
+              fail(e)
+            } finally {
+              setDeleting(false)
+            }
           }}
         >
           <p>{t('desk.deleteSessionBody')}</p>

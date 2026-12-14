@@ -135,6 +135,20 @@ export class QueueStore {
     })
   }
 
+  /** R-SNAP-07: questions filed under a concept that no longer exists (a rollback removed it) are kept, but filed under none. */
+  releaseMissingConcepts(existing: Set<string>): Promise<number> {
+    return this.mutate(() => {
+      let released = 0
+      for (const item of this.items) {
+        if (item.parent_concept_id && !existing.has(item.parent_concept_id)) {
+          item.parent_concept_id = null
+          released++
+        }
+      }
+      return released
+    })
+  }
+
   /** R-DESK-15: a deleted session no longer backs any card; questions it answered can be explored again. */
   detachSession(sessionId: string): Promise<void> {
     return this.mutate(() => {

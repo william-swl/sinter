@@ -63,7 +63,7 @@ export interface ProviderHealth {
 
 export interface ProviderStatus {
   providers: ProviderHealth[]
-  circuit: { open: boolean; reason?: string; cause?: CircuitCause }
+  circuit: { open: boolean; reason?: string; cause?: CircuitCause; providers?: { id: string; reason: string; cause: CircuitCause }[] }
   configErrors: string[]
   /** Model per provider id from routing, for display (first route wins). */
   models: Record<string, string>
@@ -102,7 +102,7 @@ export type TaskProblem =
   | { kind: 'provider'; message: string; health?: HealthProblem }
   | { kind: 'invalid_output'; message: string }
 
-export type IngestState = 'queued' | 'parsing' | 'rendering' | 'vision' | 'summarizing' | 'kickoff' | 'failed'
+export type IngestState = 'queued' | 'parsing' | 'rendering' | 'vision' | 'summarizing' | 'kickoff' | 'canceling' | 'failed'
 
 /** Live state of a raw/ file that is being (or failed to be) ingested. Done files have no status. */
 export interface IngestStatus {

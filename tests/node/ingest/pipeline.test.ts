@@ -98,6 +98,27 @@ describe('ingest pipeline', () => {
     p.cancel('raw/never-queued.md')
   })
 
+  it('[R-ING-25] asking again for a file that is waiting adds nothing; asking while it is stopping starts it again once, after it has stopped', async () => {
+    await writeFiles(dir, { 'raw/a.md': '# A\nalpha\n', 'raw/b.md': '# B\nbeta\n' })
+    let hang = true
+    const { p, calls } = pipeline({ raw_router: (req) => (hang ? ((hang = false), new Promise<string>(() => {})) : summaries(req)) })
+    p.enqueue('raw/a.md')
+    p.enqueue('raw/b.md')
+    p.enqueue('raw/b.md', { reingest: true })
+    p.enqueue('raw/b.md', { reingest: true })
+    await new Promise((r) => setTimeout(r, 50))
+    p.cancel('raw/a.md')
+    expect(p.list().find((s) => s.file === 'raw/a.md')?.state).toBe('canceling')
+    p.cancel('raw/a.md')
+    p.enqueue('raw/a.md')
+    p.enqueue('raw/a.md', { reingest: true })
+    expect(p.list().find((s) => s.file === 'raw/a.md')?.state).toBe('canceling')
+    await p.whenIdle()
+    expect(p.list()).toEqual([])
+    expect((await listMetas(dir)).map((m) => m.source).sort()).toEqual(['raw/a.md', 'raw/b.md'])
+    expect(calls.filter((c) => c.taskType === 'raw_router')).toHaveLength(3)
+  })
+
   it('[R-ING-25] cancelling while LibreOffice is rendering stops it at once and does not degrade the file to “not rendered”', async () => {
     const slides = await makePptx([{ objects: [{ type: 'title', text: 'Flow' }, { type: 'smartart' }] }])
     await writeFiles(dir, { 'raw/deck.pptx': slides })

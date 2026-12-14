@@ -91,6 +91,8 @@ export async function uniqueRawName(root: string, name: string): Promise<string>
 export class IngestPipeline {
   private readonly statuses = new Map<string, IngestStatus>()
   private readonly queue: { file: string; reingest: boolean }[] = []
+  /** Files asked for again while they were stopping; whether the new run is a re-ingest (R-ING-25). */
+  private readonly restart = new Map<string, boolean>()
   private running = false
   private disposed = false
   /** The file being ingested and the switch that cancels just that file (R-ING-25). */
@@ -105,6 +107,8 @@ export class IngestPipeline {
   }
 
   private set(file: string, status: Omit<IngestStatus, 'file'> | null): void {
+    // R-ING-25: once a stop was asked for, later progress reports of the dying run do not bring the old state back.
+    if (status && this.statuses.get(file)?.state === 'canceling') return
     if (status) this.statuses.set(file, { file, ...status })
     else this.statuses.delete(file)
     this.deps.onStatus(this.list())
@@ -114,6 +118,17 @@ export class IngestPipeline {
   enqueue(file: string, opts: { reingest?: boolean } = {}): void {
     if (this.disposed) return
     const reingest = opts.reingest === true
+    // R-ING-25: a file that is still stopping is started again as soon as it has stopped, once, however often it is asked for.
+    if (this.statuses.get(file)?.state === 'canceling') {
+      this.restart.set(file, (this.restart.get(file) ?? false) || reingest)
+      return
+    }
+    // R-ING-13: one waiting entry per file; asking again to re-ingest upgrades it instead of adding a second one.
+    const waiting = this.queue.find((q) => q.file === file)
+    if (waiting) {
+      waiting.reingest ||= reingest
+      return
+    }
     const current = this.statuses.get(file)
     if (current && current.state !== 'failed' && !reingest) return
     this.queue.push({ file, reingest })
@@ -140,7 +155,11 @@ export class IngestPipeline {
     if (i >= 0) {
       this.queue.splice(i, 1)
       this.set(file, null)
-    } else if (this.job?.file === file) this.job.controller.abort()
+    } else if (this.job?.file === file && this.statuses.get(file)?.state !== 'canceling') {
+      this.set(file, { state: 'canceling' })
+      this.job.controller.abort()
+    }
+    this.restart.delete(file)
   }
 
   /** Cancel a file and wait until it is no longer being worked on, so nothing it was writing lands after a delete. */
@@ -240,7 +259,11 @@ export class IngestPipeline {
       // R-ING-25: a cancelled file is neither done nor failed; it goes back to how it was before.
       if (job.controller.signal.aborted) {
         logger?.log('ingest.cancelled', { file })
-        this.set(file, null)
+        this.statuses.delete(file)
+        this.deps.onStatus(this.list())
+        const again = this.restart.get(file)
+        this.restart.delete(file)
+        if (again !== undefined && !this.disposed) this.enqueue(file, { reingest: again })
         return
       }
       const problem = toTaskProblem(e)

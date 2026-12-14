@@ -39,12 +39,13 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
   const open = () => openRawFile(file.file, file.name, { indexed: file.indexed, busy: !!status, t })
   const [deleting, setDeleting] = useState(false)
   const remove = async () => {
-    setDeleting(false)
     try {
       await window.sinter.ingest.delete(file.file)
       useLearning.getState().dropTabs({ file: file.file })
     } catch (e) {
       toast({ tone: 'warn', title: t('desk.deleteFailed'), detail: (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') })
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -89,7 +90,7 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
           </span>
         )}
         {status && !failed && (
-          <button type="button" className="text-meta text-fg-3 hover:text-fg shrink-0 px-1" onClick={cancel} title={t('ingest.cancel')} aria-label={t('ingest.cancel')} data-testid="raw-cancel">
+          <button type="button" className="text-meta text-fg-3 hover:text-fg shrink-0 px-1" onClick={cancel} disabled={status.state === 'canceling'} title={t('ingest.cancel')} aria-label={t('ingest.cancel')} data-testid="raw-cancel">
             ✕
           </button>
         )}
@@ -100,7 +101,7 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
         )}
       </div>
       {deleting && (
-        <ConfirmDelete title={t('desk.deleteRawTitle', { name: file.name })} onConfirm={() => void remove()} onClose={() => setDeleting(false)}>
+        <ConfirmDelete title={t('desk.deleteRawTitle', { name: file.name })} onConfirm={remove} onClose={() => setDeleting(false)}>
           <p>{t('desk.deleteRawBody')}</p>
         </ConfirmDelete>
       )}

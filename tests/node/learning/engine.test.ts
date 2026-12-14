@@ -622,6 +622,16 @@ describe('learning engine', () => {
     expect(again.context.routed.some((r) => r.manual && r.source === 'raw/b.pdf')).toBe(true)
   })
 
+  it('[R-SNAP-07] after a rollback removed a concept, its questions stay but belong to no concept', async () => {
+    const { e } = await engine()
+    const kept = (await e.queue.add({ question: 'Stays?', source: 'kickoff', parent_concept_id: 'c_02' })).item
+    const orphan = (await e.queue.add({ question: 'Orphan?', source: 'kickoff', parent_concept_id: 'c_gone' })).item
+    expect(await e.reconcileAfterRollback()).toBe(1)
+    expect(e.queue.get(orphan.id)).toMatchObject({ parent_concept_id: null, question: 'Orphan?' })
+    expect(e.queue.get(kept.id)!.parent_concept_id).toBe('c_02')
+    expect(await e.reconcileAfterRollback()).toBe(0)
+  })
+
   it('[R-Q-01] /q queues without calling the model; bubbles and selections are queued with session context', async () => {
     const { e, calls } = await engine()
     const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })

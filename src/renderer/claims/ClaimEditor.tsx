@@ -85,13 +85,14 @@ export function ClaimEditor({ id }: { id: string }) {
     await refresh()
   }
   const remove = async () => {
-    setDeleting(false)
     try {
       const outcome = await window.sinter.claims.delete({ id, hash: disk.hash })
       if (outcome !== 'ok') return void toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
       useLearning.getState().dropTabs({ id })
     } catch {
       toast({ tone: 'warn', title: t('desk.deleteFailed') })
+    } finally {
+      setDeleting(false)
     }
   }
   const openCitation = (c: Citation) => useLearning.getState().show({ id: sourceTabId(c.source, c.chunkId), title: sourceTabTitle(c.source, c.page), data: 'source' })
@@ -101,7 +102,7 @@ export function ClaimEditor({ id }: { id: string }) {
       className="h-full flex flex-col overflow-auto p-4 gap-3 text-ui"
       data-testid="claim-editor"
       onKeyDown={(e) => {
-        if (e.metaKey && e.key === 's' && mode === 'edit') {
+        if (e.metaKey && e.key === 's' && (mode === 'edit' || draft)) {
           e.preventDefault()
           void save()
         }
@@ -112,7 +113,17 @@ export function ClaimEditor({ id }: { id: string }) {
         <Lamp kind="evidence" value={disk.evidence_light} />
         <Lamp kind="rigor" value={disk.rigor_light} />
         {disk.impact_alert && <span className="px-2 rounded-full border border-danger/40 text-meta text-danger">⚠ {t('claims.impact')}</span>}
-        <button className="l-btn l-btn-subtle l-btn-sm ml-auto" onClick={() => setDeleting(true)}>
+        {draft && mode === 'read' && (
+          <>
+            <span className="ml-auto text-meta text-exploring" data-testid="unsaved">
+              {t('desk.unsaved')}
+            </span>
+            <button className="l-btn l-btn-sm l-btn-primary" disabled={conflict} onClick={() => void save()}>
+              {t('desk.save')} ⌘S
+            </button>
+          </>
+        )}
+        <button className={`l-btn l-btn-subtle l-btn-sm ${draft && mode === 'read' ? '' : 'ml-auto'}`} onClick={() => setDeleting(true)}>
           {t('desk.delete')}
         </button>
         <span className="inline-flex rounded-md border border-line overflow-hidden" role="group" aria-label={t('desk.mode')}>
@@ -124,7 +135,7 @@ export function ClaimEditor({ id }: { id: string }) {
         </span>
       </div>
       {deleting && (
-        <ConfirmDelete title={t('desk.deleteClaimTitle', { name: shown.title })} onConfirm={() => void remove()} onClose={() => setDeleting(false)}>
+        <ConfirmDelete title={t('desk.deleteClaimTitle', { name: shown.title })} onConfirm={remove} onClose={() => setDeleting(false)}>
           <p>{t('desk.deleteClaimBody')}</p>
         </ConfirmDelete>
       )}

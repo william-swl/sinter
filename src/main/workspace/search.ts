@@ -7,16 +7,43 @@ import { parseSession } from '../learning/session-file'
 import { MAX_SEARCH_HITS, type SearchHit } from '../../shared/workspace'
 
 const CONTEXT = 40
-/** One read per file until it changes: path → modification time and text. */
+/** R-DESK-17: the read cache is bounded — at most this many files and characters, least recently used out first. */
+export const SEARCH_CACHE_FILES = 200
+export const SEARCH_CACHE_CHARS = 32 * 1024 * 1024
+/** One read per file until it changes: path → modification time and text, oldest use first. */
 const texts = new Map<string, { mtime: number; text: string }>()
+let cachedChars = 0
+
+const keyOf = (root: string, rel: string) => `${root}\u0000${rel}`
+const drop = (key: string) => {
+  const hit = texts.get(key)
+  if (!hit) return
+  cachedChars -= hit.text.length
+  texts.delete(key)
+}
+
+/** Forget what was read in a workspace (it was closed or switched away from), or one file / folder of it (it was deleted). */
+export function clearSearchCache(root: string, relPrefix = ''): void {
+  const prefix = keyOf(root, relPrefix)
+  for (const key of [...texts.keys()]) if (key.startsWith(prefix)) drop(key)
+}
+
+export const searchCacheSize = () => ({ files: texts.size, chars: cachedChars })
 
 async function cached(root: string, rel: string, read: () => Promise<string>): Promise<string> {
-  const key = `${root}\u0000${rel}`
+  const key = keyOf(root, rel)
   const mtime = (await stat(join(root, rel))).mtimeMs
   const hit = texts.get(key)
-  if (hit?.mtime === mtime) return hit.text
+  if (hit?.mtime === mtime) {
+    texts.delete(key)
+    texts.set(key, hit)
+    return hit.text
+  }
+  drop(key)
   const text = await read()
   texts.set(key, { mtime, text })
+  cachedChars += text.length
+  while ((texts.size > SEARCH_CACHE_FILES || cachedChars > SEARCH_CACHE_CHARS) && texts.size > 1) drop(texts.keys().next().value!)
   return text
 }
 

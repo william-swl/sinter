@@ -1,4 +1,4 @@
-import { searchWorkspace } from './workspace/search'
+import { clearSearchCache, searchWorkspace } from './workspace/search'
 import { deleteClaim } from './learning/entities'
 import { diffLines } from 'diff'
 import { feedback } from './observability/feedback'
@@ -45,6 +45,8 @@ export interface ServiceHooks {
   config?(path: string): Promise<void>
   pickFolder(kind: 'open' | 'create'): Promise<string | null>
   showError(title: string, message: string): void
+  /** Move a file to the system Trash (so it can be taken back); rejects when the system cannot. */
+  trashItem?(absPath: string): Promise<void>
   emitWorkspace(view: WorkspaceView | null): void
   emitProviders(status: ProviderStatus): void
   emitTrace(traceId: string): void
@@ -124,6 +126,8 @@ export class AppServices {
         this.auditService?.dispose()
         this.auditService = null
         await this.engine?.dispose()
+        const closing = this.manager.current?.root
+        if (closing) clearSearchCache(closing)
         this.previewText = null
         this.engine = null
         this.detachRouter()
@@ -181,6 +185,7 @@ export class AppServices {
       logger: ws.logger,
       router: () => this.router,
       env: () => (this.hooks.env ?? loginShellEnv)(),
+      ...(this.hooks.trashItem ? { trash: this.hooks.trashItem.bind(this.hooks) } : {}),
       events: {
         queue: (items) => emit('queue:changed', items),
         ingest: (statuses) => emit('ingest:changed', statuses),
@@ -450,8 +455,8 @@ export class AppServices {
     return this.status
   }
 
-  resume(): void {
-    this.router?.resume()
+  resume(providerId?: string): void {
+    this.router?.resume(providerId)
   }
 
   async history(): Promise<TimelineEntry[]> {
@@ -463,6 +468,8 @@ export class AppServices {
     const ws = this.manager.current
     if (!ws) throw new Error('No workspace is open')
     await ws.writer.restore(snapshotId)
+    await this.engine?.reconcileAfterRollback()
+    await ws.refresh()
   }
 
   uiAction(action: string, detail: Record<string, string | number | boolean>): void {

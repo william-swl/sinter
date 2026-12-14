@@ -18,7 +18,7 @@ interface WorkspaceState {
   newWorkspace(): Promise<OpenResult>
   openRecent(root: string): Promise<OpenResult>
   removeRecent(root: string): Promise<void>
-  resume(): Promise<void>
+  resume(providerId?: string): Promise<void>
 }
 
 export const useWorkspace = create<WorkspaceState>((set, get) => {
@@ -67,6 +67,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       await window.sinter.workspace.removeRecent(root)
       await refreshRecent()
     },
-    resume: () => window.sinter.providers.resume()
+    resume: (providerId) => window.sinter.providers.resume(providerId)
   }
 })

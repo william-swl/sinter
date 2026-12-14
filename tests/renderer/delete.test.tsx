@@ -29,7 +29,7 @@ it('[R-DESK-15] a raw file is deleted only after a confirmation that says it can
   const row = screen.getAllByTestId('raw-row')[0]!
   await user.click(within(row).getByRole('button', { name: /^Delete/ }))
   const dialog = screen.getByTestId('confirm-delete')
-  expect(dialog).toHaveTextContent('cannot be restored from History')
+  expect(dialog).toHaveTextContent('system Trash')
   expect(fake().ingest.delete).not.toHaveBeenCalled()
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
   await user.click(within(row).getByRole('button', { name: /^Delete/ }))
@@ -84,4 +84,22 @@ it('[R-DESK-15] a reference to a deleted source is struck through and marked, an
   expect(screen.getByTestId('source-deleted')).toHaveTextContent('Source deleted')
   act(() => screen.getByRole('button', { name: /raw\/gone\.pdf/ }).click())
   expect(onChange).toHaveBeenCalledWith(['raw/here.pdf'])
+})
+
+it('[R-DESK-15] while a delete is under way the buttons are disabled and it cannot be sent twice', async () => {
+  const user = userEvent.setup()
+  let done!: () => void
+  vi.mocked(fake().ingest.delete).mockImplementation(() => new Promise<void>((r) => (done = r)))
+  render(<LeftPane />)
+  await user.click(within(screen.getAllByTestId('raw-row')[0]!).getByRole('button', { name: /^Delete/ }))
+  const dialog = screen.getByTestId('confirm-delete')
+  const confirm = within(dialog).getByRole('button', { name: 'Delete' })
+  await user.click(confirm)
+  expect(within(dialog).getByRole('button', { name: 'Deleting…' })).toBeDisabled()
+  expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  await user.keyboard('{Escape}')
+  expect(screen.getByTestId('confirm-delete')).toBeInTheDocument()
+  expect(fake().ingest.delete).toHaveBeenCalledTimes(1)
+  done()
+  await waitFor(() => expect(screen.queryByTestId('confirm-delete')).not.toBeInTheDocument())
 })

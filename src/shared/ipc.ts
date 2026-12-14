@@ -178,7 +178,8 @@ export interface SinterApi {
   }
   providers: {
     status(): Promise<ProviderStatus>
-    resume(): Promise<void>
+    /** Resume the paused background calls of one provider, or everything (R-PROV-06). */
+    resume(providerId?: string): Promise<void>
     /** Check every provider again and re-read the login shell's environment (R-PROV-07, R-PROV-10). */
     recheck(): Promise<void>
   }

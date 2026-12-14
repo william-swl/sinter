@@ -26,6 +26,8 @@ export interface CircuitState {
   open: boolean
   reason?: string
   cause?: CircuitCause
+  /** R-PROV-04: the providers whose own background calls are paused (a token-budget pause is not listed here). */
+  providers?: { id: string; reason: string; cause: CircuitCause }[]
 }
 
 export interface RouterOptions {
@@ -48,10 +50,13 @@ export const budgetWeight = (u: ModelResult['usage']): number => u.inputTokens -
 /** R-PROV-01..06, R-PROV-11 */
 export class ProviderRouter {
   private readonly limit: ReturnType<typeof pLimit>
-  private failures = 0
+  /** R-PROV-04: consecutive failed background calls and the pause, per provider. */
+  private readonly failures = new Map<string, number>()
+  private readonly paused = new Map<string, { reason: string; cause: CircuitCause }>()
   private tokenWindow: { at: number; tokens: number }[] = []
   private readonly usage = new Map<string, TaskCacheStats>()
-  private circuit: CircuitState = { open: false }
+  /** R-PROV-05: the shared token budget; it pauses every provider's background calls. */
+  private budget: { reason: string; cause: CircuitCause } | null = null
   private readonly now: () => number
   private readonly sleep: (ms: number) => Promise<void>
 
@@ -92,7 +97,13 @@ export class ProviderRouter {
   }
 
   get circuitState(): CircuitState {
-    return this.circuit
+    const providers = [...this.paused].map(([id, p]) => ({ id, ...p }))
+    const first = this.budget ?? providers[0]
+    return {
+      open: !!first,
+      ...(first ? { reason: first.reason, cause: first.cause } : {}),
+      ...(providers.length ? { providers } : {})
+    }
   }
 
   /** R-PROV-01: resolve the route, failing with a message naming what is missing. */
@@ -108,22 +119,25 @@ export class ProviderRouter {
     return withTrace(async () => {
       const started = this.now()
       const { provider, model } = this.route(task)
-      if (isBackground(task) && this.circuit.open) throw new CircuitOpenError(this.circuit.reason ?? 'circuit breaker tripped')
+      if (isBackground(task)) {
+        const stop = this.budget ?? this.paused.get(this.opts.config.routing[task]!.provider)
+        if (stop) throw new CircuitOpenError(stop.reason)
+      }
       const full: ModelRequest = { ...req, taskType: task, model, traceId: currentTraceId() ?? newTraceId() }
-      const run = () => this.attempt(provider, full, onChunk, this.now() - started)
+      const run = () => this.attempt(this.opts.config.routing[task]!.provider, provider, full, onChunk, this.now() - started)
       // R-PROV-02: only background calls share the concurrency limit.
       return isBackground(task) ? this.limit(run) : run()
     })
   }
 
-  private async attempt(provider: ModelProvider, req: ModelRequest, onChunk: ((delta: string) => void) | undefined, queueMs: number): Promise<ModelResult> {
+  private async attempt(providerId: string, provider: ModelProvider, req: ModelRequest, onChunk: ((delta: string) => void) | undefined, queueMs: number): Promise<ModelResult> {
     const { max_retries } = this.opts.config.execution
     for (let attempt = 0; ; attempt++) {
       try {
         // A call that waited in the queue past its cancellation never reaches the provider.
         if (req.signal?.aborted) throw new ProviderError('Request aborted', false)
         const result = await provider.invoke(req, onChunk)
-        this.failures = 0
+        this.failures.delete(providerId)
         this.logCall(provider, req, attempt, { result }, queueMs)
         if (isBackground(req.taskType)) this.recordTokens(req.taskType, result)
         return result
@@ -135,11 +149,12 @@ export class ProviderRouter {
           continue
         }
         this.logCall(provider, req, attempt, { error: e as Error }, queueMs)
-        // R-CTX-08: a user cancellation is not a provider failure and must not trip the circuit.
-        if (!req.signal?.aborted) {
-          this.failures++
+        // R-CTX-08: a user cancellation is not a provider failure. R-PROV-04: nor is a failed chat reply — only background calls count.
+        if (!req.signal?.aborted && isBackground(req.taskType)) {
+          const count = (this.failures.get(providerId) ?? 0) + 1
+          this.failures.set(providerId, count)
           const threshold = this.opts.config.execution.circuit_breaker.consecutive_failures
-          if (this.failures >= threshold) this.trip(`${this.failures} consecutive model calls failed`, { kind: 'failures', count: this.failures })
+          if (count >= threshold) this.tripProvider(providerId, `${count} consecutive background calls to ${providerId} failed`, { kind: 'failures', count })
         }
         throw e
       }
@@ -155,24 +170,38 @@ export class ProviderRouter {
     this.tokenWindow.push({ at: now, tokens: budgetWeight(result.usage) })
     const total = this.tokenWindow.reduce((s, t) => s + t.tokens, 0)
     const budget = this.opts.config.execution.circuit_breaker.max_tokens_per_10min
-    if (total > budget) this.trip(`background token budget exceeded (${total} > ${budget} in 10 min)`, { kind: 'tokens', tokens: total, budget })
+    if (total > budget) this.tripBudget(`background token budget exceeded (${total} > ${budget} in 10 min)`, { kind: 'tokens', tokens: total, budget })
   }
 
-  private trip(reason: string, cause: CircuitCause): void {
-    if (this.circuit.open) return
-    this.circuit = { open: true, reason, cause }
+  private tripBudget(reason: string, cause: CircuitCause): void {
+    if (this.budget) return
+    this.budget = { reason, cause }
     this.opts.logger?.log('circuit.tripped', { reason, ...cause })
-    this.opts.onCircuitChange?.(this.circuit)
+    this.opts.onCircuitChange?.(this.circuitState)
   }
 
-  /** R-PROV-06: manual resume clears the counters. */
-  resume(): void {
-    this.failures = 0
-    this.tokenWindow = []
-    if (!this.circuit.open) return
-    this.circuit = { open: false }
-    this.opts.logger?.log('circuit.resumed', {}, { actor: 'user' })
-    this.opts.onCircuitChange?.(this.circuit)
+  private tripProvider(id: string, reason: string, cause: CircuitCause): void {
+    if (this.paused.has(id)) return
+    this.paused.set(id, { reason, cause })
+    this.opts.logger?.log('circuit.tripped', { reason, provider: id, ...cause })
+    this.opts.onCircuitChange?.(this.circuitState)
+  }
+
+  /** R-PROV-06: manual resume clears the counters — of one provider, or (no id) of everything including the token window. */
+  resume(providerId?: string): void {
+    const was = this.circuitState.open
+    if (providerId) {
+      this.failures.delete(providerId)
+      this.paused.delete(providerId)
+    } else {
+      this.failures.clear()
+      this.paused.clear()
+      this.tokenWindow = []
+      this.budget = null
+    }
+    if (!was) return
+    this.opts.logger?.log('circuit.resumed', providerId ? { provider: providerId } : {}, { actor: 'user' })
+    this.opts.onCircuitChange?.(this.circuitState)
   }
 
   /** R-PROV-11 / R-PROV-16 */

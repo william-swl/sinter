@@ -101,13 +101,23 @@ export function ConceptEditor({ id }: { id: string }) {
     <div
       className="h-full flex flex-col overflow-auto p-4 gap-3 text-ui"
       onKeyDown={(e) => {
-        if (e.metaKey && e.key === 's' && mode === 'edit') {
+        if (e.metaKey && e.key === 's' && (mode === 'edit' || draft)) {
           e.preventDefault()
           void save()
         }
       }}
     >
-      <div className="flex items-center justify-end">
+      <div className="flex items-center justify-end gap-2">
+        {draft && mode === 'read' && (
+          <>
+            <span className="text-meta text-exploring" data-testid="unsaved">
+              {t('desk.unsaved')}
+            </span>
+            <button className="l-btn l-btn-sm l-btn-primary" disabled={!!conflict} onClick={() => void save()}>
+              {t('desk.save')} ⌘S
+            </button>
+          </>
+        )}
         <span className="inline-flex rounded-md border border-line overflow-hidden" role="group" aria-label={t('desk.mode')}>
           {(['read', 'edit'] as const).map((m) => (
             <button key={m} type="button" aria-pressed={mode === m} className="px-3 py-0.5 aria-pressed:bg-[var(--bg-selected)]" onClick={() => setMode(m)}>
