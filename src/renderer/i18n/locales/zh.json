@@ -1,12 +1,15 @@
 {
   "topbar": {
-    "toggleLeft": "切换知识库侧栏（⌘B）",
+    "toggleLeft": "切换知识库侧栏（{{key}}）",
     "toggleRight": "切换队列与脑图侧栏",
     "switchTheme": "切换主题（浅色 / 深色）",
     "switchLanguage": "Switch Language (中文 / EN)",
     "languageLabel": "中文"
   },
   "left": {
+    "importFailed": "无法导入这些文件。",
+    "clearFilter": "清除筛选",
+    "noMatch": "没有匹配“{{query}}”的内容。",
     "filter": "筛选…",
     "title": "本地知识库",
     "invalid": "无效",
@@ -26,6 +29,10 @@
   },
   "toast": {"dismiss": "关闭"},
   "settings": {
+    "requiredNote": "* 必填",
+    "useSharedAsk": "放弃这个项目自己的 Provider 和路由，改用共享设置？",
+    "loadFailed": "无法加载设置。",
+    "loading": "正在加载设置…",
     "type": "类型",
     "typeApi": "云端 API（API Key）",
     "typeGateway": "网关（无需密钥）",
@@ -158,6 +165,7 @@
     "remove": "移除"
   },
   "providers": {
+    "actionFailed": "操作没有成功，请再试一次。",
     "allWorking": "{{count}} 个 Provider 正常",
     "expand": "展开 Provider 详情",
     "collapse": "收起 Provider 详情",
@@ -366,6 +374,7 @@
     "explore": "隔离探索"
   },
   "compiler": {
+    "actionFailed": "编译器没能完成这个操作。",
     "synced": "SSOT 已同步",
     "debouncing": "{{seconds}} 秒后编译",
     "running": "编译中",
@@ -378,6 +387,10 @@
     "compileNow": "立即编译"
   },
   "desk": {
+    "noDiff": "这个快照没有可显示的文件差异。",
+    "historyFailed": "无法加载历史记录。",
+    "logsFailed": "无法读取日志。",
+    "sessionLoadFailed": "无法加载这个对话。",
     "searchLogs": "搜索日志…",
     "eventType": "事件类型",
     "noPayload": "（无详情）",
@@ -787,6 +800,7 @@
     }
   },
   "brief": {
+    "updating": "正在更新预览…",
     "selectAll": "全选",
     "clear": "清空",
     "copy": "复制 Markdown",

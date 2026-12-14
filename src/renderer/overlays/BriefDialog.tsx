@@ -25,12 +25,16 @@ export function BriefDialog() {
   const view = useWorkspace((s) => s.view)!
   const [concepts, setConcepts] = useState<Set<string>>(new Set())
   const [claims, setClaims] = useState<Set<string>>(new Set())
-  const [preview, setPreview] = useState<Preview | null>(null)
+  // The preview belongs to the choice it was made for: while another choice is being previewed there is none to copy or export.
+  const [made, setMade] = useState<{ key: string; preview: Preview | null }>({ key: '', preview: null })
   const [message, setMessage] = useState('')
   const [exporting, setExporting] = useState(false)
   const [copied, setCopied] = useState(false)
   const zh = i18n.language === 'zh'
   const request = { concepts: [...concepts].sort(), claims: [...claims].sort(), zh }
+  const key = JSON.stringify(request) + view.root
+  const preview = made.key === key ? made.preview : null
+  const updating = made.key !== key
 
   // R-BRIEF-02: the preview follows the choice (and the workspace); what was said about the last export stays until the text itself changes.
   const lastHash = useRef('')
@@ -40,16 +44,20 @@ export function BriefDialog() {
     void window.sinter.brief.preview({ concepts: [...concepts].sort(), claims: [...claims].sort(), zh }).then(
       (p) => {
         if (!live) return
-        setPreview(p)
+        setMade({ key, preview: p })
         if (lastHash.current !== p.hash) setMessage('')
         lastHash.current = p.hash
       },
-      () => live && setMessage(t('brief.failed'))
+      () => {
+        if (!live) return
+        setMade({ key, preview: null })
+        setMessage(t('brief.failed'))
+      }
     )
     return () => {
       live = false
     }
-  }, [concepts, claims, zh, view, t])
+  }, [concepts, claims, zh, view, t, key])
 
   const toggle = (set: Set<string>, id: string, apply: (next: Set<string>) => void) => {
     const next = new Set(set)
@@ -104,7 +112,7 @@ export function BriefDialog() {
       )}
       <div className="text-meta text-fg-3">{t('brief.preview')}</div>
       <pre className="select-text whitespace-pre-wrap break-words max-h-[36vh] overflow-auto text-meta border border-line-subtle rounded p-2" data-testid="brief-preview">
-        {preview?.markdown ?? ''}
+        {updating ? t('brief.updating') : (preview?.markdown ?? '')}
       </pre>
       <div className="flex items-center gap-3">
         {preview && preview.flagged > 0 && <span className="text-meta text-review">{t('brief.flagged', { count: preview.flagged })}</span>}
@@ -121,7 +129,7 @@ export function BriefDialog() {
         >
           {copied ? t('chat.copied') : t('brief.copy')}
         </button>
-        <button className="l-btn l-btn-primary px-3" disabled={!preview || exporting || nothing} aria-busy={exporting} onClick={() => void exportBrief()}>
+        <button className="l-btn l-btn-primary px-3" disabled={!preview || exporting || nothing} aria-busy={exporting || updating} onClick={() => void exportBrief()}>
           {t(exporting ? 'brief.exporting' : 'brief.export')}
         </button>
       </div>

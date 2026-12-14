@@ -4,7 +4,8 @@ import { isThemeSource, type ResolvedTheme, type ThemeSource } from '../shared/i
 /**
  * Theme rules:
  * - With no explicit choice ("system"), follow the OS appearance and react to its changes.
- * - Toggling picks the opposite of what is shown and persists it as an explicit choice.
+ * - Toggling picks the opposite of what is shown and persists it as an explicit choice; toggling onto what the
+ *   system itself shows goes back to following the system, so "system" is reachable again without a settings page.
  * - The resolved theme is written to <html data-theme>, which selects the token set in tokens.css.
  */
 
@@ -55,15 +56,17 @@ export function useTheme(): { theme: ResolvedTheme; toggleTheme: () => void } {
   useEffect(() => applyTheme(theme), [theme])
 
   const toggleTheme = useCallback(() => {
-    const next: ThemeSource = theme === 'dark' ? 'light' : 'dark'
+    const opposite: ResolvedTheme = theme === 'dark' ? 'light' : 'dark'
+    const next: ThemeSource = opposite === (prefersDark ? 'dark' : 'light') ? 'system' : opposite
     try {
-      localStorage.setItem(THEME_STORAGE_KEY, next)
+      if (next === 'system') localStorage.removeItem(THEME_STORAGE_KEY)
+      else localStorage.setItem(THEME_STORAGE_KEY, next)
     } catch {
       // Storage unavailable: the choice simply won't survive a restart.
     }
     setSource(next)
     void window.sinter.setTheme(next)
-  }, [theme])
+  }, [theme, prefersDark])
 
   return { theme, toggleTheme }
 }

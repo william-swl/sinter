@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FORWARDED_SHORTCUTS, forwardedShortcut, isMod } from '../../src/shared/shortcuts'
+import { FORWARDED_SHORTCUTS, formatShortcut, forwardedShortcut, isMod, modLabel } from '../../src/shared/shortcuts'
 
 describe('shortcuts the embedded browser hands back to the page', () => {
   it('[R-DESK-21] forwards the page-level ⌘ shortcuts, including the sidebar toggle and settings, and nothing else', () => {
@@ -23,5 +23,15 @@ describe('shortcuts the embedded browser hands back to the page', () => {
     expect(forwardedShortcut({ meta: false, control: true, shift: false, key: 'b' }, false)).toBe('b')
     expect(forwardedShortcut({ meta: true, control: false, shift: false, key: 'b' }, false)).toBeNull()
     expect(forwardedShortcut({ meta: false, control: true, shift: false, key: 'b' }, true)).toBeNull()
+  })
+})
+
+describe('how shortcuts are written', () => {
+  it('[R-DESK-21] ⌘ and ⇧ on a Mac, Ctrl+ and Shift+ elsewhere', () => {
+    expect(modLabel('K', true)).toBe('⌘K')
+    expect(modLabel('k', false)).toBe('Ctrl+K')
+    expect(formatShortcut('mod+shift+f', true)).toBe('⌘⇧F')
+    expect(formatShortcut('mod+shift+f', false)).toBe('Ctrl+Shift+F')
+    expect(modLabel(',', false)).toBe('Ctrl+,')
   })
 })

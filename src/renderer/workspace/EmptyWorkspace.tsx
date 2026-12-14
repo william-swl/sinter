@@ -1,3 +1,4 @@
+import { modLabel } from '../../shared/shortcuts'
 import { Folder, FolderOpen, FolderPlus, FolderX } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useWorkspace } from '../store/workspace'
@@ -34,7 +35,7 @@ export function EmptyWorkspace() {
                   <FolderOpen className="w-4 h-4 text-accent-fg" />
                   {t('workspace.openFolder')}
                 </span>
-                <span className="kbd">⌘O</span>
+                <span className="kbd">{modLabel('O')}</span>
               </span>
               <span className="block mt-1 text-dense text-fg-2 leading-snug">{t('empty.openHint')}</span>
             </button>

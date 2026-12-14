@@ -27,6 +27,7 @@ function Dialog() {
   const [editing, setEditing] = useState<ProviderEntry | 'new' | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [confirmShared, setConfirmShared] = useState(false)
   // R-PROV-17: the routing tables register how to commit what is still being typed, so closing never drops it.
   const flush = useRef<() => Promise<void>>(async () => {})
   const close = useCallback(async () => {
@@ -34,7 +35,14 @@ function Dialog() {
     hide()
   }, [hide])
 
-  const load = useCallback(() => window.sinter.settings.get().then(setView, (e: Error) => setError(e.message)), [])
+  const load = useCallback(
+    () =>
+      window.sinter.settings.get().then(
+        (v) => (setView(v), setError('')),
+        (e: Error) => setError(clean(e))
+      ),
+    []
+  )
   useEffect(() => {
     void load()
   }, [load])
@@ -69,6 +77,18 @@ function Dialog() {
             {error}
           </p>
         )}
+        {!view && !error && (
+          <p role="status" className="mt-2 text-fg-3">
+            {t('settings.loading')}
+          </p>
+        )}
+        {!view && error && (
+          <p className="mt-2">
+            <button className="l-btn px-3" onClick={() => (setError(''), void load())}>
+              {t('settings.loadFailed')} · {t('desk.retry')}
+            </button>
+          </p>
+        )}
         {view && !view.secure && <p className="mt-2 text-exploring text-meta">{t('settings.insecure')}</p>}
         {view?.errors.map((e) => (
           <p key={e} className="mt-1 text-danger text-meta">
@@ -79,9 +99,29 @@ function Dialog() {
         {view && ownCount(view) > 0 && (
           <div className="mt-3 p-2.5 rounded-lg border-l-[3px] border-exploring bg-ink/[0.04] text-meta text-fg-body flex items-center justify-between gap-3" data-testid="project-banner">
             <span>{t('settings.projectBanner', { routes: Object.keys(view.overrides ?? {}).length, providers: view.providers.filter((p) => p.scope === 'project').length })}</span>
-            <button className="l-btn px-3 shrink-0" disabled={busy} aria-busy={busy} onClick={() => void change(() => window.sinter.settings.useShared())}>
-              {t('settings.useShared')}
-            </button>
+            {confirmShared ? (
+              <span className="shrink-0 flex items-center gap-1.5" role="alert" data-testid="shared-confirm">
+                <span className="text-danger">{t('settings.useSharedAsk')}</span>
+                <button
+                  className="l-btn px-2 border-danger text-danger"
+                  disabled={busy}
+                  aria-busy={busy}
+                  onClick={() => {
+                    setConfirmShared(false)
+                    void change(() => window.sinter.settings.useShared())
+                  }}
+                >
+                  {t('settings.useShared')}
+                </button>
+                <button className="l-btn l-btn-subtle px-2" onClick={() => setConfirmShared(false)}>
+                  {t('settings.cancel')}
+                </button>
+              </span>
+            ) : (
+              <button className="l-btn px-3 shrink-0" disabled={busy} aria-busy={busy} onClick={() => setConfirmShared(true)}>
+                {t('settings.useShared')}
+              </button>
+            )}
           </div>
         )}
         <h3 className="mt-4 mb-1.5 text-xs font-semibold text-fg-2">{t('settings.providers')}</h3>
@@ -203,8 +243,14 @@ function ProviderForm({
   const [testing, setTesting] = useState(false)
   const [saving, setSaving] = useState(false)
 
+  // A result belongs to the settings it tested: change one and the old "Connected" is gone.
+  const stale = <T,>(set: (v: T) => void) => (v: T) => {
+    set(v)
+    setResult(null)
+  }
   const onKey = (value: string) => {
     setKey(value)
+    setResult(null)
     const guess = guessProtocol(value.trim())
     if (guess && !touched) setProtocol(guess)
   }
@@ -246,8 +292,8 @@ function ProviderForm({
       <b className="text-fg">{entry ? t('settings.edit') : t('settings.add')}</b>
       <div className="grid grid-cols-2 gap-2.5">
         <label className="block mt-2 text-xs text-fg-2">
-          {t('settings.name')}
-          <input className="l-input" value={id} disabled={!!entry} onChange={(e) => setId(e.target.value)} />
+          {t('settings.name')} *
+          <input className="l-input" value={id} disabled={!!entry} onChange={(e) => stale(setId)(e.target.value)} />
         </label>
         <label className="block mt-2 text-xs text-fg-2">
           {t('settings.type')}
@@ -271,8 +317,8 @@ function ProviderForm({
       {type === 'cli' ? (
         <>
           <label className="block mt-2 text-xs text-fg-2">
-            {t('settings.command')}
-            <input className="l-input" value={command} placeholder="claude" spellCheck={false} onChange={(e) => setCommand(e.target.value)} />
+            {t('settings.command')} *
+            <input className="l-input" value={command} placeholder="claude" spellCheck={false} onChange={(e) => stale(setCommand)(e.target.value)} />
           </label>
           <p className="m-0 mt-1 text-xs text-fg-3">{t('settings.commandHint')}</p>
         </>
@@ -285,7 +331,7 @@ function ProviderForm({
               value={protocol}
               onChange={(e) => {
                 setTouched(true)
-                setProtocol(e.target.value as Protocol)
+                stale(setProtocol)(e.target.value as Protocol)
               }}
             >
               <option value="openai_compatible">{t('settings.protoOpenAI')}</option>
@@ -294,11 +340,12 @@ function ProviderForm({
           </label>
           <label className="block mt-2 text-xs text-fg-2">
             {t('settings.url')}
+            {needsUrl ? ' *' : ''}
             <input
               className="l-input"
               value={url}
               placeholder={type === 'gateway' ? 'http://127.0.0.1:8080/v1' : protocol === 'anthropic' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'}
-              onChange={(e) => setUrl(e.target.value)}
+              onChange={(e) => stale(setUrl)(e.target.value)}
             />
           </label>
           <p className="m-0 mt-1 text-xs text-fg-3">{type === 'gateway' ? t('settings.gatewayHint') : t('settings.urlHint')}</p>
@@ -327,6 +374,7 @@ function ProviderForm({
           {!touched && key.trim().startsWith('sk-ant-') && <p className="m-0 mt-1 text-xs text-fg-3">{t('settings.detected')}</p>}
         </>
       )}
+      <p className="m-0 mt-1.5 text-2xs text-fg-3">{t('settings.requiredNote')}</p>
       <p role="status" className={`m-0 mt-1.5 text-xs ${result?.ok ? 'text-mastered' : 'text-danger'}`}>
         {result && (result.ok ? t('settings.connected', { detail: result.detail }) : result.problem ? healthProblemText(t, result.problem) : result.detail)}
         {message}
@@ -471,7 +519,7 @@ function RouteTable({
               <td className="py-1 pr-2">
                 {route ? (
                   <input
-                    key={`${task}:${route.model}:${route.family ?? ''}:m`}
+                    key={`${task}:${route.model}:m`}
                     className="l-input !mt-0"
                     data-model-of={task}
                     aria-label={`${task} ${t('settings.model')}`}
@@ -487,7 +535,7 @@ function RouteTable({
               <td className="py-1">
                 {route ? (
                   <input
-                    key={`${task}:${route.model}:${route.family ?? ''}:f`}
+                    key={`${task}:${route.family ?? ''}:f`}
                     className="l-input !mt-0"
                     list="settings-families"
                     data-family-of={task}

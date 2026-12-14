@@ -1,12 +1,15 @@
 {
   "topbar": {
-    "toggleLeft": "Toggle Explorer (⌘B)",
+    "toggleLeft": "Toggle Explorer ({{key}})",
     "toggleRight": "Toggle Queue & Graph",
     "switchTheme": "Switch Theme (Light / Dark)",
     "switchLanguage": "Switch Language (中文 / EN)",
     "languageLabel": "EN"
   },
   "left": {
+    "importFailed": "Could not import the files.",
+    "clearFilter": "Clear filter",
+    "noMatch": "Nothing matches “{{query}}”.",
     "filter": "Filter…",
     "title": "Local Vault",
     "invalid": "invalid",
@@ -26,6 +29,10 @@
   },
   "toast": {"dismiss": "Dismiss"},
   "settings": {
+    "requiredNote": "* required",
+    "useSharedAsk": "Drop this project’s own providers and routes and follow the shared settings?",
+    "loadFailed": "Could not load the settings.",
+    "loading": "Loading settings…",
     "type": "Type",
     "typeApi": "Hosted API (API key)",
     "typeGateway": "Gateway (no key)",
@@ -158,6 +165,7 @@
     "remove": "Remove"
   },
   "providers": {
+    "actionFailed": "That did not work. Try again.",
     "allWorking": "{{count}} providers working",
     "expand": "Show provider details",
     "collapse": "Hide provider details",
@@ -366,6 +374,7 @@
     "explore": "Explore"
   },
   "compiler": {
+    "actionFailed": "The compiler could not do that.",
     "synced": "SSOT synced",
     "debouncing": "Compiling in {{seconds}}s",
     "running": "Compiling",
@@ -378,6 +387,10 @@
     "compileNow": "Compile now"
   },
   "desk": {
+    "noDiff": "This snapshot has no file differences to show.",
+    "historyFailed": "Could not load the history.",
+    "logsFailed": "Could not read the logs.",
+    "sessionLoadFailed": "Could not load this conversation.",
     "searchLogs": "Search the log…",
     "eventType": "Event type",
     "noPayload": "(no details)",
@@ -787,6 +800,7 @@
     }
   },
   "brief": {
+    "updating": "Updating the preview…",
     "selectAll": "Select all",
     "clear": "Clear",
     "copy": "Copy Markdown",

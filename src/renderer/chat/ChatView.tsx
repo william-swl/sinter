@@ -1,4 +1,4 @@
-import { isMod } from '../../shared/shortcuts'
+import { isMod, modLabel } from '../../shared/shortcuts'
 import { usePage } from '../browser/BrowserTab'
 import { useWorkspace } from '../store/workspace'
 import { ArrowUp, Check, CircleAlert, Copy, CornerDownRight, PlusCircle, RotateCw, Scale, Sparkles } from 'lucide-react'
@@ -225,7 +225,7 @@ function SelectionPill({ sessionId, scrollRef }: { sessionId: string; scrollRef:
       >
         <CornerDownRight className="w-3 h-3 text-accent-fg" />
         {t('chat.queueSelection')}
-        <span className="kbd">⌘J</span>
+        <span className="kbd">{modLabel('J')}</span>
       </button>
       <button
         type="button"

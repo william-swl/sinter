@@ -17,13 +17,39 @@ import { useLearning } from '../store/learning'
 import { useWorkspace } from '../store/workspace'
 import { leaves, restoreLayout, tabTitle, type Kind } from '../dock/layout'
 
-function Session({ id }: { id: string }) {
+function Session({ id, onClose }: { id: string; onClose: () => void }) {
   const session = useLearning((s) => s.sessions[id])
   const { t } = useTranslation()
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
-    if (!session) void useLearning.getState().hydrate(id)
-  }, [id, session])
-  return session ? <ChatView session={session} /> : <span>{t('desk.loading')}</span>
+    if (session) return
+    let live = true
+    void useLearning
+      .getState()
+      .hydrate(id)
+      .then(() => live && !useLearning.getState().sessions[id] && setFailed(true))
+    return () => {
+      live = false
+    }
+  }, [id, session, attempt])
+  if (session) return <ChatView session={session} />
+  if (!failed) return <span>{t('desk.loading')}</span>
+  return (
+    <div className="h-full grid place-items-center p-6 text-center" role="alert">
+      <div>
+        <p className="m-0 text-danger">{t('desk.sessionLoadFailed')}</p>
+        <div className="flex gap-2 justify-center mt-3">
+          <button className="l-btn px-3" onClick={() => (setFailed(false), setAttempt((n) => n + 1))}>
+            {t('desk.retry')}
+          </button>
+          <button className="l-btn l-btn-subtle px-3" onClick={onClose}>
+            {t('desk.close')}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
 }
 
 export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
@@ -118,19 +144,9 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
     ref.current?.closeTab(id)
     approved.current = null
   }
-  function content(tab: TabNode<Kind>) {
-    if (tab.data === 'chat')
-      return (
-        <div className="h-full" onPointerDownCapture={() => select(tab)} onFocusCapture={() => select(tab)}>
-          <Session id={tab.id} />
-        </div>
-      )
-    if (tab.data === 'concept')
-      return (
-        <div className="h-full" onFocusCapture={() => select(tab)}>
-          <ConceptEditor id={tab.id} />
-        </div>
-      )
+  function body(tab: TabNode<Kind>) {
+    if (tab.data === 'chat') return <Session id={tab.id} onClose={() => requestClose(tab)} />
+    if (tab.data === 'concept') return <ConceptEditor id={tab.id} />
     if (tab.data === 'index')
       return (
         <div className="h-full p-4 overflow-auto select-text text-body leading-[1.7] text-fg-body" data-testid="index-view">
@@ -138,22 +154,12 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
         </div>
       )
     if (tab.data === 'ledger') return <LedgerView />
-    if (tab.data === 'claim')
-      return (
-        <div className="h-full" onFocusCapture={() => select(tab)}>
-          <ClaimEditor id={tab.id} />
-        </div>
-      )
+    if (tab.data === 'claim') return <ClaimEditor id={tab.id} />
     if (tab.data === 'links') {
       const file = parseLinksTabId(tab.id)
       return file ? <LinksView file={file} /> : null
     }
-    if (tab.data === 'source')
-      return (
-        <div className="h-full" onFocusCapture={() => select(tab)}>
-          <SourceView id={tab.id} />
-        </div>
-      )
+    if (tab.data === 'source') return <SourceView id={tab.id} />
     return (
       <BrowserTab
         root={view.root}
@@ -162,6 +168,14 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
           if (title !== tab.title) ref.current?.updateTab(tab.id, { title })
         }}
       />
+    )
+  }
+  /** Any click or focus inside a tab makes it the active one, whatever it shows, so ⌘W closes the tab being looked at. */
+  function content(tab: TabNode<Kind>) {
+    return (
+      <div className="h-full" onPointerDownCapture={() => select(tab)} onFocusCapture={() => select(tab)}>
+        {body(tab)}
+      </div>
     )
   }
   return (
@@ -192,10 +206,10 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
         }}
         renderTab={(tab, props) => (
           <div {...props} className={`${props.className ?? ''} reveal-host`}>
-            <span className="truncate max-w-44">
+            <span className="truncate max-w-44" title={tab.title}>
               {tab.title}
-              {dirty[tab.id] ? ' •' : ''}
             </span>
+            {dirty[tab.id] ? <span aria-hidden>•</span> : null}
             <button
               aria-label={t('desk.close') + ' ' + tab.title}
               className="l-btn reveal"

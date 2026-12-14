@@ -58,9 +58,18 @@ export function HistoryModal({ close }: { close: () => void }) {
   const files = loaded.id === id ? loaded.files : []
   const [confirm, ask] = useState(false)
   const [error, fail] = useState(false)
+  const [listFailed, setListFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
-    void window.sinter.history.list().then(set, () => set([]))
-  }, [])
+    let live = true
+    void window.sinter.history.list().then(
+      (list) => live && (set(list), setListFailed(false)),
+      () => live && setListFailed(true)
+    )
+    return () => {
+      live = false
+    }
+  }, [attempt])
   useEffect(() => {
     let live = true
     if (id)
@@ -78,7 +87,18 @@ export function HistoryModal({ close }: { close: () => void }) {
   }, [id])
   return (
     <>
-      {entries === null ? <p role="status">{t('desk.loading')}</p> : !entries.length && t('desk.empty')}
+      {listFailed ? (
+        <div role="alert" className="flex items-center gap-2">
+          <span className="text-danger">{t('desk.historyFailed')}</span>
+          <button type="button" className="l-btn l-btn-sm" onClick={() => (setListFailed(false), set(null), setAttempt((n) => n + 1))}>
+            {t('desk.retry')}
+          </button>
+        </div>
+      ) : entries === null ? (
+        <p role="status">{t('desk.loading')}</p>
+      ) : (
+        !entries.length && t('desk.empty')
+      )}
       <div className="max-h-40 overflow-auto">
         {(entries ?? []).map((e) => (
           <button
@@ -96,9 +116,12 @@ export function HistoryModal({ close }: { close: () => void }) {
         ))}
       </div>
       {id && loaded.id !== id && !error && <p role="status" data-testid="history-loading">{t('desk.loading')}</p>}
-      {files.map((f) => (
-        <FileChange key={f.file} file={f.file} before={f.before} after={f.after} />
-      ))}
+      {id && loaded.id === id && !files.length && <p className="text-fg-3" data-testid="history-no-diff">{t('desk.noDiff')}</p>}
+      <div className="max-h-[40vh] overflow-y-auto">
+        {files.map((f) => (
+          <FileChange key={f.file} file={f.file} before={f.before} after={f.after} />
+        ))}
+      </div>
       {error && <p role="alert">{t('desk.fail')}</p>}
       {confirm && <p>{t('desk.undo')}</p>}
       {!!files.length && (

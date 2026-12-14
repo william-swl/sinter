@@ -1,4 +1,4 @@
-import { isMod } from '../../shared/shortcuts'
+import { isMod, modLabel } from '../../shared/shortcuts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ClaimDoc } from '../../shared/claims'
@@ -119,7 +119,7 @@ export function ClaimEditor({ id }: { id: string }) {
       className="h-full flex flex-col overflow-auto p-4 gap-3 text-ui"
       data-testid="claim-editor"
       onKeyDown={(e) => {
-        if (isMod(e) && e.key === 's' && (mode === 'edit' || draft)) {
+        if (isMod(e) && e.key.toLowerCase() === 's' && (mode === 'edit' || draft)) {
           e.preventDefault()
           void save()
         }
@@ -136,7 +136,7 @@ export function ClaimEditor({ id }: { id: string }) {
               {t('desk.unsaved')}
             </span>
             <button className="l-btn l-btn-sm l-btn-primary" disabled={conflict || saving} aria-busy={saving} onClick={() => void save()}>
-              {t('desk.save')} ⌘S
+              {t('desk.save')} {modLabel('S')}
             </button>
           </>
         )}
@@ -195,7 +195,7 @@ export function ClaimEditor({ id }: { id: string }) {
             onChange={(e) => patch({ body: e.target.value })}
           />
           <button className="l-btn l-btn-primary self-end px-3" disabled={!draft || conflict || saving} aria-busy={saving} onClick={() => void save()}>
-            {t('desk.save')} ⌘S
+            {t('desk.save')} {modLabel('S')}
           </button>
         </>
       )}

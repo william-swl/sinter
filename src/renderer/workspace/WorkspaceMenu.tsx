@@ -1,3 +1,4 @@
+import { modLabel } from '../../shared/shortcuts'
 import { ChevronsUpDown, FolderOpen, FolderPlus, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -11,13 +12,21 @@ export function WorkspaceMenu() {
   const { openFolder, newWorkspace, openRecent, removeRecent } = useWorkspace.getState()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false)
     }
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    // ↑ / ↓ work at once: focus starts on the current workspace, or the first entry.
+    const items = ref.current?.querySelectorAll<HTMLElement>('[role=menuitem]')
+    ;(ref.current?.querySelector<HTMLElement>('[role=menuitem].active') ?? items?.[0])?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setOpen(false)
+      trigger.current?.focus()
+    }
     window.addEventListener('mousedown', onDown)
     window.addEventListener('keydown', onKey)
     return () => {
@@ -33,7 +42,7 @@ export function WorkspaceMenu() {
 
   return (
     <div className="relative" ref={ref}>
-      <button type="button" className="l-btn l-btn-subtle h-7 px-2 gap-1.5" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button ref={trigger} type="button" className="l-btn l-btn-subtle h-7 px-2 gap-1.5" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className="w-4 h-4 rounded-[4px] flex items-center justify-center text-2xs font-semibold text-on-accent bg-linear-135 from-accent to-review">S</span>
         <span className="font-medium text-ui tracking-tight truncate max-w-[140px]">{view?.name ?? t('workspace.none')}</span>
         <ChevronsUpDown className="w-3 h-3 text-fg-3" />
@@ -85,7 +94,7 @@ export function WorkspaceMenu() {
               <FolderOpen className="w-3.5 h-3.5 text-fg-3" />
               {t('workspace.openFolder')}
             </span>
-            <span className="kbd">⌘O</span>
+            <span className="kbd">{modLabel('O')}</span>
           </button>
           <button type="button" role="menuitem" className="l-row" onClick={run(newWorkspace)}>
             <span className="flex items-center gap-2 text-ui">

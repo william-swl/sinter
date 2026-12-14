@@ -30,6 +30,8 @@ export function useShellLayout(active = true) {
   const [collapsed, setCollapsed] = useState<Record<SidePaneId, boolean>>({ left: false, right: false })
   const narrow = useMediaQuery(NARROW_QUERY)
   const wasNarrow = useRef<boolean | null>(null)
+  /** Which side panes were folded away before the window got narrow, so widening it brings back only the others. */
+  const folded = useRef<Record<SidePaneId, boolean>>({ left: false, right: false })
 
   // Collapse on entering the narrow range, restore on leaving it; manual toggles in between are kept.
   useEffect(() => {
@@ -41,9 +43,12 @@ export function useShellLayout(active = true) {
     const first = wasNarrow.current === null
     wasNarrow.current = narrow
     if (first && !narrow) return
-    for (const ref of Object.values(refs)) {
-      if (narrow) ref.current?.collapse()
-      else ref.current?.expand()
+    for (const pane of ['left', 'right'] as const) {
+      const ref = refs[pane].current
+      if (narrow) {
+        folded.current[pane] = ref?.isCollapsed() ?? false
+        ref?.collapse()
+      } else if (!folded.current[pane]) ref?.expand()
     }
   }, [narrow, refs, active])
 

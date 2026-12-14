@@ -1,4 +1,4 @@
-import { isMod } from '../../shared/shortcuts'
+import { isMod, modLabel } from '../../shared/shortcuts'
 import { useState, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Note } from '../../shared/desktop'
@@ -105,7 +105,7 @@ export function ConceptEditor({ id }: { id: string }) {
     <div
       className="h-full flex flex-col overflow-auto p-4 gap-3 text-ui"
       onKeyDown={(e) => {
-        if (isMod(e) && e.key === 's' && (mode === 'edit' || draft)) {
+        if (isMod(e) && e.key.toLowerCase() === 's' && (mode === 'edit' || draft)) {
           e.preventDefault()
           void save()
         }
@@ -118,7 +118,7 @@ export function ConceptEditor({ id }: { id: string }) {
               {t('desk.unsaved')}
             </span>
             <button className="l-btn l-btn-sm l-btn-primary" disabled={!!conflict} onClick={() => void save()}>
-              {t('desk.save')} ⌘S
+              {t('desk.save')} {modLabel('S')}
             </button>
           </>
         )}
@@ -173,7 +173,7 @@ export function ConceptEditor({ id }: { id: string }) {
             onChange={(e) => patch({ body: e.target.value })}
           />
           <button className="l-btn l-btn-primary self-end px-3" disabled={!draft || !!conflict} onClick={() => void save()}>
-            {t('desk.save')} ⌘S
+            {t('desk.save')} {modLabel('S')}
           </button>
         </>
       )}

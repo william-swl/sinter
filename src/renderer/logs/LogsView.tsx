@@ -19,6 +19,11 @@ export const localTime = (iso: string): string => {
   return `${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`
 }
 
+/** A row keeps its identity when newer events arrive above it, so an expanded one stays open. */
+function logKey(e: LogEvent): string {
+  return `${e.ts}|${e.trace_id}|${e.event}|${JSON.stringify(e.payload)}`
+}
+
 function LogRow({ event, onTrace }: { event: LogEvent; onTrace: (id: string) => void }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
@@ -61,6 +66,7 @@ function LogRow({ event, onTrace }: { event: LogEvent; onTrace: (id: string) => 
 
 export function LogsView() {
   const [events, set] = useState<LogEvent[]>([])
+  const [status, setStatus] = useState<'loading' | 'error' | 'ready'>('loading')
   const [filter, type] = useState('')
   const [trace, choose] = useState('')
   const [query, setQuery] = useState('')
@@ -70,9 +76,14 @@ export function LogsView() {
       seq = 0
     function refresh() {
       const request = ++seq
-      void window.sinter.logs().then((rows) => {
-        if (active && request === seq) set(rows.reverse())
-      })
+      void window.sinter.logs().then(
+        (rows) => {
+          if (!active || request !== seq) return
+          set(rows.reverse())
+          setStatus('ready')
+        },
+        () => active && request === seq && setStatus('error')
+      )
     }
     refresh()
     const timer = setInterval(refresh, 30000)
@@ -87,6 +98,15 @@ export function LogsView() {
   const shown = events.filter(
     (e) => (!trace || e.trace_id === trace) && (!filter || e.event === filter) && (!q || `${e.event} ${e.trace_id} ${JSON.stringify(e.payload)}`.toLowerCase().includes(q))
   )
+  // Identical events are told apart by counting from the oldest, which new arrivals never change.
+  const keys = new Map<LogEvent, string>()
+  const seen = new Map<string, number>()
+  for (const e of [...events].reverse()) {
+    const base = logKey(e)
+    const n = seen.get(base) ?? 0
+    seen.set(base, n + 1)
+    keys.set(e, `${base}#${n}`)
+  }
   return (
     <div className="p-2 text-meta space-y-2 select-text">
       <div className="flex flex-wrap items-center gap-2">
@@ -103,10 +123,16 @@ export function LogsView() {
           {trace} ×
         </button>
       )}
-      {shown.length === 0 && <p className="text-fg-3">{t('desk.noLogs')}</p>}
+      {status === 'loading' && <p className="text-fg-3">{t('desk.loading')}</p>}
+      {status === 'error' && (
+        <p className="text-danger" role="alert">
+          {t('desk.logsFailed')}
+        </p>
+      )}
+      {status === 'ready' && shown.length === 0 && <p className="text-fg-3">{t('desk.noLogs')}</p>}
       {shown.map((e, i) => (
         <LogRow
-          key={`${e.ts}-${i}`}
+          key={keys.get(e) ?? i}
           event={e}
           onTrace={(id) => {
             choose(id)

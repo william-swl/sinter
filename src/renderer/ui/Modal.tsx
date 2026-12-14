@@ -1,5 +1,10 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+
+/** R-DESK-08: the open dialogs, last one on top. Only the top one answers Escape. */
+const stack: symbol[] = []
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 /**
  * R-DESK-08: the one dialog shell. A dimmed backdrop, `.soft-modal`, a header with the title and a close button.
@@ -25,9 +30,27 @@ export function Modal({
   children: ReactNode
 }) {
   const { t } = useTranslation()
+  const dialog = useRef<HTMLElement>(null)
+  const token = useRef(Symbol('modal'))
+  // The dialog takes focus when it opens (unless a field inside already has it) and hands it back to what opened it.
+  useEffect(() => {
+    const id = token.current
+    stack.push(id)
+    const from = document.activeElement as HTMLElement | null
+    if (!dialog.current?.contains(document.activeElement)) dialog.current?.focus()
+    return () => {
+      stack.splice(stack.indexOf(id), 1)
+      if (from && from.isConnected && !stack.length) from.focus?.()
+    }
+  }, [])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') return onClose()
+      if (e.key === 'Escape') {
+        if (stack.at(-1) !== token.current || e.isComposing) return
+        e.stopImmediatePropagation()
+        return onClose()
+      }
+      if (e.key === 'Enter' && stack.at(-1) !== token.current) return
       if (e.key !== 'Enter' || !onConfirm || e.isComposing) return
       // Enter inside a text box or on a button keeps its own meaning.
       const target = e.target as HTMLElement | null
@@ -45,10 +68,27 @@ export function Modal({
       style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
     >
       <section
+        ref={dialog}
+        tabIndex={-1}
+        onKeyDown={(e) => {
+          // Tab and Shift+Tab go round inside the dialog.
+          if (e.key !== 'Tab') return
+          const items = [...(dialog.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter((el) => !el.closest('[hidden]'))
+          if (!items.length) return e.preventDefault()
+          const first = items[0]!
+          const last = items.at(-1)!
+          if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) {
+            e.preventDefault()
+            last.focus()
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault()
+            first.focus()
+          }
+        }}
         role="dialog"
         aria-label={label ?? (typeof title === 'string' ? title : undefined)}
         data-testid={testId}
-        className={`${width} max-w-[94vw] max-h-[88vh] overflow-auto soft-modal animate-modal border border-line p-4 text-ui`}
+        className={`${width} max-w-[94vw] max-h-[88vh] overflow-auto soft-modal outline-none animate-modal border border-line p-4 text-ui`}
       >
         <div className="flex items-start justify-between gap-3 mb-3">
           <div className="min-w-0">

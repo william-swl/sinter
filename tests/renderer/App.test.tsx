@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { App } from '../../src/renderer/App'
@@ -67,7 +67,10 @@ describe('App shell', () => {
     const right = within(await findPane('right'))
     await user.click(right.getByRole('tab', { name: 'Graph' }))
     expect(right.getByRole('tab', { name: 'Graph' })).toHaveAttribute('aria-selected', 'true')
-    expect(right.queryByText('Queue is empty')).not.toBeInTheDocument()
+    // The queue stays mounted (so its draft survives) but is hidden.
+    expect(right.getByText('Queue is empty')).not.toBeVisible()
+    fireEvent.keyDown(right.getByRole('tab', { name: 'Graph' }), { key: 'ArrowRight' })
+    expect(right.getByRole('tab', { name: 'Logs' })).toHaveAttribute('aria-selected', 'true')
   })
 
   it.each([

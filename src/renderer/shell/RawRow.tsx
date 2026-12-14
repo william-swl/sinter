@@ -34,7 +34,7 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
   const step = status ? INGEST_STEP[status.state] : undefined
   const failed = status?.state === 'failed'
   const tone = failed ? 'bg-danger' : running ? 'bg-accent-fg' : !status && file.indexed ? 'bg-mastered' : 'bg-blind'
-  const ingest = () => void window.sinter.ingest.file(file.file)
+  const ingest = () => void window.sinter.ingest.file(file.file).catch(() => toast({ tone: 'warn', title: t('left.importFailed') }))
   const cancel = () => void window.sinter.ingest.cancel(file.file)
   const open = () => openRawFile(file.file, file.name, { indexed: file.indexed, busy: !!status, t })
   const [deleting, setDeleting] = useState(false)
@@ -57,7 +57,7 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
         <button type="button" data-nav className="truncate flex-1 text-ui text-left" onClick={() => void open()}>
           {file.name}
         </button>
-        <button className="reveal text-fg-3 hover:text-fg shrink-0" title={t('desk.delete')} aria-label={`${t('desk.delete')} · ${file.name}`} onClick={() => setDeleting(true)}>
+        <button className="reveal text-fg-3 hover:text-fg shrink-0 disabled:opacity-40" disabled={!!status && !failed} title={t('desk.delete')} aria-label={`${t('desk.delete')} · ${file.name}`} onClick={() => setDeleting(true)}>
           <Trash2 className="w-3 h-3" />
         </button>
         {file.indexed && !failed && (
@@ -69,15 +69,6 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
           >
             <Link2 className="w-3 h-3" />
           </button>
-        )}
-        {file.render && !status && (
-          <span
-            className="text-meta text-exploring shrink-0"
-            data-testid="render-problem"
-            title={`${t('render.summary', { pages: file.render.pages.join(', ') })} ${t(`render.cause.${file.render.cause}`, { pdf_pages: file.render.pdf_pages, slides: file.render.slides })}`}
-          >
-            ⚠ {t('render.chip', { count: file.render.pages.length })}
-          </span>
         )}
         {!status && !file.indexed && (
           <button className="text-meta px-1.5 rounded border border-line text-fg-2 hover:text-fg shrink-0" onClick={ingest}>
@@ -100,6 +91,15 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
           </button>
         )}
       </div>
+      {file.render && !status && (
+        <span
+          className="block mt-0.5 ml-5 text-meta text-exploring"
+          data-testid="render-problem"
+          title={`${t('render.summary', { pages: file.render.pages.join(', ') })} ${t(`render.cause.${file.render.cause}`, { pdf_pages: file.render.pdf_pages, slides: file.render.slides })}`}
+        >
+          ⚠ {t('render.chip', { count: file.render.pages.length })}
+        </span>
+      )}
       {deleting && (
         <ConfirmDelete title={t('desk.deleteRawTitle', { name: file.name })} onConfirm={remove} onClose={() => setDeleting(false)}>
           <p>{t('desk.deleteRawBody')}</p>

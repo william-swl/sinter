@@ -1,3 +1,4 @@
+import { isMacPlatform, modLabel } from '../../shared/shortcuts'
 import { useOverlayRequest } from '../store/overlay'
 import { useSettingsDialog } from '../store/settings'
 import { openWeb } from '../browser/BrowserTab'
@@ -15,17 +16,20 @@ interface TopBarProps {
   showRightToggle: boolean
   onToggleLeft: () => void
   onToggleRight: () => void
+  /** Whether each side pane is folded away; the toggle shows pressed while its pane is open. */
+  leftCollapsed?: boolean
+  rightCollapsed?: boolean
 }
 
-export function TopBar({ compiler, theme, onToggleTheme, showLeftToggle, showRightToggle, onToggleLeft, onToggleRight }: TopBarProps) {
+export function TopBar({ compiler, theme, onToggleTheme, showLeftToggle, showRightToggle, onToggleLeft, onToggleRight, leftCollapsed = false, rightCollapsed = false }: TopBarProps) {
   const { t } = useTranslation()
   const ThemeIcon = theme === 'dark' ? Sun : Moon
 
   return (
-    <header className="app-drag h-10 shrink-0 flex items-center justify-between pr-3 pl-[76px] border-b border-line-subtle bg-app">
+    <header className={`app-drag h-10 shrink-0 flex items-center justify-between pr-3 ${isMacPlatform() ? 'pl-[76px]' : 'pl-3'} border-b border-line-subtle bg-app`}>
       <div className="flex items-center gap-2.5 min-w-0">
         {showLeftToggle && (
-          <button type="button" className="l-btn" title={t('topbar.toggleLeft')} aria-label={t('topbar.toggleLeft')} onClick={onToggleLeft}>
+          <button type="button" className="l-btn aria-pressed:bg-[var(--bg-selected)]" aria-pressed={!leftCollapsed} title={t('topbar.toggleLeft', { key: modLabel('B') })} aria-label={t('topbar.toggleLeft', { key: modLabel('B') })} onClick={onToggleLeft}>
             <PanelLeft className="w-3.5 h-3.5" />
           </button>
         )}
@@ -44,7 +48,7 @@ export function TopBar({ compiler, theme, onToggleTheme, showLeftToggle, showRig
 
       {compiler}
       <div className="flex items-center gap-1">
-        <button type="button" className="l-btn px-2" title={`${t('settings.open')} (⌘,)`} aria-label={t('settings.open')} onClick={() => useSettingsDialog.getState().show()}>
+        <button type="button" className="l-btn px-2" title={`${t('settings.open')} (${modLabel(',')})`} aria-label={t('settings.open')} onClick={() => useSettingsDialog.getState().show()}>
           <Settings className="w-3.5 h-3.5" />
         </button>
         <button type="button" className="l-btn px-2" title={t('topbar.switchTheme')} aria-label={t('topbar.switchTheme')} onClick={onToggleTheme}>
@@ -59,7 +63,7 @@ export function TopBar({ compiler, theme, onToggleTheme, showLeftToggle, showRig
           {t('topbar.languageLabel')}
         </button>
         {showRightToggle && (
-          <button type="button" className="l-btn" title={t('topbar.toggleRight')} aria-label={t('topbar.toggleRight')} onClick={onToggleRight}>
+          <button type="button" className="l-btn aria-pressed:bg-[var(--bg-selected)]" aria-pressed={!rightCollapsed} title={t('topbar.toggleRight')} aria-label={t('topbar.toggleRight')} onClick={onToggleRight}>
             <PanelRight className="w-3.5 h-3.5" />
           </button>
         )}

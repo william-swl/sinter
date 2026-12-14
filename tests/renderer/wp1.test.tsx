@@ -1,3 +1,4 @@
+import React from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -307,4 +308,57 @@ it('[R-AUD-06] a rebuttal is kept when the archive is refused, and a decision ca
   expect(fake().claims.handleChallenge).toHaveBeenCalledTimes(2)
   finish('ok')
   await waitFor(() => expect(screen.queryByTestId('rebuttal')).not.toBeInTheDocument())
+})
+
+it('[R-DESK-08] with two dialogs open Escape closes only the top one; Tab stays inside it and focus returns to the opener', async () => {
+  const user = userEvent.setup()
+  const outer = vi.fn()
+  const inner = vi.fn()
+  function Both() {
+    return (
+      <>
+        <button>opener</button>
+        <Modal title="Outer" onClose={outer}>
+          <button>outer-a</button>
+        </Modal>
+        <Modal title="Inner" onClose={inner}>
+          <button>inner-a</button>
+          <button>inner-b</button>
+        </Modal>
+      </>
+    )
+  }
+  const { unmount } = render(<Both />)
+  await user.keyboard('{Escape}')
+  expect(inner).toHaveBeenCalledTimes(1)
+  expect(outer).not.toHaveBeenCalled()
+  const dialog = screen.getByRole('dialog', { name: 'Inner' })
+  screen.getByText('inner-b').focus()
+  await user.tab()
+  expect(dialog.contains(document.activeElement)).toBe(true)
+  await user.tab({ shift: true })
+  expect(dialog.contains(document.activeElement)).toBe(true)
+  unmount()
+})
+
+it('[R-DESK-08] a dialog takes focus when it opens and gives it back to what opened it', async () => {
+  function Host() {
+    const [open, set] = React.useState(false)
+    return (
+      <>
+        <button onClick={() => set(true)}>opener</button>
+        {open && (
+          <Modal title="Box" onClose={() => set(false)}>
+            <p>text</p>
+          </Modal>
+        )}
+      </>
+    )
+  }
+  const user = userEvent.setup()
+  render(<Host />)
+  await user.click(screen.getByText('opener'))
+  expect(screen.getByRole('dialog')).toHaveFocus()
+  await user.keyboard('{Escape}')
+  expect(screen.getByText('opener')).toHaveFocus()
 })

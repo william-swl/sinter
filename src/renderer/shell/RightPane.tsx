@@ -1,3 +1,4 @@
+import { modLabel } from '../../shared/shortcuts'
 import { GraphView } from '../graph/GraphView'
 import { LogsView } from '../logs/LogsView'
 import { QueueView } from '../queue/QueueView'
@@ -36,7 +37,17 @@ export function RightPane({ queueRequest = 0 }: { queueRequest?: number }) {
               key={id}
               type="button"
               role="tab"
+              id={`right-tab-${id}`}
+              aria-controls={`right-panel-${id}`}
               aria-selected={tab === id}
+              tabIndex={tab === id ? 0 : -1}
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+                e.preventDefault()
+                const next = TABS[(index + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length]!
+                setTab(next)
+                document.getElementById(`right-tab-${next}`)?.focus()
+              }}
               onClick={() => setTab(id)}
               className={`relative z-[1] flex-1 h-6 rounded-[4px] text-dense font-medium flex items-center justify-center gap-1.5 transition-colors ${
                 tab === id ? 'text-fg' : 'text-fg-2 hover:text-fg'
@@ -47,14 +58,17 @@ export function RightPane({ queueRequest = 0 }: { queueRequest?: number }) {
             </button>
           ))}
         </div>
-        <span className="kbd shrink-0">⌘3</span>
+        <span className="kbd shrink-0">{modLabel('3')}</span>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto" role="tabpanel">
-        {tab === 'queue' && <QueueView />}
-        {tab === 'graph' && <GraphView />}
-        {tab === 'logs' && <LogsView />}
-      </div>
+      {/* All three stay mounted, so a half-typed question, a filter or a scroll position survives a visit to another tab. */}
+      {TABS.map((id) => (
+        <div key={id} id={`right-panel-${id}`} role="tabpanel" aria-labelledby={`right-tab-${id}`} hidden={tab !== id} className="flex-1 min-h-0 overflow-y-auto">
+          {id === 'queue' && <QueueView />}
+          {id === 'graph' && <GraphView />}
+          {id === 'logs' && <LogsView />}
+        </div>
+      ))}
     </div>
   )
 }

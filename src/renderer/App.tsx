@@ -139,6 +139,8 @@ export function App() {
         showRightToggle={hasWorkspace}
         onToggleLeft={() => layout.toggle('left')}
         onToggleRight={() => layout.toggle('right')}
+        leftCollapsed={layout.collapsed.left}
+        rightCollapsed={layout.collapsed.right}
       />
 
       {!ready ? (

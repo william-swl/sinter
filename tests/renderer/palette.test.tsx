@@ -183,3 +183,31 @@ it('[R-DESK-17] while the next answer is on its way the old matches stay (faded)
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Nothing matches.'))
   expect(screen.getByTestId('palette')).toHaveAttribute('aria-busy', 'false')
 })
+
+it('[R-DESK-09] ⌘⇧Z in a text field is the field’s own redo; elsewhere it still opens the history', async () => {
+  render(
+    <>
+      <textarea aria-label="notes" />
+      <Actions />
+    </>
+  )
+  const notes = screen.getByLabelText('notes')
+  notes.focus()
+  const redo = new KeyboardEvent('keydown', { key: 'Z', metaKey: true, shiftKey: true, bubbles: true, cancelable: true })
+  notes.dispatchEvent(redo)
+  expect(redo.defaultPrevented).toBe(false)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.keyDown(document.body, { key: 'Z', metaKey: true, shiftKey: true })
+  expect(await screen.findByRole('dialog')).toBeInTheDocument()
+})
+
+it('[R-DESK-09] when the results shrink under the highlighted row, Enter opens the last one instead of failing', async () => {
+  const user = userEvent.setup()
+  render(<Actions />)
+  fireEvent.keyDown(window, { key: 'k', metaKey: true })
+  const box = await screen.findByPlaceholderText(/Search concepts, claims, files, sessions/)
+  await user.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}')
+  fireEvent.change(box, { target: { value: 'zzzzqq' } })
+  await user.type(box, '{Enter}')
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
+})

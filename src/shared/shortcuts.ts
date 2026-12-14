@@ -21,3 +21,16 @@ export function forwardedShortcut(input: { meta: boolean; shift: boolean; alt?: 
   const name = (input.shift ? 'shift+' : '') + input.key.toLowerCase()
   return (FORWARDED_SHORTCUTS as readonly string[]).includes(name) ? name : null
 }
+
+const MAC_KEYS: Record<string, string> = { mod: '⌘', shift: '⇧', alt: '⌥' }
+const OTHER_KEYS: Record<string, string> = { mod: 'Ctrl', shift: 'Shift', alt: 'Alt' }
+
+/** R-DESK-21: how a shortcut is written on this system — `mod+shift+f` is ⌘⇧F on a Mac and Ctrl+Shift+F elsewhere. */
+export function formatShortcut(keys: string, mac: boolean = isMacPlatform()): string {
+  const parts = keys.split('+')
+  const names = parts.map((p) => (mac ? MAC_KEYS : OTHER_KEYS)[p.toLowerCase()] ?? (p.length === 1 ? p.toUpperCase() : p))
+  return mac ? names.join('') : names.join('+')
+}
+
+/** R-DESK-21: the main modifier plus one key, e.g. `modLabel('K')` is ⌘K or Ctrl+K. */
+export const modLabel = (key: string, mac: boolean = isMacPlatform()): string => formatShortcut(`mod+${key}`, mac)

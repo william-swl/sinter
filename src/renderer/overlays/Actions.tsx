@@ -1,4 +1,4 @@
-import { isMod } from '../../shared/shortcuts'
+import { formatShortcut, isMod, modLabel } from '../../shared/shortcuts'
 import { useOverlayRequest } from '../store/overlay'
 import { useSettingsDialog } from '../store/settings'
 import { openWeb, usePage } from '../browser/BrowserTab'
@@ -64,8 +64,11 @@ export function Actions() {
   )
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (e.key === 'Escape') return set('')
+      // Escape belongs to the dialog on top (Modal), so a dialog opened from inside this one closes alone.
       if (!isMod(e)) return
+      // In a text field ⌘⇧Z is the editor's own redo.
+      const t = e.target as HTMLElement | null
+      if (e.shiftKey && e.key.toLowerCase() === 'z' && t && (t.isContentEditable || /^(INPUT|TEXTAREA)$/.test(t.tagName))) return
       const action = ({ k: 'command', F: 'pin', Z: 'history' } as Record<string, string>)[e.shiftKey ? e.key.toUpperCase() : e.key.toLowerCase()]
       if (action) {
         e.preventDefault()
@@ -185,8 +188,8 @@ export function Actions() {
   }
   return (
     <>
-      <button className="l-btn l-btn-sm text-meta px-2" aria-label={label('command')} title={`${t('desk.searchTip')} (⌘K · ${t('desk.pin')} ⌘⇧F)`} onClick={() => open('command')}>
-        ⌘K
+      <button className="l-btn l-btn-sm text-meta px-2" aria-label={label('command')} title={`${t('desk.searchTip')} (${modLabel('K')} · ${t('desk.pin')} ${formatShortcut('mod+shift+F')})`} onClick={() => open('command')}>
+        {modLabel('K')}
       </button>
       {mode && (
         <Modal title={label(mode)} label={label(mode)} onClose={close} width={mode === 'command' ? 'w-[560px]' : 'w-[560px]'}>
@@ -208,11 +211,11 @@ export function Actions() {
                     if (!list.length || e.nativeEvent.isComposing) return
                     if (e.key === 'Enter') {
                       e.preventDefault()
-                      go(list[pos]!.value)
+                      go(list[Math.min(pos, list.length - 1)]!.value)
                     }
                     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                       e.preventDefault()
-                      highlight((pos + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length)
+                      highlight((Math.min(pos, list.length - 1) + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length)
                     }
                   }}
                 />
@@ -222,9 +225,9 @@ export function Actions() {
                       {(i === 0 || list[i - 1]!.group !== e.group) && <div className="px-2 pt-2 pb-0.5 text-xs text-fg-3">{t(`desk.group.${e.group}`)}</div>}
                       <button
                         role="option"
-                        aria-selected={pos === i}
+                        aria-selected={Math.min(pos, list.length - 1) === i}
                         onClick={() => go(e.value)}
-                        onMouseMove={() => pos !== i && highlight(i)}
+                        onMouseMove={() => Math.min(pos, list.length - 1) !== i && highlight(i)}
                         className="w-full text-left rounded px-2 py-1.5 aria-selected:bg-[var(--bg-selected)] flex items-baseline gap-2"
                       >
                         <span className="truncate">{e.label}</span>

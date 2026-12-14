@@ -59,4 +59,16 @@ describe('useTheme', () => {
     act(() => setSystemDark(true))
     expect(result.current.theme).toBe('light')
   })
+
+  it('toggling back onto what the system shows returns to following the system', () => {
+    const { result } = renderHook(() => useTheme())
+    act(() => result.current.toggleTheme())
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light')
+    act(() => result.current.toggleTheme())
+    expect(result.current.theme).toBe('dark')
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull()
+    expect(window.sinter.setTheme).toHaveBeenLastCalledWith('system')
+    act(() => setSystemDark(false))
+    expect(result.current.theme).toBe('light')
+  })
 })

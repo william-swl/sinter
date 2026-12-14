@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp, CirclePause, Play } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSettingsDialog } from '../store/settings'
+import { toast } from '../store/toasts'
 import { useWorkspace } from '../store/workspace'
 import { circuitCauseText, healthProblemText } from './problems'
 
@@ -11,6 +12,19 @@ export function ProviderPanel() {
   const status = useWorkspace((s) => s.providers)
   const resume = useWorkspace((s) => s.resume)
   const [expanded, setExpanded] = useState(false)
+  const [busy, setBusy] = useState(false)
+  // One action at a time; a failure is said out loud instead of leaving the button looking dead.
+  const act = async (run: () => Promise<unknown>) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await run()
+    } catch {
+      toast({ tone: 'warn', title: t('providers.actionFailed') })
+    } finally {
+      setBusy(false)
+    }
+  }
   if (!status || (status.providers.length === 0 && status.configErrors.length === 0)) return null
   const open = status.circuit.open
   // R-PROV-07: when everything works there is one quiet line; any problem opens the details by itself.
@@ -27,7 +41,7 @@ export function ProviderPanel() {
     )
 
   return (
-    <div className="p-2 border-t border-line-subtle bg-inset text-meta shrink-0 space-y-1" data-testid="provider-panel">
+    <div className="p-2 border-t border-line-subtle bg-inset text-meta shrink-0 space-y-1 max-h-[40%] overflow-y-auto" data-testid="provider-panel">
       {/* R-PROV-06: one card per pause — each provider's own, and the shared token budget. */}
       {[
         ...(status.circuit.providers ?? []).map((p) => ({ key: p.id, label: p.id, cause: p.cause, provider: p.id })),
@@ -39,7 +53,7 @@ export function ProviderPanel() {
             {card.provider ? t('providers.pausedProvider', { id: card.provider }) : t('providers.paused')}
           </div>
           <div className="mt-0.5 text-fg-2 leading-snug">{circuitCauseText(t, card.cause)}</div>
-          <button type="button" className="mt-1.5 l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => void resume(card.provider)}>
+          <button type="button" className="mt-1.5 l-btn l-btn-subtle h-6 px-2 text-meta" disabled={busy} onClick={() => void act(() => resume(card.provider))}>
             <Play className="w-3 h-3" />
             {t('providers.resume')}
           </button>
@@ -58,7 +72,7 @@ export function ProviderPanel() {
             <ChevronDown className="w-3 h-3" />
           </button>
         )}
-        <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => void window.sinter.providers.recheck()}>
+        <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" disabled={busy} onClick={() => void act(() => window.sinter.providers.recheck())}>
           {t('providers.recheck')}
         </button>
         <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => useSettingsDialog.getState().show()}>
@@ -68,7 +82,9 @@ export function ProviderPanel() {
 
       {status.providers.map((p) => {
         const problem = p.ok === false ? (p.problem ? healthProblemText(t, p.problem) : (p.detail ?? '')) : ''
-        const dot = p.ok === null ? 'bg-fg-3 pulse-dot' : p.ok ? (open ? 'bg-exploring' : 'bg-mastered') : 'bg-danger'
+        // Amber only for a provider that is itself paused, or for all of them while the shared token budget is spent.
+        const paused = open && ((status.circuit.providers ?? []).some((c) => c.id === p.id) || status.circuit.cause?.kind === 'tokens')
+        const dot = p.ok === null ? 'bg-fg-3 pulse-dot' : p.ok ? (paused ? 'bg-exploring' : 'bg-mastered') : 'bg-danger'
         return (
           <div key={p.id} title={p.ok ? p.detail : problem}>
             <div className={`flex items-center justify-between gap-2 ${p.ok === false ? 'text-danger' : 'text-fg-2'}`}>

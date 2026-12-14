@@ -1,3 +1,4 @@
+import { modLabel } from '../../shared/shortcuts'
 import { useRef, useState } from 'react'
 import { useLearning } from '../store/learning'
 import { useNewConcept } from '../store/newConcept'
@@ -19,7 +20,7 @@ import { StatusIcon } from '../workspace/StatusIcon'
 const RAW_ICON: Record<RawKind, LucideIcon> = { pdf: FileText, docx: FileText, xlsx: FileSpreadsheet, pptx: Presentation, web: Globe, code: FileCode, text: File, other: File }
 
 /** R-DESK-10: a section title that folds its list away and back; what is folded is remembered. */
-function SectionHeader({ id, label, count, extra, folded, onToggle }: { id: string; label: string; count: number; extra?: ReactNode; folded: boolean; onToggle: () => void }) {
+function SectionHeader({ id, label, count, extra, folded, onToggle }: { id: string; label: string; count: number | string; extra?: ReactNode; folded: boolean; onToggle: () => void }) {
   return (
     <div className="px-2 mb-1 flex items-center justify-between text-xs font-medium uppercase tracking-wider text-fg-3">
       <button type="button" className="flex items-center gap-1 hover:text-fg" aria-expanded={!folded} aria-controls={`left-${id}`} onClick={onToggle}>
@@ -178,11 +179,22 @@ export function LeftPane() {
   const isFolded = (id: string) => !q && !!folded[id]
   // Files that are neither ingested nor being worked on.
   const pending = (view?.raw ?? []).filter((f) => !f.indexed && !ingest.some((i) => i.file === f.file))
+  // What the filter lets through, so each section can say "3/12" and the whole list can say "nothing".
+  const concepts = (view?.concepts ?? []).filter((c) => hit(c.title, c.slug, c.id))
+  const invalid = (view?.invalid ?? []).filter((f) => hit(f.file))
+  const raws = (view?.raw ?? []).filter((f) => hit(f.name, f.file))
+  const claims = (view?.claims ?? []).filter((c) => hit(c.title, c.id) && (!attention || ATTENTION[attention](c)))
+  const sessions = (view?.sessions ?? []).filter((s) => hit(s.title, s.id))
+  const none = !!q && !concepts.length && !invalid.length && !raws.length && !claims.length && !sessions.length
+  const shown = (hits: number, total: number) => (q ? `${hits}/${total}` : total)
+  const importFailed = () => toast({ tone: 'warn', title: t('left.importFailed') })
 
   return (
     <div
       className={`h-full flex flex-col bg-sidebar ${drag ? 'ring-2 ring-inset ring-accent bg-accent/10' : ''}`}
       onDragOver={(e) => {
+        // Only files are dropped here; dragging text or a tab over the list does not light it up.
+        if (!e.dataTransfer.types.includes('Files')) return
         e.preventDefault()
         setDrag(true)
       }}
@@ -192,16 +204,16 @@ export function LeftPane() {
       onDrop={(e) => {
         e.preventDefault()
         setDrag(false)
-        if (view && e.dataTransfer.files.length) void window.sinter.ingest.importFiles(Array.from(e.dataTransfer.files))
+        if (view && e.dataTransfer.files.length) void window.sinter.ingest.importFiles(Array.from(e.dataTransfer.files)).catch(importFailed)
       }}
     >
       <div className="h-8 px-2.5 flex items-center border-b border-line-subtle shrink-0">
         <span className="text-meta font-medium text-fg-2 flex items-center gap-1.5">
-          <span className="kbd">⌘1</span>
+          <span className="kbd">{modLabel('1')}</span>
           <span>{t('left.title')}</span>
         </span>
         {view && (
-          <button className="l-btn ml-auto px-2 text-ui text-accent-soft" onClick={() => void window.sinter.ingest.pick()}>
+          <button className="l-btn ml-auto px-2 text-ui text-accent-soft" onClick={() => void window.sinter.ingest.pick().catch(importFailed)}>
             + {t('left.ingest')}
           </button>
         )}
@@ -227,14 +239,26 @@ export function LeftPane() {
             rows[next]!.focus()
           }}
         >
-          <input
-            data-filter
-            className="l-input !mt-0"
-            aria-label={t('left.filter')}
-            placeholder={t('left.filter')}
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
+          <div className="relative">
+            <input
+              data-filter
+              className="l-input !mt-0 pr-7"
+              aria-label={t('left.filter')}
+              placeholder={t('left.filter')}
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+            {filter && (
+              <button type="button" className="absolute right-1.5 top-1/2 -translate-y-1/2 text-fg-3 hover:text-fg" aria-label={t('left.clearFilter')} title={t('left.clearFilter')} onClick={() => setFilter('')}>
+                ×
+              </button>
+            )}
+          </div>
+          {none && (
+            <p className="px-2 text-meta text-fg-3" data-testid="left-no-match">
+              {t('left.noMatch', { query: filter.trim() })}
+            </p>
+          )}
           <button
             data-nav
             className={`l-row w-full text-left ${active.id === 'index' ? 'active' : ''}`}
@@ -253,7 +277,7 @@ export function LeftPane() {
               label="concepts/ (SSOT)"
               folded={isFolded('concepts')}
               onToggle={() => fold('concepts')}
-              count={view.concepts.length}
+              count={shown(concepts.length, view.concepts.length)}
               extra={
                 <>
                   <button className="text-fg-3 hover:text-fg" title={t('desk.newConcept')} aria-label={t('desk.newConcept')} onClick={() => useNewConcept.getState().show()}>
@@ -272,7 +296,7 @@ export function LeftPane() {
               }
             />
             <div className="space-y-0.5" id="left-concepts" hidden={isFolded('concepts')}>
-              {view.concepts.filter((c) => hit(c.title, c.slug, c.id)).map((c) => (
+              {concepts.map((c) => (
                 <button
                   key={c.file}
                   data-nav
@@ -286,7 +310,7 @@ export function LeftPane() {
                   <span className="font-mono-num text-2xs text-fg-3">{c.id}</span>
                 </button>
               ))}
-              {view.invalid.map((f) => (
+              {invalid.map((f) => (
                 <div key={f.file} className="l-row" style={{ paddingLeft: 8 }} title={fileProblemText(t, f.problem)} data-testid="invalid-file">
                   <TriangleAlert className="w-3.5 h-3.5 text-danger shrink-0" />
                   <span className="truncate flex-1 text-ui text-fg-2">{f.file.replace(/^concepts\//, '')}</span>
@@ -302,11 +326,11 @@ export function LeftPane() {
               label="raw/"
               folded={isFolded('raw')}
               onToggle={() => fold('raw')}
-              count={view.raw.length}
+              count={shown(raws.length, view.raw.length)}
               extra={
                 <>
                   {pending.length > 1 && (
-                    <button className="normal-case text-accent-soft hover:text-fg" onClick={() => pending.forEach((f) => void window.sinter.ingest.file(f.file))}>
+                    <button className="normal-case text-accent-soft hover:text-fg" onClick={() => pending.forEach((f) => void window.sinter.ingest.file(f.file).catch(importFailed))}>
                       {t('ingest.all', { count: pending.length })}
                     </button>
                   )}
@@ -322,7 +346,7 @@ export function LeftPane() {
               }
             />
             <div className="space-y-0.5" id="left-raw" hidden={isFolded('raw')}>
-              {view.raw.filter((f) => hit(f.name, f.file)).map((f) => (
+              {raws.map((f) => (
                 <RawRow key={f.file} file={f} status={ingest.find((i) => i.file === f.file)} Icon={RAW_ICON[f.kind]} active={active.file === f.file} />
               ))}
             </div>
@@ -333,7 +357,7 @@ export function LeftPane() {
               <SectionHeader
                 id="claims"
                 label={t('claims.list.title')}
-                count={view.claims.length}
+                count={shown(claims.length, view.claims.length)}
                 folded={isFolded('claims')}
                 onToggle={() => fold('claims')}
                 extra={
@@ -342,9 +366,9 @@ export function LeftPane() {
                   </button>
                 }
               />
-              <ClaimSummary claims={view.claims} value={attention} onChange={setAttention} />
               <div className="space-y-0.5" id="left-claims" hidden={isFolded('claims')}>
-                {view.claims.filter((c) => hit(c.title, c.id) && (!attention || ATTENTION[attention](c))).map((c) => (
+                <ClaimSummary claims={view.claims} value={attention} onChange={setAttention} />
+                {claims.map((c) => (
                   <button
                     key={c.id}
                     data-nav
@@ -363,9 +387,9 @@ export function LeftPane() {
           )}
 
           <div>
-            <SectionHeader id="sessions" label="sessions/" count={view.sessions.length} folded={isFolded('sessions')} onToggle={() => fold('sessions')} />
+            <SectionHeader id="sessions" label="sessions/" count={shown(sessions.length, view.sessions.length)} folded={isFolded('sessions')} onToggle={() => fold('sessions')} />
             <div className="space-y-0.5" id="left-sessions" hidden={isFolded('sessions')}>
-              {view.sessions.filter((s) => hit(s.title, s.id)).map((s) => (
+              {sessions.map((s) => (
                 <SessionRow key={s.file} session={s} active={active.id === s.id} />
               ))}
             </div>

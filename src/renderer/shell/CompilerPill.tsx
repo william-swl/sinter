@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from '../store/toasts'
 import { useLearning } from '../store/learning'
 import { useWorkspace } from '../store/workspace'
 import { taskProblemText } from '../workspace/problems'
@@ -11,6 +12,7 @@ export function CompilerPill() {
   const [now, setNow] = useState(() => Date.now())
   const [open, setOpen] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const concepts = useWorkspace((s) => s.view?.concepts) ?? []
   // R-COMP-08: the list of what is waiting and why it failed closes on Escape or a click elsewhere.
@@ -32,8 +34,13 @@ export function CompilerPill() {
 
   useEffect(() => {
     if (compiler.state !== 'debouncing') return
+    // The first frame counts down from now, not from whenever the clock last ticked.
+    const first = setTimeout(() => setNow(Date.now()), 0)
     const timer = setInterval(() => setNow(Date.now()), 500)
-    return () => clearInterval(timer)
+    return () => {
+      clearTimeout(first)
+      clearInterval(timer)
+    }
   }, [compiler.state])
 
   const seconds = compiler.state === 'debouncing' ? Math.max(0, Math.ceil((Date.parse(compiler.nextAt) - now) / 1000)) : 0
@@ -48,6 +55,18 @@ export function CompilerPill() {
           : t('compiler.failed')
   const detail = compiler.state === 'debouncing' || compiler.state === 'error' ? compiler : null
   const canFlush = detail !== null
+  async function act(run: () => Promise<unknown>, after?: () => void) {
+    if (busy) return
+    setBusy(true)
+    try {
+      await run()
+      after?.()
+    } catch {
+      toast({ tone: 'warn', title: t('compiler.actionFailed') })
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <div ref={box} className="relative flex shrink-0 items-center gap-2 px-2.5 h-6 rounded-full text-meta border border-line-subtle bg-ink/[0.025]" data-testid="compiler-pill">
@@ -60,7 +79,7 @@ export function CompilerPill() {
         <span className={compiler.state === 'error' ? 'text-danger' : 'text-fg-2'}>{label}</span>
       )}
       {open && detail && (
-        <div role="dialog" aria-label={t('compiler.detailTitle')} className="absolute right-0 top-7 z-30 w-[320px] max-w-[80vw] p-2.5 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] space-y-1.5 text-dense" data-testid="compiler-detail">
+        <div role="dialog" aria-label={t('compiler.detailTitle')} className="absolute right-0 top-7 z-30 w-[320px] max-w-[80vw] max-h-[60vh] overflow-y-auto p-2.5 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] space-y-1.5 text-dense" data-testid="compiler-detail">
           <div className="text-xs text-fg-3">{t('compiler.waiting', { count: detail.pending })}</div>
           <ul className="space-y-0.5">
             {detail.concepts.map((id) => (
@@ -85,8 +104,9 @@ export function CompilerPill() {
                   <button
                     type="button"
                     className="l-btn l-btn-danger l-btn-sm"
+                    disabled={busy}
                     onClick={() =>
-                      void window.sinter.compiler.skip().then(() => {
+                      void act(() => window.sinter.compiler.skip(), () => {
                         setConfirming(false)
                         setOpen(false)
                       })
@@ -106,7 +126,7 @@ export function CompilerPill() {
         </div>
       )}
       {canFlush && (
-        <button type="button" className="px-1.5 py-0.5 rounded text-2xs font-medium bg-accent/20 text-accent-soft hover:bg-accent/35 transition-colors" onClick={() => void window.sinter.compiler.flush()}>
+        <button type="button" className="px-1.5 py-0.5 rounded text-2xs font-medium bg-accent/20 text-accent-soft hover:bg-accent/35 transition-colors" disabled={busy} onClick={() => void act(() => window.sinter.compiler.flush())}>
           {t(detail?.state === 'error' ? 'compiler.retry' : 'compiler.compileNow')}
         </button>
       )}
