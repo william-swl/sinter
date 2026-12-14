@@ -12,6 +12,7 @@ const empty = { secure: true, providers: [], routing: {}, overrides: null, tasks
 beforeEach(async () => {
   await setLanguage('en')
   useWorkspace.setState({ view: sampleView({ raw: [] }), providers: null })
+  useSettingsDialog.setState({ open: false })
 })
 
 it('[R-DESK-19] with no model configured the empty page shows three steps and makes “Configure a model first” the main action', async () => {
@@ -47,4 +48,24 @@ it('[R-DESK-19] once a model is ready the steps move on: importing a source is t
   await waitFor(() => expect(fake().settings.get).toHaveBeenCalled())
   expect(screen.queryByTestId('onboarding')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Open queue' })).toHaveClass('l-btn-primary')
+})
+
+it('[R-DESK-19] no button is the main one until the model setup is known, a failed check offers a retry, and closing the settings reads it again', async () => {
+  const user = userEvent.setup()
+  let release!: (v: never) => void
+  vi.mocked(fake().settings.get).mockImplementationOnce(() => new Promise((r) => (release = r as never)))
+  render(<NoSession onOpenQueue={() => {}} />)
+  expect(screen.getByRole('button', { name: 'Open queue' })).not.toHaveClass('l-btn-primary')
+  expect(screen.getByRole('button', { name: /Ingest/ })).not.toHaveClass('l-btn-primary')
+  release(empty as never)
+  expect(await screen.findByTestId('onboarding')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Configure a model first' })).toHaveClass('l-btn-primary')
+  // The dialog opens and closes; the setup is read once more and the steps follow it.
+  vi.mocked(fake().settings.get).mockRejectedValueOnce(new Error('x'))
+  const { act } = await import('@testing-library/react')
+  act(() => useSettingsDialog.setState({ open: true }))
+  act(() => useSettingsDialog.setState({ open: false }))
+  expect(await screen.findByText('Could not check the model setup.')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(screen.queryByText('Could not check the model setup.')).not.toBeInTheDocument())
 })

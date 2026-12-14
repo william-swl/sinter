@@ -1,5 +1,5 @@
 import type { Citation, SourcePassage } from '../../src/shared/workspace'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { RichText } from '../../src/renderer/chat/RichText'
 import { setLanguage } from '../../src/renderer/i18n'
@@ -108,7 +108,7 @@ it('[R-ING-21] explains unread slides, offers a PDF and retries only when a retr
   expect(await screen.findByTestId('render-banner')).toHaveTextContent('Slides 12, 15 were not read visually.')
   expect(screen.getByTestId('render-banner')).toHaveTextContent('22 pages but the deck has 23 visible slides')
   expect(screen.getByText('No page image')).toBeVisible()
-  expect(screen.queryByText('Retry')).toBeNull()
+  expect(within(screen.getByTestId('render-banner')).queryByText('Retry')).toBeNull()
   fireEvent.click(screen.getByText('Add PDF'))
   expect(fake().ingest.pick).toHaveBeenCalled()
   fireEvent.click(screen.getByText('Dismiss'))
@@ -116,7 +116,7 @@ it('[R-ING-21] explains unread slides, offers a PDF and retries only when a retr
   view.unmount()
   vi.mocked(fake().source.read).mockResolvedValue({ ...deck, render: { cause: 'timeout', pages: [12] } })
   render(<SourceView id={sourceTabId('raw/deck.pptx', 'slide1_chunk1')} />)
-  fireEvent.click(await screen.findByText('Retry'))
+  fireEvent.click(within(await screen.findByTestId('render-banner')).getByText('Retry'))
   expect(fake().ingest.reingest).toHaveBeenCalledWith('raw/deck.pptx')
 })
 
@@ -149,4 +149,54 @@ it('[R-CTX-08] shows a stop button while a reply streams', async () => {
   )
   fireEvent.click(screen.getByText('Stop'))
   expect(fake().session.cancel).toHaveBeenCalledWith('sess_1')
+})
+
+it('[R-ING-26] a fragment that cannot be read keeps the stepper so the next one is one click away, and a retry reads it again', async () => {
+  const outline = { source: 'raw/paper.pdf', title: 'P', sections: [{ id: 's1', title: 'Methods' }], chunks: [{ id: 'p3_chunk2', sectionId: 's1', page: 3 }, { id: 'p4_chunk1', sectionId: 's1', page: 4 }] }
+  vi.mocked(fake().source.outline).mockResolvedValue(outline)
+  vi.mocked(fake().source.read).mockRejectedValueOnce(new Error('x')).mockResolvedValue(passage)
+  render(<SourceView id={sourceTabId('raw/paper.pdf', 'p3_chunk2')} />)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not read')
+  expect(await screen.findByTestId('source-stepper')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(await screen.findByTestId('source-text')).toHaveTextContent('The knob fits the cavity.')
+})
+
+it('[R-ING-26] turning the page renames the tab after it, and a deck’s fragments are slides, not pages', async () => {
+  const { useLearning } = await import('../../src/renderer/store/learning')
+  const { sourceTabTitle } = await import('../../src/renderer/source/tab')
+  expect(sourceTabTitle('raw/paper.pdf', 3)).toBe('paper.pdf · p.3')
+  expect(sourceTabTitle('raw/deck.pptx', 3)).toBe('deck.pptx · Slide 3')
+  expect(sourceTabTitle('raw/notes.md', null)).toBe('notes.md')
+  render(<SourceView id={sourceTabId('raw/paper.pdf', 'p3_chunk2')} />)
+  await screen.findByTestId('source-text')
+  expect(useLearning.getState().retitle).toEqual({ id: sourceTabId('raw/paper.pdf', 'p3_chunk2'), title: 'paper.pdf · p.3' })
+})
+
+it('[R-ING-26] the arrow keys scroll a table that is wider than the view instead of turning the page', async () => {
+  vi.mocked(fake().source.outline).mockResolvedValue({ source: 'raw/book.xlsx', title: 'B', sections: [{ id: 's1', title: 'S' }], chunks: [{ id: 'a', sectionId: 's1', page: null }, { id: 'b', sectionId: 's1', page: null }] })
+  vi.mocked(fake().source.read).mockResolvedValue({ ...passage, source: 'raw/book.xlsx', chunkId: 'a', page: null, extraction: 'xlsx', text: '| # | A |\n| - | - |\n| 1 | x |' })
+  render(<SourceView id={sourceTabId('raw/book.xlsx', 'a')} />)
+  const grid = await screen.findByTestId('source-grid')
+  Object.defineProperty(grid, 'scrollWidth', { value: 900, configurable: true })
+  Object.defineProperty(grid, 'clientWidth', { value: 300, configurable: true })
+  await waitFor(() => expect(screen.getByTestId('source-position')).toHaveTextContent('1 / 2'))
+  fireEvent.keyDown(grid, { key: 'ArrowRight' })
+  expect(screen.getByTestId('source-position')).toHaveTextContent('1 / 2')
+  Object.defineProperty(grid, 'scrollWidth', { value: 300, configurable: true })
+  fireEvent.keyDown(grid, { key: 'ArrowRight' })
+  await waitFor(() => expect(screen.getByTestId('source-position')).toHaveTextContent('2 / 2'))
+})
+
+it('[R-ING-26] opening a file that is still being processed says so and offers nothing to start; a failed outline says so', async () => {
+  const { openRawFile } = await import('../../src/renderer/source/open')
+  const { useToasts } = await import('../../src/renderer/store/toasts')
+  const i18n = (await import('../../src/renderer/i18n')).default
+  useToasts.setState({ toasts: [] })
+  await openRawFile('raw/a.pdf', 'a.pdf', { indexed: false, busy: true, t: i18n.t.bind(i18n) })
+  expect(useToasts.getState().toasts[0]).toMatchObject({ title: 'This file is still being processed. It can be opened when it is done.' })
+  expect(useToasts.getState().toasts[0]!.action).toBeUndefined()
+  vi.mocked(fake().source.outline).mockRejectedValueOnce(new Error('x'))
+  await openRawFile('raw/a.pdf', 'a.pdf', { indexed: true, busy: false, t: i18n.t.bind(i18n) })
+  expect(useToasts.getState().toasts.at(-1)?.title).toBe('Could not read this citation.')
 })

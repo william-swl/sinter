@@ -213,6 +213,7 @@
     }
   },
   "ingest": {
+    "busyHint": "This file is still being processed. It can be opened when it is done.",
     "now": "Ingest now",
     "openHint": "Ingest it first to read it",
     "cancel": "Cancel",
@@ -241,6 +242,14 @@
     "yesterday": "Yesterday {{time}}"
   },
   "chat": {
+    "limitReached": "The limit is reached; untick one to add another.",
+    "removePicked": "Remove {{name}}",
+    "previewTruncated": "… ({{count}} characters in total)",
+    "outlineFailed": "Could not read this source.",
+    "importFailed": "Could not import the files.",
+    "configCheckFailed": "Could not check the model setup.",
+    "attachmentTitle": "{{title}} · {{count}} characters attached to the next message",
+    "queueFailed": "Could not queue the selection.",
     "routed": "{{count}} source passages included",
     "routedNone": "No source passages included",
     "addPassage": "Add passage",
@@ -283,6 +292,9 @@
     "send": "Send"
   },
   "source": {
+    "chunkFailed": "Could not read this fragment.",
+    "importFailed": "Could not import the PDF.",
+    "reingestFailed": "Could not re-ingest this source.",
     "section": "Section",
     "prev": "‹ Previous",
     "next": "Next ›",
@@ -387,6 +399,15 @@
     "compileNow": "Compile now"
   },
   "desk": {
+    "opFailedIngest": "Could not capture this page.",
+    "opFailedAuto": "Could not change the download setting.",
+    "opFailedExternal": "Could not open the page in your browser.",
+    "opFailedReload": "Could not reload the page.",
+    "opFailedForward": "Could not go forward.",
+    "opFailedBack": "Could not go back.",
+    "opFailedGo": "Could not open that address.",
+    "ingestTimeout": "The page is taking too long to capture. It may still arrive; try again if it does not.",
+    "blankGuide": "Type an HTTP or HTTPS address above to start browsing.",
     "noDiff": "This snapshot has no file differences to show.",
     "historyFailed": "Could not load the history.",
     "logsFailed": "Could not read the logs.",
@@ -576,6 +597,7 @@
       "hint_only": "Use as a hint only"
     },
     "panel": {
+      "loadFailed": "Could not read what is known about this source.",
       "edit": "Edit judgement",
       "done": "Done",
       "doubtCount": "{{count}} doubts",
@@ -591,6 +613,8 @@
       "note": "Why you doubt it (optional)"
     },
     "ledger": {
+      "loadFailed": "Could not read the ledger.",
+      "empty": "No entries yet. Add one below.",
       "deleteAsk": "Delete this entry?",
       "title": "Source ledger",
       "help": "Shared by all projects. Stores identity, authorized domains and a default tier only.",
@@ -606,6 +630,7 @@
       "saveFailed": "Could not save the ledger"
     },
     "links": {
+      "loadFailed": "Could not read the links in this report.",
       "selectFirst": "Select first {{count}}",
       "clear": "Clear selection",
       "title": "Links in this report",

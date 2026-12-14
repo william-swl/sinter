@@ -111,6 +111,13 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
         if (title !== tab.title) dock.updateTab(tab.id, { title })
       }
   }, [ref, view])
+  // A source tab shows the page it has stepped to.
+  const retitle = useLearning((s) => s.retitle)
+  useEffect(() => {
+    if (!retitle) return
+    useLearning.setState({ retitle: null })
+    ref.current?.updateTab(retitle.id, { title: retitle.title })
+  }, [ref, retitle])
   // R-DESK-15: what was deleted has no tab left, whatever unsaved text it had.
   const dropped = useLearning((s) => s.dropped)
   useEffect(() => {
@@ -157,7 +164,7 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
     if (tab.data === 'claim') return <ClaimEditor id={tab.id} />
     if (tab.data === 'links') {
       const file = parseLinksTabId(tab.id)
-      return file ? <LinksView file={file} /> : null
+      return file ? <LinksView key={file} file={file} /> : null
     }
     if (tab.data === 'source') return <SourceView id={tab.id} />
     return (

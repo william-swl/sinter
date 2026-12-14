@@ -23,7 +23,7 @@ function Preview({ pick }: { pick: Pick }) {
   }, [pick.source, pick.chunkId])
   return (
     <div className="mx-2 mb-1 ml-8 border-l-2 border-line pl-2 text-xs text-fg-2 whitespace-pre-wrap max-h-40 overflow-auto select-text" data-testid="passage-preview">
-      {text === undefined ? t('desk.loading') : text === null ? t('desk.fail') : text.slice(0, 1200)}
+      {text === undefined ? t('desk.loading') : text === null ? t('desk.fail') : text.length > 1200 ? `${text.slice(0, 1200)}${t('chat.previewTruncated', { count: text.length })}` : text}
     </div>
   )
 }
@@ -39,6 +39,7 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
   const [loaded, setLoaded] = useState<{ file: string; outline: SourceOutline | null } | null>(null)
   const outline = loaded?.file === file ? loaded.outline : null
   const [filter, setFilter] = useState('')
+  const [attempt, setAttempt] = useState(0)
   const [chosen, setChosen] = useState<Map<string, Pick>>(() => new Map(attached.map((p) => [keyOf(p), p])))
   const [open, setOpen] = useState<string | null>(null)
   useEffect(() => {
@@ -47,11 +48,13 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
     return () => {
       live = false
     }
-  }, [file])
+  }, [file, attempt])
+  const loading = !!file && loaded?.file !== file
+  const failed = !!file && loaded?.file === file && !loaded.outline
   const q = filter.trim().toLowerCase()
   const rows = (outline?.chunks ?? [])
     .map((c) => ({ chunk: c, section: outline!.sections.find((s) => s.id === c.sectionId)?.title ?? c.sectionId }))
-    .filter((r) => !q || r.section.toLowerCase().includes(q))
+    .filter((r) => !q || [r.section, r.chunk.id, r.chunk.page ? `p.${r.chunk.page}` : '', r.chunk.page ? `p${r.chunk.page}` : ''].some((x) => x.toLowerCase().includes(q)))
   const toggle = (p: Pick) =>
     setChosen((prev) => {
       const next = new Map(prev)
@@ -60,6 +63,8 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
       return next
     })
   const over = chosen.size > MAX_MANUAL_SOURCES
+  const full = chosen.size >= MAX_MANUAL_SOURCES
+  const nameOf = (source: string) => files.find((f) => f.file === source)?.name ?? source
   const changed = chosen.size !== attached.length || attached.some((p) => !chosen.has(keyOf(p)))
   return (
     <Modal title={t('chat.addPassage')} width="w-[540px]" onClose={onClose} testId="source-picker">
@@ -67,7 +72,17 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
         <p className="text-fg-3">{t('chat.noIngested')}</p>
       ) : (
         <div className="space-y-2">
-          <select className="l-select !mt-0" aria-label={t('chat.pickSource')} value={file} onChange={(e) => setFile(e.target.value)}>
+          <select
+            className="l-select !mt-0"
+            aria-label={t('chat.pickSource')}
+            value={file}
+            onChange={(e) => {
+              // Another file starts with a clean filter and nothing opened.
+              setFile(e.target.value)
+              setFilter('')
+              setOpen(null)
+            }}
+          >
             {files.map((f) => (
               <option key={f.file} value={f.file}>
                 {f.name}
@@ -75,6 +90,27 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
             ))}
           </select>
           <input className="l-input !mt-0" aria-label={t('left.filter')} placeholder={t('left.filter')} value={filter} onChange={(e) => setFilter(e.target.value)} />
+          {chosen.size > 0 && (
+            <div className="flex flex-wrap gap-1" data-testid="picked-tags">
+              {[...chosen.values()].map((p) => (
+                <span key={keyOf(p)} className="inline-flex items-center gap-1 rounded-full border border-line-subtle px-2 text-meta text-fg-2">
+                  {nameOf(p.source)} · {p.chunkId}
+                  <button type="button" className="text-fg-3 hover:text-fg" aria-label={t('chat.removePicked', { name: `${nameOf(p.source)} ${p.chunkId}` })} onClick={() => toggle(p)}>
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          {loading && <p role="status" className="px-2 py-3 text-fg-3">{t('desk.loading')}</p>}
+          {failed && (
+            <p role="alert" className="px-2 py-3 text-danger">
+              {t('chat.outlineFailed')}{' '}
+              <button type="button" className="underline" onClick={() => (setLoaded(null), setAttempt((n) => n + 1))}>
+                {t('desk.retry')}
+              </button>
+            </p>
+          )}
           <div className="max-h-[40vh] overflow-auto" role="group" aria-label={t('chat.addPassage')}>
             {rows.map(({ chunk, section }) => {
               const pick = { source: file, chunkId: chunk.id }
@@ -83,7 +119,7 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
                 <div key={chunk.id}>
                   <div className="flex items-center gap-2 rounded px-2 py-1.5 hover:bg-hover">
                     <label className="flex flex-1 min-w-0 items-baseline gap-2">
-                      <input type="checkbox" className="l-check" checked={chosen.has(key)} onChange={() => toggle(pick)} aria-label={`${section} ${chunk.id}`} />
+                      <input type="checkbox" className="l-check" checked={chosen.has(key)} disabled={full && !chosen.has(key)} onChange={() => toggle(pick)} aria-label={`${section} ${chunk.id}`} />
                       <span className="truncate flex-1">{section}</span>
                       <span className="font-mono-num text-xs text-fg-3">
                         {chunk.page ? `p.${chunk.page} · ` : ''}
@@ -103,6 +139,7 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
           <div className="flex items-center justify-between gap-2 border-t border-line-subtle pt-2">
             <span className={`text-meta ${over ? 'text-danger' : 'text-fg-3'}`} data-testid="picker-count">
               {t('chat.pickedCount', { count: chosen.size, max: MAX_MANUAL_SOURCES })}
+              {full && !over ? ` · ${t('chat.limitReached')}` : ''}
             </span>
             <button type="button" className="l-btn l-btn-primary" disabled={over || !changed} onClick={() => onApply([...chosen.values()])}>
               {t('chat.applyPassages')}

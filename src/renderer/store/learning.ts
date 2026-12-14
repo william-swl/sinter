@@ -26,6 +26,8 @@ interface LearningState {
   /** Tabs of something that was just deleted: the tab with this id, or every tab showing this raw file (R-DESK-15). */
   dropped: { id?: string; file?: string } | null
   dropTabs(what: { id?: string; file?: string }): void
+  /** A tab whose content moved on (a source stepped to another page) asks to be renamed. */
+  retitle: { id: string; title: string } | null
   hydrate(id: string): Promise<void>
   queueFilter: 'active' | 'archived'
   init(): () => void
@@ -54,6 +56,7 @@ export const useLearning = create<LearningState>((set, get) => ({
     set({ target: { ...target } })
   },
   dropped: null,
+  retitle: null,
   dropTabs(what) {
     set({ dropped: what })
   },

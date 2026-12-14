@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '../store/toasts'
 import { DOUBTS, TIERS, type Doubt, type JudgementPatchInput, type SourceInfo, type Tier } from '../../shared/sources'
@@ -13,18 +13,26 @@ export function SourcePanel({ file }: { file: string }) {
   const [domain, setDomain] = useState('')
   const [note, setNote] = useState('')
   const [editing, setEditing] = useState(false)
+  const [failed, setFailed] = useState(false)
+  // Text being typed is not replaced by a refresh that arrives meanwhile (ledger edits elsewhere, a save finishing).
+  const dirty = useRef({ domain: false, note: false })
+  // Saves go one after another, each built from the latest state, so two quick clicks can never overwrite each other.
+  const chain = useRef<Promise<unknown>>(Promise.resolve())
+  const latest = useRef<SourceInfo | null>(null)
 
   const apply = useCallback((next: SourceInfo) => {
+    latest.current = next
     setInfo(next)
-    setDomain(next.resolved.judgement?.domain ?? '')
-    setNote(next.resolved.note)
+    setFailed(false)
+    if (!dirty.current.domain) setDomain(next.resolved.judgement?.domain ?? '')
+    if (!dirty.current.note) setNote(next.resolved.note)
   }, [])
   const load = useCallback(
     () =>
       window.sinter.sources
         .info(file)
         .then(apply)
-        .catch(() => setInfo(null)),
+        .catch(() => (setInfo(null), setFailed(true))),
     [file, apply]
   )
   useEffect(() => {
@@ -38,15 +46,40 @@ export function SourcePanel({ file }: { file: string }) {
     }
   }, [load])
 
-  if (!info) return null
+  if (!info)
+    return failed ? (
+      <section className="mt-4 p-3 rounded-lg border border-line-subtle flex items-center gap-2 text-meta" role="alert" data-testid="source-panel-error">
+        <span className="text-danger">{t('sources.panel.loadFailed')}</span>
+        <button type="button" className="l-btn l-btn-sm" onClick={() => void load()}>
+          {t('desk.retry')}
+        </button>
+      </section>
+    ) : null
   const r = info.resolved
   // A save that fails says so, and the controls go back to what is really stored.
-  const save = (patch: JudgementPatchInput) =>
-    void window.sinter.sources.setJudgement(file, patch).then(apply, () => {
-      toast({ tone: 'warn', title: t('sources.panel.saveFailed') })
-      void load()
+  const save = (make: JudgementPatchInput | ((current: SourceInfo['resolved']) => JudgementPatchInput | null)) => {
+    chain.current = chain.current.then(() => {
+      const patch = typeof make === 'function' ? make(latest.current?.resolved ?? r) : make
+      // Nothing to write (Enter and the blur after it both ask): skip.
+      if (!patch) return
+      return window.sinter.sources.setJudgement(file, patch).then(apply, () => {
+        toast({ tone: 'warn', title: t('sources.panel.saveFailed') })
+        dirty.current = { domain: false, note: false }
+        return load()
+      })
     })
-  const toggleDoubt = (d: Doubt) => save({ doubts: r.doubts.includes(d) ? r.doubts.filter((x) => x !== d) : [...r.doubts, d] })
+  }
+  const toggleDoubt = (d: Doubt) => save((cur) => ({ doubts: cur.doubts.includes(d) ? cur.doubts.filter((x) => x !== d) : [...cur.doubts, d] }))
+  const commitDomain = () => {
+    dirty.current.domain = false
+    const next = domain.trim()
+    save((cur) => (next === (cur.judgement?.domain ?? '') ? null : { domain: next || null }))
+  }
+  const commitNote = () => {
+    dirty.current.note = false
+    const next = note
+    save((cur) => (next === cur.note ? null : { note: next }))
+  }
 
   return (
     <section className="mt-4 p-3 rounded-lg border border-line-subtle space-y-2.5" data-testid="source-panel" aria-label={t('sources.panel.title')}>
@@ -91,8 +124,17 @@ export function SourcePanel({ file }: { file: string }) {
               <input
                 className="l-input !mt-0 !w-32"
                 value={domain}
-                onChange={(e) => setDomain(e.target.value)}
-                onBlur={() => domain.trim() !== (r.judgement?.domain ?? '') && save({ domain: domain.trim() || null })}
+                onChange={(e) => ((dirty.current.domain = true), setDomain(e.target.value))}
+                onBlur={commitDomain}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) commitDomain()
+                  if (e.key === 'Escape') {
+                    // Escape puts the saved text back and does not close the dialog or tab around it.
+                    dirty.current.domain = false
+                    setDomain(r.judgement?.domain ?? '')
+                    e.stopPropagation()
+                  }
+                }}
               />
             </label>
             <label className="inline-flex items-center gap-1.5">
@@ -112,8 +154,16 @@ export function SourcePanel({ file }: { file: string }) {
             placeholder={t('sources.panel.note')}
             maxLength={500}
             value={note}
-            onChange={(e) => setNote(e.target.value)}
-            onBlur={() => note !== r.note && save({ note })}
+            onChange={(e) => ((dirty.current.note = true), setNote(e.target.value))}
+            onBlur={commitNote}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) commitNote()
+              if (e.key === 'Escape') {
+                dirty.current.note = false
+                setNote(r.note)
+                e.stopPropagation()
+              }
+            }}
           />
         </>
       )}

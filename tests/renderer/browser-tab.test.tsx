@@ -81,3 +81,59 @@ it('[R-BRW-04] the half-minute fallback of a waiting Ingest button does not outl
     vi.useRealTimers()
   }
 })
+
+it('[R-BRW-04] what is typed in the address box survives the page navigating in the background, and Escape brings the page’s own address back', async () => {
+  tab()
+  act(() => fake().emit('browser:update', { id: 'web_1', url: 'https://a.example/', title: 'A' }))
+  const box = screen.getByLabelText('Enter an HTTP or HTTPS address')
+  fireEvent.change(box, { target: { value: 'https://typed.example' } })
+  act(() => fake().emit('browser:update', { id: 'web_1', url: 'https://redirected.example/', title: 'B' }))
+  expect(box).toHaveValue('https://typed.example')
+  fireEvent.keyDown(box, { key: 'Escape' })
+  expect(box).toHaveValue('https://redirected.example/')
+  act(() => fake().emit('browser:update', { id: 'web_1', url: 'https://next.example/', title: 'C' }))
+  expect(box).toHaveValue('https://next.example/')
+})
+
+it('[R-BRW-04] an empty address is not sent, a blank page says how to start, and a blocked address has nothing to retry', async () => {
+  tab()
+  expect(screen.getByTestId('browser-blank')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Go' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Reload page' })).toBeDisabled()
+  fireEvent.submit(screen.getByLabelText('Enter an HTTP or HTTPS address').closest('form')!)
+  expect(ops()).not.toContain('go')
+  act(() => fake().emit('browser:update', { id: 'web_1', url: 'file:///x', state: 'blocked' }))
+  expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+  act(() => fake().emit('browser:update', { id: 'web_1', url: 'https://a.example/', state: 'failed' }))
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+})
+
+it('[R-BRW-04] a failed action names what failed, and the download switch goes back when main could not take the change', async () => {
+  tab()
+  act(() => fake().emit('browser:update', { id: 'web_1', url: 'https://a.example/', title: 'A', auto: true }))
+  vi.mocked(fake().browser).mockRejectedValueOnce(new Error('x'))
+  const box = screen.getByRole('checkbox')
+  fireEvent.click(box)
+  await waitFor(() => expect(useToasts.getState().toasts[0]?.title).toBe('Could not change the download setting.'))
+  await waitFor(() => expect(box).toBeChecked())
+  await waitFor(() => expect(box).toBeEnabled())
+  vi.mocked(fake().browser).mockRejectedValueOnce(new Error('x'))
+  fireEvent.click(screen.getByRole('button', { name: 'Open in the system browser' }))
+  await waitFor(() => expect(useToasts.getState().toasts.map((x) => x.title)).toContain('Could not open the page in your browser.'))
+})
+
+it('[R-BRW-04] a waiting Ingest is freed only by the answer to it, and when half a minute passes it says so', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    tab()
+    act(() => fake().emit('browser:update', { id: 'web_1', url: 'https://a.example/p', title: 'A' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Ingest page' }))
+    act(() => fake().emit('browser:update', { id: 'web_1', notice: 'empty' }))
+    expect(screen.getByRole('button', { name: 'Ingesting…' })).toBeDisabled()
+    await act(async () => void vi.advanceTimersByTime(30_500))
+    expect(screen.getByRole('button', { name: 'Ingest page' })).toBeEnabled()
+    expect(useToasts.getState().toasts.some((x) => x.title.includes('taking too long'))).toBe(true)
+  } finally {
+    vi.useRealTimers()
+  }
+})

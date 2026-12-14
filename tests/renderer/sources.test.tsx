@@ -130,7 +130,7 @@ it('[R-SRC-05] progress shows readable, login wall, cross-site candidate and fai
   expect(states[2]).toContain('Failed · 404')
   expect(states[3]).toContain('Redirected to another site')
   expect(screen.getByTestId('links-note')).toHaveTextContent('Only the links you selected are requested')
-  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  fireEvent.click(within(screen.getByTestId('links-view').querySelector('ul')!).getByRole('button', { name: 'Retry' }))
   await waitFor(() => expect(fake().sources.fetchLinks).toHaveBeenCalledWith('raw/report.md', ['https://a.example/gone']))
   act(() => fake().emit('sources:linksProgress', { file: 'raw/other.md', results: [{ url: 'https://a.example/ok', state: 'failed' }] }))
   expect(screen.getAllByTestId('link-state')[0]).toHaveTextContent('Readable')
@@ -229,7 +229,7 @@ it('[R-SRC-05] retrying one link keeps the other ticked links ticked, and a fetc
   const boxes = screen.getAllByRole('checkbox')
   fireEvent.click(boxes[1]!)
   fireEvent.click(boxes[2]!)
-  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  fireEvent.click(within(screen.getByTestId('links-view').querySelector('ul')!).getByRole('button', { name: 'Retry' }))
   await waitFor(() => expect(fake().sources.fetchLinks).toHaveBeenCalledWith('raw/report.md', ['https://a.example/one']))
   await waitFor(() => expect(screen.getByRole('button', { name: /Fetch 2/ })).toBeEnabled())
   expect(screen.getAllByRole('checkbox')[1]).toBeChecked()
@@ -240,4 +240,71 @@ it('[R-SRC-05] retrying one link keeps the other ticked links ticked, and a fetc
   fireEvent.click(screen.getByRole('button', { name: /Fetch 2/ }))
   await waitFor(() => expect(useToasts.getState().toasts.some((t) => t.title.includes('Could not fetch'))).toBe(true))
   expect(screen.getAllByRole('checkbox')[1]).toBeChecked()
+})
+
+it('[R-SRC-01] the ledger says it is loading, offers a retry when it cannot be read, keeps typed domains when saving fails, and says when it is empty', async () => {
+  vi.mocked(fake().sources.ledger).mockRejectedValueOnce(new Error('x')).mockResolvedValue(ledger())
+  render(<LedgerView />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+  const row = (await screen.findAllByTestId('ledger-row'))[0]!
+  const domains = within(row).getByLabelText('Authorized domains')
+  vi.mocked(fake().sources.saveLedger).mockRejectedValueOnce(new Error('disk'))
+  fireEvent.change(domains, { target: { value: 'biology, chem' } })
+  fireEvent.blur(domains)
+  await waitFor(() => expect(fake().sources.saveLedger).toHaveBeenCalled())
+  await waitFor(() => expect(domains).toHaveValue('biology, chem'))
+  // A new entry is not sent twice while the first save is on its way.
+  let finish!: () => void
+  vi.mocked(fake().sources.saveLedger).mockImplementationOnce(() => new Promise<void>((r) => (finish = r)))
+  fireEvent.change(screen.getByLabelText('Identity match', { selector: 'input' }), { target: { value: 'x.org' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+  expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled()
+  await act(async () => finish())
+  vi.mocked(fake().sources.ledger).mockResolvedValue(ledger({ entries: [] }))
+  act(() => fake().emit('sources:ledgerChanged', ledger({ entries: [] })))
+  expect(await screen.findByText('No entries yet. Add one below.')).toBeInTheDocument()
+})
+
+it('[R-SRC-02] the judgement panel saves one change at a time, keeps text being typed, saves on Enter once, restores on Escape and can retry a failed load', async () => {
+  vi.mocked(fake().sources.info).mockRejectedValueOnce(new Error('x')).mockResolvedValue(info({ tier: 'primary', tier_by: 'ledger', needs_verification: false }))
+  let calls = 0
+  const done: Array<() => void> = []
+  vi.mocked(fake().sources.setJudgement).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        const n = ++calls
+        done.push(() => resolve(info({ doubts: n === 1 ? ['data_missing'] : ['data_missing', 'conflict_of_interest'] })))
+      })
+  )
+  render(<SourcePanel file="raw/report.md" />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit judgement' }))
+  fireEvent.click(screen.getByLabelText('Data missing'))
+  fireEvent.click(screen.getByLabelText('Conflict of interest'))
+  await waitFor(() => expect(calls).toBe(1))
+  await new Promise((r) => setTimeout(r, 20))
+  expect(calls).toBe(1)
+  await act(async () => done[0]!())
+  await waitFor(() => expect(calls).toBe(2))
+  expect(vi.mocked(fake().sources.setJudgement).mock.calls[1]![1]).toEqual({ doubts: ['data_missing', 'conflict_of_interest'] })
+  await act(async () => done[1]!())
+  const domain = screen.getByLabelText('Domain', { selector: 'input' })
+  fireEvent.change(domain, { target: { value: 'chem' } })
+  fireEvent.keyDown(domain, { key: 'Escape' })
+  expect(domain).toHaveValue('')
+  fireEvent.change(domain, { target: { value: 'chem' } })
+  fireEvent.keyDown(domain, { key: 'Enter' })
+  fireEvent.blur(domain)
+  await waitFor(() => expect(calls).toBe(3))
+  await new Promise((r) => setTimeout(r, 20))
+  expect(calls).toBe(3)
+})
+
+it('[R-SRC-04] the links page says it is loading, offers a retry when the links cannot be read, and locks single retries while a fetch runs', async () => {
+  vi.mocked(fake().sources.links).mockRejectedValueOnce(new Error('x')).mockResolvedValue([{ url: 'https://a.example/one', kind: 'web', places: [] }])
+  render(<LinksView file="raw/report.md" />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+  await screen.findAllByTestId('link-row')
+  act(() => fake().emit('sources:linksProgress', { file: 'raw/report.md', results: [{ url: 'https://a.example/one', state: 'failed', detail: '404' }, { url: 'https://a.example/two', state: 'fetching' }] }))
+  expect(within(screen.getByTestId('links-view').querySelector('ul')!).getByRole('button', { name: 'Retry' })).toBeDisabled()
 })

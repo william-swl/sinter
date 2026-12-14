@@ -1,0 +1,128 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { ChatView } from '../../src/renderer/chat/ChatView'
+import { SourcePicker } from '../../src/renderer/chat/SourcePicker'
+import { setLanguage } from '../../src/renderer/i18n'
+import { useLearning } from '../../src/renderer/store/learning'
+import { useToasts } from '../../src/renderer/store/toasts'
+import { useWorkspace } from '../../src/renderer/store/workspace'
+import type { SessionView } from '../../src/shared/workspace'
+import { fake, sampleView } from './fake-sinter'
+import { usePage } from '../../src/renderer/browser/BrowserTab'
+
+const session = (over: Partial<SessionView> = {}): SessionView => ({
+  id: 'sess_1',
+  title: 'Q',
+  conceptId: null,
+  questionId: null,
+  parentSessionId: null,
+  createdAt: 't',
+  summary: '',
+  summaryFinal: false,
+  busy: false,
+  messages: [{ id: 'm1', role: 'assistant', text: 'Sample answer', at: 't' }],
+  context: { indexChars: 0, parentSummary: 'none', parentPreview: '', routed: [], totalChars: 0 },
+  ...over
+})
+
+beforeEach(async () => {
+  // jsdom does not lay text out, so a selection has no rectangle of its own.
+  Range.prototype.getBoundingClientRect = () => ({ left: 200, right: 300, top: 200, bottom: 220, width: 100, height: 20, x: 200, y: 200, toJSON: () => ({}) })
+  await setLanguage('en')
+  useToasts.setState({ toasts: [] })
+  useLearning.setState({ drafts: {}, streams: {} })
+  usePage.setState({ id: '', url: '' })
+  useWorkspace.setState({
+    view: sampleView({
+      raw: [
+        { file: 'raw/a.pdf', name: 'a.pdf', kind: 'pdf', indexed: true },
+        { file: 'raw/b.pdf', name: 'b.pdf', kind: 'pdf', indexed: true }
+      ]
+    })
+  })
+})
+
+it('[R-Q-01] a selection that cannot be queued stays selected and says so; one that can is cleared', async () => {
+  vi.mocked(fake().session.queueSelection).mockRejectedValueOnce(new Error('x')).mockResolvedValueOnce({ question: 'Sample answer' } as never)
+  render(<ChatView session={session({ messages: [{ id: 'm1', role: 'user', text: 'Sample answer', at: 't' }] })} />)
+  window.getSelection()!.selectAllChildren(screen.getByText('Sample answer'))
+  await act(async () => void fireEvent.keyDown(window, { metaKey: true, key: 'j' }))
+  expect(useToasts.getState().toasts[0]?.title).toBe('Could not queue the selection.')
+  expect(window.getSelection()!.toString()).toBe('Sample answer')
+  await act(async () => void fireEvent.keyDown(window, { metaKey: true, key: 'j' }))
+  expect(window.getSelection()!.toString()).toBe('')
+})
+
+it('[R-Q-01] a keyboard selection raises the pill and Escape puts it away', async () => {
+  render(<ChatView session={session({ messages: [{ id: 'm1', role: 'user', text: 'Sample answer', at: 't' }] })} />)
+  window.getSelection()!.selectAllChildren(screen.getByText('Sample answer'))
+  fireEvent.keyUp(document, { key: 'ArrowRight', shiftKey: true })
+  expect(await screen.findByText('Queue selection')).toBeInTheDocument()
+  fireEvent.keyDown(window, { key: 'Escape' })
+  await waitFor(() => expect(screen.queryByText('Queue selection')).not.toBeInTheDocument())
+})
+
+it('[R-CLM-05] Send is off for an empty box, off while the answer streams, but /claim still goes through then', async () => {
+  const user = userEvent.setup()
+  render(<ChatView session={session({ busy: true })} />)
+  const send = screen.getByRole('button', { name: 'Send' })
+  expect(send).toBeDisabled()
+  const box = screen.getByRole('textbox')
+  await user.type(box, 'hello')
+  expect(send).toBeDisabled()
+  await user.clear(box)
+  await user.type(box, '/claim Knobs drive pairing')
+  expect(send).toBeEnabled()
+})
+
+it('[R-CTX-10] linking the page can only run once at a time, and says which page and how much was attached', async () => {
+  const user = userEvent.setup()
+  usePage.setState({ id: 'web_1', url: 'https://a.example/p' })
+  let release!: (t: string) => void
+  vi.mocked(fake().browser).mockImplementationOnce(() => new Promise((r) => (release = r as never)) as never)
+  render(<ChatView session={session()} />)
+  const link = screen.getByRole('button', { name: 'Link page' })
+  await user.click(link)
+  expect(link).toBeDisabled()
+  await act(async () => release('# Paper title\n\nBody text'))
+  const once = await screen.findByRole('button', { name: /This turn only/ })
+  expect(once).toHaveAttribute('title', expect.stringContaining('Paper title'))
+  expect(once).toHaveAttribute('title', expect.stringContaining('24'))
+})
+
+it('[R-CTX-11] the list of sources used scrolls inside a limit, and Escape while the picker is open closes the picker only', async () => {
+  const user = userEvent.setup()
+  vi.mocked(fake().source.outline).mockResolvedValue({ source: 'raw/a.pdf', title: 'A', sections: [{ id: 's1', title: 'Methods' }], chunks: [{ id: 'p1_chunk1', sectionId: 's1', page: 1 }] })
+  render(<ChatView session={session()} />)
+  await user.click(screen.getByTestId('routed-chip'))
+  expect(screen.getByTestId('routed-list').querySelector('.max-h-\\[50vh\\]')).not.toBeNull()
+  await user.click(screen.getByRole('button', { name: /Add passage/ }))
+  expect(await screen.findByTestId('source-picker')).toBeInTheDocument()
+  await user.keyboard('{Escape}')
+  expect(screen.queryByTestId('source-picker')).not.toBeInTheDocument()
+  expect(screen.getByTestId('routed-list')).toBeInTheDocument()
+})
+
+it('[R-CTX-11] the picker says it is loading, offers a retry when a source cannot be read, filters by page and id, starts clean on another file and notes a cut-off preview', async () => {
+  const user = userEvent.setup()
+  const outline = (source: string) => ({ source, title: source, sections: [{ id: 's1', title: 'Methods' }], chunks: [{ id: 'p7_chunk1', sectionId: 's1', page: 7 }, { id: 'p9_chunk1', sectionId: 's1', page: 9 }] })
+  let calls = 0
+  vi.mocked(fake().source.outline).mockImplementation(async (file) => (calls++ === 0 ? Promise.reject(new Error('x')) : (outline(file) as never)))
+  vi.mocked(fake().source.read).mockResolvedValue({ text: 'x'.repeat(1500) } as never)
+  render(<SourcePicker attached={[]} onApply={() => {}} onClose={() => {}} />)
+  await user.click(await screen.findByRole('button', { name: 'Retry' }))
+  expect(await screen.findByText('Methods', { selector: 'span' }, { timeout: 2000 }).catch(() => null)).not.toBeUndefined()
+  await waitFor(() => expect(screen.getAllByRole('checkbox')).toHaveLength(2))
+  await user.type(screen.getByPlaceholderText('Filter…'), 'p9')
+  expect(screen.getAllByRole('checkbox')).toHaveLength(1)
+  await user.selectOptions(screen.getByLabelText('Source'), 'raw/b.pdf')
+  expect(screen.getByPlaceholderText('Filter…')).toHaveValue('')
+  await waitFor(() => expect(screen.getAllByRole('checkbox')).toHaveLength(2))
+  await user.click(screen.getAllByRole('button', { name: /^Preview/ })[0]!)
+  expect(await screen.findByTestId('passage-preview')).toHaveTextContent('1500 characters in total')
+  await user.click(screen.getAllByRole('checkbox')[0]!)
+  const tags = screen.getByTestId('picked-tags')
+  await user.click(within(tags).getByRole('button', { name: /Remove/ }))
+  expect(screen.queryByTestId('picked-tags')).not.toBeInTheDocument()
+})

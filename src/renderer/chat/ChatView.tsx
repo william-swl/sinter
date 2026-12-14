@@ -163,10 +163,15 @@ function SelectionPill({ sessionId, scrollRef }: { sessionId: string; scrollRef:
   const [pos, setPos] = useState<{ x: number; y: number; text: string; below: boolean } | null>(null)
 
   const queue = async (text: string) => {
-    window.getSelection()?.removeAllRanges()
-    setPos(null)
-    const item = await window.sinter.session.queueSelection(sessionId, text)
-    if (item) toast({ tone: 'success', title: t('queue.added'), detail: item.question })
+    try {
+      const item = await window.sinter.session.queueSelection(sessionId, text)
+      // The selection is only cleared once the question really is in the queue; a failure leaves it to try again.
+      window.getSelection()?.removeAllRanges()
+      setPos(null)
+      if (item) toast({ tone: 'success', title: t('queue.added'), detail: item.question })
+    } catch {
+      toast({ tone: 'warn', title: t('chat.queueFailed') })
+    }
   }
 
   // The listeners are attached once. They reach the current `queue` through a ref, so a re-render never unbinds and rebinds them.
@@ -192,6 +197,7 @@ function SelectionPill({ sessionId, scrollRef }: { sessionId: string; scrollRef:
       setPos({ x, y: below ? rect.bottom : rect.top, text: hit.text, below })
     }
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') return setPos(null)
       if (!isMod(e) || e.key.toLowerCase() !== 'j') return
       const hit = selectedText()
       if (!hit) return
@@ -201,10 +207,20 @@ function SelectionPill({ sessionId, scrollRef }: { sessionId: string; scrollRef:
     // Scrolling moves the text away from the pill, so the pill goes away with it.
     const onScroll = () => setPos(null)
     const scroller = scrollRef.current
+    // A selection made with the keyboard (Shift+arrows) gets the pill too, a moment after the last key.
+    let pending: ReturnType<typeof setTimeout> | undefined
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (!e.shiftKey && !/^(Arrow|Home|End|Page)/.test(e.key)) return
+      clearTimeout(pending)
+      pending = setTimeout(onUp, 150)
+    }
+    document.addEventListener('keyup', onKeyUp)
     document.addEventListener('mouseup', onUp)
     window.addEventListener('keydown', onKey)
     scroller?.addEventListener('scroll', onScroll, { passive: true })
     return () => {
+      clearTimeout(pending)
+      document.removeEventListener('keyup', onKeyUp)
       document.removeEventListener('mouseup', onUp)
       window.removeEventListener('keydown', onKey)
       scroller?.removeEventListener('scroll', onScroll)
@@ -266,7 +282,8 @@ function RoutedSources({ session }: { session: SessionView }) {
   }
   const box = useRef<HTMLSpanElement>(null)
   useEffect(() => {
-    if (!open) return
+    // While the picker dialog is open, Escape and clicks belong to it, not to this list behind it.
+    if (!open || picking) return
     const away = (e: MouseEvent | KeyboardEvent) => {
       if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) setOpen(false)
     }
@@ -276,7 +293,7 @@ function RoutedSources({ session }: { session: SessionView }) {
       document.removeEventListener('mousedown', away)
       document.removeEventListener('keydown', away)
     }
-  }, [open])
+  }, [open, picking])
   return (
     <span ref={box} className="relative">
       <button
@@ -292,6 +309,7 @@ function RoutedSources({ session }: { session: SessionView }) {
         <div role="dialog" aria-label={t('chat.routedTitle')} className="absolute left-0 top-7 z-30 w-[320px] max-w-[80vw] p-2 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]" data-testid="routed-list">
           <div className="px-1 pb-1 text-xs text-fg-3">{t('chat.routedTitle')}</div>
           {routed.length === 0 && <p className="px-1.5 py-1 text-fg-3 text-dense">{t('chat.routedNone')}</p>}
+          <div className="max-h-[50vh] overflow-y-auto">
           {routed.map((r) => (
             <div key={r.anchor} className="flex items-start gap-1">
             <button
@@ -315,6 +333,7 @@ function RoutedSources({ session }: { session: SessionView }) {
             )}
             </div>
           ))}
+          </div>
           <div className="mt-1 px-1.5 text-xs text-fg-3" data-testid="source-budget">
             {t('chat.sourceBudget', { used, max: SOURCE_BUDGET_CHARS })}
           </div>
@@ -356,14 +375,23 @@ export function ChatView({ session }: { session: SessionView }) {
   const page = usePage()
   const [attachment, attach] = useState('')
   const root = useWorkspace((s) => s.view?.root)
+  const [reading, setReading] = useState(false)
   async function link() {
     if (attachment) return attach('')
-    if (!root || !page.id) return
-    const text = await window.sinter.browser({ root, id: page.id, op: 'read' }).catch(() => '')
-    if (!text) return toast({ tone: 'warn', title: t('desk.unreadable') })
-    attach(text)
+    if (!root || !page.id || reading) return
+    setReading(true)
+    try {
+      const text = await window.sinter.browser({ root, id: page.id, op: 'read' }).catch(() => '')
+      if (!text) return toast({ tone: 'warn', title: t('desk.unreadable') })
+      attach(text)
+    } finally {
+      setReading(false)
+    }
   }
   const isSlash = /^\/q(\s|$)/i.test(input.trimStart())
+  // /q and /claim never go to the model, so they may be sent while a reply is still streaming.
+  const local = isSlash || /^\/claim(\s|$)/i.test(input.trimStart())
+  const attachmentTitle = attachment ? t('chat.attachmentTitle', { title: attachment.split('\n').map((l) => l.replace(/^#+\s*/, '').trim()).find(Boolean)?.slice(0, 60) || page.url, count: attachment.length }) : page.url
   const live = streaming?.sessionId === session.id ? streaming : null
 
   useEffect(() => {
@@ -380,7 +408,7 @@ export function ChatView({ session }: { session: SessionView }) {
 
   const submit = async () => {
     const text = input.trim()
-    if (!text || (session.busy && !isSlash)) return
+    if (!text || (session.busy && !local)) return
     const command = /^\/claim(?:\s+([\s\S]*))?$/i.exec(text)
     if (command) {
       // R-CLM-05: `/claim <text>` drafts from the text; `/claim` alone drafts from the latest answer.
@@ -474,8 +502,9 @@ export function ChatView({ session }: { session: SessionView }) {
             {(page.url || attachment) && (
               <button
                 className="l-btn text-meta text-accent-soft"
-                title={attachment || page.url}
+                title={attachmentTitle}
                 aria-pressed={!!attachment}
+                disabled={reading}
                 onClick={() => void link()}
               >
                 {attachment ? t('desk.once') + ' ×' : t('desk.link')}
@@ -505,7 +534,7 @@ export function ChatView({ session }: { session: SessionView }) {
               aria-label={t('chat.send')}
               className="l-btn l-btn-primary h-7 px-2.5"
               onClick={() => void submit()}
-              disabled={session.busy && !isSlash}
+              disabled={!input.trim() || (session.busy && !local)}
             >
               <ArrowUp className="w-3.5 h-3.5" />
             </button>

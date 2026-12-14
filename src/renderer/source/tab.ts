@@ -1,3 +1,5 @@
+import i18n from '../i18n'
+
 /** Source tabs encode the cache-relative source path and chunk id; both are validated again in main. */
 export const SOURCE_TAB_PREFIX = 'src|'
 
@@ -17,8 +19,10 @@ export function parseSourceTabId(id: string): { source: string; chunkId: string 
   }
 }
 
+/** A slide deck's fragments are slides, any other document's are pages. */
 export function sourceTabTitle(source: string, page: number | null): string {
-  return `${source.split('/').pop() ?? source}${page ? ` · p.${page}` : ''}`
+  const where = page ? ` · ${/\.pptx?$/i.test(source) ? i18n.t('source.slide', { n: page }) : `p.${page}`}` : ''
+  return `${source.split('/').pop() ?? source}${where}`
 }
 
 export const LINKS_TAB_PREFIX = 'lnk|'

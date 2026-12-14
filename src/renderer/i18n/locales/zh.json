@@ -213,6 +213,7 @@
     }
   },
   "ingest": {
+    "busyHint": "这个文件还在处理中，处理完后才能打开。",
     "now": "立即摄入",
     "openHint": "先摄入才能阅读",
     "cancel": "取消",
@@ -241,6 +242,14 @@
     "yesterday": "昨天 {{time}}"
   },
   "chat": {
+    "limitReached": "已达上限；取消一项后才能再选。",
+    "removePicked": "移除 {{name}}",
+    "previewTruncated": "…（共 {{count}} 个字符）",
+    "outlineFailed": "无法读取这份资料。",
+    "importFailed": "无法导入这些文件。",
+    "configCheckFailed": "无法检查模型配置。",
+    "attachmentTitle": "{{title}} · 下一条消息将附上 {{count}} 个字符",
+    "queueFailed": "无法把选中的文字加入队列。",
     "routed": "已引入 {{count}} 段资料",
     "routedNone": "未引入资料",
     "addPassage": "添加资料片段",
@@ -283,6 +292,9 @@
     "send": "发送"
   },
   "source": {
+    "chunkFailed": "无法读取这个片段。",
+    "importFailed": "无法导入 PDF。",
+    "reingestFailed": "无法重新摄入这份资料。",
     "section": "章节",
     "prev": "‹ 上一片段",
     "next": "下一片段 ›",
@@ -387,6 +399,15 @@
     "compileNow": "立即编译"
   },
   "desk": {
+    "opFailedIngest": "无法采集这个页面。",
+    "opFailedAuto": "无法更改下载入库设置。",
+    "opFailedExternal": "无法在系统浏览器中打开。",
+    "opFailedReload": "无法刷新页面。",
+    "opFailedForward": "无法前进。",
+    "opFailedBack": "无法后退。",
+    "opFailedGo": "无法打开这个地址。",
+    "ingestTimeout": "采集这个页面花的时间太长，可能仍会完成；如果没有，请重试。",
+    "blankGuide": "在上方输入 HTTP 或 HTTPS 地址开始浏览。",
     "noDiff": "这个快照没有可显示的文件差异。",
     "historyFailed": "无法加载历史记录。",
     "logsFailed": "无法读取日志。",
@@ -576,6 +597,7 @@
       "hint_only": "仅作启发"
     },
     "panel": {
+      "loadFailed": "无法读取这份资料的判断信息。",
       "edit": "编辑判断",
       "done": "完成",
       "doubtCount": "{{count}} 个疑点",
@@ -591,6 +613,8 @@
       "note": "存疑原因（可选）"
     },
     "ledger": {
+      "loadFailed": "无法读取台账。",
+      "empty": "还没有条目，可以在下面添加。",
       "deleteAsk": "删除这一条？",
       "title": "信源名录",
       "help": "所有项目共用，只保存身份、授权领域和默认层级。",
@@ -606,6 +630,7 @@
       "saveFailed": "无法保存名录"
     },
     "links": {
+      "loadFailed": "无法读取这份报告里的链接。",
       "selectFirst": "选前 {{count}} 条",
       "clear": "清空选择",
       "title": "本报告中的链接",

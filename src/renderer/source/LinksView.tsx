@@ -12,11 +12,16 @@ export function LinksView({ file }: { file: string }) {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [results, setResults] = useState<Map<string, LinkResult>>(new Map())
   const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   const reload = () => window.sinter.sources.links(file).then(setLinks)
   useEffect(() => {
     let live = true
-    void window.sinter.sources.links(file).then((l) => live && setLinks(l))
+    void window.sinter.sources.links(file).then(
+      (l) => live && (setLinks(l), setFailed(false)),
+      () => live && setFailed(true)
+    )
     const off = window.sinter.on('sources:linksProgress', (p) => {
       if (p.file !== file) return
       setResults(new Map(p.results.map((r) => [r.url, r])))
@@ -26,10 +31,24 @@ export function LinksView({ file }: { file: string }) {
       live = false
       off()
     }
-  }, [file])
+  }, [file, attempt])
 
   const running = useMemo(() => [...results.values()].some((r) => r.state === 'queued' || r.state === 'fetching'), [results])
-  if (!links) return null
+  if (!links)
+    return failed ? (
+      <div className="h-full grid place-items-center p-4 text-center" role="alert">
+        <div>
+          <p className="m-0 text-danger">{t('sources.links.loadFailed')}</p>
+          <button className="l-btn mt-2 px-3" onClick={() => (setFailed(false), setAttempt((n) => n + 1))}>
+            {t('desk.retry')}
+          </button>
+        </div>
+      </div>
+    ) : (
+      <p className="p-4 text-fg-3" role="status">
+        {t('desk.loading')}
+      </p>
+    )
   const toggle = (url: string) =>
     setSelected((prev) => {
       const next = new Set(prev)
@@ -97,7 +116,7 @@ export function LinksView({ file }: { file: string }) {
                     </button>
                   )}
                   {(r.state === 'cancelled' || (r.state === 'failed' && r.detail !== 'too_large')) && (
-                    <button className="l-btn l-btn-subtle h-6 px-2" onClick={() => fetchSelected([l.url])}>
+                    <button className="l-btn l-btn-subtle h-6 px-2" disabled={busy || running} onClick={() => fetchSelected([l.url])}>
                       {t('sources.links.retry')}
                     </button>
                   )}
@@ -108,7 +127,7 @@ export function LinksView({ file }: { file: string }) {
           )
         })}
       </ul>
-      <div className="flex items-center gap-3 text-meta text-fg-2">
+      <div className="sticky bottom-0 -mx-4 px-4 py-2 flex flex-wrap items-center gap-3 text-meta text-fg-2 bg-canvas border-t border-line-subtle">
         <span>{t('sources.links.limits')}</span>
         <span className="flex-1" />
         <button className="l-btn l-btn-subtle h-7 px-3" disabled={running || !firstBatch.length} onClick={() => setSelected(new Set(firstBatch))}>

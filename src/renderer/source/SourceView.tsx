@@ -6,7 +6,7 @@ import { useLearning } from '../store/learning'
 import { toast } from '../store/toasts'
 import { useFindHighlight } from '../ui/highlight'
 import { SourcePanel } from './SourcePanel'
-import { parseSourceTabId } from './tab'
+import { parseSourceTabId, sourceTabTitle } from './tab'
 
 function RiskList({ risk }: { risk: string[] }) {
   const { t } = useTranslation()
@@ -35,7 +35,7 @@ function SheetGrid({ text }: { text: string }) {
   const rows = parseSheetRows(text)
   const [head, body] = rows[0]?.[0] === '#' ? [rows[0], rows.slice(1)] : [null, rows]
   return (
-    <div className="mt-6 overflow-x-auto" data-testid="source-grid">
+    <div className="mt-6 overflow-x-auto" data-testid="source-grid" data-hscroll tabIndex={0}>
       <table className="w-full border-collapse text-dense font-mono-num">
         {head && (
           <thead>
@@ -68,7 +68,19 @@ function SheetGrid({ text }: { text: string }) {
 function RenderBanner({ passage }: { passage: SourcePassage }) {
   const { t } = useTranslation()
   const [dismissed, setDismissed] = useState(false)
+  const [busy, setBusy] = useState(false)
   const problem = passage.render
+  const run = async (job: () => Promise<unknown>, failed: string) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await job()
+    } catch {
+      toast({ tone: 'warn', title: failed })
+    } finally {
+      setBusy(false)
+    }
+  }
   if (!problem || dismissed) return null
   return (
     <div className="mt-4 p-3 rounded-lg border-l-[3px] border-exploring bg-ink/[0.04]" role="status" data-testid="render-banner">
@@ -84,11 +96,21 @@ function RenderBanner({ passage }: { passage: SourcePassage }) {
         <span className="text-fg-2">{t('render.unavailableBody')}</span>
       </div>
       <div className="mt-2 flex gap-2">
-        <button type="button" className="l-btn h-6 px-2 text-meta" onClick={() => void window.sinter.ingest.pick()}>
+        <button type="button" className="l-btn h-6 px-2 text-meta" disabled={busy} onClick={() => void run(() => window.sinter.ingest.pick(), t('source.importFailed'))}>
           {t('render.addPdf')}
         </button>
         {(problem.cause === 'timeout' || problem.cause === 'failed') && (
-          <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => void window.sinter.ingest.reingest(passage.source)}>
+          <button
+            type="button"
+            className="l-btn l-btn-subtle h-6 px-2 text-meta"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                await window.sinter.ingest.reingest(passage.source)
+                toast({ tone: 'success', title: t('source.reingestQueued'), detail: passage.source })
+              }, t('source.reingestFailed'))
+            }
+          >
             {t('render.retry')}
           </button>
         )}
@@ -141,7 +163,9 @@ export function SourceView({ id }: { id: string }) {
   const { t } = useTranslation()
   const parsed = parseSourceTabId(id)
   const [passage, setPassage] = useState<SourcePassage | null>(null)
-  const [failed, setFailed] = useState(false)
+  // A fragment that cannot be read is remembered by its id, so stepping to another one starts clean.
+  const [failedChunk, setFailedChunk] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const [busy, setBusy] = useState(false)
   // Stepping through the source keeps the tab; the tab id only says where reading started.
   const [chunkId, setChunkId] = useState(parsed?.chunkId ?? '')
@@ -175,19 +199,48 @@ export function SourceView({ id }: { id: string }) {
     let live = true
     window.sinter.source
       .read(source, chunkId)
-      .then((p) => live && setPassage(p))
-      .catch(() => live && setFailed(true))
+      .then((p) => live && (setPassage(p), setFailedChunk(null)))
+      .catch(() => live && setFailedChunk(chunkId))
     return () => {
       live = false
     }
-  }, [source, chunkId])
+  }, [source, chunkId, attempt])
+  // The tab is named after the page being read, not the one it was opened at.
+  const shownPage = passage?.page ?? null
+  const shownSource = passage?.source
+  useEffect(() => {
+    if (shownSource) useLearning.setState({ retitle: { id, title: sourceTabTitle(shownSource, shownPage) } })
+  }, [id, shownSource, shownPage])
+  const failed = failedChunk === chunkId
 
-  if (failed || !parsed) {
+  if (!parsed) {
     return (
       <div className="h-full grid place-items-center p-6 text-fg-2" data-testid="source-view">
         <div className="flex items-center gap-2">
           <CircleAlert className="w-4 h-4 text-danger" />
           {t('source.loadFailed')}
+        </div>
+      </div>
+    )
+  }
+  if (failed) {
+    // The stepper stays, so the next fragment is one click away from a fragment that will not open.
+    return (
+      <div className="h-full flex flex-col bg-canvas" data-testid="source-view">
+        <div className="px-3.5 py-2 border-b border-line-subtle flex flex-wrap items-center gap-2 text-meta shrink-0">
+          <span className="font-mono-num text-fg-body truncate" title={source}>
+            {source}
+          </span>
+          {outline && outline.chunks.length > 1 && <Stepper outline={outline} chunkId={chunkId} go={setChunkId} />}
+        </div>
+        <div className="flex-1 grid place-items-center p-6 text-fg-2" role="alert">
+          <div className="flex items-center gap-2">
+            <CircleAlert className="w-4 h-4 text-danger" />
+            {t('source.loadFailed')}
+            <button type="button" className="l-btn l-btn-sm" onClick={() => (setFailedChunk(null), setAttempt((n) => n + 1))}>
+              {t('desk.retry')}
+            </button>
+          </div>
         </div>
       </div>
     )
@@ -206,6 +259,8 @@ export function SourceView({ id }: { id: string }) {
     try {
       await window.sinter.ingest.reingest(passage.source)
       toast({ tone: 'success', title: t('source.reingestQueued'), detail: passage.source })
+    } catch {
+      toast({ tone: 'warn', title: t('source.reingestFailed'), detail: passage.source })
     } finally {
       setBusy(false)
     }
@@ -220,7 +275,10 @@ export function SourceView({ id }: { id: string }) {
       onKeyDown={(e) => {
         if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
         // Arrow keys inside a text box or a list keep their own meaning.
-        if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return
+        if (e.target instanceof HTMLElement && (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable)) return
+        // A table wider than the view scrolls sideways with the same keys.
+        const wide = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>('[data-hscroll]') : null
+        if (wide && wide.scrollWidth > wide.clientWidth) return
         const at = outline?.chunks.findIndex((c) => c.id === chunkId) ?? -1
         const next = outline?.chunks[at + (e.key === 'ArrowRight' ? 1 : -1)]
         if (!next) return

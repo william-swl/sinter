@@ -8,13 +8,15 @@ import { toast } from '../store/toasts'
  * One ledger line. The domains text is what the file says until the person types; Enter or leaving the box saves it, Escape
  * puts the saved text back. Deleting asks in the row first (R-SRC-01).
  */
-function LedgerRow({ entry, onChange, onDelete, split }: { entry: LedgerEntry; onChange: (patch: Partial<LedgerEntry>) => void; onDelete: () => void; split: (text: string) => string[] }) {
+function LedgerRow({ entry, onChange, onDelete, split }: { entry: LedgerEntry; onChange: (patch: Partial<LedgerEntry>) => Promise<boolean>; onDelete: () => void; split: (text: string) => string[] }) {
   const { t } = useTranslation()
   const [draft, setDraft] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
   const saved = entry.domains.join(', ')
-  const commit = () => {
-    if (draft !== null && split(draft).join(',') !== entry.domains.join(',')) onChange({ domains: split(draft) })
+  // The typed text is only let go once it is really saved; a failed save keeps it in the box.
+  const commit = async () => {
+    if (draft === null) return
+    if (split(draft).join(',') !== entry.domains.join(',') && !(await onChange({ domains: split(draft) }))) return
     setDraft(null)
   }
   return (
@@ -35,9 +37,9 @@ function LedgerRow({ entry, onChange, onDelete, split }: { entry: LedgerEntry; o
           className="l-input !mt-0"
           value={draft ?? saved}
           onChange={(ev) => setDraft(ev.target.value)}
-          onBlur={commit}
+          onBlur={() => void commit()}
           onKeyDown={(ev) => {
-            if (ev.key === 'Enter' && !ev.nativeEvent.isComposing) commit()
+            if (ev.key === 'Enter' && !ev.nativeEvent.isComposing) void commit()
             if (ev.key === 'Escape') setDraft(null)
           }}
         />
@@ -70,17 +72,37 @@ export function LedgerView() {
   const [match, setMatch] = useState('')
   const [tier, setTier] = useState<Tier>('primary')
   const [domains, setDomains] = useState('')
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [adding, setAdding] = useState(false)
 
   useEffect(() => {
     let live = true
-    void window.sinter.sources.ledger().then((s) => live && setState(s))
+    void window.sinter.sources.ledger().then(
+      (s) => live && (setState(s), setFailed(false)),
+      () => live && setFailed(true)
+    )
     const off = window.sinter.on('sources:ledgerChanged', (s) => setState(s))
     return () => {
       live = false
       off()
     }
-  }, [])
-  if (!state) return null
+  }, [attempt])
+  if (!state)
+    return failed ? (
+      <div className="h-full grid place-items-center p-4 text-center" role="alert">
+        <div>
+          <p className="m-0 text-danger">{t('sources.ledger.loadFailed')}</p>
+          <button className="l-btn mt-2 px-3" onClick={() => (setFailed(false), setAttempt((n) => n + 1))}>
+            {t('desk.retry')}
+          </button>
+        </div>
+      </div>
+    ) : (
+      <p className="p-4 text-fg-3" role="status">
+        {t('desk.loading')}
+      </p>
+    )
 
   /** R-SRC-01: true when the ledger was really written; a failure says so and tells the caller to keep what was typed. */
   const persist = (entries: LedgerEntry[]): Promise<boolean> =>
@@ -88,8 +110,15 @@ export function LedgerView() {
       () => true,
       () => (toast({ title: t('sources.ledger.saveFailed'), tone: 'warn' }), false)
     )
+  // A row is known by what it matches, so deleting one does not hand its half-typed text to the row below.
+  const seen = new Map<string, number>()
+  const keys = state.entries.map((e) => {
+    const n = seen.get(e.match) ?? 0
+    seen.set(e.match, n + 1)
+    return `${e.match}#${n}`
+  })
   const split = (text: string) => text.split(/[,，]/).map((d) => d.trim()).filter(Boolean)
-  const update = (i: number, patch: Partial<LedgerEntry>) => void persist(state.entries.map((e, k) => (k === i ? { ...e, ...patch } : e)))
+  const update = (i: number, patch: Partial<LedgerEntry>) => persist(state.entries.map((e, k) => (k === i ? { ...e, ...patch } : e)))
 
   return (
     <div className="h-full overflow-y-auto p-4 space-y-3" data-testid="ledger-view">
@@ -107,6 +136,7 @@ export function LedgerView() {
           </span>
         </div>
       )}
+      <div className="overflow-x-auto">
       <table className="w-full border-collapse text-dense">
         <thead>
           <tr>
@@ -119,20 +149,25 @@ export function LedgerView() {
         </thead>
         <tbody>
           {state.entries.map((e, i) => (
-            <LedgerRow key={`${e.match}-${i}`} entry={e} onChange={(patch) => update(i, patch)} onDelete={() => void persist(state.entries.filter((_, k) => k !== i))} split={split} />
+            <LedgerRow key={keys[i]} entry={e} onChange={(patch) => update(i, patch)} onDelete={() => void persist(state.entries.filter((_, k) => k !== i))} split={split} />
           ))}
         </tbody>
       </table>
+      </div>
+      {state.entries.length === 0 && <p className="text-meta text-fg-3">{t('sources.ledger.empty')}</p>}
       <form
         className="flex flex-wrap items-center gap-2"
         onSubmit={(ev) => {
           ev.preventDefault()
-          if (!match.trim()) return
-          void persist([...state.entries, { match: match.trim(), tier, domains: split(domains) }]).then((saved) => {
-            if (!saved) return
-            setMatch('')
-            setDomains('')
-          })
+          if (!match.trim() || adding) return
+          setAdding(true)
+          void persist([...state.entries, { match: match.trim(), tier, domains: split(domains) }])
+            .then((saved) => {
+              if (!saved) return
+              setMatch('')
+              setDomains('')
+            })
+            .finally(() => setAdding(false))
         }}
       >
         <input aria-label={t('sources.ledger.col.match')} placeholder="example.org" className="l-input !mt-0 flex-1 min-w-32" value={match} onChange={(e) => setMatch(e.target.value)} />
@@ -144,7 +179,7 @@ export function LedgerView() {
           ))}
         </select>
         <input aria-label={t('sources.ledger.col.domains')} placeholder={t('sources.ledger.col.domains')} className="l-input !mt-0 flex-1 min-w-32" value={domains} onChange={(e) => setDomains(e.target.value)} />
-        <button type="submit" className="l-btn px-3">
+        <button type="submit" className="l-btn px-3" disabled={adding || !match.trim()}>
           {t('sources.ledger.add')}
         </button>
       </form>

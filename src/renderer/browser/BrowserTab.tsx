@@ -21,6 +21,10 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
   const [address, edit] = useState(pending.get(id) ?? '')
   const [info, set] = useState<BrowserUpdate>({ id, auto: true })
   const [ingesting, setIngesting] = useState(false)
+  const [autoBusy, setAutoBusy] = useState(false)
+  // What the person typed in the address box stays until they send it or press Escape; a page that navigates in the background never overwrites it.
+  const typed = useRef(false)
+  const addressBox = useRef<HTMLInputElement>(null)
   const updateTitle = useRef(rename)
   useEffect(() => {
     updateTitle.current = rename
@@ -38,10 +42,11 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
     if (ingestTimer.current) finishIngest()
   }, [info.url])
   /** Resolves true when main took the request, false (after telling the person) when it could not. */
+  const FAILED: Partial<Record<Action['op'], string>> = { go: 'Go', back: 'Back', forward: 'Forward', reload: 'Reload', external: 'External', auto: 'Auto', ingest: 'Ingest' }
   const send = (op: Action['op'], extra: Partial<Action> = {}) =>
     window.sinter.browser({ id, root, op, ...extra }).then(
       () => true,
-      () => (toast({ title: t('desk.unreadable'), tone: 'warn' }), false)
+      () => (toast({ title: t(`desk.opFailed${FAILED[op] ?? 'Go'}`), tone: 'warn' }), false)
     )
   useEffect(() => {
     const off = window.sinter.on('browser:update', (e) => {
@@ -54,7 +59,8 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
         return
       }
       if (e.notice) {
-        if (e.notice !== 'queued') finishIngest()
+        // Only an answer to the capture (a saved document, or "cannot read") ends the wait; a queued selection or a download is someone else's news.
+        if (e.notice === 'download' || e.notice === 'unreadable') finishIngest()
         toast({
           tone: ['download', 'queued'].includes(e.notice) ? 'success' : 'warn',
           title: i18n.t('desk.' + (e.notice === 'empty' ? 'emptySelection' : e.notice))
@@ -63,13 +69,14 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
       }
       if (e.title) updateTitle.current(e.title)
       if (e.url) {
-        edit(e.url)
+        if (!typed.current) edit(e.url)
         if (slot.current?.clientWidth || !usePage.getState().id) usePage.setState({ id, url: e.url })
       }
       set((s) => ({ ...s, ...e }))
     })
     const request = (op: Action['op'], url?: string) => window.sinter.browser({ root, id, op, url, zh: i18n.language === 'zh' }).catch(() => {})
     void request('mount')
+    if (!pending.get(id)) addressBox.current?.focus()
     const initial = pending.get(id)
     if (initial) {
       pending.delete(id)
@@ -89,8 +96,10 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
       const rect = { x, y, width, height }
       if (width && height && info.url && usePage.getState().id !== id && useLearning.getState().active?.id === id)
         usePage.setState({ id, url: info.url })
+      // With no page yet the native view stays out of the way, so the hint under it can be read.
       const enabled =
         !hidden &&
+        !!info.url &&
         !document.querySelector('[role=dialog],[role=menu],[aria-haspopup=menu][aria-expanded=true],[data-drop-indicator],[data-drag-preview]')
       const next = JSON.stringify({ rect, enabled })
       if (next === last) return
@@ -116,6 +125,8 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
         className="p-2 flex flex-wrap gap-1 items-center border-b border-line"
         onSubmit={(e) => {
           e.preventDefault()
+          if (!address.trim()) return
+          typed.current = false
           void send('go', { url: address })
         }}
       >
@@ -124,7 +135,7 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
             key={op}
             type="button"
             className="l-btn"
-            disabled={op === 'back' ? !info.canGoBack : op === 'forward' ? !info.canGoForward : false}
+            disabled={op === 'back' ? !info.canGoBack : op === 'forward' ? !info.canGoForward : !info.url}
             aria-label={t(op === 'reload' ? 'desk.reloadPage' : 'desk.' + op)}
             title={t(op === 'reload' ? 'desk.reloadPage' : 'desk.' + op)}
             onClick={() => void send(op)}
@@ -132,8 +143,27 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
             {['←', '→', '↻'][i]}
           </button>
         ))}
-        <input aria-label={t('desk.address')} className="l-input !mt-0 flex-1 min-w-28" value={address} placeholder={t('desk.address')} onChange={(e) => edit(e.target.value)} />
-        <button className="l-btn px-2">{t('desk.go')}</button>
+        <input
+          ref={addressBox}
+          aria-label={t('desk.address')}
+          className="l-input !mt-0 flex-1 min-w-28"
+          value={address}
+          placeholder={t('desk.address')}
+          onChange={(e) => {
+            typed.current = true
+            edit(e.target.value)
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape' || !typed.current) return
+            // Escape puts the page's own address back.
+            typed.current = false
+            edit(info.url ?? '')
+            e.stopPropagation()
+          }}
+        />
+        <button className="l-btn px-2" disabled={!address.trim()}>
+          {t('desk.go')}
+        </button>
         <button
           type="button"
           className="l-btn l-btn-sm"
@@ -157,10 +187,17 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
             type="checkbox"
             className="l-check"
             checked={info.auto ?? true}
+            disabled={autoBusy}
             onChange={(e) => {
+              if (autoBusy) return
               const enabled = e.target.checked
+              setAutoBusy(true)
               set((s) => ({ ...s, auto: enabled }))
-              void send('auto', { enabled })
+              // The box goes back to what main still has if it could not take the change.
+              void send('auto', { enabled }).then((ok) => {
+                if (!ok) set((s) => ({ ...s, auto: !enabled }))
+                setAutoBusy(false)
+              })
             }}
           />
           {t('desk.auto')}
@@ -173,7 +210,10 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
           onClick={() => {
             // One ingest at a time: the button waits for the answer (a notice) or, failing that, half a minute.
             setIngesting(true)
-            ingestTimer.current = setTimeout(finishIngest, 30_000)
+            ingestTimer.current = setTimeout(() => {
+              finishIngest()
+              toast({ tone: 'warn', title: t('desk.ingestTimeout') })
+            }, 30_000)
             void send('ingest').then((ok) => ok || finishIngest())
           }}
         >
@@ -185,11 +225,15 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
         {hidden && (
           <div>
             {t('desk.' + info.state)}{' '}
-            <button className="l-btn" onClick={() => void send('go', { url: address })}>
-              {t('desk.retry')}
-            </button>
+            {/* A blocked address (not http or https) cannot be retried; only a failed load can. */}
+            {info.state === 'failed' && (
+              <button className="l-btn" onClick={() => void send('go', { url: info.url || address })}>
+                {t('desk.retry')}
+              </button>
+            )}
           </div>
         )}
+        {!hidden && !info.url && info.state !== 'loading' && <p className="m-0 text-fg-3" data-testid="browser-blank">{t('desk.blankGuide')}</p>}
       </div>
     </div>
   )

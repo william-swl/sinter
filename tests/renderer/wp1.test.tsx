@@ -241,13 +241,17 @@ it('[R-CTX-11] the picker previews a passage before it is ticked, takes several 
   expect(within(picker).getByRole('button', { name: 'Apply' })).toBeDisabled()
   await user.click(within(picker).getAllByRole('button', { name: /^Preview/ })[1]!)
   expect(await within(picker).findByTestId('passage-preview')).toHaveTextContent('mispairing rate rises')
-  for (const box of boxes.slice(1)) await user.click(box)
-  expect(within(picker).getByTestId('picker-count')).toHaveTextContent('6 of 5 passages ticked')
-  expect(within(picker).getByRole('button', { name: 'Apply' })).toBeDisabled()
+  for (const box of boxes.slice(1, 5)) await user.click(box)
+  // At the limit the rest cannot be ticked any more, and the tags above the list show what is picked.
+  expect(within(picker).getByTestId('picker-count')).toHaveTextContent('5 of 5 passages ticked')
+  expect(boxes[5]).toBeDisabled()
+  expect(within(picker).getByTestId('picked-tags').children).toHaveLength(5)
   await user.click(boxes[0]!)
+  expect(boxes[5]).toBeEnabled()
+  await user.click(boxes[5]!)
   expect(within(picker).getByRole('button', { name: 'Apply' })).toBeEnabled()
   await user.click(within(picker).getByRole('button', { name: 'Apply' }))
-  await waitFor(() => expect(fake().session.setSources).toHaveBeenCalledWith('sess_1', boxes.slice(1).map((_, i) => ({ source: 'raw/paper_2025.pdf', chunkId: `p${i + 2}_chunk1` })), false))
+  await waitFor(() => expect(fake().session.setSources).toHaveBeenCalledWith('sess_1', [2, 3, 4, 5, 6].map((n) => ({ source: 'raw/paper_2025.pdf', chunkId: `p${n}_chunk1` })), false))
 })
 
 it('[R-CTX-06] a suggested question goes to the queue once however fast it is pressed, and a failure is shown instead of nothing', async () => {

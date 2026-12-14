@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNewQuestion } from '../store/newQuestion'
 import { useSettingsDialog } from '../store/settings'
+import { toast } from '../store/toasts'
 import { useWorkspace } from '../store/workspace'
 
 /** Center pane when no session is open (prototype, confirmed for 1B). */
@@ -11,22 +12,31 @@ export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
   // R-DESK-19: with no model to talk to, the way in is a short list of three steps and one button that starts the first.
   const providers = useWorkspace((s) => s.providers)
   const hasSource = useWorkspace((s) => s.view?.raw.some((f) => f.indexed) ?? false)
-  const [configured, setConfigured] = useState<boolean | null>(null)
+  // The model setup is read when the screen opens, whenever the provider status changes, and when the settings dialog closes.
+  const settingsOpen = useSettingsDialog((s) => s.open)
+  const [config, setConfig] = useState<'loading' | 'error' | boolean>('loading')
+  const [attempt, setAttempt] = useState(0)
+  const [importing, setImporting] = useState(false)
   useEffect(() => {
+    if (settingsOpen) return
     let live = true
     void window.sinter.settings.get().then(
-      (v) => live && setConfigured(v.providers.length > 0 && !!(v.routing.chat_primary ?? v.overrides?.chat_primary)),
-      () => live && setConfigured(null)
+      (v) => live && setConfig(v.providers.length > 0 && !!(v.routing.chat_primary ?? v.overrides?.chat_primary)),
+      () => live && setConfig('error')
     )
     return () => {
       live = false
     }
-  }, [providers])
+  }, [providers, settingsOpen, attempt])
+  const configured = typeof config === 'boolean' ? config : null
+  const loading = config === 'loading'
   const hasSession = useWorkspace((s) => (s.view?.sessions.length ?? 0) > 0)
   // R-DESK-19: the steps follow what is really true — model ready, a source ingested, a first session — and the main button follows the first one still open.
   const done = [configured === true, hasSource, hasSession]
   const current = done.indexOf(false)
   const guide = configured !== null && current >= 0
+  // Until the setup is known no button is the main one, so the main one does not jump when it arrives.
+  const main = (on: boolean) => (!loading && on ? 'l-btn-primary' : 'l-btn-subtle')
   const step = (n: number, label: string, done: boolean, on: boolean) => (
     <li key={n} className={`px-2.5 py-0.5 rounded-full border text-meta ${on ? 'border-accent text-accent-soft' : 'border-line-subtle text-fg-3'} ${done ? 'line-through' : ''}`} aria-current={on ? 'step' : undefined}>
       {n}. {label}
@@ -47,6 +57,14 @@ export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
             {step(3, t('chat.step.explore'), done[2]!, current === 2)}
           </ol>
         )}
+        {config === 'error' && (
+          <p className="mt-3 text-meta text-danger" role="alert">
+            {t('chat.configCheckFailed')}{' '}
+            <button type="button" className="underline" onClick={() => (setConfig('loading'), setAttempt((n) => n + 1))}>
+              {t('desk.retry')}
+            </button>
+          </p>
+        )}
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
           {guide && current === 0 && (
             <button type="button" className="l-btn l-btn-primary h-7 px-3 text-ui" onClick={() => useSettingsDialog.getState().show()}>
@@ -54,7 +72,7 @@ export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
               {t('chat.configureFirst')}
             </button>
           )}
-          <button type="button" className={`l-btn ${guide && current < 2 ? 'l-btn-subtle' : 'l-btn-primary'} h-7 px-3 text-ui`} onClick={onOpenQueue}>
+          <button type="button" className={`l-btn ${main(!(guide && current < 2))} h-7 px-3 text-ui`} onClick={onOpenQueue}>
             <ListChecks className="w-3.5 h-3.5" />
             {t('chat.openQueue')}
           </button>
@@ -68,7 +86,18 @@ export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
           >
             {t('queue.newQuestion')}
           </button>
-          <button type="button" className={`l-btn ${guide && current === 1 ? 'l-btn-primary' : 'l-btn-subtle'} h-7 px-3 text-ui`} onClick={() => void window.sinter.ingest.pick()}>
+          <button
+            type="button"
+            className={`l-btn ${main(guide && current === 1)} h-7 px-3 text-ui`}
+            disabled={importing}
+            onClick={() => {
+              setImporting(true)
+              void window.sinter.ingest
+                .pick()
+                .catch(() => toast({ tone: 'warn', title: t('chat.importFailed') }))
+                .finally(() => setImporting(false))
+            }}
+          >
             <FilePlus className="w-3.5 h-3.5" />
             {t('chat.ingestDocument')}
           </button>
