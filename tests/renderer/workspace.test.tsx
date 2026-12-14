@@ -43,6 +43,20 @@ describe('first run (no workspace)', () => {
     expect(within(empty).queryByText('old-vault')).not.toBeInTheDocument()
   })
 
+  it('[R-DESK-20] a workspace that cannot be opened says why in the interface language, with what to try', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const empty = await screen.findByTestId('empty-workspace')
+    vi.mocked(fake().workspace.openDialog).mockResolvedValue({ status: 'error', reason: 'locked', message: 'raw english' })
+    await user.click(within(empty).getByRole('button', { name: /Open Folder…/ }))
+    expect(await screen.findByText('This workspace is open in another Sinter window')).toBeInTheDocument()
+    expect(screen.getByText(/Close it there first/)).toBeInTheDocument()
+    await act(() => setLanguage('zh'))
+    vi.mocked(fake().workspace.openDialog).mockResolvedValue({ status: 'error', reason: 'missing', message: 'x' })
+    await user.click(within(screen.getByTestId('empty-workspace')).getByRole('button', { name: /打开文件夹/ }))
+    expect(await screen.findByText('找不到这个文件夹')).toBeInTheDocument()
+  })
+
   it('⌘O opens a folder', async () => {
     render(<App />)
     await screen.findByTestId('empty-workspace')

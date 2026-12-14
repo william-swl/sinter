@@ -15,7 +15,7 @@ import { parseLinksTabId, parseSourceTabId } from '../source/tab'
 import { SourceView } from '../source/SourceView'
 import { useLearning } from '../store/learning'
 import { useWorkspace } from '../store/workspace'
-import { leaves, restoreLayout, type Kind } from '../dock/layout'
+import { leaves, restoreLayout, tabTitle, type Kind } from '../dock/layout'
 
 function Session({ id }: { id: string }) {
   const session = useLearning((s) => s.sessions[id])
@@ -75,6 +75,16 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   )
+  // R-DESK-22: a renamed concept, claim or session renames its open tab too.
+  useEffect(() => {
+    const dock = ref.current
+    if (!dock) return
+    for (const group of leaves(dock.getModel().root))
+      for (const tab of group.tabs) {
+        const title = tabTitle(view, tab.data, tab.id, tab.title ?? '')
+        if (title !== tab.title) dock.updateTab(tab.id, { title })
+      }
+  }, [ref, view])
   // R-DESK-15: what was deleted has no tab left, whatever unsaved text it had.
   const dropped = useLearning((s) => s.dropped)
   useEffect(() => {

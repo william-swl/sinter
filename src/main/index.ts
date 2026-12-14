@@ -125,7 +125,6 @@ const services = new AppServices({
     const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
     return result.canceled ? null : (result.filePaths[0] ?? null)
   },
-  showError: (title, message) => dialog.showErrorBox(title, message),
   trashItem: (absPath) => shell.trashItem(absPath),
   emitWorkspace: (view) => send(IpcEvent.workspaceChanged, view),
   emitProviders: (status) => send(IpcEvent.providersChanged, status),

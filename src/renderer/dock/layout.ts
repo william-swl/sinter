@@ -1,6 +1,17 @@
 import { normalizeWorkspaceModel, type WorkspaceNode, type WorkspaceModel } from 'react-resizable-panels'
 import type { WorkspaceView } from '../../shared/workspace'
 export type Kind = 'chat' | 'index' | 'concept' | 'browser' | 'source' | 'links' | 'ledger' | 'claim'
+/** R-DESK-22: what a tab of a concept, claim or session is called now, according to the workspace; `fallback` for any other tab. */
+export function tabTitle(view: WorkspaceView, data: string | undefined, id: string, fallback: string): string {
+  if (data === 'concept') {
+    const c = view.concepts.find((x) => x.id === id)
+    return c ? c.slug + '.md' : fallback
+  }
+  if (data === 'claim') return view.claims.find((x) => x.id === id)?.title ?? fallback
+  if (data === 'chat') return view.sessions.find((x) => x.id === id)?.title ?? fallback
+  return fallback
+}
+
 export function restoreLayout(view: WorkspaceView): WorkspaceModel<Kind> {
   const empty: WorkspaceModel<Kind> = { version: 1, root: { type: 'tabset', id: 'main', tabs: [] } }
   try {
@@ -17,7 +28,7 @@ export function restoreLayout(view: WorkspaceView): WorkspaceModel<Kind> {
             (data === 'ledger' && id === 'ledger') ||
             (data === 'claim' && view.claims.some((c) => c.id === id))
           )
-            return { id, data, title }
+            return { id, data, title: tabTitle(view, data, id, title ?? '') }
           return null
         }
       }) ?? empty

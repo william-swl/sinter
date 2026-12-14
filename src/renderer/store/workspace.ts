@@ -22,8 +22,11 @@ interface WorkspaceState {
 }
 
 export const useWorkspace = create<WorkspaceState>((set, get) => {
+  // R-DESK-20: a workspace that could not be opened says why, in the interface language, with what to try.
   const notify = (key: string) => (result: OpenResult) => {
     if (result.status === 'opened') toast({ tone: 'success', title: i18n.t(key) })
+    else if (result.status === 'error')
+      toast({ tone: 'warn', title: i18n.t(`left.openFailed.${result.reason}`), detail: result.reason === 'other' ? result.message : i18n.t(`left.openFailed.${result.reason}Hint`) })
     return result
   }
   const refreshRecent = async () => set({ recent: await window.sinter.workspace.recent() })

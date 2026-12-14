@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ProviderStatus, WorkspaceView } from '../../src/shared/workspace'
 import { AppServices } from '../../src/main/services'
 import { eventually, tempDir } from './helpers'
@@ -13,7 +13,6 @@ describe('AppServices', () => {
   let statuses: ProviderStatus[]
   let views: (WorkspaceView | null)[]
   let picked: string | null
-  const showError = vi.fn()
 
   beforeEach(async () => {
     const [a, b] = await Promise.all([tempDir(), tempDir()])
@@ -22,12 +21,10 @@ describe('AppServices', () => {
     statuses = []
     views = []
     picked = ws
-    showError.mockReset()
     services = new AppServices({
       userDataDir: data,
       providersPath: join(data, 'providers.yaml'),
       pickFolder: async () => picked,
-      showError,
       emitWorkspace: (v) => views.push(v),
       emitProviders: (s) => statuses.push(s),
       emitTrace: () => {},
@@ -59,7 +56,6 @@ describe('AppServices', () => {
       userDataDir: data,
       providersPath: join(data, 'providers.yaml'),
       pickFolder: async () => picked,
-      showError,
       emitWorkspace: () => {},
       emitProviders: () => {},
       emitTrace: () => {},
@@ -95,17 +91,16 @@ describe('AppServices', () => {
     expect(() => services.learning()).toThrow('No workspace is open')
   })
 
-  it('reports a cancel without error and shows a native dialog on failure', async () => {
+  it('[R-DESK-20] reports a cancel without error and a failure with its reason (no native dialog)', async () => {
     picked = null
     expect(await services.openDialog('open')).toEqual({ status: 'canceled' })
     picked = ws
     await writeFile(join(ws, 'notes.md'), 'x')
-    expect(await services.openDialog('create')).toMatchObject({ status: 'error' })
-    expect(showError).toHaveBeenCalledWith('Cannot create workspace', expect.stringMatching(/not empty/))
+    expect(await services.openDialog('create')).toMatchObject({ status: 'error', reason: 'not_empty' })
   })
 
   it('only reopens folders from the recent list and exposes history and restore', async () => {
-    expect(await services.openRecent(ws)).toMatchObject({ status: 'error', message: 'Not in the recent list' })
+    expect(await services.openRecent(ws)).toMatchObject({ status: 'error', reason: 'not_recent', message: 'Not in the recent list' })
     await services.openDialog('create')
     const current = services.manager.current!
     const entry = await current.writer.commit([{ path: 'concepts/a.md', content: 'x' }], { actor: 'user', reason: 'add' })

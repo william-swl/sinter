@@ -11,7 +11,7 @@ import { readSourceOutline, readSourcePassage, resolveCitations } from './ingest
 import { readLogs } from './observability/logger'
 import { saveState } from './workspace/state'
 import type { QueueItem, TimelineEntry } from '../shared/schema'
-import type { IpcEventName, IpcEventPayloads, OpenResult } from '../shared/ipc'
+import type { IpcEventName, IpcEventPayloads, OpenFailure, OpenResult } from '../shared/ipc'
 import type { CompilerState, IngestStatus, ProviderHealth, ProviderStatus, RecentWorkspace, SessionView, WorkspaceView } from '../shared/workspace'
 import { LearningEngine } from './learning/engine'
 import { createClaim, draftClaim, readClaim, setClaimStatus, updateClaim } from './learning/claims'
@@ -44,7 +44,6 @@ export interface ServiceHooks {
   saveBrief?(body: string): Promise<string | null>
   config?(path: string): Promise<void>
   pickFolder(kind: 'open' | 'create'): Promise<string | null>
-  showError(title: string, message: string): void
   /** Move a file to the system Trash (so it can be taken back); rejects when the system cannot. */
   trashItem?(absPath: string): Promise<void>
   emitWorkspace(view: WorkspaceView | null): void
@@ -428,10 +427,10 @@ export class AppServices {
     try {
       return { status: 'opened', view: await this.manager.open(root, { create }) }
     } catch (e) {
-      const message =
-        e instanceof WorkspaceLockedError || e instanceof FolderNotEmptyError ? e.message : `Could not open the workspace: ${(e as Error).message}`
-      this.hooks.showError(create ? 'Cannot create workspace' : 'Cannot open workspace', message)
-      return { status: 'error', message }
+      const code = (e as NodeJS.ErrnoException).code
+      const reason: OpenFailure =
+        e instanceof WorkspaceLockedError ? 'locked' : e instanceof FolderNotEmptyError ? 'not_empty' : code === 'ENOENT' ? 'missing' : code === 'EACCES' || code === 'EPERM' ? 'denied' : 'other'
+      return { status: 'error', reason, message: (e as Error).message }
     }
   }
 
@@ -443,7 +442,7 @@ export class AppServices {
 
   async openRecent(root: string): Promise<OpenResult> {
     const known = (await this.manager.recent()).some((r) => r.root === root)
-    if (!known) return { status: 'error', message: 'Not in the recent list' }
+    if (!known) return { status: 'error', reason: 'not_recent', message: 'Not in the recent list' }
     return this.openAt(root, false)
   }
 

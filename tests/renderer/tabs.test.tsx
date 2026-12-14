@@ -98,3 +98,19 @@ it('[R-DESK-09] ⌘B and ⌘\\ fold the left pane away and back, ⌘1/2/3 still 
   fireEvent.keyDown(window, { key: 'b', metaKey: true })
   expect(onToggle).toHaveBeenCalledTimes(2)
 })
+
+it('[R-DESK-22] a renamed session renames its open tab, and a restored layout uses the names the workspace has now', async () => {
+  await openSession()
+  expect(screen.getByRole('button', { name: 'Close Why?' })).toBeInTheDocument()
+  act(() => fake().emit('workspace:changed', sampleView({ sessions: [{ file: 'sessions/sess_1.md', id: 'sess_1', title: 'Renamed question' }] })))
+  expect(await screen.findByRole('button', { name: 'Close Renamed question' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Close Why?' })).not.toBeInTheDocument()
+})
+
+it('[R-DESK-22] restoring a saved layout takes titles from the workspace, not from what was saved', async () => {
+  const { restoreLayout } = await import('../../src/renderer/dock/layout')
+  const saved = { version: 1, root: { type: 'tabset', id: 'main', tabs: [{ id: 'sess_1', data: 'chat', title: 'Old name' }, { id: 'c_02', data: 'concept', title: 'old.md' }, { id: 'index', data: 'index', title: 'INDEX.md' }] } }
+  const model = restoreLayout(sampleView({ layout: saved as never, sessions: [{ file: 'sessions/sess_1.md', id: 'sess_1', title: 'New name' }] }))
+  const tabs = (model.root as { tabs: { id: string; title: string }[] }).tabs
+  expect(tabs.map((t) => [t.id, t.title])).toEqual([['sess_1', 'New name'], ['c_02', 'kih.md'], ['index', 'INDEX.md']])
+})

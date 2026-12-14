@@ -1,3 +1,4 @@
+import { forwardedShortcut } from '../../shared/shortcuts'
 import { decodeHtml, webPageToRaw, withProvenance } from '../ingest/html'
 import { WebContentsView, session, Menu, shell, type BrowserWindow } from 'electron'
 import { join } from 'node:path'
@@ -122,11 +123,11 @@ export class BrowserOrchestrator {
     })
     wc.on('before-input-event', (e, input) => {
       if (!input.meta || input.type !== 'keyDown') return
-      const shortcut = (input.shift ? 'shift+' : '') + input.key.toLowerCase()
-      if (shortcut === 'j') {
+      const shortcut = forwardedShortcut(input)
+      if (!input.shift && input.key.toLowerCase() === 'j') {
         e.preventDefault()
         void this.queue(g).catch(() => this.emit(g, { notice: 'empty' }))
-      } else if (['k', 'shift+f', 'shift+z', '1', '2', '3', 'o'].includes(shortcut)) {
+      } else if (shortcut) {
         e.preventDefault()
         this.window()?.webContents.focus()
         this.emit(g, { shortcut })
