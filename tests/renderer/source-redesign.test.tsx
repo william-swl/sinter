@@ -107,12 +107,21 @@ it('[R-ING-27] "Create concept" opens the new-concept dialog already named and t
   expect(useLearning.getState().target).toMatchObject({ id: 'c_new', data: 'concept' })
 })
 
-it('[R-ING-27] "Add to chat" puts this passage into the conversation looked at last, once, and only up to the limit', async () => {
+it('[R-ING-28] "Add to chat" puts this passage into the conversation looked at last, once, and only up to the limit', async () => {
   render(<SourceView id={sourceTabId('raw/paper.pdf', 'p1_chunk1')} />)
-  const add = await screen.findByRole('button', { name: 'Add to chat' })
-  fireEvent.click(add)
-  expect(useToasts.getState().toasts[0]?.title).toBe('Open a conversation first, then add this passage to it.')
+  // With no conversation to add to, one is started with the passage already in it.
+  const fresh = await screen.findByRole('button', { name: 'Start a chat with this' })
+  vi.mocked(fake().queue.add).mockResolvedValue({ id: 'q_new', question: 'Methods' } as never)
+  vi.mocked(fake().queue.explore).mockResolvedValue({ ...chat(), id: 'sess_new', title: 'Methods' } as never)
+  const open = vi.fn(async () => {})
+  useLearning.setState({ openSession: open } as never)
+  fireEvent.click(fresh)
+  await waitFor(() => expect(fake().session.setSources).toHaveBeenCalledWith('sess_new', [{ source: 'raw/paper.pdf', chunkId: 'p1_chunk1' }], false))
+  expect(open).toHaveBeenCalledWith('sess_new')
+  vi.mocked(fake().session.setSources).mockClear()
   useLearning.setState({ lastChat: 'sess_1', sessions: { sess_1: chat() } })
+  const add = await screen.findByRole('button', { name: 'Add to chat' })
+  expect(add).toHaveAttribute('title', 'Add this passage to “My chat”')
   fireEvent.click(add)
   await waitFor(() => expect(fake().session.setSources).toHaveBeenCalledWith('sess_1', [{ source: 'raw/paper.pdf', chunkId: 'p1_chunk1' }], false))
   expect(useToasts.getState().toasts.at(-1)?.title).toBe('Added to “My chat”')

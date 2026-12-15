@@ -87,6 +87,7 @@ export function LedgerView() {
   const [attempt, setAttempt] = useState(0)
   const [adding, setAdding] = useState(false)
   const [query, setQuery] = useState('')
+  const [generation, setGeneration] = useState(0)
 
   useEffect(() => {
     let live = true
@@ -122,13 +123,10 @@ export function LedgerView() {
       () => true,
       () => (toast({ title: t('sources.ledger.saveFailed'), tone: 'warn' }), false)
     )
-  // A row is known by what it matches, so deleting one does not hand its half-typed text to the row below.
+  // A row is known by its place in the list, so editing its match never remounts it (and loses the focus); after a delete every row is
+  // remounted, so the half-typed text of the deleted one is not handed to the row below.
   const seen = new Map<string, number>()
-  const keys = state.entries.map((e) => {
-    const n = seen.get(e.match) ?? 0
-    seen.set(e.match, n + 1)
-    return `${e.match}#${n}`
-  })
+  for (const e of state.entries) seen.set(e.match, (seen.get(e.match) ?? 0) + 1)
   const q = query.trim().toLowerCase()
   const split = (text: string) => text.split(/[,，]/).map((d) => d.trim()).filter(Boolean)
   const update = (i: number, patch: Partial<LedgerEntry>) => persist(state.entries.map((e, k) => (k === i ? { ...e, ...patch } : e)))
@@ -168,13 +166,14 @@ export function LedgerView() {
         <tbody>
           {state.entries.map((e, i) =>
             q && !`${e.match} ${e.domains.join(' ')}`.toLowerCase().includes(q) ? null : (
-              <LedgerRow key={keys[i]} entry={e} duplicate={(seen.get(e.match) ?? 0) > 1} onChange={(patch) => update(i, patch)} onDelete={() => void persist(state.entries.filter((_, k) => k !== i))} />
+              <LedgerRow key={`${generation}-${i}`} entry={e} duplicate={(seen.get(e.match) ?? 0) > 1} onChange={(patch) => update(i, patch)} onDelete={() => void persist(state.entries.filter((_, k) => k !== i)).then((ok) => ok && setGeneration((g) => g + 1))} />
             )
           )}
         </tbody>
       </table>
       </div>
       {state.entries.length === 0 && <p className="text-meta text-fg-3">{t('sources.ledger.empty')}</p>}
+      {state.entries.length > 0 && q && !state.entries.some((e) => `${e.match} ${e.domains.join(' ')}`.toLowerCase().includes(q)) && <p className="text-meta text-fg-3">{t('sources.ledger.noMatch')}</p>}
       <form
         className="flex flex-wrap items-center gap-2"
         onSubmit={(ev) => {

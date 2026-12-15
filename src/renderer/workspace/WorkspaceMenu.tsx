@@ -27,9 +27,20 @@ export function WorkspaceMenu() {
       setOpen(false)
       trigger.current?.focus()
     }
+    // Tabbing out of the menu closes it, so focus never lands behind an open list.
+    // Judged after the focus has settled: it must be on something real outside the menu, not merely between two of its buttons.
+    const onFocusOut = () =>
+      setTimeout(() => {
+        const now = document.activeElement
+        if (now && now !== document.body && !ref.current?.contains(now)) setOpen(false)
+      }, 0)
+    const el = ref.current
+    el?.addEventListener('focusout', onFocusOut)
+    
     window.addEventListener('mousedown', onDown)
     window.addEventListener('keydown', onKey)
     return () => {
+      el?.removeEventListener('focusout', onFocusOut)
       window.removeEventListener('mousedown', onDown)
       window.removeEventListener('keydown', onKey)
     }
@@ -62,7 +73,7 @@ export function WorkspaceMenu() {
             items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]!.focus()
           }}
         >
-          <div className="px-2 py-1 text-2xs font-medium tracking-wider text-fg-3">{t('workspace.menuTitle')}</div>
+          {recent.length > 0 && <div className="px-2 py-1 text-2xs font-medium tracking-wider text-fg-3">{t('workspace.menuTitle')}</div>}
           <div className="space-y-0.5 mt-0.5 max-h-72 overflow-y-auto">
             {recent.map((r) =>
               r.exists ? (
@@ -81,14 +92,19 @@ export function WorkspaceMenu() {
                 // A folder that is gone: shown struck through, and can be dropped from the list right here.
                 <div key={r.root} className="l-row justify-between hover:!bg-transparent" title={r.displayPath} data-testid="missing-workspace">
                   <span className="truncate text-ui text-fg-3 line-through">{r.name}</span>
-                  <button type="button" role="menuitem" className="l-btn l-btn-sm !px-1.5" aria-label={`${t('empty.remove')} ${r.name}`} onClick={() => void removeRecent(r.root)}>
+                  <button type="button" role="menuitem" className="l-btn l-btn-sm !px-1.5" aria-label={`${t('empty.remove')} ${r.name}`} onClick={() =>
+                      void Promise.resolve(removeRecent(r.root)).then(() =>
+                        // Focus goes to a neighbour instead of vanishing with the removed entry.
+                        requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus())
+                      )
+                    }>
                     <X className="w-3 h-3" />
                   </button>
                 </div>
               )
             )}
           </div>
-          <div className="my-1.5 border-t border-line-subtle" />
+          {recent.length > 0 && <div className="my-1.5 border-t border-line-subtle" />}
           <button type="button" role="menuitem" className="l-row justify-between" onClick={run(openFolder)}>
             <span className="flex items-center gap-2 text-ui">
               <FolderOpen className="w-3.5 h-3.5 text-fg-3" />

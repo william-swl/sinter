@@ -48,7 +48,7 @@ describe('App shell', () => {
     const user = userEvent.setup()
     render(<App />)
     await findPane('left')
-    await user.click(screen.getByRole('button', { name: 'EN / 中' }))
+    await user.click(screen.getByRole('button', { name: /EN \/ 中/ }))
     expect(within(pane('left')).getByText('知识库')).toBeInTheDocument()
     expect(localStorage.getItem('sinter.lang')).toBe('zh')
   })

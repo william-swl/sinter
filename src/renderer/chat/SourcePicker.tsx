@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MAX_MANUAL_SOURCES, type SearchHit, type SourceOutline } from '../../shared/workspace'
 import { searchable } from '../../shared/search-query'
@@ -13,8 +13,18 @@ const excerpts = new Map<string, string>()
 function Excerpt({ pick }: { pick: Pick }) {
   const key = keyOf(pick)
   const [text, setText] = useState(excerpts.get(key) ?? '')
+  // Only a row that has scrolled into view is read, so a long file does not start hundreds of reads at once.
+  const mark = useRef<HTMLSpanElement>(null)
+  const [seen, setSeen] = useState(typeof IntersectionObserver === 'undefined')
   useEffect(() => {
-    if (excerpts.has(key)) return
+    const el = mark.current
+    if (seen || !el) return
+    const watch = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && setSeen(true))
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [seen])
+  useEffect(() => {
+    if (!seen || excerpts.has(key)) return
     let live = true
     void Promise.resolve(window.sinter.source.read(pick.source, pick.chunkId)).then(
       (p) => {
@@ -27,8 +37,14 @@ function Excerpt({ pick }: { pick: Pick }) {
     return () => {
       live = false
     }
-  }, [key, pick.source, pick.chunkId])
-  return text ? <span className="block truncate text-xs text-fg-3">{text}</span> : null
+  }, [seen, key, pick.source, pick.chunkId])
+  return text ? (
+    <span ref={mark} className="block truncate text-xs text-fg-3">
+      {text}
+    </span>
+  ) : (
+    <span ref={mark} className="block h-4" aria-hidden />
+  )
 }
 
 /** R-CTX-11: a passage's text, read when its row is opened. */
@@ -67,7 +83,9 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
   const [chosen, setChosen] = useState<Map<string, Pick>>(() => new Map(attached.map((p) => [keyOf(p), p])))
   const [open, setOpen] = useState<string | null>(null)
   // A typed query also looks through every source's text, not only the section names of the file chosen above.
-  const [found, setFound] = useState<{ query: string; hits: SearchHit[] }>({ query: '', hits: [] })
+  const [found, setFound] = useState<{ query: string; hits: SearchHit[]; failed?: boolean }>({ query: '', hits: [] })
+  // R-CTX-16: a typed query looks through every source, or only through the file chosen above.
+  const [scope, setScope] = useState<'all' | 'file'>('file')
   useEffect(() => {
     let live = true
     if (file) void window.sinter.source.outline(file).then((o) => live && setLoaded({ file, outline: o }), () => live && setLoaded({ file, outline: null }))
@@ -82,7 +100,7 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
     const timer = setTimeout(() => {
       void window.sinter.workspace.search(query).then(
         (hits) => live && setFound({ query, hits }),
-        () => live && setFound({ query, hits: [] })
+        () => live && setFound({ query, hits: [], failed: true })
       )
     }, 150)
     return () => {
@@ -90,7 +108,9 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
       clearTimeout(timer)
     }
   }, [query])
-  const hits = searchable(query) && found.query === query ? found.hits.filter((h): h is Extract<SearchHit, { kind: 'raw' }> => h.kind === 'raw') : null
+  const hits = scope === 'all' && searchable(query) && found.query === query ? found.hits.filter((h): h is Extract<SearchHit, { kind: 'raw' }> => h.kind === 'raw') : null
+  const searching = scope === 'all' && searchable(query) && found.query !== query
+  const searchFailed = scope === 'all' && searchable(query) && found.query === query && !!found.failed
   const loading = !!file && loaded?.file !== file
   const failed = !!file && loaded?.file === file && !loaded.outline
   const q = filter.trim().toLowerCase()
@@ -131,6 +151,13 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
               </option>
             ))}
           </select>
+          <div className="flex gap-1.5" role="group" aria-label={t('chat.pickScope')}>
+            {(['file', 'all'] as const).map((k) => (
+              <button key={k} type="button" className="l-pill" aria-pressed={scope === k} onClick={() => setScope(k)}>
+                {t(k === 'all' ? 'chat.scopeAll' : 'chat.scopeFile')}
+              </button>
+            ))}
+          </div>
           <input className="l-input !mt-0" aria-label={t('left.filter')} placeholder={t('left.filter')} value={filter} onChange={(e) => setFilter(e.target.value)} />
           {chosen.size > 0 && (
             <div className="flex flex-wrap gap-1" data-testid="picked-tags">
@@ -175,8 +202,14 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
                   </label>
                 )
               })}
-            {hits && hits.length === 0 && <p className="px-2 py-3 text-fg-3">{t('desk.noResults')}</p>}
-            {!hits && rows.map(({ chunk, section }) => {
+            {searching && <p role="status" className="px-2 py-3 text-fg-3">{t('desk.searching')}</p>}
+            {searchFailed && (
+              <p role="alert" className="px-2 py-3 text-danger">
+                {t('chat.searchFailed')}
+              </p>
+            )}
+            {hits && hits.length === 0 && !searchFailed && <p className="px-2 py-3 text-fg-3">{t('desk.noResults')}</p>}
+            {!hits && !searching && !searchFailed && rows.map(({ chunk, section }) => {
               const pick = { source: file, chunkId: chunk.id }
               const key = keyOf(pick)
               return (
@@ -200,7 +233,7 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
                 </div>
               )
             })}
-            {!hits && outline && rows.length === 0 && <p className="px-2 py-3 text-fg-3">{t('desk.noResults')}</p>}
+            {!hits && !searching && !searchFailed && outline && rows.length === 0 && <p className="px-2 py-3 text-fg-3">{t('desk.noResults')}</p>}
           </div>
           <div className="flex items-center justify-between gap-2 border-t border-line-subtle pt-2">
             <span className={`text-meta ${over ? 'text-danger' : 'text-fg-3'}`} data-testid="picker-count">

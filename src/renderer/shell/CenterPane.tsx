@@ -15,6 +15,7 @@ import { LinksView } from '../source/LinksView'
 import { parseLinksTabId, parseSourceTabId } from '../source/tab'
 import { SourceView } from '../source/SourceView'
 import { useLearning } from '../store/learning'
+import { toast } from '../store/toasts'
 import { useWorkspace } from '../store/workspace'
 import { leaves, restoreLayout, tabTitle, type Kind } from '../dock/layout'
 
@@ -170,16 +171,29 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
     const dock = ref.current
     if (!dock) return
     const tabs = leaves(dock.getModel().root).flatMap((l) => l.tabs)
-    for (const id of ids) {
+    const closable = ids.filter((id) => {
       const tab = tabs.find((x) => x.id === id)
-      if (!tab || (tab.data === 'chat' && isBusy(id))) continue
-      if (await guard([id])) closeTab(id)
-    }
+      return !!tab && !(tab.data === 'chat' && isBusy(id))
+    })
+    // A conversation still writing its reply stays open; the person is told, once.
+    if (closable.length < ids.length) toast({ tone: 'warn', title: t('desk.tab_busyKept', { count: ids.length - closable.length }) })
+    // Every tab with unsaved text is asked about in one go, not one question after another.
+    const dirtyIds = closable.filter((id) => dirty[id])
+    if (dirtyIds.length && !(await guard(dirtyIds))) return
+    for (const id of closable) closeTab(id)
   }
   function allTabIds(except?: string) {
     const dock = ref.current
     return dock ? leaves(dock.getModel().root).flatMap((l) => l.tabs.map((x) => x.id)).filter((id) => id !== except) : []
   }
+  const menuEl = useRef<HTMLDivElement>(null)
+  const menuFrom = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (!menu) return
+    menuFrom.current = document.activeElement as HTMLElement | null
+    menuEl.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus()
+    return () => menuFrom.current?.focus?.()
+  }, [menu])
   useEffect(() => {
     if (!menu) return
     const away = (e: Event) => {
@@ -194,6 +208,8 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
     }
   }, [menu])
   function closeTab(id: string) {
+    // A conversation that is closed is no longer where "add to chat" goes.
+    if (useLearning.getState().lastChat === id) useLearning.setState({ lastChat: null })
     approved.current = id
     ref.current?.closeTab(id)
     approved.current = null
@@ -311,7 +327,17 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
         }}
       />
       {menu && (
-        <div role="menu" className="fixed z-50 min-w-40 p-1 rounded-lg soft-modal border border-line" style={{ left: Math.min(menu.x, window.innerWidth - 180), top: Math.min(menu.y, window.innerHeight - 110) }} onPointerDown={(e) => e.stopPropagation()}>
+        <div
+          ref={menuEl}
+          role="menu"
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+            const items = [...(menuEl.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])]
+            if (!items.length) return
+            e.preventDefault()
+            items[(items.indexOf(document.activeElement as HTMLElement) + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]!.focus()
+          }}
+          className="fixed z-50 min-w-40 p-1 rounded-lg soft-modal border border-line" style={{ left: Math.min(menu.x, window.innerWidth - 180), top: Math.min(menu.y, window.innerHeight - 110) }} onPointerDown={(e) => e.stopPropagation()}>
           {[
             { key: 'close', run: () => requestClose({ id: menu.id, data: leaves(ref.current!.getModel().root).flatMap((l) => l.tabs).find((x) => x.id === menu.id)?.data }) },
             { key: 'closeOthers', run: () => void closeMany(allTabIds(menu.id)) },
@@ -321,7 +347,8 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
               key={item.key}
               type="button"
               role="menuitem"
-              className="l-row w-full text-left text-ui"
+              disabled={item.key === 'closeOthers' && allTabIds().length <= 1}
+              className="l-row w-full text-left text-ui disabled:opacity-45"
               onClick={() => {
                 setMenu(null)
                 item.run()

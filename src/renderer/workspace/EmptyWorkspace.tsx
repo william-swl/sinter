@@ -1,5 +1,6 @@
 import { modLabel } from '../../shared/shortcuts'
 import { Folder, FolderOpen, FolderPlus, FolderX } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useWorkspace } from '../store/workspace'
 
@@ -7,7 +8,22 @@ import { useWorkspace } from '../store/workspace'
 export function EmptyWorkspace() {
   const { t } = useTranslation()
   const recent = useWorkspace((s) => s.recent)
-  const { openFolder, newWorkspace, openRecent, removeRecent } = useWorkspace.getState()
+  const store = useWorkspace.getState()
+  const { removeRecent } = store
+  // One way in at a time: a second click while a folder dialog or an open is under way does nothing.
+  const [busy, setBusy] = useState(false)
+  const once = (job: () => Promise<unknown>) => async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await job()
+    } finally {
+      setBusy(false)
+    }
+  }
+  const newWorkspace = once(() => store.newWorkspace())
+  const openFolder = once(() => store.openFolder())
+  const openRecent = (root: string) => once(() => store.openRecent(root))()
 
   return (
     <section className="flex-1 min-h-0 overflow-y-auto bg-canvas" data-testid="empty-workspace">
@@ -22,14 +38,14 @@ export function EmptyWorkspace() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-6">
-            <button type="button" onClick={() => void newWorkspace()} className="soft-card border border-line-subtle bg-surface p-3.5 text-left flex flex-col justify-start">
+            <button type="button" onClick={() => void newWorkspace()} className="soft-card border border-line-subtle bg-surface p-3.5 text-left flex flex-col justify-start focus-visible:outline-2 focus-visible:outline focus-visible:outline-[var(--border-accent)] disabled:opacity-60" disabled={busy}>
               <span className="flex items-center gap-2 text-ui font-medium text-fg">
                 <FolderPlus className="w-4 h-4 text-accent-fg" />
                 {t('workspace.newWorkspace')}
               </span>
               <span className="block mt-1 text-dense text-fg-2 leading-snug">{t('empty.newHint')}</span>
             </button>
-            <button type="button" onClick={() => void openFolder()} className="soft-card border border-line-subtle bg-surface p-3.5 text-left flex flex-col justify-start">
+            <button type="button" onClick={() => void openFolder()} className="soft-card border border-line-subtle bg-surface p-3.5 text-left flex flex-col justify-start focus-visible:outline-2 focus-visible:outline focus-visible:outline-[var(--border-accent)] disabled:opacity-60" disabled={busy}>
               <span className="flex items-center justify-between text-ui font-medium text-fg">
                 <span className="flex items-center gap-2">
                   <FolderOpen className="w-4 h-4 text-accent-fg" />

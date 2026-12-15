@@ -185,7 +185,9 @@ export function LeftPane() {
   const concepts = (view?.concepts ?? []).filter((c) => hit(c.title, c.slug, c.id))
   const invalid = (view?.invalid ?? []).filter((f) => hit(f.file))
   const raws = (view?.raw ?? []).filter((f) => hit(f.name, f.file))
-  const claims = (view?.claims ?? []).filter((c) => hit(c.title, c.id) && (!attention || ATTENTION[attention](c)))
+  // A filter whose claims are all gone (checked, resolved) stops applying by itself instead of leaving an empty list that cannot be undone.
+  const activeAttention = attention && (view?.claims ?? []).some(ATTENTION[attention]) ? attention : null
+  const claims = (view?.claims ?? []).filter((c) => hit(c.title, c.id) && (!activeAttention || ATTENTION[activeAttention](c)))
   const sessions = (view?.sessions ?? []).filter((s) => hit(s.title, s.id))
   const none = !!q && !concepts.length && !invalid.length && !raws.length && !claims.length && !sessions.length
   const shown = (hits: number, total: number) => (q ? `${hits}/${total}` : total)
@@ -387,7 +389,7 @@ export function LeftPane() {
                 }
               />
               <div className="space-y-0.5" id="left-claims" hidden={isFolded('claims')}>
-                <ClaimSummary claims={view.claims} value={attention} onChange={setAttention} />
+                <ClaimSummary claims={view.claims} value={activeAttention} onChange={setAttention} />
                 {claims.map((c) => (
                   <button
                     key={c.id}

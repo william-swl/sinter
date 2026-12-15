@@ -1,5 +1,5 @@
 import { ChevronDown, CircleAlert, Copy, CornerDownRight, FilePlus, FileSearch, MessageSquarePlus, RotateCw, Scale, ShieldCheck } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MAX_MANUAL_SOURCES, type SourceOutline, type SourcePassage } from '../../shared/workspace'
 import { useClaimDraft } from '../claims/draft'
@@ -132,6 +132,10 @@ export function Stepper({ outline, chunkId, go }: { outline: SourceOutline; chun
   const box = useRef<HTMLSpanElement>(null)
   const index = outline.chunks.findIndex((c) => c.id === chunkId)
   const current = outline.chunks[index]
+  // The contents list opens on the fragment being read.
+  useEffect(() => {
+    if (open) box.current?.querySelector('[aria-selected=true]')?.scrollIntoView?.({ block: 'center' })
+  }, [open])
   useEffect(() => {
     if (!open) return
     const away = (e: MouseEvent | KeyboardEvent) => {
@@ -158,7 +162,17 @@ export function Stepper({ outline, chunkId, go }: { outline: SourceOutline; chun
         {t('source.next')}
       </button>
       {open && (
-        <div role="listbox" aria-label={t('source.contents')} className="absolute left-0 top-8 z-30 w-72 max-h-[50vh] overflow-y-auto p-1 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]">
+        <div
+          role="listbox"
+          aria-label={t('source.contents')}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+            const items = [...(box.current?.querySelectorAll<HTMLElement>('[role=option]') ?? [])]
+            e.preventDefault()
+            const at = items.indexOf(document.activeElement as HTMLElement)
+            items[Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))]?.focus()
+          }}
+          className="absolute left-0 top-8 z-30 w-72 max-h-[50vh] overflow-y-auto p-1 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]">
           {outline.chunks.map((c, i) => (
             <button
               key={c.id}
@@ -184,6 +198,16 @@ function VerifyBadge({ passage, stale }: { passage: SourcePassage; stale: boolea
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLSpanElement>(null)
+  const card = useRef<HTMLDivElement>(null)
+  // The card is kept inside the window whichever side of it the badge sits.
+  useLayoutEffect(() => {
+    const el = card.current
+    if (!open || !el) return
+    el.style.marginLeft = ''
+    const r = el.getBoundingClientRect()
+    const dx = r.left < 8 ? 8 - r.left : r.right > window.innerWidth - 8 ? window.innerWidth - 8 - r.right : 0
+    if (dx) el.style.marginLeft = `${dx}px`
+  })
   useEffect(() => {
     if (!open) return
     const away = (e: MouseEvent | KeyboardEvent) => {
@@ -210,7 +234,7 @@ function VerifyBadge({ passage, stale }: { passage: SourcePassage; stale: boolea
         {stale ? t('source.notVerified') : t('source.verified')}
       </button>
       {open && (
-        <div role="dialog" aria-label={t('source.details')} className="absolute right-0 top-8 z-30 w-72 p-2.5 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] text-meta select-text" data-testid="source-details">
+        <div ref={card} role="dialog" aria-label={t('source.details')} className="absolute right-0 top-8 z-30 w-72 p-2.5 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] text-meta select-text" data-testid="source-details">
           <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
             <span className="text-fg-3">{t('source.anchor')}</span>
             <span className="font-mono-num text-fg-2 break-all">{passage.anchor}</span>
@@ -243,6 +267,7 @@ export function SourceView({ id }: { id: string }) {
   const [chunkId, setChunkId] = useState(parsed?.chunkId ?? '')
   const [outline, setOutline] = useState<SourceOutline | null>(null)
   const source = parsed?.source
+  const chatTarget = useLearning((s) => (s.lastChat ? s.sessions[s.lastChat] : undefined))
   const root = useRef<HTMLDivElement>(null)
   const reader = useRef<HTMLDivElement>(null)
   // R-ING-26: each fragment starts at its top, and the keyboard can turn the page.
@@ -361,7 +386,19 @@ export function SourceView({ id }: { id: string }) {
   const bringToChat = async () => {
     const chat = useLearning.getState().lastChat
     const target = chat ? useLearning.getState().sessions[chat] : undefined
-    if (!chat || !target) return toast({ tone: 'warn', title: t('source.noChat') })
+    if (!chat || !target) {
+      // No conversation to add to: one is started for this passage, with it already attached.
+      try {
+        const item = await window.sinter.queue.add(passage.title || displayName)
+        const made = await window.sinter.queue.explore(item.id)
+        await window.sinter.session.setSources(made.id, [{ source: passage.source, chunkId: passage.chunkId }], false)
+        await useLearning.getState().openSession(made.id)
+        toast({ tone: 'success', title: t('source.addedToChat', { chat: made.title }) })
+      } catch {
+        toast({ tone: 'warn', title: t('source.newChatFailed') })
+      }
+      return
+    }
     const manual = target.context.routed.filter((r) => r.manual).map((r) => ({ source: r.source, chunkId: r.chunkId }))
     if (manual.some((m) => m.source === passage.source && m.chunkId === passage.chunkId)) return toast({ tone: 'success', title: t('source.alreadyInChat', { chat: target.title }) })
     if (manual.length >= MAX_MANUAL_SOURCES) return toast({ tone: 'warn', title: t('chat.limitReached') })
@@ -418,9 +455,9 @@ export function SourceView({ id }: { id: string }) {
           <FilePlus className="w-3 h-3" />
           {t('source.createConcept')}
         </button>
-        <button type="button" className="l-btn h-6 px-2 text-meta" title={t('source.bringToChatTip')} onClick={() => void bringToChat()}>
+        <button type="button" className="l-btn h-6 px-2 text-meta" title={chatTarget ? t('source.bringToChatTo', { chat: chatTarget.title }) : t('source.bringToNewChatTip')} onClick={() => void bringToChat()}>
           <MessageSquarePlus className="w-3 h-3" />
-          {t('source.bringToChat')}
+          {t(chatTarget ? 'source.bringToChat' : 'source.bringToNewChat')}
         </button>
         {outline && outline.chunks.length > 1 && (
           <div className="basis-full flex items-center">

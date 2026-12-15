@@ -1,8 +1,18 @@
 import { Folder } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useWorkspace } from '../store/workspace'
 import { useLearning } from '../store/learning'
+import { toast } from '../store/toasts'
+
+/** `/Users/me/very/long/path/project` → `/Users/me/…/project`: the start and the workspace's own name stay. */
+export function middleEllipsis(path: string, max = 48): string {
+  if (path.length <= max) return path
+  const parts = path.split('/')
+  const tail = parts.slice(-2).join('/')
+  const head = parts.slice(0, 3).join('/')
+  return `${head}/…/${tail}`.length < path.length ? `${head}/…/${tail}` : path
+}
 
 export function StatusBar() {
   const { t } = useTranslation()
@@ -10,6 +20,8 @@ export function StatusBar() {
   const compiler = useLearning((s) => s.compiler)
   const [version, setVersion] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), [])
 
   useEffect(() => {
     let active = true
@@ -30,10 +42,19 @@ export function StatusBar() {
             className="flex items-center gap-1.5 truncate select-text hover:text-fg-2"
             data-testid="workspace-path"
             title={t('status.pathTip', { path: view.displayPath })}
-            onClick={() => void navigator.clipboard.writeText(view.displayPath).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))}
+            onClick={() =>
+              void navigator.clipboard.writeText(view.displayPath).then(
+                () => {
+                  setCopied(true)
+                  if (timer.current) clearTimeout(timer.current)
+                  timer.current = setTimeout(() => setCopied(false), 1500)
+                },
+                () => toast({ tone: 'warn', title: t('chat.copyFailed') })
+              )
+            }
           >
             <Folder className="w-3 h-3 shrink-0" />
-            <span className="font-mono-num text-xs truncate">{copied ? t('status.copiedPath') : view.displayPath}</span>
+            <span className="font-mono-num text-xs truncate">{copied ? t('status.copiedPath') : middleEllipsis(view.displayPath)}</span>
           </button>
         )}
         {view && (

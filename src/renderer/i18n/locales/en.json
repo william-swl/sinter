@@ -31,6 +31,11 @@
     "created": "Workspace created"
   },
   "right": {
+    "actFilter_problems": "Problems",
+    "actFilter_sources": "Sources",
+    "actFilter_all": "All",
+    "actFilter": "Show",
+    "actGone": "That file is no longer in your sources.",
     "actOpened": "Workspace opened",
     "actError": "Something went wrong ({{where}})",
     "actResumed": "AI service resumed",
@@ -304,6 +309,13 @@
     "yesterday": "Yesterday {{time}}"
   },
   "chat": {
+    "searchFailed": "The search failed. Try again.",
+    "scopeFile": "This file",
+    "scopeAll": "All sources",
+    "pickScope": "Search in",
+    "stopFailed": "Could not stop the reply.",
+    "resendConfirm": "Drop them and resend",
+    "resendDrops": "This drops the {{count}} message(s) after it and writes the answer again.",
     "pageN": "Page {{n}}",
     "askFailed": "Could not start the conversation.",
     "askFirst": "Ask your first question…",
@@ -376,13 +388,17 @@
     "send": "Send"
   },
   "source": {
+    "newChatFailed": "Could not start a conversation.",
+    "bringToChatTo": "Add this passage to “{{chat}}”",
+    "bringToNewChatTip": "No conversation is open: start one with this passage already attached",
+    "bringToNewChat": "Start a chat with this",
     "openChat": "Open chat",
     "addedToChat": "Added to “{{chat}}”",
     "alreadyInChat": "Already in “{{chat}}”",
     "noChat": "Open a conversation first, then add this passage to it.",
     "bringToChatTip": "Add this passage to the conversation you looked at last",
     "bringToChat": "Add to chat",
-    "createConceptTip": "Start a concept from this document",
+    "createConceptTip": "Start a concept from this whole document",
     "createConcept": "Create concept",
     "rangeLabel": "Range",
     "extractionLabel": "Read by",
@@ -512,6 +528,7 @@
     "compileNow": "Compile now"
   },
   "desk": {
+    "tab_busyKept": "{{count}} conversation(s) still writing a reply stayed open.",
     "titleRequired": "A title is needed before this can be saved.",
     "addressPlaceholderEngine": "Enter a web address, or search with {{engine}}…",
     "topLevel": "Top level",
@@ -787,6 +804,7 @@
       "note": "Why you doubt it (optional)"
     },
     "ledger": {
+      "noMatch": "No entry matches the search.",
       "fileTip": "Stored at {{path}}",
       "search": "Search the ledger",
       "duplicate": "Another entry has the same match.",

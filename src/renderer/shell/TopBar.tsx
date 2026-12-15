@@ -48,7 +48,7 @@ export function TopBar({ compiler, theme, onToggleTheme, showLeftToggle, showRig
       </div>
 
       <div className="flex min-w-0 flex-1 items-center justify-center gap-2 px-2">{compiler}</div>
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1 shrink-0">
         <button type="button" className="l-btn px-2" title={`${t('settings.open')} (${modLabel(',')})`} aria-label={t('settings.open')} onClick={() => useSettingsDialog.getState().show()}>
           <Settings className="w-3.5 h-3.5" />
         </button>
@@ -59,6 +59,7 @@ export function TopBar({ compiler, theme, onToggleTheme, showLeftToggle, showRig
           type="button"
           className="l-btn font-mono-num text-meta px-2"
           title={t('topbar.switchLanguage')}
+          aria-label={`${t('topbar.switchLanguage')}: ${t('topbar.languageLabel')}`}
           onClick={() => void setLanguage(currentLanguage() === 'en' ? 'zh' : 'en')}
         >
           {t('topbar.languageLabel')}

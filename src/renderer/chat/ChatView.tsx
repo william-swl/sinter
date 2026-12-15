@@ -41,6 +41,7 @@ function AssistantMessage({ session, message }: { session: SessionView; message:
   const retry = useLearning((s) => s.retry)
   const isLast = session.messages.at(-1)?.id === message.id
   const [copied, setCopied] = useState(false)
+  const [regenerating, setRegenerating] = useState(false)
   // R-CTX-06: a suggestion goes to the queue once; while it is on its way a second press is ignored, and a failure is shown.
   const [queuing, setQueuing] = useState<Set<number>>(new Set())
   const queueBubble = (i: number, text: string) => {
@@ -124,8 +125,15 @@ function AssistantMessage({ session, message }: { session: SessionView; message:
             <button
               type="button"
               className="l-btn l-btn-subtle h-6 px-2 text-meta"
-              disabled={session.busy}
-              onClick={() => void window.sinter.session.rewind(session.id, message.id).catch(() => toast({ tone: 'warn', title: t('chat.regenerateFailed') }))}
+              disabled={session.busy || regenerating}
+              onClick={() => {
+                if (regenerating) return
+                setRegenerating(true)
+                void window.sinter.session
+                  .rewind(session.id, message.id)
+                  .catch(() => toast({ tone: 'warn', title: t('chat.regenerateFailed') }))
+                  .finally(() => setRegenerating(false))
+              }}
             >
               <RotateCw className="w-3 h-3" />
               {t('chat.regenerate')}
@@ -213,14 +221,21 @@ function UserMessage({ session, message }: { session: SessionView; message: Chat
   const [text, setText] = useState(message.text)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
-  const resend = async () => {
+  // Messages after this one are dropped by a resend: with any, the person confirms first.
+  const later = session.messages.length - session.messages.findIndex((m) => m.id === message.id) - 1
+  const [confirming, setConfirming] = useState(false)
+  const resend = async (confirmed = false) => {
     const next = text.trim()
     if (!next || busy) return
+    if (later > 0 && !confirmed) return setConfirming(true)
     setBusy(true)
+    // The editor closes as soon as the new reply starts; a failure brings it back with what was typed.
+    setEditing(false)
+    setConfirming(false)
     try {
       await window.sinter.session.rewind(session.id, message.id, next)
-      setEditing(false)
     } catch {
+      setEditing(true)
       toast({ tone: 'warn', title: t('chat.resendFailed') })
     } finally {
       setBusy(false)
@@ -243,17 +258,23 @@ function UserMessage({ session, message }: { session: SessionView; message: Chat
                 setEditing(false)
               } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault()
-                void resend()
+                void resend(confirming)
               }
             }}
           />
-          <p className="m-0 text-xs text-fg-3">{t('chat.editHint')}</p>
+          {confirming ? (
+            <p className="m-0 text-xs text-danger" role="alert" data-testid="resend-confirm">
+              {t('chat.resendDrops', { count: later })}
+            </p>
+          ) : (
+            <p className="m-0 text-xs text-fg-3">{t('chat.editHint')}</p>
+          )}
           <div className="flex justify-end gap-1.5">
             <button type="button" className="l-btn l-btn-subtle px-2" onClick={() => setEditing(false)}>
               {t('desk.cancel')}
             </button>
-            <button type="button" className="l-btn l-btn-primary px-2" disabled={!text.trim() || busy} onClick={() => void resend()}>
-              {t('chat.resend')}
+            <button type="button" className="l-btn l-btn-primary px-2" disabled={!text.trim() || busy} onClick={() => void resend(confirming)}>
+              {confirming ? t('chat.resendConfirm') : t('chat.resend')}
             </button>
           </div>
         </div>
@@ -507,11 +528,30 @@ export function ChatView({ session }: { session: SessionView }) {
   ]
   // `/` opens a short list of the commands; ↑ ↓ choose, Tab or Enter fills one in.
   const [slashAt, setSlashAt] = useState(0)
-  const slashMatches = /^\/[a-z]*$/i.test(input) ? SLASH.filter((c) => c.name.startsWith(input.toLowerCase())) : []
+  // Esc closes the command list for the text that opened it; any other text lets it come back.
+  const [slashOff, setSlashOff] = useState<string | null>(null)
+  const [stopping, setStopping] = useState(false)
+  const stop = () => {
+    if (stopping) return
+    setStopping(true)
+    void Promise.resolve(window.sinter.session.cancel(session.id))
+      .catch(() => toast({ tone: 'warn', title: t('chat.stopFailed') }))
+      .finally(() => setStopping(false))
+  }
+  const slashMatches = slashOff !== input && /^\/[a-z]*$/i.test(input) ? SLASH.filter((c) => c.name.startsWith(input.toLowerCase())) : []
   const ctx = session.context
   const [parentOpen, setParentOpen] = useState(false)
   return (
-    <div className="h-full flex flex-col bg-canvas" data-testid="chat-view">
+    <div
+      className="h-full flex flex-col bg-canvas"
+      data-testid="chat-view"
+      onKeyDown={(e) => {
+        // Esc anywhere in a conversation stops a reply that is being written, unless something closer already took the key (a menu, an editor).
+        if (e.key !== 'Escape' || e.defaultPrevented || !session.busy || local) return
+        if ((e.target as HTMLElement).closest('[aria-label="' + t('chat.editMessage') + '"], [role=dialog], [role=menu], [role=listbox]')) return
+        stop()
+      }}
+    >
       <div className="px-3.5 py-2 border-b border-line-subtle flex flex-wrap items-center gap-1.5 text-meta shrink-0 bg-ink/[0.015]">
         <span className="text-fg-2 mr-0.5">{t('chat.isolatedContext')}</span>
         <span className="px-1.5 py-0.5 rounded bg-ink/5 border border-ink/10 text-fg-body text-xs" title={t('chat.overviewTip')}>
@@ -616,13 +656,17 @@ export function ChatView({ session }: { session: SessionView }) {
               rows={1}
               aria-label={t('chat.placeholder')}
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => (setInput(e.target.value), setSlashAt(0))}
               onKeyDown={(e) => {
                 if (slashMatches.length && !e.nativeEvent.isComposing) {
                   const at = Math.min(slashAt, slashMatches.length - 1)
                   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                     e.preventDefault()
                     return setSlashAt((at + (e.key === 'ArrowDown' ? 1 : slashMatches.length - 1)) % slashMatches.length)
+                  }
+                  if (e.key === 'Escape') {
+                    e.stopPropagation()
+                    return setSlashOff(input)
                   }
                   if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && input !== slashMatches[at]!.name)) {
                     e.preventDefault()
@@ -632,7 +676,7 @@ export function ChatView({ session }: { session: SessionView }) {
                 // Esc stops a reply that is still being written.
                 if (e.key === 'Escape' && session.busy && !local) {
                   e.stopPropagation()
-                  return void window.sinter.session.cancel(session.id)
+                  return stop()
                 }
                 // Enter sends, Shift+Enter breaks the line; a key that is only confirming an input-method composition does neither.
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -644,7 +688,7 @@ export function ChatView({ session }: { session: SessionView }) {
               placeholder={t('chat.placeholder')}
             />
             {session.busy && !local ? (
-              <button type="button" aria-label={t('chat.stop')} title={`${t('chat.stop')} (Esc)`} className="l-btn l-btn-primary h-7 px-2.5" onClick={() => void window.sinter.session.cancel(session.id)}>
+              <button type="button" aria-label={t('chat.stop')} title={`${t('chat.stop')} (Esc)`} className="l-btn l-btn-primary h-7 px-2.5" disabled={stopping} onClick={stop}>
                 <Square className="w-3 h-3 fill-current" />
               </button>
             ) : (

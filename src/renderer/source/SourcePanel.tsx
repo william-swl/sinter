@@ -100,6 +100,11 @@ export function SourcePanel({ file }: { file: string }) {
           {r.tier ? `${t(`sources.tier.${r.tier}`)} · ${t(`sources.by.${r.tier_by}`, { match: r.ledger_match ?? '' })}` : t('sources.panel.needsVerification')}
         </span>
         {r.judgement?.domain && <span className="text-meta text-fg-2">· {r.judgement.domain}</span>}
+        {!editing && r.note && (
+          <span className="text-meta text-fg-3 truncate max-w-[16rem]" title={r.note} data-testid="source-note-preview">
+            ✎ {r.note}
+          </span>
+        )}
         {r.out_of_domain && <span className="px-1.5 rounded-full border border-review/40 bg-review/10 text-meta text-review">{t('sources.panel.outOfDomain')}</span>}
         {r.doubts.length > 0 && (
           <span className="px-1.5 rounded-full border border-review/40 text-meta text-review" data-testid="source-doubts">
@@ -176,6 +181,7 @@ export function SourcePanel({ file }: { file: string }) {
             aria-label={t('sources.panel.note')}
             placeholder={t('sources.panel.note')}
             maxLength={500}
+            aria-describedby="source-note-count"
             value={note}
             onChange={(e) => ((dirty.current.note = true), setNote(e.target.value))}
             onBlur={commitNote}
@@ -188,6 +194,9 @@ export function SourcePanel({ file }: { file: string }) {
               }
             }}
           />
+          <span id="source-note-count" className="block text-right text-2xs text-fg-3">
+            {note.length}/500
+          </span>
         </>
       )}
     </section>

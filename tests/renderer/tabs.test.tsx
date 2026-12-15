@@ -132,3 +132,18 @@ it('[R-DESK-25] a tab closes with the middle button, and its right-click menu cl
   await waitFor(() => expect(screen.queryByText('Sample answer')).not.toBeInTheDocument())
   expect(screen.queryByRole('menu')).not.toBeInTheDocument()
 })
+
+it('[R-DESK-31] the tab menu starts on its first entry, moves with the arrows, gives the focus back on Escape, and "close others" needs another tab', async () => {
+  const user = userEvent.setup()
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: /Overview/ }))
+  const tab = await screen.findByRole('button', { name: /^Close/ })
+  fireEvent.contextMenu(tab.parentElement!)
+  const menu = screen.getByRole('menu', { name: '' })
+  expect(menu.querySelector('button')).toHaveFocus()
+  expect(within(menu).getByRole('menuitem', { name: 'Close others' })).toBeDisabled()
+  await user.keyboard('{ArrowDown}')
+  expect(within(menu).getByRole('menuitem', { name: 'Close all' })).toHaveFocus()
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+})

@@ -142,10 +142,42 @@ it('[R-CTX-11] the picker shows a few lines of each passage with its page, and a
   expect(row).toBeInTheDocument()
   expect(await screen.findByText(/surface plasmon resonance/)).toBeInTheDocument()
   expect(screen.queryByText(/p3_chunk1/)).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'All sources' }))
   await user.type(screen.getByRole('textbox', { name: 'Filter…' }), 'plasmon')
   const hit = await screen.findByTestId('picker-hit')
   expect(hit).toHaveTextContent('b.pdf · Page 7')
   expect(hit).toHaveTextContent('the plasmon signal')
   await user.click(within(hit).getByRole('checkbox'))
   expect(screen.getByTestId('picker-count')).toHaveTextContent('1')
+})
+
+it('[R-CTX-16] the picker searches the file or every source as chosen, says when a search is running or failed, and reads an excerpt only once its row is in view', async () => {
+  const user = userEvent.setup()
+  const watchers: ((e: { isIntersecting: boolean }[]) => void)[] = []
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(cb: (e: { isIntersecting: boolean }[]) => void) {
+        watchers.push(cb)
+      }
+      observe() {}
+      disconnect() {}
+    }
+  )
+  try {
+    vi.mocked(fake().source.outline).mockResolvedValue({ source: 'raw/a.pdf', title: 'A', sections: [{ id: 's1', title: 'Lazy' }], chunks: [{ id: 'p11_chunk1', sectionId: 's1', page: 11 }] })
+    vi.mocked(fake().source.read).mockClear()
+    vi.mocked(fake().source.read).mockResolvedValue({ text: 'Only read when seen.' } as never)
+    vi.mocked(fake().workspace.search).mockRejectedValue(new Error('x'))
+    render(<SourcePicker attached={[]} onApply={() => {}} onClose={() => {}} />)
+    await screen.findByText('Page 11 · Lazy')
+    expect(fake().source.read).not.toHaveBeenCalled()
+    act(() => watchers.forEach((w) => w([{ isIntersecting: true }])))
+    expect(await screen.findByText('Only read when seen.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'All sources' }))
+    await user.type(screen.getByRole('textbox', { name: 'Filter…' }), 'plasmon')
+    expect(await screen.findByRole('alert')).toHaveTextContent('The search failed')
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

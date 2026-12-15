@@ -83,6 +83,9 @@ function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: C
   const { t } = useTranslation()
   const [tip, setTip] = useState(false)
   const [excerpt, setExcerpt] = useState('')
+  const [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle')
+  const [flip, setFlip] = useState(false)
+  const wrap = useRef<HTMLSpanElement>(null)
   const key = `${citation.source}#${citation.chunkId}`
   const live = useRef(true)
   useEffect(
@@ -96,20 +99,29 @@ function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: C
   const label = citation.page !== null ? `${name} · p.${citation.page}` : name
   const show = () => {
     setTip(true)
+    // The tooltip opens upward when the chip is low in the window.
+    const r = wrap.current?.getBoundingClientRect()
+    if (r) setFlip(window.innerHeight - r.bottom < 160)
+    if (!excerpts.has(key) && !stale) setState('loading')
     const known = excerpts.get(key)
     if (known !== undefined) return setExcerpt(known)
     if (stale) return
     void Promise.resolve(window.sinter.source.read(citation.source, citation.chunkId)).then(
       (p) => {
-        const text = (p?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 220)
+        const whole = (p?.text ?? '').replace(/\s+/g, ' ').trim()
+        // The three dots only appear when something was really cut off.
+        const text = whole.length > 220 ? `${whole.slice(0, 220)}…` : whole
         excerpts.set(key, text)
-        if (live.current) setExcerpt(text)
+        if (live.current) {
+          setExcerpt(text)
+          setState('idle')
+        }
       },
-      () => {}
+      () => live.current && setState('failed')
     )
   }
   return (
-    <span className="relative inline-block" onMouseEnter={show} onMouseLeave={() => setTip(false)} onFocus={show} onBlur={() => setTip(false)}>
+    <span ref={wrap} className="relative inline-block" onMouseEnter={show} onMouseLeave={() => setTip(false)} onFocus={show} onBlur={() => setTip(false)}>
       <button
         type="button"
         className={`inline-flex items-center max-w-[220px] px-1.5 mx-0.5 rounded-full border text-meta align-baseline ${stale ? 'border-review/50 bg-review/10 text-review' : 'border-accent/30 bg-accent/10 text-accent-fg hover:text-accent-soft'}`}
@@ -120,9 +132,9 @@ function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: C
         <span className="truncate">{label}</span>
       </button>
       {tip && (
-        <span role="tooltip" className="absolute left-0 top-full z-30 mt-1 w-64 p-2 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] text-xs leading-snug text-fg-2 whitespace-normal">
+        <span role="tooltip" className={`absolute left-0 z-30 w-64 ${flip ? 'bottom-full mb-1' : 'top-full mt-1'} p-2 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] text-xs leading-snug text-fg-2 whitespace-normal`}>
           <span className={`block font-medium ${stale ? 'text-review' : 'text-mastered'}`}>{stale ? t(`source.status.${citation.status}.title`) : t('source.verified')}</span>
-          {excerpt && <span className="block mt-1">{excerpt}…</span>}
+          {excerpt ? <span className="block mt-1">{excerpt}</span> : state === 'loading' ? <span className="block mt-1 text-fg-3">{t('desk.loading')}</span> : state === 'failed' ? <span className="block mt-1 text-fg-3">{t('source.loadFailed')}</span> : null}
         </span>
       )}
     </span>

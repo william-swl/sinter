@@ -32,9 +32,10 @@ export function ProviderPanel({ full = false }: { full?: boolean }) {
   if (!status || (status.providers.length === 0 && status.configErrors.length === 0)) return null
   const open = status.circuit.open
   // R-PROV-07: when everything works there is one quiet line; any problem opens the details by itself.
-  const healthy = !open && status.configErrors.length === 0 && status.providers.every((p) => p.ok === true)
+  const healthy = !open && status.configErrors.length === 0 && status.providers.every((p) => p.ok !== false)
   if (healthy && !full) return null
-  const failing = status.providers.filter((p) => p.ok === false).length + status.configErrors.length + (status.circuit.providers?.length ?? 0)
+  // One count per provider, however many ways it is failing, plus the config errors.
+  const failing = new Set([...status.providers.filter((p) => p.ok === false).map((p) => p.id), ...(status.circuit.providers ?? []).map((c) => c.id)]).size + status.configErrors.length
   if (!full && folded)
     return (
       <div className="px-2.5 h-7 border-t border-line-subtle bg-inset text-meta shrink-0 flex items-center gap-2" data-testid="provider-summary">

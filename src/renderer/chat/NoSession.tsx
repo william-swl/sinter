@@ -1,5 +1,5 @@
 import { ArrowUp, Check, FilePlus, ListChecks, MessagesSquare, Settings } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLearning } from '../store/learning'
 import { useNewQuestion } from '../store/newQuestion'
@@ -39,6 +39,8 @@ export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
   // Once a model is ready the first question can be typed right here: it joins the queue and opens as its own conversation.
   const [question, setQuestion] = useState('')
   const [asking, setAsking] = useState(false)
+  // Enter that only confirms a word in an input method does not send the question.
+  const composing = useRef(false)
   const ask = async () => {
     const text = question.trim()
     if (!text || asking) return
@@ -93,10 +95,11 @@ export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
             className="mt-4 flex items-center gap-2 rounded-[13px] border border-line bg-canvas p-2 shadow-[var(--shadow-soft)] focus-within:border-line-accent"
             onSubmit={(e) => {
               e.preventDefault()
+              if (composing.current) return
               void ask()
             }}
           >
-            <input className="flex-1 bg-transparent outline-none text-body text-fg placeholder:text-fg-2" aria-label={t('chat.askFirst')} placeholder={t('chat.askFirst')} value={question} onChange={(e) => setQuestion(e.target.value)} />
+            <input onCompositionStart={() => (composing.current = true)} onCompositionEnd={() => setTimeout(() => (composing.current = false), 0)} onKeyDown={(e) => e.key === 'Enter' && e.nativeEvent.isComposing && e.preventDefault()} className="flex-1 bg-transparent outline-none text-body text-fg placeholder:text-fg-2" aria-label={t('chat.askFirst')} placeholder={t('chat.askFirst')} value={question} onChange={(e) => setQuestion(e.target.value)} />
             <button type="submit" className="l-btn l-btn-primary h-7 px-2.5" aria-label={t('chat.send')} disabled={!question.trim() || asking}>
               <ArrowUp className="w-3.5 h-3.5" />
             </button>
@@ -115,7 +118,7 @@ export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
           </button>
           <button
             type="button"
-            className="l-btn l-btn-subtle h-7 px-3 text-ui"
+            className="l-btn !border-transparent !bg-transparent text-fg-2 hover:text-fg h-7 px-3 text-ui"
             onClick={() => {
               useNewQuestion.getState().setOpen(true)
               onOpenQueue()
