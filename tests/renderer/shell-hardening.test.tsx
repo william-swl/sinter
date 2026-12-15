@@ -203,7 +203,7 @@ it('[R-DESK-28] ⌘⇧B folds the right pane the way ⌘B folds the left one, an
   useWorkspace.setState({ view: sampleView({ raw: [{ file: 'raw/a.pdf', name: 'a.pdf', kind: 'pdf', indexed: true }] }) })
   render(<LeftPane />)
   const row = screen.getByTestId('raw-row')
-  expect(row).toHaveClass('reveal-host')
+  expect(within(row).getByTestId('raw-head')).toHaveClass('reveal-host')
   const delete_ = within(row).getByRole('button', { name: /Delete/ })
   expect(delete_.closest('.reveal-float')).not.toBeNull()
   // The key caps ⌘1 / ⌘3 are no longer drawn in the headers; they are in the tooltips.

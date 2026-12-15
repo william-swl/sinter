@@ -213,10 +213,13 @@ export class BrowserOrchestrator {
         break
       case 'stop':
         wc.stop()
+        // A stopped load fires no event of its own; the toolbar must not keep waiting for one.
+        this.emit(g, { state: 'ready' })
         break
       case 'external': {
         // R-BRW-04: hand the page's own address (never one sent by the page) to the system browser.
-        const url = webUrl(wc.getURL())
+        // A page that never loaded has no address of its own yet; then the one that was asked for (checked the same way) is used.
+        const url = webUrl(wc.getURL()) ?? (a.url ? webUrl(a.url) : null)
         if (url) void shell.openExternal(url)
         break
       }

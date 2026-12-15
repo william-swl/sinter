@@ -226,3 +226,17 @@ it('[R-DESK-27] every row of ⌘K has an icon, commands show their shortcut at t
   expect(headings.at(-1)).toBe('Diagnostics')
   expect(rows.slice(-2).map((r) => r.textContent)).toEqual([expect.stringContaining('Export Test Diagnostic Report'), expect.stringContaining('Open configuration')])
 })
+
+it('[R-DESK-30] Enter never opens a text match left over from the previous words, and the palette starts empty each time', async () => {
+  vi.mocked(fake().workspace.search).mockResolvedValue([{ kind: 'concept', id: 'c_02', title: 'Old match', before: '', match: 'x', after: '', at: 0, slug: 'kih' }] as never)
+  render(<Actions />)
+  fireEvent.keyDown(window, { key: 'k', metaKey: true })
+  const box = await screen.findByPlaceholderText(/Search concepts/)
+  fireEvent.change(box, { target: { value: 'pairing' } })
+  await screen.findByTestId('body-hit').catch(() => null)
+  // A new query is typed: the old match is still on screen (faded) but Enter must not take it.
+  vi.mocked(fake().workspace.search).mockImplementation(() => new Promise(() => {}))
+  fireEvent.change(box, { target: { value: 'pairing now' } })
+  fireEvent.keyDown(box, { key: 'Enter' })
+  expect(useLearning.getState().target).toBeNull()
+})

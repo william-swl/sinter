@@ -7,7 +7,9 @@ export const SEARCH_ENGINES = {
 export type SearchEngine = keyof typeof SEARCH_ENGINES
 
 const LOCAL = /^(localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:]+\])(:\d{1,5})?([/?#].*)?$/i
-const DOMAIN = /^(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}{2,}(:\d{1,5})?([/?#].*)?$/iu
+const DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})(:\d{1,5})?([/?#].*)?$/i
+/** Endings of file names, which look like a domain (`react.js`) but are not one. */
+const FILE_EXT = /\.(?:js|jsx|ts|tsx|mjs|cjs|json|ya?ml|md|txt|py|rb|go|rs|java|c|h|cpp|css|html?|sh|toml|lock|log|csv|pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|svg|zip)(?:[/?#].*)?$/i
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i
 const HOST_PORT = /^[^\s/]+:\d{1,5}(?:[/?#]|$)/
 
@@ -21,8 +23,9 @@ export function normalizeAddressInput(raw: string, engine: SearchEngine = 'googl
   if (/^https?:\/\//i.test(text)) return text
   if (!/\s/.test(text)) {
     if (SCHEME.test(text) && !HOST_PORT.test(text)) return text
-    if (LOCAL.test(text)) return 'http://' + text
-    if (DOMAIN.test(text)) return 'https://' + text
+    // `host:port` (a machine on the network) is an address; the scheme check above has let it through.
+    if (LOCAL.test(text) || HOST_PORT.test(text)) return 'http://' + text
+    if (DOMAIN.test(text) && !(FILE_EXT.test(text) && !text.includes('/'))) return 'https://' + text
   }
   return SEARCH_ENGINES[engine] + encodeURIComponent(text)
 }

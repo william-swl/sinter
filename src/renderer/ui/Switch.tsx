@@ -4,7 +4,7 @@ import { useId } from 'react'
 export function Switch({ checked, onChange, label, title, disabled }: { checked: boolean; onChange: (on: boolean) => void; label: React.ReactNode; title?: string; disabled?: boolean }) {
   const id = useId()
   return (
-    <label htmlFor={id} className="inline-flex items-center gap-1.5 text-meta text-fg-2 cursor-pointer select-none" title={title}>
+    <label htmlFor={id} className={`inline-flex items-center gap-1.5 text-meta text-fg-2 select-none ${disabled ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'}`} title={title}>
       <input id={id} type="checkbox" role="switch" className="l-switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       <span>{label}</span>
     </label>

@@ -1,8 +1,9 @@
-import { ArrowLeft, ArrowRight, Copy, ExternalLink, RotateCw, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Copy, ExternalLink, MoreHorizontal, RotateCw, X } from 'lucide-react'
 import { normalizeAddressInput } from '../../shared/address'
 import { isMacPlatform } from '../../shared/shortcuts'
 import { Switch } from '../ui/Switch'
-import { getSearchEngine } from './engine'
+import { getSearchEngine, setSearchEngine } from './engine'
+import { SEARCH_ENGINES, type SearchEngine } from '../../shared/address'
 import { openRawFile } from '../source/open'
 import { useWorkspace } from '../store/workspace'
 import { perFrame } from './frame'
@@ -30,6 +31,19 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
   const [autoBusy, setAutoBusy] = useState(false)
   // What the person typed in the address box stays until they send it or press Escape; a page that navigates in the background never overwrites it.
   const typed = useRef(false)
+  // The address last sent (after the box's text was turned into one), kept for a retry or the system browser when the page never loaded.
+  const lastTarget = useRef('')
+  const [engine, setEngine] = useState<SearchEngine>(getSearchEngine)
+  const bar = useRef<HTMLFormElement>(null)
+  const [narrow, setNarrow] = useState(false)
+  const [more, setMore] = useState(false)
+  useEffect(() => {
+    const el = bar.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const watch = new ResizeObserver(([entry]) => setNarrow((entry?.contentRect.width ?? 999) < 560))
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [])
   const addressBox = useRef<HTMLInputElement>(null)
   const updateTitle = useRef(rename)
   useEffect(() => {
@@ -141,12 +155,14 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
   return (
     <div className="h-full flex flex-col text-ui" onFocusCapture={() => usePage.setState({ id, url: info.url ?? '' })}>
       <form
+        ref={bar}
         className="relative p-2 flex gap-1 items-center border-b border-line"
         onSubmit={(e) => {
           e.preventDefault()
           if (!address.trim()) return
           typed.current = false
-          void send('go', { url: normalizeAddressInput(address, getSearchEngine()) })
+          lastTarget.current = normalizeAddressInput(address, engine)
+          void send('go', { url: lastTarget.current })
         }}
       >
         {(['back', 'forward'] as const).map((op) => {
@@ -179,7 +195,7 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
           aria-label={t('desk.address')}
           className="l-input !mt-0 flex-1 min-w-28"
           value={address}
-          placeholder={t('desk.addressPlaceholder')}
+          placeholder={t('desk.addressPlaceholderEngine', { engine: t(`settings.engine_${engine}`) })}
           onFocus={(e) => e.currentTarget.select()}
           onChange={(e) => {
             typed.current = true
@@ -193,6 +209,8 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
             e.stopPropagation()
           }}
         />
+        {!narrow && (
+          <>
         <button
           type="button"
           className="l-btn !px-1.5"
@@ -211,6 +229,25 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
         <button type="button" className="l-btn !px-1.5" disabled={!info.url} title={t('desk.openExternal')} aria-label={t('desk.openExternal')} onClick={() => void send('external')}>
           <ExternalLink className="w-3.5 h-3.5" />
         </button>
+          </>
+        )}
+        {narrow && (
+          <span className="relative">
+            <button type="button" className="l-btn !px-1.5" aria-haspopup="menu" aria-expanded={more} aria-label={t('queue.more')} onClick={() => setMore((m) => !m)}>
+              <MoreHorizontal className="w-3.5 h-3.5" />
+            </button>
+            {more && (
+              <div role="menu" className="absolute right-0 top-8 z-30 min-w-44 p-1 rounded-lg soft-modal border border-line" onMouseDown={(e) => e.stopPropagation()}>
+                <button type="button" role="menuitem" className="l-row w-full text-left" disabled={!info.url} onClick={() => (setMore(false), void navigator.clipboard.writeText(info.url ?? '').then(() => toast({ tone: 'success', title: t('desk.linkCopied') })))}>
+                  {t('desk.copyLink')}
+                </button>
+                <button type="button" role="menuitem" className="l-row w-full text-left" disabled={!info.url} onClick={() => (setMore(false), void send('external'))}>
+                  {t('desk.openExternal')}
+                </button>
+              </div>
+            )}
+          </span>
+        )}
         <Switch
           label={t('desk.auto')}
           title={t('desk.autoTip')}
@@ -255,10 +292,10 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
               {/* A blocked address (not http or https) cannot be retried or opened elsewhere; only a failed load can. */}
               {info.state === 'failed' && (
                 <>
-                  <button className="l-btn l-btn-primary px-3" onClick={() => void send('go', { url: info.url || address })}>
+                  <button className="l-btn l-btn-primary px-3" onClick={() => void send('go', { url: info.url || lastTarget.current || normalizeAddressInput(address, engine) })}>
                     {t('desk.retry')}
                   </button>
-                  <button className="l-btn px-3" onClick={() => void send('external')}>
+                  <button className="l-btn px-3" onClick={() => void send('external', { url: info.url || lastTarget.current })}>
                     {t('desk.openExternal')}
                   </button>
                 </>
@@ -266,7 +303,23 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
             </div>
           </div>
         )}
-        {!hidden && !info.url && info.state !== 'loading' && <p className="m-0 text-fg-3" data-testid="browser-blank">{t('desk.blankGuide')}</p>}
+        {!hidden && !info.url && info.state !== 'loading' && (
+          <div className="text-center">
+            <p className="m-0 text-fg-3" data-testid="browser-blank">
+              {t('desk.blankGuide')}
+            </p>
+            <label className="mt-2 inline-flex items-center gap-2 text-meta text-fg-2">
+              {t('settings.searchEngineShort')}
+              <select className="l-select !mt-0 !w-auto" value={engine} onChange={(e) => (setSearchEngine(e.target.value as SearchEngine), setEngine(e.target.value as SearchEngine))}>
+                {(Object.keys(SEARCH_ENGINES) as SearchEngine[]).map((k) => (
+                  <option key={k} value={k}>
+                    {t(`settings.engine_${k}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
       </div>
     </div>
   )

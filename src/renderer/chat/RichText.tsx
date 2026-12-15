@@ -63,7 +63,7 @@ function CodeBlock({ children }: { children: ReactNode }) {
   return (
     <div className="my-2 rounded-lg border border-line-subtle bg-sunken overflow-hidden">
       <div className="flex items-center justify-between px-2.5 h-6 border-b border-line-subtle bg-ink/[0.03] text-2xs text-fg-3">
-        <span className="font-mono-num">{lang}</span>
+        <span className="font-mono-num">{lang || 'text'}</span>
         <button type="button" className="hover:text-fg" onClick={() => void copy()} data-testid="copy-code">
           {copied ? t('chat.copied') : t('chat.copy')}
         </button>

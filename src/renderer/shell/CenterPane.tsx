@@ -74,6 +74,12 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
   // A tab is dirty when its concept or its claim has unsaved text.
   const dirty: Record<string, unknown> = { ...noteDrafts, ...claimDrafts }
   const approved = useRef<string | null>(null)
+  // A mouse wheel over the tab bar scrolls it sideways (the bar itself shows no scroll bar).
+  const wheel = useCallback((e: React.WheelEvent) => {
+    const bar = (e.target as HTMLElement).closest<HTMLElement>('.tab-scroll')
+    if (!bar || bar.scrollWidth <= bar.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
+    bar.scrollLeft += e.deltaY
+  }, [])
   const select = useCallback((tab: TabNode<Kind>) => {
     if (useLearning.getState().active?.id !== tab.id) useLearning.setState({ active: tab })
     if (tab.data === 'chat' && useLearning.getState().lastChat !== tab.id) useLearning.setState({ lastChat: tab.id })
@@ -229,7 +235,7 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
     )
   }
   return (
-    <>
+    <div className="h-full" onWheel={wheel}>
       <Workspace<Kind>
         workspaceRef={ref}
         defaultModel={initial}
@@ -347,6 +353,6 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
           </div>
         </Modal>
       )}
-    </>
+    </div>
   )
 }

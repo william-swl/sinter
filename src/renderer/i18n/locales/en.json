@@ -53,6 +53,8 @@
   },
   "toast": {"dismiss": "Dismiss"},
   "settings": {
+    "tabGeneral": "General",
+    "searchEngineShort": "Search with",
     "engine_baidu": "Baidu",
     "engine_duckduckgo": "DuckDuckGo",
     "engine_bing": "Bing",
@@ -510,6 +512,8 @@
     "compileNow": "Compile now"
   },
   "desk": {
+    "titleRequired": "A title is needed before this can be saved.",
+    "addressPlaceholderEngine": "Enter a web address, or search with {{engine}}…",
     "topLevel": "Top level",
     "parentOf": "Parent of {{title}}",
     "expandHidden": "Show the {{count}} hidden concepts",
@@ -803,6 +807,9 @@
       "saveFailed": "Could not save the ledger"
     },
     "links": {
+      "hiddenSelected": "{{count}} selected link(s) are hidden by the filter",
+      "resetFilter": "Show all",
+      "noMatch": "No link matches this filter.",
       "filter_allKinds": "Any type",
       "ingestNow": "Ingest now",
       "filter_attention": "Needs attention",

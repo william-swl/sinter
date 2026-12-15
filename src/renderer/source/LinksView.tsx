@@ -105,7 +105,7 @@ export function LinksView({ file }: { file: string }) {
       .finally(() => setBusy(false))
   }
   // The first links, in the order of the report, that have not been fetched yet; never more than one request may carry.
-  const unfetched = links.filter((l) => results.get(l.url)?.state !== 'done').map((l) => l.url)
+  const unfetched = links.filter((l) => results.get(l.url)?.state !== 'done' && matches(l)).map((l) => l.url)
   const firstBatch = unfetched.slice(0, MAX_LINKS_PER_FETCH)
 
   return (
@@ -132,6 +132,14 @@ export function LinksView({ file }: { file: string }) {
               {t(`sources.links.filter_${k}`)}
             </FilterPill>
           ))}
+        </div>
+      )}
+      {links.length > 0 && !links.some(matches) && (
+        <div className="p-3 text-meta text-fg-2 flex items-center gap-2" data-testid="links-no-match">
+          {t('sources.links.noMatch')}
+          <button type="button" className="l-btn l-btn-sm" onClick={() => (setKindFilter('all'), setStateFilter('all'))}>
+            {t('sources.links.resetFilter')}
+          </button>
         </div>
       )}
       <ul className="space-y-2">
@@ -199,6 +207,11 @@ export function LinksView({ file }: { file: string }) {
       </ul>
       <div className="sticky bottom-0 -mx-4 px-4 py-2 flex flex-wrap items-center gap-3 text-meta text-fg-2 bg-canvas border-t border-line-subtle">
         <span>{t('sources.links.limits')}</span>
+        {[...selected].some((u) => !matches(links.find((l) => l.url === u)!)) && (
+          <span className="text-review" data-testid="links-hidden-selected">
+            {t('sources.links.hiddenSelected', { count: [...selected].filter((u) => links.find((l) => l.url === u) && !matches(links.find((l) => l.url === u)!)).length })}
+          </span>
+        )}
         <span className="flex-1" />
         <button className="l-btn l-btn-subtle h-7 px-3" disabled={running || !firstBatch.length} onClick={() => setSelected(new Set(firstBatch))}>
           {t('sources.links.selectFirst', { count: firstBatch.length })}

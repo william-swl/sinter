@@ -51,7 +51,7 @@ function ToastCard({ toast }: { toast: Toast }) {
 export function Toasts() {
   const toasts = useToasts((s) => s.toasts)
   return (
-    <div className="fixed bottom-9 right-4 z-50 flex flex-col-reverse gap-2 pointer-events-none" aria-live="polite">
+    <div className="fixed bottom-9 right-4 z-[60] flex flex-col-reverse gap-2 pointer-events-none" aria-live="polite">
       {toasts.map((t) => (
         <ToastCard key={t.id} toast={t} />
       ))}

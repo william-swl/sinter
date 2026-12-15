@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 export interface Option {
@@ -6,12 +6,18 @@ export interface Option {
   label: string
 }
 
-/** A searchable multi-select: chips for what is chosen, a filtered list to add from, closes on a click outside or Esc. */
+/**
+ * A searchable multi-select: chips for what is chosen, a filtered list to add from. ↑ ↓ Home End move through the list, Enter toggles the one
+ * in focus, Esc or a click outside closes it. The list opens upward when there is no room below, and nothing works while `disabled`.
+ */
 export function Combobox({ options, value, onChange, placeholder, label, disabled, missingTip, fallbackLabel }: { options: Option[]; value: string[]; onChange: (next: string[]) => void; placeholder?: string; label: string; disabled?: boolean; /** What a chosen value that is no longer among the options is called; such chips are struck through and flagged. */ missingTip?: string; /** How a chosen value that is not among the options is written. */ fallbackLabel?: (value: string) => string }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const [active, setActive] = useState(0)
+  const [up, setUp] = useState(false)
   const box = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLUListElement>(null)
   const listId = useId()
   useEffect(() => {
     if (!open) return
@@ -21,13 +27,26 @@ export function Combobox({ options, value, onChange, placeholder, label, disable
     document.addEventListener('pointerdown', away)
     return () => document.removeEventListener('pointerdown', away)
   }, [open])
+  // Opens upward when the room below the box cannot hold the list.
+  useLayoutEffect(() => {
+    if (!open || !box.current) return
+    const rect = box.current.getBoundingClientRect()
+    setUp(window.innerHeight - rect.bottom < 220 && rect.top > window.innerHeight - rect.bottom)
+  }, [open, value.length])
   const label_of = (v: string) => options.find((o) => o.value === v)?.label ?? fallbackLabel?.(v) ?? v
   const q = query.trim().toLowerCase()
   const shown = options.filter((o) => !q || o.label.toLowerCase().includes(q))
-  const toggle = (v: string) => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v])
+  const at = Math.min(active, Math.max(0, shown.length - 1))
+  useEffect(() => {
+    document.getElementById(`${listId}-${at}`)?.scrollIntoView?.({ block: 'nearest' })
+  }, [at, open, listId])
+  const toggle = (v: string) => {
+    if (disabled) return
+    onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v])
+  }
   return (
-    <div ref={box} className="relative">
-      <div className="l-input flex flex-wrap items-center gap-1 min-h-[30px]" onClick={() => setOpen(true)}>
+    <div ref={box} className={`relative ${disabled ? 'opacity-45 pointer-events-none' : ''}`} aria-disabled={disabled || undefined}>
+      <div className="l-input flex flex-wrap items-center gap-1 min-h-[30px]" onClick={() => !disabled && setOpen(true)}>
         {value.map((v) => (
           <span key={v} className="inline-flex items-center gap-1 max-w-full px-1.5 h-5 rounded bg-ink/10 text-meta">
             <span className={`truncate ${missingTip && !options.some((o) => o.value === v) ? 'line-through text-fg-3' : ''}`}>{label_of(v)}</span>
@@ -46,31 +65,43 @@ export function Combobox({ options, value, onChange, placeholder, label, disable
           aria-label={label}
           aria-expanded={open}
           aria-controls={listId}
+          aria-activedescendant={open && shown.length ? `${listId}-${at}` : undefined}
           className="flex-1 min-w-[80px] bg-transparent outline-none text-ui"
           placeholder={value.length ? '' : placeholder}
           value={query}
           disabled={disabled}
-          onFocus={() => setOpen(true)}
-          onChange={(e) => (setQuery(e.target.value), setOpen(true))}
+          onFocus={() => !disabled && setOpen(true)}
+          onChange={(e) => (setQuery(e.target.value), setOpen(true), setActive(0))}
           onKeyDown={(e) => {
+            if (disabled || e.nativeEvent.isComposing) return
             if (e.key === 'Escape' && open) {
               e.stopPropagation()
               setOpen(false)
-            } else if (e.key === 'Backspace' && !query && value.length) onChange(value.slice(0, -1))
-            else if (e.key === 'Enter' && shown[0] && open) {
+            } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault()
-              toggle(shown[0].value)
+              if (!open) return setOpen(true)
+              if (shown.length) setActive((at + (e.key === 'ArrowDown' ? 1 : shown.length - 1)) % shown.length)
+            } else if (e.key === 'Home' && open && shown.length) {
+              e.preventDefault()
+              setActive(0)
+            } else if (e.key === 'End' && open && shown.length) {
+              e.preventDefault()
+              setActive(shown.length - 1)
+            } else if (e.key === 'Backspace' && !query && value.length) onChange(value.slice(0, -1))
+            else if (e.key === 'Enter' && shown[at] && open) {
+              e.preventDefault()
+              toggle(shown[at]!.value)
               setQuery('')
             }
           }}
         />
       </div>
-      {open && (
-        <ul id={listId} role="listbox" aria-multiselectable className="absolute z-30 left-0 right-0 mt-1 max-h-48 overflow-y-auto p-1 rounded-md border border-line bg-[var(--bg-toast)] shadow-[var(--shadow-toast)] m-0 list-none">
+      {open && !disabled && (
+        <ul ref={list} id={listId} role="listbox" aria-multiselectable className={`absolute z-30 left-0 right-0 max-h-48 overflow-y-auto p-1 rounded-md border border-line bg-[var(--bg-toast)] shadow-[var(--shadow-toast)] m-0 list-none ${up ? 'bottom-full mb-1' : 'mt-1'}`}>
           {shown.length === 0 && <li className="px-2 py-1 text-meta text-fg-3">{t('desk.comboEmpty')}</li>}
-          {shown.map((o) => (
-            <li key={o.value} role="option" aria-selected={value.includes(o.value)}>
-              <button type="button" className="l-row w-full text-left" onClick={() => toggle(o.value)}>
+          {shown.map((o, i) => (
+            <li key={o.value} id={`${listId}-${i}`} role="option" aria-selected={value.includes(o.value)}>
+              <button type="button" className={`l-row w-full text-left ${i === at ? 'bg-[var(--bg-selected)]' : ''}`} onMouseMove={() => i !== at && setActive(i)} onClick={() => toggle(o.value)}>
                 <input type="checkbox" className="l-check" tabIndex={-1} readOnly checked={value.includes(o.value)} />
                 <span className="truncate">{o.label}</span>
               </button>

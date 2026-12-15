@@ -233,6 +233,9 @@
     outline: none;
     border-color: var(--border-accent);
   }
+  .l-input:focus-within {
+    border-color: var(--border-accent);
+  }
   .l-input:disabled,
   .l-select:disabled {
     opacity: 0.45;
@@ -337,7 +340,7 @@
     align-items: center;
     gap: 2px;
     padding-left: 18px;
-    background: linear-gradient(90deg, transparent, var(--bg-hover) 18px);
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--bg-sidebar), rgb(var(--c-ink)) 8%) 18px);
     pointer-events: none;
   }
   .reveal-host:hover .reveal-float,
@@ -388,6 +391,10 @@
   .l-switch:checked::after {
     background: var(--text-on-accent);
     transform: translateX(12px);
+  }
+  .l-switch:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
   .l-switch:focus-visible {
     outline: 2px solid var(--border-accent);
@@ -635,5 +642,25 @@
     display: block;
     margin-top: 0.5rem;
     mask-image: linear-gradient(to top, transparent, black 70%);
+  }
+}
+
+@layer components {
+  .hljs-variable,
+  .hljs-property,
+  .hljs-params,
+  .hljs-name,
+  .hljs-attribute {
+    color: rgb(var(--c-fg));
+  }
+  .hljs-operator,
+  .hljs-punctuation,
+  .hljs-subst {
+    color: rgb(var(--c-fg-2));
+  }
+  .hljs-attr,
+  .hljs-selector-class,
+  .hljs-selector-id {
+    color: rgb(var(--c-accent-soft));
   }
 }

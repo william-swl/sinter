@@ -50,8 +50,8 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
   }
 
   return (
-    <div className={`l-row reveal-host !block !py-1 ${active ? 'active' : ''}`} title={file.file} data-testid="raw-row">
-      <div className="flex items-center gap-1.5">
+    <div className={`l-row !block !py-1 ${active ? 'active' : ''}`} title={file.file} data-testid="raw-row">
+      <div className="flex items-center gap-1.5 reveal-host" data-testid="raw-head">
         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${tone}`} data-testid="raw-dot" />
         <Icon className="w-3.5 h-3.5 text-fg-3 shrink-0" />
         <button type="button" data-nav className="truncate flex-1 text-ui text-left" onClick={() => void open()}>

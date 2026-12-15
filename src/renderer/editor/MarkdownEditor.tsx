@@ -37,10 +37,15 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
   const raw = useWorkspace((s) => s.view?.raw) ?? []
   const [caret, setCaret] = useState(0)
   const [pick, setPick] = useState(0)
+  // Esc closes the completion for the `[^` it was open at; moving the caret out of it (or typing a new `[^`) allows it again.
+  const [dismissed, setDismissed] = useState<number | null>(null)
+  const previewBox = useRef<HTMLDivElement>(null)
   const [outlines, setOutlines] = useState<Record<string, SourceOutline | null>>({})
   const citations = useCitations(value, preview)
 
-  const open = OPEN_CITE.exec(value.slice(0, caret))
+  const upto = value.slice(0, caret)
+  const found = OPEN_CITE.exec(upto)
+  const open = found && found.index !== dismissed ? found : null
   const typed = open?.[1] ?? ''
   const hash = typed.indexOf('#')
   const file = hash >= 0 ? typed.slice(0, hash) : ''
@@ -59,46 +64,50 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
     ? []
     : hash < 0
       ? raw
-          .filter((f) => f.indexed && f.file.toLowerCase().includes(typed.toLowerCase()))
+          .filter((f) => f.indexed && `${f.name} ${f.file}`.toLowerCase().includes(typed.toLowerCase()))
           .slice(0, 8)
           .map((f) => ({ key: f.file, label: f.name, detail: f.file, insert: `${f.file}#` }))
       : (outlines[file]?.chunks ?? [])
-          .filter((c) => c.id.toLowerCase().includes(typed.slice(hash + 1).toLowerCase()))
+          .filter((c) => `${c.id} ${outlines[file]!.sections.find((x) => x.id === c.sectionId)?.title ?? ''} ${c.page ? `p${c.page} page ${c.page}` : ''}`.toLowerCase().includes(typed.slice(hash + 1).toLowerCase()))
           .slice(0, 8)
           .map((c) => ({ key: c.id, label: `${c.page ? t('chat.pageN', { n: c.page }) + ' · ' : ''}${outlines[file]!.sections.find((s) => s.id === c.sectionId)?.title ?? c.id}`, detail: c.id, insert: `${file}#${c.id}]` }))
-  const choose = (s: Suggestion) => {
+  /**
+   * Replaces `[from, to)` with `text` and selects `[selFrom, selTo)` afterwards. The browser's own text insertion is used when it can, so ⌘Z
+   * takes the formatting back like any typing; otherwise the controlled value is set and the selection put back by hand.
+   */
+  const edit = (from: number, to: number, text: string, selFrom: number, selTo: number) => {
     const el = box.current
-    if (!el || !open) return
-    const start = caret - typed.length
-    onChange(value.slice(0, start) + s.insert + value.slice(caret))
-    const at = start + s.insert.length
+    if (!el) return
+    el.focus()
+    el.setSelectionRange(from, to)
+    const native = typeof document.execCommand === 'function' && document.execCommand('insertText', false, text)
+    if (!native) onChange(value.slice(0, from) + text + value.slice(to))
     requestAnimationFrame(() => {
-      el.focus()
-      el.setSelectionRange(at, at)
-      setCaret(at)
+      el.setSelectionRange(selFrom, selTo)
+      setCaret(selTo)
     })
   }
-
+  const choose = (sug: Suggestion) => {
+    if (!open) return
+    const start = caret - typed.length
+    const at = start + sug.insert.length
+    edit(start, caret, sug.insert, at, at)
+  }
   /** Wraps the selection (or inserts the markers around the caret). */
   const wrap = (before: string, after = before) => {
     const el = box.current
     if (!el) return
     const { selectionStart: a, selectionEnd: b } = el
-    onChange(value.slice(0, a) + before + value.slice(a, b) + after + value.slice(b))
-    requestAnimationFrame(() => {
-      el.focus()
-      el.setSelectionRange(a + before.length, b + before.length)
-    })
+    edit(a, b, before + value.slice(a, b) + after, a + before.length, b + before.length)
   }
-  /** Puts a marker at the start of every selected line. */
+  /** Puts a marker at the start of every selected line; the selection keeps covering the same text. */
   const prefix = (marker: string) => {
     const el = box.current
     if (!el) return
     const { selectionStart: a, selectionEnd: b } = el
     const from = value.lastIndexOf('\n', a - 1) + 1
-    const block = value.slice(from, b).split('\n').map((l) => marker + l).join('\n')
-    onChange(value.slice(0, from) + block + value.slice(b))
-    requestAnimationFrame(() => el.focus())
+    const lines = value.slice(from, b).split('\n')
+    edit(from, b, lines.map((l) => marker + l).join('\n'), a + marker.length, b + marker.length * lines.length)
   }
   const TOOLS = [
     { key: 'heading', icon: Heading2 },
@@ -154,8 +163,18 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
               onChange(e.target.value)
               setCaret(e.target.selectionStart)
               setPick(0)
+              if (!OPEN_CITE.test(e.target.value.slice(0, e.target.selectionStart))) setDismissed(null)
             }}
-            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+            onSelect={(e) => {
+              setCaret(e.currentTarget.selectionStart)
+              if (dismissed !== null && OPEN_CITE.exec(e.currentTarget.value.slice(0, e.currentTarget.selectionStart))?.index !== dismissed) setDismissed(null)
+            }}
+            onScroll={(e) => {
+              // The preview follows the text by proportion.
+              const el = e.currentTarget
+              const pv = previewBox.current
+              if (pv && el.scrollHeight > el.clientHeight) pv.scrollTop = (el.scrollTop / (el.scrollHeight - el.clientHeight)) * (pv.scrollHeight - pv.clientHeight)
+            }}
             onKeyDown={(e) => {
               if (!suggestions.length || e.nativeEvent.isComposing) return
               const at = Math.min(pick, suggestions.length - 1)
@@ -167,12 +186,12 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
                 choose(suggestions[at]!)
               } else if (e.key === 'Escape') {
                 e.stopPropagation()
-                setCaret(0)
+                setDismissed(found?.index ?? null)
               }
             }}
           />
           {suggestions.length > 0 && (
-            <ul role="listbox" aria-label={t('desk.ed_cite')} className="absolute left-2 bottom-2 z-20 m-0 p-1 list-none w-72 max-h-48 overflow-y-auto rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]">
+            <ul role="listbox" aria-label={t('desk.ed_cite')} className={`absolute left-2 ${value.slice(0, caret).split('\n').length > value.split('\n').length / 2 ? 'top-2' : 'bottom-2'} z-20 m-0 p-1 list-none w-72 max-h-48 overflow-y-auto rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]`}>
               {suggestions.map((s, i) => (
                 <li key={s.key} role="option" aria-selected={i === Math.min(pick, suggestions.length - 1)}>
                   <button type="button" className="l-row w-full text-left aria-selected:bg-[var(--bg-selected)]" aria-selected={i === Math.min(pick, suggestions.length - 1)} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(s)}>
@@ -185,7 +204,7 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
           )}
         </div>
         {preview && (
-          <div className="flex-1 basis-[300px] min-h-32 overflow-auto rounded-md border border-line-subtle p-3 text-body leading-[1.7] text-fg-body select-text" data-testid="markdown-preview">
+          <div ref={previewBox} className="flex-1 basis-[300px] min-h-32 overflow-auto rounded-md border border-line-subtle p-3 text-body leading-[1.7] text-fg-body select-text" data-testid="markdown-preview">
             <RichText text={value} citations={citations} {...(onCitation ? { onCitation } : {})} />
           </div>
         )}

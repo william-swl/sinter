@@ -140,7 +140,7 @@ it('[R-BRW-04] a waiting Ingest is freed only by the answer to it, and when half
 it('[R-BRW-05] a bare domain gets https, words are searched, and focusing the box selects it', async () => {
   tab()
   const box = screen.getByLabelText('Address') as HTMLInputElement
-  expect(box).toHaveAttribute('placeholder', 'Enter a web address or search…')
+  expect(box).toHaveAttribute('placeholder', 'Enter a web address, or search with Google…')
   fireEvent.change(box, { target: { value: 'arxiv.org' } })
   fireEvent.submit(box.closest('form')!)
   await waitFor(() => expect(vi.mocked(fake().browser)).toHaveBeenCalledWith(expect.objectContaining({ op: 'go', url: 'https://arxiv.org' })))

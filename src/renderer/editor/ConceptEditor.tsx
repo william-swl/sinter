@@ -87,6 +87,22 @@ export function ConceptEditor({ id }: { id: string }) {
   // R-DESK-26: what was written moments ago says "Saved" for a short while; a menu offers the rare actions.
   const [justSaved, setJustSaved] = useState(false)
   const [menu, setMenu] = useState(false)
+  const menuBox = useRef<HTMLSpanElement>(null)
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => void (savedTimer.current && clearTimeout(savedTimer.current)), [])
+  // The ⋯ menu closes on a click elsewhere or Escape (not when the pointer merely leaves it).
+  useEffect(() => {
+    if (!menu) return
+    const away = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !menuBox.current?.contains(e.target as Node)) setMenu(false)
+    }
+    document.addEventListener('mousedown', away)
+    document.addEventListener('keydown', away)
+    return () => {
+      document.removeEventListener('mousedown', away)
+      document.removeEventListener('keydown', away)
+    }
+  }, [menu])
   const [deleting, setDeleting] = useState(false)
   useEffect(() => {
     let active = true
@@ -126,7 +142,8 @@ export function ConceptEditor({ id }: { id: string }) {
       if (await commit(view.root, { kind: 'edit', note })) {
         if (draft === useDrafts.getState().notes[id]) discard([id])
         setJustSaved(true)
-        setTimeout(() => setJustSaved(false), 1500)
+        if (savedTimer.current) clearTimeout(savedTimer.current)
+        savedTimer.current = setTimeout(() => setJustSaved(false), 1500)
       }
     } finally {
       savingRef.current = false
@@ -205,7 +222,7 @@ export function ConceptEditor({ id }: { id: string }) {
           </span>
         ) : null}
         {draft && mode === 'read' && (
-          <button className="l-btn l-btn-sm l-btn-primary" disabled={!!conflict || gone || saving} aria-busy={saving} onClick={() => void save()}>
+          <button className="l-btn l-btn-sm l-btn-primary" disabled={!!conflict || gone || saving || !draft.title.trim()} aria-busy={saving} onClick={() => void save()}>
             {t('desk.save')} {modLabel('S')}
           </button>
         )}
@@ -216,12 +233,12 @@ export function ConceptEditor({ id }: { id: string }) {
             </button>
           ))}
         </span>
-        <span className="relative">
+        <span ref={menuBox} className="relative">
           <button type="button" className="l-btn !px-1.5" aria-haspopup="menu" aria-expanded={menu} aria-label={t('desk.more')} title={t('desk.more')} onClick={() => setMenu((m) => !m)}>
             <MoreHorizontal className="w-3.5 h-3.5" />
           </button>
           {menu && (
-            <div role="menu" className="absolute right-0 top-8 z-30 min-w-40 p-1 rounded-lg soft-modal border border-line" onMouseLeave={() => setMenu(false)}>
+            <div role="menu" className="absolute right-0 top-8 z-30 min-w-40 p-1 rounded-lg soft-modal border border-line">
               <button type="button" role="menuitem" className="l-row w-full text-left text-danger" onClick={() => (setMenu(false), setDeleting(true))}>
                 {t('desk.deleteConcept')}
               </button>
@@ -278,7 +295,12 @@ export function ConceptEditor({ id }: { id: string }) {
         <>
           <label className="block text-meta text-fg-2">
             {t('desk.title')}
-            <input className="l-input font-semibold text-body" value={note.title} onChange={(e) => patch({ title: e.target.value })} />
+            <input className="l-input font-semibold text-body" value={note.title} aria-invalid={!note.title.trim() || undefined} onChange={(e) => patch({ title: e.target.value })} />
+            {!note.title.trim() && (
+              <span className="block mt-0.5 text-meta text-danger" role="alert">
+                {t('desk.titleRequired')}
+              </span>
+            )}
           </label>
           <div className="flex gap-3 flex-wrap">
             <label className="text-meta text-fg-2">
@@ -307,7 +329,7 @@ export function ConceptEditor({ id }: { id: string }) {
           </div>
           <RelatedRaw value={note.related_raw} files={view.raw.map((f) => f.file)} onChange={(related_raw) => patch({ related_raw })} />
           <MarkdownEditor value={note.body} onChange={(body) => patch({ body })} onCitation={openCitation} />
-          <button className="l-btn l-btn-primary self-end px-3" disabled={!draft || !!conflict || gone || saving} aria-busy={saving} onClick={() => void save()}>
+          <button className="l-btn l-btn-primary self-end px-3" disabled={!draft || !!conflict || gone || saving || !note.title.trim()} aria-busy={saving} onClick={() => void save()}>
             {t('desk.save')} {modLabel('S')}
           </button>
         </>

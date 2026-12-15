@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TimelineEntry } from '../../shared/schema'
 import { guard } from '../editor/drafts'
@@ -26,15 +26,25 @@ type WordRow = DiffRow & { words?: { text: string; changed: boolean }[] }
 /** A removed line right above an added one is a reworded line: its changed words are marked. */
 function withWords(rows: DiffRow[]): WordRow[] {
   const out: WordRow[] = rows.map((r) => ({ ...r }))
-  for (let i = 0; i + 1 < out.length; i++) {
-    const a = out[i]!
-    const b = out[i + 1]!
-    if (a.kind !== 'removed' || b.kind !== 'added') continue
-    // Only a pair that is one removed line followed by one added line (not part of a longer block).
-    if (out[i - 1]?.kind === 'removed' || out[i + 2]?.kind === 'added') continue
-    const parts = diffWords(a.text, b.text)
-    a.words = parts.filter((p) => !p.added).map((p) => ({ text: p.value, changed: !!p.removed }))
-    b.words = parts.filter((p) => !p.removed).map((p) => ({ text: p.value, changed: !!p.added }))
+  let i = 0
+  while (i < out.length) {
+    if (out[i]!.kind !== 'removed') {
+      i++
+      continue
+    }
+    // A block of removed lines followed by a block of added ones: line n of one is the reworded line n of the other.
+    let r = i
+    while (out[r]?.kind === 'removed') r++
+    let a = r
+    while (out[a]?.kind === 'added') a++
+    for (let k = 0; k < Math.min(r - i, a - r); k++) {
+      const gone = out[i + k]! as { text: string } & WordRow
+      const came = out[r + k]! as { text: string } & WordRow
+      const parts = diffWords(gone.text, came.text)
+      gone.words = parts.filter((p) => !p.added).map((p) => ({ text: p.value, changed: !!p.removed }))
+      came.words = parts.filter((p) => !p.removed).map((p) => ({ text: p.value, changed: !!p.added }))
+    }
+    i = Math.max(a, i + 1)
   }
   return out
 }
@@ -43,7 +53,8 @@ function withWords(rows: DiffRow[]): WordRow[] {
 function FileChange({ file, before, after }: { file: string; before: string; after: string }) {
   const { t } = useTranslation()
   const [full, setFull] = useState(false)
-  const diff = fileDiff(before, after, full ? Infinity : 3)
+  const diff = useMemo(() => fileDiff(before, after, full ? Infinity : 3), [before, after, full])
+  const rows = useMemo(() => withWords(diff.rows), [diff])
   // A big change starts folded: the summary line (file and how many lines) is enough to scan the list.
   const big = diff.added + diff.removed > 60
   return (
@@ -54,8 +65,8 @@ function FileChange({ file, before, after }: { file: string; before: string; aft
       <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" aria-pressed={full} onClick={() => setFull((f) => !f)}>
         {t(full ? 'desk.changedOnly' : 'desk.fullDiff')}
       </button>
-      <pre className="max-h-44 overflow-auto whitespace-pre-wrap select-text text-meta">
-        {withWords(diff.rows).map((r, i) =>
+      <pre className="whitespace-pre-wrap select-text text-meta">
+        {rows.map((r, i) =>
           r.kind === 'skip' ? (
             <span key={i} className="text-fg-3" data-testid="diff-skip">
               {t('desk.unchangedLines', { count: r.count })}

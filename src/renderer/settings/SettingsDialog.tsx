@@ -33,7 +33,13 @@ function Dialog() {
   const [confirmShared, setConfirmShared] = useState(false)
   // R-PROV-19: providers and the routing of tasks are two tabs; a failure that names a task opens the second and lights that task's row.
   const focusTask = useSettingsDialog((s) => s.task)
-  const [tab, setTab] = useState<'providers' | 'routing'>(focusTask ? 'routing' : 'providers')
+  const [tab, setTab] = useState<'providers' | 'routing' | 'general'>(focusTask ? 'routing' : 'providers')
+  // A task named while the dialog is already open (a second failure's "Open settings") switches the tab too.
+  const [seenTask, setSeenTask] = useState(focusTask)
+  if (focusTask !== seenTask) {
+    setSeenTask(focusTask)
+    if (focusTask) setTab('routing')
+  }
   const [engine, setEngine] = useState<SearchEngine>(getSearchEngine)
   // R-PROV-17: the routing tables register how to commit what is still being typed, so closing never drops it.
   const flush = useRef<() => Promise<void>>(async () => {})
@@ -135,7 +141,7 @@ function Dialog() {
           </div>
         )}
         <div className="mt-3 flex gap-1 border-b border-line-subtle" role="tablist" aria-label={t('settings.title')}>
-          {(['providers', 'routing'] as const).map((id) => (
+          {(['providers', 'routing', 'general'] as const).map((id) => (
             <button
               key={id}
               type="button"
@@ -146,7 +152,7 @@ function Dialog() {
               className="px-3 py-1.5 text-ui -mb-px border-b-2 aria-selected:border-accent aria-selected:text-fg border-transparent text-fg-2 hover:text-fg"
               onClick={() => setTab(id)}
             >
-              {t(id === 'providers' ? 'settings.tab' : 'settings.tabRouting')}
+              {t(id === 'providers' ? 'settings.tab' : id === 'routing' ? 'settings.tabRouting' : 'settings.tabGeneral')}
             </button>
           ))}
         </div>
@@ -226,6 +232,11 @@ function Dialog() {
           </button>
         )}
 
+        </div>
+        <div role="tabpanel" id="settings-panel-routing" aria-labelledby="settings-tab-routing" hidden={tab !== 'routing'}>
+          {view && <Routing view={view} run={run} register={(fn) => (flush.current = fn)} focusTask={focusTask} visible={tab === 'routing'} />}
+        </div>
+        <div role="tabpanel" id="settings-panel-general" aria-labelledby="settings-tab-general" hidden={tab !== 'general'}>
         <h3 className="mt-5 mb-1.5 text-xs font-semibold text-fg-2">{t('settings.browser')}</h3>
         <label className="flex items-center gap-2 text-meta text-fg-2">
           {t('settings.searchEngine')}
@@ -237,9 +248,6 @@ function Dialog() {
             ))}
           </select>
         </label>
-        </div>
-        <div role="tabpanel" id="settings-panel-routing" aria-labelledby="settings-tab-routing" hidden={tab !== 'routing'}>
-          {view && <Routing view={view} run={run} register={(fn) => (flush.current = fn)} focusTask={focusTask} visible={tab === 'routing'} />}
         </div>
       </div>
     </Modal>
@@ -375,7 +383,7 @@ function ProviderForm({
         </label>
         <label className="block mt-2 text-xs text-fg-2">
           {t('settings.type')}
-          <select className="l-select" value={type} disabled={!!entry} onChange={(e) => setType(e.target.value as typeof type)}>
+          <select className="l-select" value={type} disabled={!!entry} onChange={(e) => stale(setType)(e.target.value as typeof type)}>
             <option value="api_key">{t('settings.typeApi')}</option>
             <option value="gateway">{t('settings.typeGateway')}</option>
             <option value="cli">{t('settings.typeCli')}</option>
@@ -514,7 +522,6 @@ function Routing({ view, run, register, focusTask, visible }: { view: SettingsVi
       }
     })
   })
-  const models = suggestions(view)
   const table = (scope: 'global' | 'project') => (
     <RouteTable
       scope={scope}
@@ -531,11 +538,6 @@ function Routing({ view, run, register, focusTask, visible }: { view: SettingsVi
   )
   return (
     <>
-      <datalist id="settings-models">
-        {models.map((m) => (
-          <option key={m} value={m} />
-        ))}
-      </datalist>
       <datalist id="settings-families">
         {FAMILIES.map((f) => (
           <option key={f} value={f} />
@@ -630,17 +632,24 @@ function RouteTable({
               </td>
               <td className="py-1 pr-2">
                 {route ? (
+                  <>
+                  <datalist id={`settings-models-${scope}-${task}`}>
+                    {suggestions(view, route.provider).map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
                   <input
                     key={`${task}:${route.model}:m`}
                     className="l-input !mt-0"
                     data-model-of={task}
                     aria-label={`${t(`settings.taskInfo.${task}.name`)} · ${t('settings.model')}`}
-                    list="settings-models"
+                    list={`settings-models-${scope}-${task}`}
                     defaultValue={route.model}
                     onChange={(e) => onEdit(task, { model: e.target.value, family: familyRef(task, e.currentTarget) })}
                     onBlur={() => onCommit(task)}
                     onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && onCommit(task)}
                   />
+                  </>
                 ) : (
                   <span className="text-fg-3">—</span>
                 )}
@@ -680,8 +689,11 @@ function modelRef(task: TaskType, from: HTMLInputElement): string {
 }
 
 /** Models worth offering in a route's model box: the ones already used somewhere in the routing, then a few well-known ones. */
-const KNOWN_MODELS = ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
-export function suggestions(view: SettingsView): string[] {
-  const used = [...Object.values(view.routing), ...Object.values(view.overrides ?? {})].map((r) => r.model).filter(Boolean)
-  return [...new Set([...used, ...KNOWN_MODELS])]
+const CLAUDE_MODELS = ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
+/** What to offer for a route through `provider`: what is already used with it, and Claude's current models when it speaks Anthropic's protocol (or is the Claude command). Nothing is made up for other providers. */
+export function suggestions(view: SettingsView, providerId?: string): string[] {
+  const provider = view.providers.find((p) => p.id === providerId)
+  const used = [...Object.values(view.routing), ...Object.values(view.overrides ?? {})].filter((r) => !providerId || r.provider === providerId).map((r) => r.model).filter(Boolean)
+  const claude = !!provider && (provider.protocol === 'anthropic' || (provider.type === 'cli' && /claude/i.test(provider.command ?? '')))
+  return [...new Set([...used, ...(claude ? CLAUDE_MODELS : [])])]
 }

@@ -62,6 +62,7 @@ export function Actions() {
   const [value, input] = useState('')
   const [tag, choose] = useState('slow')
   const [pos, highlight] = useState(0)
+  const [found, setFound] = useState<{ query: string; hits: SearchHit[] }>({ query: '', hits: [] })
   const [result, status] = useState('')
   const [anchor, capture] = useState<ReturnType<typeof currentAnchor>>()
   const label = (cmd: string) => t(cmd === 'compile' ? 'compiler.compileNow' : 'desk.' + cmd)
@@ -70,6 +71,8 @@ export function Actions() {
     input('')
     highlight(0)
     status('')
+    // Whatever an earlier search found belongs to that search, not to the next time the palette opens.
+    setFound({ query: '', hits: [] })
     if (next === 'pin') capture(currentAnchor())
   }
   const close = () => open('')
@@ -147,7 +150,6 @@ export function Actions() {
   })
   const titles = value.trim() ? search(value, entries, GROUPS) : [...recent, ...entries.filter((e) => e.group === 'commands'), ...entries.filter((e) => e.group === 'diagnostics')]
   // R-DESK-17: below the title matches, where the words are found in the text itself (150 ms after the last key).
-  const [found, setFound] = useState<{ query: string; hits: SearchHit[] }>({ query: '', hits: [] })
   const query = value.trim()
   useEffect(() => {
     if (mode !== 'command' || !searchable(query)) return
@@ -244,7 +246,10 @@ export function Actions() {
                     if (!list.length || e.nativeEvent.isComposing) return
                     if (e.key === 'Enter') {
                       e.preventDefault()
-                      go(list[Math.min(pos, list.length - 1)]!.value)
+                      const chosen = list[Math.min(pos, list.length - 1)]!
+                      // A text match left over from the previous words is not what was typed now.
+                      if (chosen.value.kind === 'hit' && found.query !== query) return
+                      go(chosen.value)
                     }
                     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                       e.preventDefault()
@@ -315,13 +320,18 @@ export function Actions() {
             {mode === 'report' && (
               <>
                 <pre className="select-text whitespace-pre-wrap break-all max-h-[45vh] overflow-auto text-meta">{value}</pre>
+                <div className="flex gap-2">
                 <button
                   className="l-btn px-2"
+                  disabled={!value}
                   onClick={() => {
-                    void navigator.clipboard.writeText(value).then(() => {
-                      setCopied(true)
-                      setTimeout(() => setCopied(false), 1500)
-                    })
+                    void navigator.clipboard.writeText(value).then(
+                      () => {
+                        setCopied(true)
+                        setTimeout(() => setCopied(false), 1500)
+                      },
+                      () => toast({ tone: 'warn', title: t('chat.copyFailed') })
+                    )
                   }}
                 >
                   {copied ? t('chat.copied') : t('desk.copy')}
@@ -339,6 +349,7 @@ export function Actions() {
                 >
                   {t('desk.export')}
                 </button>
+                </div>
               </>
             )}
             {result && (

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { isMod } from '../../shared/shortcuts'
 
@@ -28,9 +28,10 @@ export function SelectionBar({ scrollRef, region, actions }: { scrollRef: React.
     const selectedText = () => {
       const sel = window.getSelection()
       const text = sel?.toString().trim() ?? ''
-      if (!sel || !text || !sel.anchorNode || !scrollRef.current?.contains(sel.anchorNode)) return null
-      const el = sel.anchorNode.nodeType === Node.ELEMENT_NODE ? (sel.anchorNode as Element) : sel.anchorNode.parentElement
-      return el?.closest(region) ? { sel, text } : null
+      if (!sel || !text || !sel.anchorNode || !sel.focusNode || !scrollRef.current?.contains(sel.anchorNode) || !scrollRef.current.contains(sel.focusNode)) return null
+      // Both ends of the selection must be inside the region: a drag that starts in the text and ends in a button or the margin is not a quote.
+      const inside = (n: Node) => (n.nodeType === Node.ELEMENT_NODE ? (n as Element) : n.parentElement)?.closest(region)
+      return inside(sel.anchorNode) && inside(sel.focusNode) ? { sel, text } : null
     }
     const onUp = () => {
       const hit = selectedText()
@@ -49,8 +50,11 @@ export function SelectionBar({ scrollRef, region, actions }: { scrollRef: React.
       e.preventDefault()
       void run(action, hit.text)
     }
-    const onScroll = () => setPos(null)
-    const scroller = scrollRef.current
+    // Any scrolling inside the container moves the text away from the bar — caught at the document, so a container that mounts later is covered too.
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Node && scrollRef.current?.contains(e.target)) setPos(null)
+    }
+    const onResize = () => setPos(null)
     // A selection made with the keyboard (Shift+arrows) gets the bar too, a moment after the last key.
     let pending: ReturnType<typeof setTimeout> | undefined
     const onKeyUp = (e: KeyboardEvent) => {
@@ -69,18 +73,32 @@ export function SelectionBar({ scrollRef, region, actions }: { scrollRef: React.
     document.addEventListener('keyup', onKeyUp)
     document.addEventListener('mouseup', onUp)
     window.addEventListener('keydown', onKey)
-    scroller?.addEventListener('scroll', onScroll, { passive: true })
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true })
+    window.addEventListener('resize', onResize)
     return () => {
       clearTimeout(pending)
       document.removeEventListener('keyup', onKeyUp)
       document.removeEventListener('mouseup', onUp)
       window.removeEventListener('keydown', onKey)
-      scroller?.removeEventListener('scroll', onScroll)
+      document.removeEventListener('scroll', onScroll, { capture: true })
+      window.removeEventListener('resize', onResize)
     }
   }, [scrollRef, region])
+  // The bar's real size is measured, and it is nudged back inside the window on every side.
+  const bar = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = bar.current
+    if (!el || !pos) return
+    const r = el.getBoundingClientRect()
+    const dx = r.left < 8 ? 8 - r.left : r.right > window.innerWidth - 8 ? window.innerWidth - 8 - r.right : 0
+    const dy = r.top < 8 ? 8 - r.top : r.bottom > window.innerHeight - 8 ? window.innerHeight - 8 - r.bottom : 0
+    if (dx || dy) el.style.transform = `translate(calc(-50% + ${dx}px), calc(${pos.below ? '0%' : '-100%'} + ${dy}px))`
+  }, [pos])
+
   if (!pos) return null
   return (
     <div
+      ref={bar}
       role="toolbar"
       className={`fixed z-50 -translate-x-1/2 ${pos.below ? '' : '-translate-y-full'} flex items-center gap-0.5 p-1 rounded-xl soft-modal border border-line-accent animate-modal`}
       style={{ left: pos.x, top: pos.below ? pos.y + 6 : pos.y - 6 }}

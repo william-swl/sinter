@@ -86,11 +86,12 @@ export function Modal({
           }
         }}
         role="dialog"
+        aria-modal="true"
         aria-label={label ?? (typeof title === 'string' ? title : undefined)}
         data-testid={testId}
-        className={`${width} max-w-[94vw] max-h-[88vh] overflow-auto soft-modal outline-none animate-modal border border-line p-4 text-ui`}
+        className={`${width} max-w-[94vw] max-h-[88vh] flex flex-col overflow-hidden soft-modal outline-none animate-modal border border-line p-4 text-ui`}
       >
-        <div className="flex items-start justify-between gap-3 mb-3">
+        <div className="flex items-start justify-between gap-3 mb-3 shrink-0">
           <div className="min-w-0">
             <h2 className="m-0 text-title font-semibold text-fg">{title}</h2>
             {subtitle && <p className="m-0 mt-0.5 text-meta text-fg-3">{subtitle}</p>}
@@ -99,7 +100,7 @@ export function Modal({
             ×
           </button>
         </div>
-        {children}
+        <div className="flex-1 min-h-0 overflow-y-auto">{children}</div>
       </section>
     </div>
   )

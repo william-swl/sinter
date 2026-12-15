@@ -249,3 +249,30 @@ it('[R-BRIEF-03] the brief is two columns — a searchable choice and the previe
   expect(claims.queryAllByRole('checkbox')).toHaveLength(0)
   expect(before).toBeGreaterThan(0)
 })
+
+it('[R-BRIEF-04] "Select all" and "Clear" touch only the items the search shows; hidden ones keep their choice', async () => {
+  const user = userEvent.setup()
+  useWorkspace.setState({
+    view: sampleView({
+      claims: [
+        { id: 'cl_1', title: 'Knobs drive pairing', status: 'hypothesis', slug: 'a', file: 'claims/a.md', evidence_light: 'pending', rigor_light: 'untested', impact_alert: false, related_concepts: [] },
+        { id: 'cl_2', title: 'Cavity size', status: 'hypothesis', slug: 'b', file: 'claims/b.md', evidence_light: 'pending', rigor_light: 'untested', impact_alert: false, related_concepts: [] }
+      ]
+    })
+  })
+  vi.mocked(fake().brief.preview).mockImplementation(async (r) => ({ title: 't', markdown: `# ${r.claims.join(',')}`, hash: 'h', flagged: 0 }))
+  render(<BriefDialog />)
+  const claims = within(await screen.findByTestId('brief-claims'))
+  await user.click(claims.getByRole('checkbox', { name: 'Cavity size' }))
+  await user.type(screen.getByRole('textbox', { name: 'Search concepts and claims' }), 'knobs')
+  expect(claims.queryByRole('checkbox', { name: 'Cavity size' })).not.toBeInTheDocument()
+  await user.click(screen.getAllByRole('button', { name: 'Select all' })[0]!)
+  await user.clear(screen.getByRole('textbox', { name: 'Search concepts and claims' }))
+  expect(claims.getByRole('checkbox', { name: 'Cavity size' })).toBeChecked()
+  expect(claims.getByRole('checkbox', { name: 'Knobs drive pairing' })).toBeChecked()
+  await user.type(screen.getByRole('textbox', { name: 'Search concepts and claims' }), 'knobs')
+  await user.click(screen.getAllByRole('button', { name: 'Clear' })[0]!)
+  await user.clear(screen.getByRole('textbox', { name: 'Search concepts and claims' }))
+  expect(claims.getByRole('checkbox', { name: 'Cavity size' })).toBeChecked()
+  expect(claims.getByRole('checkbox', { name: 'Knobs drive pairing' })).not.toBeChecked()
+})

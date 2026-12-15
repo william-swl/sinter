@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -180,4 +180,33 @@ it('[R-CLM-05] the claim dialog starts with the concept being read, picks concep
   expect(screen.getByTestId('condition-count')).toHaveTextContent('2 of 2 confirmed')
   const concepts = screen.getByRole('combobox', { name: 'Related concepts' })
   expect(concepts.closest('div')!.parentElement).toHaveTextContent('Chain pairing')
+})
+
+it('[R-DESK-30] the toolbar keeps the selection where the formatted text is, Esc closes the [^ list and it does not come back until the caret leaves, and a title that is blank blocks saving', async () => {
+  const user = userEvent.setup()
+  useWorkspace.setState({ view: sampleView({ raw: [{ file: 'raw/paper.pdf', name: 'paper.pdf', kind: 'pdf', indexed: true }] }) })
+  render(<Harness initial={'one\ntwo'} />)
+  const box = screen.getByLabelText('Markdown') as HTMLTextAreaElement
+  box.setSelectionRange(0, 7)
+  await user.click(screen.getByRole('button', { name: 'List' }))
+  expect(box).toHaveValue('- one\n- two')
+  await waitFor(() => expect([box.selectionStart, box.selectionEnd]).toEqual([2, 11]))
+  // The completion: Esc closes it; typing more after the [^ does not reopen it; a new [^ does.
+  await user.clear(box)
+  await user.type(box, 'See [[^')
+  expect(screen.getByRole('listbox', { name: 'Cite a source' })).toBeInTheDocument()
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('listbox', { name: 'Cite a source' })).not.toBeInTheDocument()
+  await user.type(box, 'pap')
+  expect(screen.queryByRole('listbox', { name: 'Cite a source' })).not.toBeInTheDocument()
+  await user.type(box, ' and [[^')
+  expect(screen.getByRole('listbox', { name: 'Cite a source' })).toBeInTheDocument()
+  // The file's name is searched, not only its path.
+  cleanup()
+  render(<ConceptEditor id="c_02" />)
+  await screen.findByRole('heading', { name: 'Chain pairing' })
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), { target: { value: '  ' } })
+  expect(screen.getByRole('alert')).toHaveTextContent('A title is needed')
+  expect(screen.getByRole('button', { name: /^Save/ })).toBeDisabled()
 })

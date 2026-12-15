@@ -128,3 +128,13 @@ it('[R-SNAP-08] the timeline is in plain words with who did it, the diff marks t
   expect(screen.queryByRole('button', { name: 'Restore' })).not.toBeInTheDocument()
   expect(within(bar).getByRole('button', { name: 'Confirm restore' })).toHaveClass('l-btn-danger')
 })
+
+it('[R-SNAP-09] every reworded line of a block gets its changed words marked, and a long diff does not scroll inside the scrolling list', async () => {
+  vi.mocked(fake().history.list).mockResolvedValue([{ snapshot_id: 'snap_1', ts: new Date(Date.now() - 60000).toISOString(), actor: 'user', reason: 'edit', affected_files: ['concepts/a.md'], absent: [] }] as never)
+  vi.mocked(fake().preview).mockResolvedValue([{ file: 'concepts/a.md', before: 'one cat\ntwo dogs\nthree birds\n', after: 'one big cat\ntwo dogs\nthree red birds\n' }] as never)
+  render(<HistoryModal close={() => {}} />)
+  fireEvent.click(await screen.findByRole('button', { name: /ago/ }))
+  const file = await screen.findByTestId('history-file')
+  expect([...file.querySelectorAll('mark')].map((m) => m.textContent?.trim())).toEqual(['big', 'red'])
+  expect(file.querySelector('pre')!.className).not.toMatch(/max-h/)
+})

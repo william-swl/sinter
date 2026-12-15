@@ -39,6 +39,8 @@ export function ClaimEditor({ id }: { id: string }) {
   const [saving, setSaving] = useState(false)
   const [statusBusy, setStatusBusy] = useState(false)
   const [justSaved, setJustSaved] = useState(false)
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => void (savedTimer.current && clearTimeout(savedTimer.current)), [])
 
   const load = useCallback(
     () =>
@@ -90,7 +92,8 @@ export function ClaimEditor({ id }: { id: string }) {
       if (outcome !== 'ok') return void toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
       if (edit === useDrafts.getState().claims[id]) discard([id])
       setJustSaved(true)
-      setTimeout(() => setJustSaved(false), 1500)
+      if (savedTimer.current) clearTimeout(savedTimer.current)
+      savedTimer.current = setTimeout(() => setJustSaved(false), 1500)
       await refresh()
     } catch {
       toast({ tone: 'warn', title: t('claims.saveFailed') })
@@ -183,7 +186,7 @@ export function ClaimEditor({ id }: { id: string }) {
           </span>
         ) : null}
         {draft && mode === 'read' && (
-          <button className="l-btn l-btn-sm l-btn-primary" disabled={conflict || saving} aria-busy={saving} onClick={() => void save()}>
+          <button className="l-btn l-btn-sm l-btn-primary" disabled={conflict || saving || !shown.title.trim()} aria-busy={saving} onClick={() => void save()}>
             {t('desk.save')} {modLabel('S')}
           </button>
         )}
@@ -219,12 +222,17 @@ export function ClaimEditor({ id }: { id: string }) {
         <>
           <label className="block text-meta text-fg-2">
             {t('desk.title')}
-            <input className="l-input font-semibold text-body" value={shown.title} onChange={(e) => patch({ title: e.target.value })} />
+            <input className="l-input font-semibold text-body" value={shown.title} aria-invalid={!shown.title.trim() || undefined} onChange={(e) => patch({ title: e.target.value })} />
+            {!shown.title.trim() && (
+              <span className="block mt-0.5 text-meta text-danger" role="alert">
+                {t('desk.titleRequired')}
+              </span>
+            )}
           </label>
           <RelatedConcepts value={shown.related_concepts} concepts={(view?.concepts ?? []).map((c) => ({ id: c.id, title: c.title }))} onChange={(related_concepts) => patch({ related_concepts })} />
           <RelatedRaw value={shown.related_raw} files={(view?.raw ?? []).map((f) => f.file)} onChange={(related_raw) => patch({ related_raw })} />
           <MarkdownEditor value={shown.body} onChange={(body) => patch({ body })} onCitation={openCitation} />
-          <button className="l-btn l-btn-primary self-end px-3" disabled={!draft || conflict || saving} aria-busy={saving} onClick={() => void save()}>
+          <button className="l-btn l-btn-primary self-end px-3" disabled={!draft || conflict || saving || !shown.title.trim()} aria-busy={saving} onClick={() => void save()}>
             {t('desk.save')} {modLabel('S')}
           </button>
         </>

@@ -10,10 +10,10 @@ function Bulk({ ids, chosen, apply }: { ids: string[]; chosen: Set<string>; appl
   const { t } = useTranslation()
   return (
     <span className="ml-auto flex gap-1">
-      <button type="button" className="l-btn l-btn-sm" disabled={ids.every((id) => chosen.has(id))} onClick={() => apply(new Set(ids))}>
+      <button type="button" className="l-btn l-btn-sm" disabled={ids.length === 0 || ids.every((id) => chosen.has(id))} onClick={() => apply(new Set([...chosen, ...ids]))}>
         {t('brief.selectAll')}
       </button>
-      <button type="button" className="l-btn l-btn-sm" disabled={chosen.size === 0} onClick={() => apply(new Set())}>
+      <button type="button" className="l-btn l-btn-sm" disabled={!ids.some((id) => chosen.has(id))} onClick={() => apply(new Set([...chosen].filter((id) => !ids.includes(id))))}>
         {t('brief.clear')}
       </button>
     </span>
@@ -94,6 +94,7 @@ export function BriefDialog() {
               <Bulk ids={shownClaims.map((c) => c.id)} chosen={claims} apply={setClaims} />
             </legend>
             <div className="max-h-[26vh] overflow-y-auto space-y-1" data-testid="brief-claims">
+              {shownClaims.length === 0 && <p className="m-0 text-meta text-fg-3">{t('desk.noResults')}</p>}
               {shownClaims.map((c) => (
                 <label key={c.id} className="flex items-center gap-2">
                   <input type="checkbox" className="l-check" checked={claims.has(c.id)} onChange={() => toggle(claims, c.id, setClaims)} />
@@ -110,6 +111,7 @@ export function BriefDialog() {
               <Bulk ids={shownConcepts.map((c) => c.id)} chosen={concepts} apply={setConcepts} />
             </legend>
             <div className="max-h-[26vh] overflow-y-auto space-y-1" data-testid="brief-concepts">
+              {shownConcepts.length === 0 && <p className="m-0 text-meta text-fg-3">{t('desk.noResults')}</p>}
               {shownConcepts.map((c) => (
                 <label key={c.id} className="flex items-center gap-2">
                   <input type="checkbox" className="l-check" checked={concepts.has(c.id)} onChange={() => toggle(concepts, c.id, setConcepts)} />
