@@ -34,6 +34,7 @@ export function TopBar({ compiler, theme, onToggleTheme, showLeftToggle, showRig
           </button>
         )}
         <WorkspaceMenu />
+        {compiler && <span className="h-4 w-px bg-line mx-0.5" aria-hidden />}
         {compiler && (
           <button className="l-btn" aria-label={t('desk.browse')} title={t('desk.browse')} onClick={() => openWeb()}>
             <Globe size={14} />
@@ -46,7 +47,7 @@ export function TopBar({ compiler, theme, onToggleTheme, showLeftToggle, showRig
         )}
       </div>
 
-      {compiler}
+      <div className="flex min-w-0 flex-1 items-center justify-center gap-2 px-2">{compiler}</div>
       <div className="flex items-center gap-1">
         <button type="button" className="l-btn px-2" title={`${t('settings.open')} (${modLabel(',')})`} aria-label={t('settings.open')} onClick={() => useSettingsDialog.getState().show()}>
           <Settings className="w-3.5 h-3.5" />

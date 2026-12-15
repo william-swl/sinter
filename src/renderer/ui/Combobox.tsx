@@ -1,0 +1,78 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+export interface Option {
+  value: string
+  label: string
+}
+
+/** A searchable multi-select: chips for what is chosen, a filtered list to add from, closes on a click outside or Esc. */
+export function Combobox({ options, value, onChange, placeholder, label, disabled }: { options: Option[]; value: string[]; onChange: (next: string[]) => void; placeholder?: string; label: string; disabled?: boolean }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const box = useRef<HTMLDivElement>(null)
+  const listId = useId()
+  useEffect(() => {
+    if (!open) return
+    const away = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', away)
+    return () => document.removeEventListener('pointerdown', away)
+  }, [open])
+  const label_of = (v: string) => options.find((o) => o.value === v)?.label ?? v
+  const q = query.trim().toLowerCase()
+  const shown = options.filter((o) => !q || o.label.toLowerCase().includes(q))
+  const toggle = (v: string) => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v])
+  return (
+    <div ref={box} className="relative">
+      <div className="l-input flex flex-wrap items-center gap-1 min-h-[30px]" onClick={() => setOpen(true)}>
+        {value.map((v) => (
+          <span key={v} className="inline-flex items-center gap-1 max-w-full px-1.5 h-5 rounded bg-ink/10 text-meta">
+            <span className="truncate">{label_of(v)}</span>
+            <button type="button" aria-label={`${t('desk.comboRemove')} ${label_of(v)}`} className="text-fg-3 hover:text-fg" disabled={disabled} onClick={(e) => (e.stopPropagation(), toggle(v))}>
+              ×
+            </button>
+          </span>
+        ))}
+        <input
+          role="combobox"
+          aria-label={label}
+          aria-expanded={open}
+          aria-controls={listId}
+          className="flex-1 min-w-[80px] bg-transparent outline-none text-ui"
+          placeholder={value.length ? '' : placeholder}
+          value={query}
+          disabled={disabled}
+          onFocus={() => setOpen(true)}
+          onChange={(e) => (setQuery(e.target.value), setOpen(true))}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && open) {
+              e.stopPropagation()
+              setOpen(false)
+            } else if (e.key === 'Backspace' && !query && value.length) onChange(value.slice(0, -1))
+            else if (e.key === 'Enter' && shown[0] && open) {
+              e.preventDefault()
+              toggle(shown[0].value)
+              setQuery('')
+            }
+          }}
+        />
+      </div>
+      {open && (
+        <ul id={listId} role="listbox" aria-multiselectable className="absolute z-30 left-0 right-0 mt-1 max-h-48 overflow-y-auto p-1 rounded-md border border-line bg-[var(--bg-toast)] shadow-[var(--shadow-toast)] m-0 list-none">
+          {shown.length === 0 && <li className="px-2 py-1 text-meta text-fg-3">{t('desk.comboEmpty')}</li>}
+          {shown.map((o) => (
+            <li key={o.value} role="option" aria-selected={value.includes(o.value)}>
+              <button type="button" className="l-row w-full text-left" onClick={() => toggle(o.value)}>
+                <input type="checkbox" className="l-check" tabIndex={-1} readOnly checked={value.includes(o.value)} />
+                <span className="truncate">{o.label}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}

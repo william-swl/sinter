@@ -179,7 +179,7 @@ it('[R-PROV-06] only a paused provider is amber, and Re-check is locked while it
   })
   let release: () => void = () => {}
   vi.mocked(fake().providers.recheck).mockImplementationOnce(() => new Promise<void>((r) => (release = r)))
-  const { container } = render(<ProviderPanel />)
+  const { container } = render(<ProviderPanel full />)
   const dots = container.querySelectorAll('[data-testid="provider-panel"] .rounded-full.shrink-0')
   expect(dots[0]).toHaveClass('bg-exploring')
   expect(dots[1]).toHaveClass('bg-mastered')

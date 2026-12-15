@@ -4,7 +4,7 @@ export interface Toast {
   id: number
   title: string
   detail?: string
-  tone: 'accent' | 'success' | 'warn'
+  tone: 'accent' | 'success' | 'warn' | 'error'
   action?: { label: string; run: () => void }
 }
 

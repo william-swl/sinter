@@ -94,7 +94,7 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: rgb(var(--c-ink) / 0.09);
+    background: rgb(var(--c-ink) / 0.16);
     border-radius: 99px;
   }
   ::-webkit-scrollbar-thumb:hover {
@@ -114,7 +114,11 @@
     -webkit-app-region: drag;
   }
   .app-drag button,
-  .app-drag [role='button'] {
+  .app-drag input,
+  .app-drag [role='button'],
+  .app-drag [role='dialog'],
+  .app-drag [role='menu'],
+  .app-drag [role='listbox'] {
     -webkit-app-region: no-drag;
   }
 
@@ -210,6 +214,13 @@
     font: inherit;
     transition: border-color var(--dur-fast) ease;
   }
+  .l-select {
+    appearance: none;
+    padding-right: 26px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a8f98' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 9px center;
+  }
   .l-input::placeholder {
     color: rgb(var(--c-fg-3));
   }
@@ -270,7 +281,7 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    height: 30px;
+    min-height: 30px;
     padding: 0 9px;
     border-radius: var(--radius-control);
     color: var(--text-secondary);
@@ -311,6 +322,105 @@
   .reveal-host .reveal {
     opacity: 0;
     transition: opacity var(--dur-fast) ease;
+  }
+  /* A row's actions float over its right end, so a row that is not pointed at keeps its whole width for the title. */
+  .reveal-float {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding-left: 18px;
+    background: linear-gradient(90deg, transparent, var(--bg-hover) 18px);
+    pointer-events: none;
+  }
+  .reveal-host:hover .reveal-float,
+  .reveal-host:focus-within .reveal-float,
+  .reveal-host.active .reveal-float {
+    pointer-events: auto;
+  }
+
+  /* Switch: a small pill toggle, the one look for on/off settings. */
+  .l-switch {
+    appearance: none;
+    flex: none;
+    position: relative;
+    width: 28px;
+    height: 16px;
+    margin: 0;
+    border-radius: 99px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-sunken);
+    cursor: pointer;
+    transition: background var(--dur-fast) ease;
+  }
+  .l-switch::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 10px;
+    height: 10px;
+    border-radius: 99px;
+    background: rgb(var(--c-fg-3));
+    transition: transform var(--dur-fast) var(--ease-out-expo);
+  }
+  .l-switch:checked {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .l-switch:checked::after {
+    background: var(--text-on-accent);
+    transform: translateX(12px);
+  }
+  .l-switch:focus-visible {
+    outline: 2px solid var(--border-accent);
+    outline-offset: 1px;
+  }
+
+  .l-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 9px;
+    border-radius: 99px;
+    border: 1px solid var(--border-default);
+    font-size: 12px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .l-pill:hover {
+    background: var(--bg-hover);
+  }
+  .l-pill[aria-pressed='true'] {
+    background: var(--bg-selected);
+    border-color: var(--border-accent);
+    color: var(--text-primary);
+  }
+  .l-pill:focus-visible {
+    outline: 2px solid var(--border-accent);
+    outline-offset: 1px;
+  }
+
+  /* The tab bar scrolls sideways without a bar; fades hint at tabs beyond the edge. */
+  .tab-scroll {
+    scrollbar-width: none;
+  }
+  .tab-scroll::-webkit-scrollbar {
+    display: none;
+  }
+  .tab-scroll[data-overflow-start] {
+    mask-image: linear-gradient(90deg, transparent, black 20px);
+  }
+  .tab-scroll[data-overflow-end] {
+    mask-image: linear-gradient(90deg, black calc(100% - 20px), transparent);
+  }
+  .tab-scroll[data-overflow-start][data-overflow-end] {
+    mask-image: linear-gradient(90deg, transparent, black 20px, black calc(100% - 20px), transparent);
   }
   .reveal-host:hover .reveal,
   .reveal-host:focus-within .reveal,

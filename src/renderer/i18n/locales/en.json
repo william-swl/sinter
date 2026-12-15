@@ -4,14 +4,23 @@
     "toggleRight": "Toggle Queue & Graph",
     "switchTheme": "Switch Theme (Light / Dark)",
     "switchLanguage": "Switch Language (中文 / EN)",
-    "languageLabel": "EN"
+    "languageLabel": "EN / 中"
   },
   "left": {
+    "emptySessions": "Questions you explore will appear here.",
+    "emptyRaw": "Drop files here or click to import.",
+    "emptyConcepts": "No concepts yet. Click to create one.",
+    "invalidTitle": "\"{{file}}\" cannot be read",
+    "index": "Overview",
+    "sessions": "Study sessions",
+    "raw": "Sources",
+    "concepts": "Concept notes",
+    "titleTip": "Knowledge base ({{key}})",
     "importFailed": "Could not import the files.",
     "clearFilter": "Clear filter",
     "noMatch": "Nothing matches “{{query}}”.",
     "filter": "Filter…",
-    "title": "Local Vault",
+    "title": "Knowledge base",
     "invalid": "invalid",
     "openFailed": {"locked": "This workspace is open in another Sinter window", "lockedHint": "Close it there first. If Sinter quit unexpectedly, wait a few seconds and try again.", "not_empty": "The folder is not empty", "not_emptyHint": "A new workspace needs an empty folder. Use “Open Folder…” to open an existing one.", "missing": "The folder was not found", "missingHint": "It may have been moved or deleted. Remove it from the list or pick it again.", "denied": "No permission to use this folder", "deniedHint": "Check the folder’s permissions, or choose another location.", "not_recent": "That folder is not in the recent list", "not_recentHint": "Use “Open Folder…” to pick it.", "other": "Could not open the workspace" },
     "claimSummary": {"pending": "{{count}} to check", "yellow": "{{count}} yellow", "red": "{{count}} red", "impact": "{{count}} hit by changes"},
@@ -22,9 +31,24 @@
     "created": "Workspace created"
   },
   "right": {
+    "actOpened": "Workspace opened",
+    "actError": "Something went wrong ({{where}})",
+    "actResumed": "AI service resumed",
+    "actTripped": "AI service paused",
+    "actFinalized": "An exploration was wrapped up",
+    "actDropped": "A note update was skipped",
+    "actCompiled": "Notes updated",
+    "actKickoff": "Built {{concepts}} concept(s) and {{questions}} question(s) from \"{{file}}\"",
+    "actCancelled": "Stopped reading \"{{file}}\"",
+    "actDegraded": "Some pages of \"{{file}}\" were read less accurately",
+    "actIngest": "Read \"{{file}}\" ({{sections}} sections)",
+    "actEmpty": "Nothing has happened yet.",
+    "hideTech": "Back to activity",
+    "showTech": "Technical details",
+    "titleTip": "Side panel ({{key}})",
     "tabQueue": "Queue",
     "tabGraph": "Graph",
-    "tabLogs": "Logs",
+    "tabLogs": "Activity",
     "queueEmpty": "Queue is empty"
   },
   "toast": {"dismiss": "Dismiss"},
@@ -143,6 +167,10 @@
     "empty": "No assistant reply yet in this session."
   },
   "status": {
+    "syncing": "Notes updating…",
+    "copiedPath": "Path copied",
+    "pathTip": "{{path}} — click to copy",
+    "stats": "{{concepts}} concepts · {{sources}} sources",
     "copyTrace": "Copy the current trace id (for bug reports)",
     "version": "v{{version}}"
   },
@@ -151,7 +179,7 @@
     "menuTitle": "Workspaces (Local Folders)",
     "openFolder": "Open Folder…",
     "newWorkspace": "New Workspace…",
-    "conceptCountShort": "{{count}}c"
+    "conceptCountShort": "{{count}} concepts"
   },
   "empty": {
     "title": "Open a learning workspace",
@@ -165,6 +193,7 @@
     "remove": "Remove"
   },
   "providers": {
+    "attention": "{{count}} AI service issue(s)",
     "actionFailed": "That did not work. Try again.",
     "allWorking": "{{count}} providers working",
     "expand": "Show provider details",
@@ -388,6 +417,8 @@
     "explore": "Explore"
   },
   "compiler": {
+    "runningDetail": "Updating notes from your latest conclusions…",
+    "idleDetail": "All notes are in sync.",
     "actionFailed": "The compiler could not do that.",
     "synced": "SSOT synced",
     "debouncing": "Compiling in {{seconds}}s",
@@ -401,6 +432,12 @@
     "compileNow": "Compile now"
   },
   "desk": {
+    "tab_closeAll": "Close all",
+    "tab_closeOthers": "Close others",
+    "tab_close": "Close",
+    "searchBox": "Search or run a command…",
+    "comboEmpty": "No match",
+    "comboRemove": "Remove",
     "removing": "Removing…",
     "claimStats": "{{count}} claims, {{alerts}} hit by changes",
     "statusOf": "Status of {{title}}",

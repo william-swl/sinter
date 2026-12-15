@@ -62,8 +62,8 @@ export function WorkspaceMenu() {
             items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]!.focus()
           }}
         >
-          <div className="px-2 py-1 text-2xs font-medium uppercase tracking-wider text-fg-3">{t('workspace.menuTitle')}</div>
-          <div className="space-y-0.5 mt-0.5">
+          <div className="px-2 py-1 text-2xs font-medium tracking-wider text-fg-3">{t('workspace.menuTitle')}</div>
+          <div className="space-y-0.5 mt-0.5 max-h-72 overflow-y-auto">
             {recent.map((r) =>
               r.exists ? (
                 <button
@@ -79,7 +79,7 @@ export function WorkspaceMenu() {
                 </button>
               ) : (
                 // A folder that is gone: shown struck through, and can be dropped from the list right here.
-                <div key={r.root} className="l-row justify-between" title={r.displayPath} data-testid="missing-workspace">
+                <div key={r.root} className="l-row justify-between hover:!bg-transparent" title={r.displayPath} data-testid="missing-workspace">
                   <span className="truncate text-ui text-fg-3 line-through">{r.name}</span>
                   <button type="button" role="menuitem" className="l-btn l-btn-sm !px-1.5" aria-label={`${t('empty.remove')} ${r.name}`} onClick={() => void removeRecent(r.root)}>
                     <X className="w-3 h-3" />

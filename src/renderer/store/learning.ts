@@ -2,7 +2,7 @@ import type { TabNode } from 'react-resizable-panels'
 import type { Kind } from '../dock/layout'
 import i18n from '../i18n'
 import { toast, useToasts } from './toasts'
-import { taskProblemText } from '../workspace/problems'
+import { problemAction, taskProblemText } from '../workspace/problems'
 import { create } from 'zustand'
 import type { QueueItem } from '../../shared/schema'
 import type { CompilerState, IngestStatus, SessionView } from '../../shared/workspace'
@@ -86,10 +86,10 @@ export const useLearning = create<LearningState>((set, get) => ({
         if (n.kind === 'kickoff_done') toast({ tone: 'success', title: i18n.t('ingest.done', { ...n }), detail: n.file })
         else
           toast({
-            tone: 'warn',
+            tone: 'error',
             title: n.file,
             detail: taskProblemText(i18n.t, n.problem),
-            action: { label: i18n.t('chat.retry'), run: () => void api().ingest.file(n.file) }
+            action: problemAction(i18n.t, n.problem, () => void api().ingest.file(n.file), 'raw_router')
           })
       }),
       api().on('queue:changed', (queue) => set({ queue })),
@@ -98,10 +98,10 @@ export const useLearning = create<LearningState>((set, get) => ({
         set({ compiler })
         if (compiler.state === 'error')
           toast({
-            tone: 'warn',
+            tone: 'error',
             title: i18n.t('compiler.failed'),
             detail: taskProblemText(i18n.t, compiler.problem),
-            action: { label: i18n.t('chat.retry'), run: () => void api().compiler.flush() }
+            action: problemAction(i18n.t, compiler.problem, () => void api().compiler.flush(), 'wiki_compiler')
           })
       }),
       api().on('session:changed', (view) => {

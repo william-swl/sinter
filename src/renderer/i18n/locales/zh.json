@@ -4,14 +4,23 @@
     "toggleRight": "切换队列与脑图侧栏",
     "switchTheme": "切换主题（浅色 / 深色）",
     "switchLanguage": "Switch Language (中文 / EN)",
-    "languageLabel": "中文"
+    "languageLabel": "中 / EN"
   },
   "left": {
+    "emptySessions": "探索过的问题会出现在这里。",
+    "emptyRaw": "把文件拖到这里，或点击导入。",
+    "emptyConcepts": "还没有概念。点这里新建一个。",
+    "invalidTitle": "「{{file}}」读不出来",
+    "index": "知识总览",
+    "sessions": "学习会话",
+    "raw": "原始资料",
+    "concepts": "概念笔记",
+    "titleTip": "知识库（{{key}}）",
     "importFailed": "无法导入这些文件。",
     "clearFilter": "清除筛选",
     "noMatch": "没有匹配“{{query}}”的内容。",
     "filter": "筛选…",
-    "title": "本地知识库",
+    "title": "知识库",
     "invalid": "无效",
     "openFailed": {"locked": "这个工作区已在另一个 Sinter 窗口中打开", "lockedHint": "请先在那里关闭它；如果 Sinter 曾意外退出，等几秒再试。", "not_empty": "这个文件夹不是空的", "not_emptyHint": "新建工作区需要一个空文件夹。要打开已有的，请用「打开文件夹…」。", "missing": "找不到这个文件夹", "missingHint": "它可能被移动或删除了。可以从列表里移除，或重新选择。", "denied": "没有权限使用这个文件夹", "deniedHint": "请检查文件夹权限，或换一个位置。", "not_recent": "这个文件夹不在最近列表里", "not_recentHint": "请用「打开文件夹…」选择它。", "other": "无法打开工作区" },
     "claimSummary": {"pending": "{{count}} 待审", "yellow": "{{count}} 黄灯", "red": "{{count}} 红灯", "impact": "{{count}} 受冲击"},
@@ -22,9 +31,24 @@
     "created": "工作区已创建"
   },
   "right": {
+    "actOpened": "工作区已打开",
+    "actError": "出了点问题（{{where}}）",
+    "actResumed": "AI 服务已恢复",
+    "actTripped": "AI 服务已暂停",
+    "actFinalized": "一次探索已收束",
+    "actDropped": "一次笔记更新被跳过",
+    "actCompiled": "笔记已更新",
+    "actKickoff": "从《{{file}}》生成了 {{concepts}} 个概念、{{questions}} 个问题",
+    "actCancelled": "已停止读取《{{file}}》",
+    "actDegraded": "《{{file}}》有几页读得不够准",
+    "actIngest": "已读完《{{file}}》（{{sections}} 节）",
+    "actEmpty": "还没有动态。",
+    "hideTech": "返回动态",
+    "showTech": "技术细节",
+    "titleTip": "侧栏（{{key}}）",
     "tabQueue": "问题队列",
     "tabGraph": "概念脑图",
-    "tabLogs": "日志",
+    "tabLogs": "活动动态",
     "queueEmpty": "当前队列为空"
   },
   "toast": {"dismiss": "关闭"},
@@ -49,7 +73,7 @@
     "testing": "测试中…",
     "saving": "保存中…",
     "family": "家族",
-    "familyHint": "模型家族（claude、gpt、gemini…）。抗压检查要求 wiki_compiler 与 adversarial_auditor 家族不同。",
+    "familyHint": "模型家族（claude、gpt、gemini…）。抗压检查要求它与概念笔记的模型属于不同家族。",
     "familyNone": "未设置",
     "taskInfo": {
         "chat_primary": {
@@ -143,6 +167,10 @@
     "empty": "当前会话还没有助手回复。"
   },
   "status": {
+    "syncing": "正在更新笔记…",
+    "copiedPath": "路径已复制",
+    "pathTip": "{{path}}（点击复制）",
+    "stats": "{{concepts}} 个概念 · {{sources}} 份资料",
     "copyTrace": "复制当前 trace id（用于反馈问题）",
     "version": "v{{version}}"
   },
@@ -151,12 +179,12 @@
     "menuTitle": "工作区 (本地文件夹)",
     "openFolder": "打开文件夹…",
     "newWorkspace": "新建工作区…",
-    "conceptCountShort": "{{count}}c"
+    "conceptCountShort": "{{count}} 个概念"
   },
   "empty": {
     "title": "打开一个学习工作区",
     "subtitle": "每个工作区就是一个本地文件夹，概念、语料与会话都是纯 Markdown，可直接用 Obsidian 打开。",
-    "newHint": "选择一个空文件夹，自动生成 .workbench/、concepts/、raw/ 与 INDEX.md。",
+    "newHint": "选择一个空文件夹，Sinter 会在里面建好概念、原始资料和会话的存放位置。",
     "openHint": "打开已有的工作区或 Obsidian 库，缺失的结构会补齐，已有文件不会被覆盖。",
     "recent": "最近打开",
     "conceptCount_one": "{{count}} 个概念",
@@ -165,6 +193,7 @@
     "remove": "移除"
   },
   "providers": {
+    "attention": "{{count}} 个 AI 服务需要处理",
     "actionFailed": "操作没有成功，请再试一次。",
     "allWorking": "{{count}} 个 Provider 正常",
     "expand": "展开 Provider 详情",
@@ -183,17 +212,17 @@
   },
   "problems": {
     "file": {
-      "missing_frontmatter": "缺少 Frontmatter：文件必须以 --- 块开头。",
-      "yaml_syntax": "Frontmatter 第 {{line}} 行：YAML 语法错误。",
-      "field_required": "Frontmatter：缺少 {{key}}。",
-      "field_enum": "Frontmatter：{{key}} 必须是 {{allowed}}，当前为 \"{{got}}\"。修正后自动重新载入。",
-      "field_enum_line": "Frontmatter 第 {{line}} 行：{{key}} 必须是 {{allowed}}，当前为 \"{{got}}\"。修正后自动重新载入。",
-      "field_invalid": "Frontmatter：{{key}} 不合法（{{message}}）",
-      "field_invalid_line": "Frontmatter 第 {{line}} 行：{{key}} 不合法（{{message}}）",
+      "missing_frontmatter": "缺少文件头信息：文件必须以 --- 开头的信息块起头。",
+      "yaml_syntax": "文件头信息第 {{line}} 行：格式错误。",
+      "field_required": "文件头信息：缺少 {{key}}。",
+      "field_enum": "文件头信息：{{key}} 必须是 {{allowed}}，当前为 \"{{got}}\"。修正后自动重新载入。",
+      "field_enum_line": "文件头信息第 {{line}} 行：{{key}} 必须是 {{allowed}}，当前为 \"{{got}}\"。修正后自动重新载入。",
+      "field_invalid": "文件头信息：{{key}} 不合法（{{message}}）",
+      "field_invalid_line": "文件头信息第 {{line}} 行：{{key}} 不合法（{{message}}）",
       "duplicate_id": "id \"{{id}}\" 重复（{{other}} 也在使用）。",
-      "missing_parent": "parent_id \"{{id}}\" 不存在。",
+      "missing_parent": "父概念 \"{{id}}\" 不存在。",
       "invalid_parent": "父节点 \"{{id}}\" 本身无效。",
-      "cycle": "parent_id 形成了环。"
+      "cycle": "父概念形成了循环。"
     },
     "health": {
       "unreachable": "无法连接 {{url}}（连接被拒绝）。请确认本地网关已启动。",
@@ -351,7 +380,7 @@
       },
       "source_changed": {
         "title": "来源文件已变化",
-        "body": "raw 文件与缓存的 SHA-256 不一致。请重新摄入或恢复文件后再使用这条引用。"
+        "body": "原始资料与缓存里的内容不一致。请重新摄入或恢复文件后再使用这条引用。"
       }
     }
   },
@@ -388,19 +417,27 @@
     "explore": "隔离探索"
   },
   "compiler": {
-    "actionFailed": "编译器没能完成这个操作。",
-    "synced": "SSOT 已同步",
-    "debouncing": "{{seconds}} 秒后编译",
-    "running": "编译中",
-    "failed": "编译失败",
-    "detailTitle": "编译队列",
+    "runningDetail": "正在根据你最新的结论更新笔记…",
+    "idleDetail": "所有笔记都是最新的。",
+    "actionFailed": "没能完成这个操作。",
+    "synced": "笔记已同步",
+    "debouncing": "{{seconds}} 秒后更新笔记",
+    "running": "正在更新笔记",
+    "failed": "笔记更新失败",
+    "detailTitle": "笔记更新",
     "waiting": "{{count}} 项等待中",
     "retry": "立即重试",
     "skipAsk": "跳过等待中的 {{count}} 批吗？它们的结论不会写进概念。",
     "skip": "跳过此批",
-    "compileNow": "立即编译"
+    "compileNow": "立即更新"
   },
   "desk": {
+    "tab_closeAll": "全部关闭",
+    "tab_closeOthers": "关闭其他",
+    "tab_close": "关闭",
+    "searchBox": "搜索或运行命令…",
+    "comboEmpty": "没有匹配项",
+    "comboRemove": "移除",
     "removing": "正在删除…",
     "claimStats": "{{count}} 条论断，{{alerts}} 条受新资料冲击",
     "statusOf": "{{title}} 的状态",
@@ -481,7 +518,7 @@
     "renameFailed": "无法重命名这个会话",
     "newClaimFailed": "无法新建论断",
     "closeBusyTitle": "还在生成，仍要关闭？",
-    "closeBusy": "这个会话还在生成回复。关闭会中止生成并保留已收到的部分，会话记录仍在 sessions/。",
+    "closeBusy": "这个会话还在生成回复。关闭会中止生成并保留已收到的部分，会话记录仍保留。",
     "changedOnly": "只看改动的行",
     "fullDiff": "显示全文",
     "unchangedLines": "…… 中间 {{count}} 行未改动",
@@ -504,9 +541,9 @@
     "disk": "磁盘上的",
     "mine": "我的",
     "pickRelated": "选择文件…",
-    "noRaw": "raw/ 里还没有文件。",
+    "noRaw": "原始资料里还没有文件。",
     "removeRelated": "移除",
-    "relatedMissing": "这个文件已不在 raw/ 中",
+    "relatedMissing": "这个文件已不在原始资料中",
     "close": "关闭",
     "loading": "加载中…",
     "cancel": "取消",
@@ -567,7 +604,7 @@
     "blocked": "仅支持 HTTP 和 HTTPS 地址。",
     "failed": "网页加载失败。",
     "emptySelection": "请先划词。",
-    "download": "文档已加入 raw/",
+    "download": "文档已加入原始资料",
     "downloadFailed": "下载中断，未摄入文件。",
     "unreadable": "无法提取正文，请划词或摄入 PDF。",
     "queued": "选文已入队",
@@ -655,7 +692,7 @@
       "clear": "清空选择",
       "title": "本报告中的链接",
       "noRequest": "尚未发出任何请求。选择链接并开始抓取前，不会加载标题、图标或页面。链接提取在本机完成。",
-      "fetchNote": "只请求你勾选的链接，不带登录信息。抓到的页面只存入 raw/，不会自动摄入；需要哪篇，再到文件列表里摄入。“可读”只表示取得了页面，不代表它支持论断。",
+      "fetchNote": "只请求你勾选的链接，不带登录信息。抓到的页面只存入原始资料，不会自动摄入；需要哪篇，再到文件列表里摄入。“可读”只表示取得了页面，不代表它支持论断。",
       "empty": "此文件中没有找到链接。",
       "kind": {
         "web": "网页",
@@ -670,11 +707,11 @@
         "reference": "参考文献 {{index}}"
       },
       "fetchFailed": "没能抓取这些链接，什么都没改动，可以再试一次。",
-      "tooLarge": "超过 {{mb}} MiB —— 请在浏览器里保存后导入 raw/",
+      "tooLarge": "超过 {{mb}} MiB —— 请在浏览器里保存后导入原始资料",
       "state": {
         "queued": "排队中",
         "fetching": "读取中",
-        "done": "可读 · 已存入 raw/",
+        "done": "可读 · 已存入原始资料",
         "failed": "失败 · {{detail}}",
         "login_required": "需要登录，请手动打开",
         "cross_site": "跳转到其他站点：已列为新候选，未抓取",
@@ -726,10 +763,10 @@
         "ignored": "已忽略"
       },
       "block": {
-        "no_route": "未配置 adversarial_auditor 路由。",
-        "family_missing": "adversarial_auditor 路由没有声明模型家族。请在路由中添加 family。",
-        "compiler_family_unknown": "编译路由（wiki_compiler）没有声明模型家族，无法比较。请为它添加 family。",
-        "same_family": "adversarial_auditor 与编译模型同族。模型不应审查自己的产出。"
+        "no_route": "还没有给「抗压检查」配置模型。",
+        "family_missing": "「抗压检查」的模型没有声明家族。请在设置里补上。",
+        "compiler_family_unknown": "「概念笔记」的模型没有声明家族，无法比较。请在设置里补上。",
+        "same_family": "「抗压检查」与「概念笔记」用了同一家族的模型。模型不应审查自己的产出。"
       },
       "outcome": {
         "failed": "抗压检查失败，请重试。",
@@ -763,7 +800,7 @@
       "invalid": "不允许这样修改"
     },
     "list": {
-      "title": "claims/",
+      "title": "论断",
       "open": "打开论断"
     },
     "draft": {

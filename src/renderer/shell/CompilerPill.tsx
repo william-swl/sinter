@@ -71,20 +71,30 @@ export function CompilerPill() {
   return (
     <div ref={box} className="relative flex shrink-0 items-center gap-2 px-2.5 h-6 rounded-full text-meta border border-line-subtle bg-ink/[0.025]" data-testid="compiler-pill">
       <span className={`w-1.5 h-1.5 rounded-full ${dot} ${compiler.state === 'running' ? 'pulse-dot' : ''}`} />
-      {canFlush ? (
-        <button type="button" aria-expanded={open} aria-haspopup="dialog" className={compiler.state === 'error' ? 'text-danger' : 'text-fg-2'} onClick={() => setOpen((o) => !o)}>
-          {label}
-        </button>
-      ) : (
-        <span className={compiler.state === 'error' ? 'text-danger' : 'text-fg-2'}>{label}</span>
+      <button type="button" aria-expanded={open} aria-haspopup="dialog" className={compiler.state === 'error' ? 'text-danger' : 'text-fg-2'} onClick={() => setOpen((o) => !o)}>
+        {label}
+      </button>
+      {open && !detail && (
+        <div role="dialog" aria-label={t('compiler.detailTitle')} className="absolute left-1/2 -translate-x-1/2 top-7 z-30 w-[260px] max-w-[80vw] p-2.5 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] text-dense text-fg-2" data-testid="compiler-detail">
+          {t(compiler.state === 'running' ? 'compiler.runningDetail' : 'compiler.idleDetail')}
+        </div>
       )}
       {open && detail && (
-        <div role="dialog" aria-label={t('compiler.detailTitle')} className="absolute right-0 top-7 z-30 w-[320px] max-w-[80vw] max-h-[60vh] overflow-y-auto p-2.5 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] space-y-1.5 text-dense" data-testid="compiler-detail">
+        <div role="dialog" aria-label={t('compiler.detailTitle')} className="absolute left-1/2 -translate-x-1/2 top-7 z-30 w-[320px] max-w-[80vw] max-h-[60vh] overflow-y-auto p-2.5 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] space-y-1.5 text-dense" data-testid="compiler-detail">
           <div className="text-xs text-fg-3">{t('compiler.waiting', { count: detail.pending })}</div>
           <ul className="space-y-0.5">
             {detail.concepts.map((id) => (
-              <li key={id} className="truncate text-fg">
-                {concepts.find((c) => c.id === id)?.title ?? id}
+              <li key={id} className="truncate">
+                {(() => {
+                  const c = concepts.find((x) => x.id === id)
+                  return c ? (
+                    <button type="button" className="truncate max-w-full text-fg hover:text-accent-soft" onClick={() => (useLearning.getState().show({ id: c.id, title: c.title, data: 'concept' }), setOpen(false))}>
+                      {c.title}
+                    </button>
+                  ) : (
+                    <span className="text-fg">{id}</span>
+                  )
+                })()}
               </li>
             ))}
           </ul>

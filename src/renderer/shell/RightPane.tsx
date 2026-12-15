@@ -1,6 +1,6 @@
 import { modLabel } from '../../shared/shortcuts'
 import { GraphView } from '../graph/GraphView'
-import { LogsView } from '../logs/LogsView'
+import { ActivityView } from '../logs/ActivityView'
 import { QueueView } from '../queue/QueueView'
 import { useLearning } from '../store/learning'
 import { useState } from 'react'
@@ -49,16 +49,16 @@ export function RightPane({ queueRequest = 0 }: { queueRequest?: number }) {
                 document.getElementById(`right-tab-${next}`)?.focus()
               }}
               onClick={() => setTab(id)}
-              className={`relative z-[1] flex-1 h-6 rounded-[4px] text-dense font-medium flex items-center justify-center gap-1.5 transition-colors ${
+              className={`relative z-[1] flex-1 h-6 rounded-[4px] text-dense font-medium flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap min-w-0 ${
                 tab === id ? 'text-fg' : 'text-fg-2 hover:text-fg'
               }`}
             >
-              <span>{t(TAB_LABEL_KEY[id])}</span>
+              <span className="truncate">{t(TAB_LABEL_KEY[id])}</span>
               {id === 'queue' && <span className="font-mono-num text-2xs px-1 rounded bg-ink/10 text-fg">{count}</span>}
             </button>
           ))}
         </div>
-        <span className="kbd shrink-0">{modLabel('3')}</span>
+        <span className="sr-only">{t('right.titleTip', { key: modLabel('3') })}</span>
       </div>
 
       {/* All three stay mounted, so a half-typed question, a filter or a scroll position survives a visit to another tab. */}
@@ -66,7 +66,7 @@ export function RightPane({ queueRequest = 0 }: { queueRequest?: number }) {
         <div key={id} id={`right-panel-${id}`} role="tabpanel" aria-labelledby={`right-tab-${id}`} hidden={tab !== id} className="flex-1 min-h-0 overflow-y-auto">
           {id === 'queue' && <QueueView />}
           {id === 'graph' && <GraphView />}
-          {id === 'logs' && <LogsView />}
+          {id === 'logs' && <ActivityView />}
         </div>
       ))}
     </div>

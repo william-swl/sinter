@@ -6,12 +6,16 @@ import { toast } from '../store/toasts'
 import { useWorkspace } from '../store/workspace'
 import { circuitCauseText, healthProblemText } from './problems'
 
-/** Bottom of the left pane: provider health, config errors and the circuit breaker (R-PROV-06/07, R-FS-10). */
-export function ProviderPanel() {
+/**
+ * Provider health, config errors and the circuit breaker (R-PROV-06/07, R-FS-10).
+ * Without `full` this is the alert strip at the bottom of the left pane: it shows only while something is wrong and can fold to one line.
+ * With `full` (the settings dialog) every provider is listed, healthy or not.
+ */
+export function ProviderPanel({ full = false }: { full?: boolean }) {
   const { t } = useTranslation()
   const status = useWorkspace((s) => s.providers)
   const resume = useWorkspace((s) => s.resume)
-  const [expanded, setExpanded] = useState(false)
+  const [folded, setFolded] = useState(false)
   const [busy, setBusy] = useState(false)
   // One action at a time; a failure is said out loud instead of leaving the button looking dead.
   const act = async (run: () => Promise<unknown>) => {
@@ -29,19 +33,21 @@ export function ProviderPanel() {
   const open = status.circuit.open
   // R-PROV-07: when everything works there is one quiet line; any problem opens the details by itself.
   const healthy = !open && status.configErrors.length === 0 && status.providers.every((p) => p.ok === true)
-  if (healthy && !expanded)
+  if (healthy && !full) return null
+  const failing = status.providers.filter((p) => p.ok === false).length + status.configErrors.length + (status.circuit.providers?.length ?? 0)
+  if (!full && folded)
     return (
       <div className="px-2.5 h-7 border-t border-line-subtle bg-inset text-meta shrink-0 flex items-center gap-2" data-testid="provider-summary">
-        <span className="w-1.5 h-1.5 rounded-full bg-mastered" />
-        <span className="text-fg-2 flex-1 truncate">{t('providers.allWorking', { count: status.providers.length })}</span>
-        <button type="button" className="l-btn l-btn-sm" aria-expanded={false} aria-label={t('providers.expand')} onClick={() => setExpanded(true)}>
+        <span className="w-1.5 h-1.5 rounded-full bg-danger" />
+        <span className="text-fg-2 flex-1 truncate">{t('providers.attention', { count: Math.max(1, failing) })}</span>
+        <button type="button" className="l-btn l-btn-sm" aria-expanded={false} aria-label={t('providers.expand')} onClick={() => setFolded(false)}>
           <ChevronUp className="w-3 h-3" />
         </button>
       </div>
     )
 
   return (
-    <div className="p-2 border-t border-line-subtle bg-inset text-meta shrink-0 space-y-1 max-h-[40%] overflow-y-auto" data-testid="provider-panel">
+    <div className={`p-2 text-meta shrink-0 space-y-1 overflow-y-auto ${full ? '' : 'border-t border-line-subtle bg-inset max-h-[40%]'}`} data-testid="provider-panel">
       {/* R-PROV-06: one card per pause — each provider's own, and the shared token budget. */}
       {[
         ...(status.circuit.providers ?? []).map((p) => ({ key: p.id, label: p.id, cause: p.cause, provider: p.id })),
@@ -67,8 +73,8 @@ export function ProviderPanel() {
       ))}
 
       <div className="flex gap-1.5 pb-0.5 items-center">
-        {healthy && (
-          <button type="button" className="l-btn l-btn-sm" aria-expanded aria-label={t('providers.collapse')} onClick={() => setExpanded(false)}>
+        {!full && (
+          <button type="button" className="l-btn l-btn-sm" aria-expanded aria-label={t('providers.collapse')} onClick={() => setFolded(true)}>
             <ChevronDown className="w-3 h-3" />
           </button>
         )}
@@ -80,7 +86,7 @@ export function ProviderPanel() {
         </button>
       </div>
 
-      {status.providers.map((p) => {
+      {status.providers.filter((p) => full || p.ok === false).map((p) => {
         const problem = p.ok === false ? (p.problem ? healthProblemText(t, p.problem) : (p.detail ?? '')) : ''
         // Amber only for a provider that is itself paused, or for all of them while the shared token budget is spent.
         const paused = open && ((status.circuit.providers ?? []).some((c) => c.id === p.id) || status.circuit.cause?.kind === 'tokens')

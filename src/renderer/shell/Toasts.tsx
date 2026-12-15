@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useToasts, type Toast } from '../store/toasts'
 
-const DOT: Record<Toast['tone'], string> = { success: 'bg-mastered', warn: 'bg-exploring', accent: 'bg-accent-fg' }
+const DOT: Record<Toast['tone'], string> = { success: 'bg-mastered', warn: 'bg-exploring', accent: 'bg-accent-fg', error: 'bg-danger' }
 
 function ToastCard({ toast }: { toast: Toast }) {
   const { t } = useTranslation()
@@ -11,14 +11,14 @@ function ToastCard({ toast }: { toast: Toast }) {
   const [paused, setPaused] = useState(false)
   useEffect(() => {
     if (paused) return
-    const timer = setTimeout(() => dismiss(toast.id), toast.action ? 8000 : 3200)
+    const timer = setTimeout(() => dismiss(toast.id), toast.tone === 'error' ? 8000 : toast.action ? 8000 : 3200)
     return () => clearTimeout(timer)
-  }, [toast.id, toast.action, dismiss, paused])
+  }, [toast.id, toast.action, toast.tone, dismiss, paused])
 
   return (
     <div
-      role="status"
-      className="pointer-events-auto relative overflow-hidden flex items-start gap-2.5 pl-3.5 pr-8 py-3 rounded-xl border border-line max-w-[330px] animate-modal bg-[var(--bg-toast)] shadow-[var(--shadow-toast)] backdrop-blur-md"
+      role={toast.tone === 'error' ? 'alert' : 'status'}
+      className={`pointer-events-auto relative overflow-hidden flex items-start gap-2.5 pl-3.5 pr-8 py-3 rounded-xl border max-w-[330px] select-text ${toast.tone === 'error' ? 'border-danger/50' : 'border-line'} animate-modal bg-[var(--bg-toast)] shadow-[var(--shadow-toast)] backdrop-blur-md`}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
@@ -51,7 +51,7 @@ function ToastCard({ toast }: { toast: Toast }) {
 export function Toasts() {
   const toasts = useToasts((s) => s.toasts)
   return (
-    <div className="fixed bottom-9 right-4 z-50 flex flex-col gap-2 pointer-events-none" aria-live="polite">
+    <div className="fixed bottom-9 right-4 z-50 flex flex-col-reverse gap-2 pointer-events-none" aria-live="polite">
       {toasts.map((t) => (
         <ToastCard key={t.id} toast={t} />
       ))}

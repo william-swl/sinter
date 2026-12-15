@@ -306,7 +306,7 @@ export function GraphView() {
             {t('desk.claimStats', { count: related.length, alerts: related.filter((k) => k.impact_alert).length })}
           </p>
           <div className="flex gap-2 flex-wrap">
-            <button className="l-btn" onClick={() => useLearning.getState().show({ id: c.id, title: c.slug + '.md', data: 'concept' })}>
+            <button className="l-btn" onClick={() => useLearning.getState().show({ id: c.id, title: c.title, data: 'concept' })}>
               {t('desk.openConcept')}
             </button>
             <select className="l-select !mt-0 !w-auto" aria-label={t('desk.statusOf', { title: c.title })} value={c.status} onChange={(e) => void edit(c.id, { status: e.target.value as ConceptStatus })}>

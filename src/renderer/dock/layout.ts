@@ -5,7 +5,7 @@ export type Kind = 'chat' | 'index' | 'concept' | 'browser' | 'source' | 'links'
 export function tabTitle(view: WorkspaceView, data: string | undefined, id: string, fallback: string): string {
   if (data === 'concept') {
     const c = view.concepts.find((x) => x.id === id)
-    return c ? c.slug + '.md' : fallback
+    return c ? c.title : fallback
   }
   if (data === 'claim') return view.claims.find((x) => x.id === id)?.title ?? fallback
   if (data === 'chat') return view.sessions.find((x) => x.id === id)?.title ?? fallback

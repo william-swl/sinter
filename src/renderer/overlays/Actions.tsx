@@ -1,3 +1,4 @@
+import { Search } from 'lucide-react'
 import { formatShortcut, isMod, modLabel } from '../../shared/shortcuts'
 import { useOverlayRequest } from '../store/overlay'
 import { useSettingsDialog } from '../store/settings'
@@ -166,13 +167,13 @@ export function Actions() {
     if (target.kind === 'hit') {
       const h = target.hit
       useFind.getState().set(value.trim(), h.kind === 'raw' ? sourceTabId(h.source, h.chunkId) : h.id)
-      if (h.kind === 'concept') learning.show({ id: h.id, title: h.slug + '.md', data: 'concept' })
+      if (h.kind === 'concept') learning.show({ id: h.id, title: h.title, data: 'concept' })
       else if (h.kind === 'claim') learning.show({ id: h.id, title: h.title, data: 'claim' })
       else if (h.kind === 'session') void learning.openSession(h.id)
       else if (h.chunkId) learning.show({ id: sourceTabId(h.source, h.chunkId), title: sourceTabTitle(h.source, h.page), data: 'source' })
       return
     }
-    if (target.kind === 'concept') learning.show({ id: target.id, title: target.slug + '.md', data: 'concept' })
+    if (target.kind === 'concept') learning.show({ id: target.id, title: target.title, data: 'concept' })
     else if (target.kind === 'claim') learning.show({ id: target.id, title: target.title, data: 'claim' })
     else if (target.kind === 'session') void learning.openSession(target.id)
     else void openRawFile(target.file, target.name, { indexed: target.indexed, busy: ingest.some((i) => i.file === target.file), t })
@@ -188,8 +189,18 @@ export function Actions() {
   }
   return (
     <>
-      <button className="l-btn l-btn-sm text-meta px-2" aria-label={label('command')} title={`${t('desk.searchTip')} (${modLabel('K')} · ${t('desk.pin')} ${formatShortcut('mod+shift+F')})`} onClick={() => open('command')}>
-        {modLabel('K')}
+      <button
+        type="button"
+        className="l-btn h-6 gap-2 px-2.5 min-w-[150px] sm:min-w-[220px] justify-between text-meta text-fg-3 font-normal"
+        aria-label={label('command')}
+        title={`${t('desk.searchTip')} (${modLabel('K')} · ${t('desk.pin')} ${formatShortcut('mod+shift+F')})`}
+        onClick={() => open('command')}
+      >
+        <span className="flex items-center gap-1.5 truncate">
+          <Search className="w-3 h-3 shrink-0" />
+          <span className="truncate">{t('desk.searchBox')}</span>
+        </span>
+        <span className="font-mono-num text-xs shrink-0">{modLabel('K')}</span>
       </button>
       {mode && (
         <Modal title={label(mode)} label={label(mode)} onClose={close} width={mode === 'command' ? 'w-[560px]' : 'w-[560px]'}>

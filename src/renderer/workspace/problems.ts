@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next'
+import { useSettingsDialog } from '../store/settings'
 import type { CircuitCause, FileProblem, HealthProblem, TaskProblem } from '../../shared/workspace'
 
 /** Localize structured problems from main (R-FS-04, R-FS-06, R-PROV-07). */
@@ -57,10 +58,21 @@ export function taskProblemText(t: TFunction, p: TaskProblem): string {
     case 'circuit_open':
       return t('problems.task.circuit_open')
     case 'no_route':
-      return t('problems.task.no_route', { task: p.task })
+      return t('problems.task.no_route', { task: taskName(t, p.task) })
     case 'provider':
       return p.health ? healthProblemText(t, p.health) : t('problems.task.provider', { message: p.message })
     case 'invalid_output':
       return t('problems.task.invalid_output')
   }
+}
+
+/** The learner's name for a model task; an unknown one is shown as it is. */
+export function taskName(t: TFunction, task: string): string {
+  return t(`settings.taskInfo.${task}.name`, { defaultValue: task })
+}
+
+/** A toast action for a failed task: a missing route or key is fixed in settings (at that task's row); anything else is retried. */
+export function problemAction(t: TFunction, p: TaskProblem, retry: () => void, task?: string): { label: string; run: () => void } {
+  const settings = p.kind === 'no_route' || (p.kind === 'provider' && p.health?.kind === 'key_missing')
+  return settings ? { label: t('providers.openSettings'), run: () => useSettingsDialog.getState().show(p.kind === 'no_route' ? p.task : task) } : { label: t('chat.retry'), run: retry }
 }

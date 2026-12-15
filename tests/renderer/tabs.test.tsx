@@ -1,5 +1,5 @@
 import type { SessionView } from '../../src/shared/workspace'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { App } from '../../src/renderer/App'
@@ -64,7 +64,7 @@ it('[R-DESK-08] closing a chat tab that is still writing asks first; Escape keep
 it('[R-DESK-08] the INDEX.md tab is rendered as Markdown, not shown as source', async () => {
   fake().state.view = sampleView({ indexText: '# INDEX\n\n- **KiH** · mastered\n\n| a | b |\n| - | - |\n| 1 | 2 |\n' })
   render(<App />)
-  fireEvent.click(await screen.findByRole('button', { name: /INDEX\.md/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /Overview/ }))
   const view = await screen.findByTestId('index-view')
   expect(view.querySelector('h3')).toHaveTextContent('INDEX')
   expect(view.querySelector('strong')).toHaveTextContent('KiH')
@@ -112,5 +112,23 @@ it('[R-DESK-22] restoring a saved layout takes titles from the workspace, not fr
   const saved = { version: 1, root: { type: 'tabset', id: 'main', tabs: [{ id: 'sess_1', data: 'chat', title: 'Old name' }, { id: 'c_02', data: 'concept', title: 'old.md' }, { id: 'index', data: 'index', title: 'INDEX.md' }] } }
   const model = restoreLayout(sampleView({ layout: saved as never, sessions: [{ file: 'sessions/sess_1.md', id: 'sess_1', title: 'New name' }] }))
   const tabs = (model.root as { tabs: { id: string; title: string }[] }).tabs
-  expect(tabs.map((t) => [t.id, t.title])).toEqual([['sess_1', 'New name'], ['c_02', 'kih.md'], ['index', 'INDEX.md']])
+  expect(tabs.map((t) => [t.id, t.title])).toEqual([['sess_1', 'New name'], ['c_02', 'Chain pairing'], ['index', 'INDEX.md']])
+})
+
+it('[R-DESK-25] a tab closes with the middle button, and its right-click menu closes it, the others, or all', async () => {
+  await openSession()
+  const tab = () => screen.getByRole('button', { name: 'Close Why?' }).parentElement!
+  // The tab has a type icon and closes on a middle click.
+  expect(tab().querySelector('svg')).not.toBeNull()
+  fireEvent(tab(), new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }))
+  await waitFor(() => expect(screen.queryByText('Sample answer')).not.toBeInTheDocument())
+  // Open it again and use the menu.
+  fireEvent.click(await screen.findByText(/Explore ↗/))
+  await screen.findByText('Sample answer')
+  fireEvent.contextMenu(tab())
+  const menu = screen.getByRole('menu')
+  expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Close', 'Close others', 'Close all'])
+  fireEvent.click(within(menu).getByRole('menuitem', { name: 'Close all' }))
+  await waitFor(() => expect(screen.queryByText('Sample answer')).not.toBeInTheDocument())
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument()
 })

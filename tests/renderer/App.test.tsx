@@ -25,8 +25,8 @@ describe('App shell', () => {
   })
 
   it.each([
-    ['en', 'Local Vault', 'Queue', 'Queue is empty'],
-    ['zh', '本地知识库', '问题队列', '当前队列为空']
+    ['en', 'Knowledge base', 'Queue', 'Queue is empty'],
+    ['zh', '知识库', '问题队列', '当前队列为空']
   ] as const)('renders the three panes in %s', async (lang, vault, queue, empty) => {
     await setLanguage(lang)
     render(<App />)
@@ -41,15 +41,15 @@ describe('App shell', () => {
     localStorage.setItem('sinter.theme', theme)
     render(<App />)
     expect(document.documentElement.dataset.theme).toBe(theme)
-    expect(within(await findPane('left')).getByText('Local Vault')).toBeInTheDocument()
+    expect(within(await findPane('left')).getByText('Knowledge base')).toBeInTheDocument()
   })
 
   it('switches language from the top bar', async () => {
     const user = userEvent.setup()
     render(<App />)
     await findPane('left')
-    await user.click(screen.getByRole('button', { name: 'EN' }))
-    expect(within(pane('left')).getByText('本地知识库')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'EN / 中' }))
+    expect(within(pane('left')).getByText('知识库')).toBeInTheDocument()
     expect(localStorage.getItem('sinter.lang')).toBe('zh')
   })
 
@@ -70,7 +70,7 @@ describe('App shell', () => {
     // The queue stays mounted (so its draft survives) but is hidden.
     expect(right.getByText('Queue is empty')).not.toBeVisible()
     fireEvent.keyDown(right.getByRole('tab', { name: 'Graph' }), { key: 'ArrowRight' })
-    expect(right.getByRole('tab', { name: 'Logs' })).toHaveAttribute('aria-selected', 'true')
+    expect(right.getByRole('tab', { name: 'Activity' })).toHaveAttribute('aria-selected', 'true')
   })
 
   it.each([

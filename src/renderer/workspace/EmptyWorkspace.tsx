@@ -43,7 +43,7 @@ export function EmptyWorkspace() {
 
           {recent.length > 0 && (
             <>
-              <h2 className="px-1 mb-1.5 text-xs font-medium uppercase tracking-wider text-fg-3">{t('empty.recent')}</h2>
+              <h2 className="px-1 mb-1.5 text-xs font-medium tracking-wider text-fg-3">{t('empty.recent')}</h2>
               <div className="space-y-0.5">
                 {recent.map((r) =>
                   r.exists ? (

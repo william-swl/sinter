@@ -2,6 +2,7 @@ import { BrowserTab } from '../browser/BrowserTab'
 import { ConceptEditor } from '../editor/ConceptEditor'
 import { discard, guard, useDrafts } from '../editor/drafts'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { BookOpen, Globe, FileText, Link2, MessageSquare, Scale, StickyNote, BookMarked, Loader2, X, type LucideIcon } from 'lucide-react'
 import { Workspace, useWorkspaceRef, type TabNode } from 'react-resizable-panels'
 import { useTranslation } from 'react-i18next'
 import { ChatView } from '../chat/ChatView'
@@ -16,6 +17,8 @@ import { SourceView } from '../source/SourceView'
 import { useLearning } from '../store/learning'
 import { useWorkspace } from '../store/workspace'
 import { leaves, restoreLayout, tabTitle, type Kind } from '../dock/layout'
+
+const KIND_ICON: Record<Kind, LucideIcon> = { chat: MessageSquare, index: BookOpen, concept: StickyNote, browser: Globe, source: FileText, links: Link2, ledger: BookMarked, claim: Scale }
 
 function Session({ id, onClose }: { id: string; onClose: () => void }) {
   const session = useLearning((s) => s.sessions[id])
@@ -34,7 +37,15 @@ function Session({ id, onClose }: { id: string; onClose: () => void }) {
     }
   }, [id, session, attempt])
   if (session) return <ChatView session={session} />
-  if (!failed) return <span>{t('desk.loading')}</span>
+  if (!failed)
+    return (
+      <div className="h-full grid place-items-center text-fg-3 text-meta" role="status">
+        <span className="flex items-center gap-2">
+          <Loader2 className="w-4 h-4 animate-spin" />
+          {t('desk.loading')}
+        </span>
+      </div>
+    )
   return (
     <div className="h-full grid place-items-center p-6 text-center" role="alert">
       <div>
@@ -69,6 +80,7 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
   }, [])
   const focused = useRef<string | null>(null)
   const [closing, setClosing] = useState<string>()
+  const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null)
   function focus(id: string | null) {
     if (focused.current === id) return
     focused.current = id
@@ -146,6 +158,34 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
         if (ok) closeTab(tab.id)
       })
   }
+  /** Close several tabs the way a click on × would: unsaved text asks first, a chat still answering stays open. */
+  async function closeMany(ids: string[]) {
+    const dock = ref.current
+    if (!dock) return
+    const tabs = leaves(dock.getModel().root).flatMap((l) => l.tabs)
+    for (const id of ids) {
+      const tab = tabs.find((x) => x.id === id)
+      if (!tab || (tab.data === 'chat' && isBusy(id))) continue
+      if (await guard([id])) closeTab(id)
+    }
+  }
+  function allTabIds(except?: string) {
+    const dock = ref.current
+    return dock ? leaves(dock.getModel().root).flatMap((l) => l.tabs.map((x) => x.id)).filter((id) => id !== except) : []
+  }
+  useEffect(() => {
+    if (!menu) return
+    const away = (e: Event) => {
+      if (e instanceof KeyboardEvent && e.key !== 'Escape') return
+      setMenu(null)
+    }
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', away)
+    return () => {
+      document.removeEventListener('pointerdown', away)
+      document.removeEventListener('keydown', away)
+    }
+  }, [menu])
   function closeTab(id: string) {
     approved.current = id
     ref.current?.closeTab(id)
@@ -157,7 +197,9 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
     if (tab.data === 'index')
       return (
         <div className="h-full p-4 overflow-auto select-text text-body leading-[1.7] text-fg-body" data-testid="index-view">
-          <RichText text={view.indexText ?? ''} />
+          <div className="max-w-3xl mx-auto">
+            <RichText text={view.indexText ?? ''} />
+          </div>
         </div>
       )
     if (tab.data === 'ledger') return <LedgerView />
@@ -196,10 +238,11 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
         tabsetMinHeight="200px"
         hiddenTabBehavior="keep-mounted"
         classNames={{
-          tabset: 'h-full flex flex-col min-h-0 overflow-hidden',
-          tabList: 'flex overflow-x-auto',
+          split: 'gap-px bg-[var(--border-strong)]',
+          tabset: 'h-full flex flex-col min-h-0 overflow-hidden bg-canvas',
+          tabList: 'flex overflow-x-auto tab-scroll',
           tabPanels: 'flex-1 min-h-0',
-          header: 'bg-sidebar border-b border-line',
+          header: (_tabset, state) => `bg-sidebar border-b border-line ${state.isActive ? 'shadow-[inset_0_2px_0_var(--accent)]' : ''}`,
           tab: 'flex shrink-0 items-center gap-2 px-3 h-9 text-ui aria-selected:bg-canvas aria-selected:text-accent-soft',
           dropIndicator: 'bg-accent/20 border border-accent',
           tabContent: 'h-full overflow-hidden'
@@ -211,25 +254,42 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
           requestClose(tab)
           return false
         }}
-        renderTab={(tab, props) => (
-          <div {...props} className={`${props.className ?? ''} reveal-host`}>
-            <span className="truncate max-w-44" title={tab.title}>
-              {tab.title}
-            </span>
-            {dirty[tab.id] ? <span aria-hidden>•</span> : null}
-            <button
-              aria-label={t('desk.close') + ' ' + tab.title}
-              className="l-btn reveal"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation()
+        renderTab={(tab, props) => {
+          const Icon = KIND_ICON[tab.data ?? 'chat'] ?? MessageSquare
+          const title = tab.data === 'index' ? t('left.index') : tab.title
+          return (
+            <div
+              {...props}
+              className={`${props.className ?? ''} reveal-host`}
+              onAuxClick={(e) => {
+                if (e.button !== 1) return
+                e.preventDefault()
                 requestClose(tab)
               }}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                setMenu({ x: e.clientX, y: e.clientY, id: tab.id })
+              }}
             >
-              ×
-            </button>
-          </div>
-        )}
+              <Icon className="w-3.5 h-3.5 shrink-0 text-fg-3" aria-hidden />
+              <span className="truncate max-w-44" title={title}>
+                {title}
+              </span>
+              {dirty[tab.id] ? <span aria-hidden className="w-1.5 h-1.5 rounded-full bg-exploring shrink-0" /> : null}
+              <button
+                aria-label={t('desk.close') + ' ' + title}
+                className="l-btn reveal !px-0.5 !h-4 text-fg-3"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  requestClose(tab)
+                }}
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )
+        }}
         renderEmptyTabset={() => <NoSession onOpenQueue={onOpenQueue} />}
         renderTabContent={content}
         onModelChanged={(model, meta) => {
@@ -243,6 +303,28 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
           if (!groups.some((g) => g.tabs.some((tab) => tab.id === focused.current))) focus(null)
         }}
       />
+      {menu && (
+        <div role="menu" className="fixed z-50 min-w-40 p-1 rounded-lg soft-modal border border-line" style={{ left: Math.min(menu.x, window.innerWidth - 180), top: Math.min(menu.y, window.innerHeight - 110) }} onPointerDown={(e) => e.stopPropagation()}>
+          {[
+            { key: 'close', run: () => requestClose({ id: menu.id, data: leaves(ref.current!.getModel().root).flatMap((l) => l.tabs).find((x) => x.id === menu.id)?.data }) },
+            { key: 'closeOthers', run: () => void closeMany(allTabIds(menu.id)) },
+            { key: 'closeAll', run: () => void closeMany(allTabIds()) }
+          ].map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              role="menuitem"
+              className="l-row w-full text-left text-ui"
+              onClick={() => {
+                setMenu(null)
+                item.run()
+              }}
+            >
+              {t(`desk.tab_${item.key}`)}
+            </button>
+          ))}
+        </div>
+      )}
       {closing && (
         <Modal
           title={t('desk.closeBusyTitle')}

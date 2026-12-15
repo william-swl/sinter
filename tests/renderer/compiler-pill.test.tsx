@@ -47,7 +47,7 @@ it('[R-COMP-08] while it is only waiting, the list shows the concepts and offers
   await user.click(screen.getByRole('button', { name: /Compiling in/ }))
   const detail = screen.getByTestId('compiler-detail')
   expect(within(detail).queryByRole('button', { name: 'Skip this batch' })).not.toBeInTheDocument()
-  expect(within(detail).queryByRole('button')).not.toBeInTheDocument()
+  expect(within(detail).getAllByRole('button')).toHaveLength(1)
   expect(screen.getAllByRole('button', { name: 'Compile now' })).toHaveLength(1)
   await user.keyboard('{Escape}')
   expect(screen.queryByTestId('compiler-detail')).not.toBeInTheDocument()

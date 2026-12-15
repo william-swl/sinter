@@ -42,10 +42,10 @@ describe('language selection', () => {
     expect(localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe('zh')
     expect(document.documentElement.lang).toBe('zh-CN')
     expect(readStoredLanguage()).toBe('zh')
-    expect(i18n.t('left.title')).toBe('本地知识库')
+    expect(i18n.t('left.title')).toBe('知识库')
 
     await setLanguage('en')
     expect(document.documentElement.lang).toBe('en')
-    expect(i18n.t('left.title')).toBe('Local Vault')
+    expect(i18n.t('left.title')).toBe('Knowledge base')
   })
 })

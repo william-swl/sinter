@@ -16,7 +16,7 @@ export function ReadRelated({ concepts, raw }: { concepts: string[]; raw: string
       {concepts.map((id) => {
         const c = view.concepts.find((x) => x.id === id)
         return c ? (
-          <button key={id} type="button" className="px-2 rounded-full bg-[var(--bg-selected)] hover:text-fg" onClick={() => useLearning.getState().show({ id: c.id, title: c.slug + '.md', data: 'concept' })}>
+          <button key={id} type="button" className="px-2 rounded-full bg-[var(--bg-selected)] hover:text-fg" onClick={() => useLearning.getState().show({ id: c.id, title: c.title, data: 'concept' })}>
             {c.title}
           </button>
         ) : (

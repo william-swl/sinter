@@ -31,7 +31,7 @@ beforeEach(async () => {
 it('[R-DESK-10] the filter narrows every list by name, opens folded sections while it is used, and Escape clears it', async () => {
   const user = userEvent.setup()
   render(<LeftPane />)
-  await user.click(screen.getByRole('button', { name: /raw\// }))
+  await user.click(screen.getByRole('button', { name: /Sources/ }))
   expect(screen.queryByText('paper_2025.pdf')).not.toBeVisible()
   await user.type(screen.getByLabelText('Filter…'), 'pAPer')
   expect(screen.getByText('paper_2025.pdf')).toBeVisible()
@@ -45,14 +45,14 @@ it('[R-DESK-10] the filter narrows every list by name, opens folded sections whi
 it('[R-DESK-10] sections fold and the choice is remembered', async () => {
   const user = userEvent.setup()
   const { unmount } = render(<LeftPane />)
-  const header = screen.getByRole('button', { name: /concepts\//, expanded: true })
+  const header = screen.getByRole('button', { name: /Concept notes/, expanded: true })
   await user.click(header)
-  expect(screen.getByRole('button', { name: /concepts\//, expanded: false })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /Concept notes/, expanded: false })).toBeInTheDocument()
   expect(document.getElementById('left-concepts')).toHaveAttribute('hidden')
   unmount()
   render(<LeftPane />)
   expect(document.getElementById('left-concepts')).toHaveAttribute('hidden')
-  await user.click(screen.getByRole('button', { name: /concepts\//, expanded: false }))
+  await user.click(screen.getByRole('button', { name: /Concept notes/, expanded: false }))
   expect(document.getElementById('left-concepts')).not.toHaveAttribute('hidden')
 })
 
@@ -70,7 +70,7 @@ it('[R-DESK-10] the open tab is highlighted in the list — concept, claim, sess
   act(() => useLearning.setState({ active: tab(sourceTabId('raw/paper_2025.pdf', 'p1_chunk1'), 'source') }))
   expect(screen.getByTestId('left-tree').querySelector('[data-testid="raw-row"].active')).toHaveTextContent('paper_2025.pdf')
   act(() => useLearning.setState({ active: tab('index', 'index') }))
-  expect(row(/INDEX\.md/)).toHaveClass('active')
+  expect(row(/Overview/)).toHaveClass('active')
 })
 
 it('[R-DESK-10] ↑ and ↓ move the focus through the rows, from the filter box down and back up, and stop at the ends', async () => {
@@ -78,11 +78,11 @@ it('[R-DESK-10] ↑ and ↓ move the focus through the rows, from the filter box
   render(<LeftPane />)
   await user.click(screen.getByLabelText('Filter…'))
   await user.keyboard('{ArrowDown}')
-  expect(document.activeElement).toHaveTextContent('INDEX.md')
+  expect(document.activeElement).toHaveTextContent('Overview')
   await user.keyboard('{ArrowDown}')
   expect(document.activeElement).toHaveTextContent('Core architecture')
   await user.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}')
-  expect(document.activeElement).toHaveTextContent('INDEX.md')
+  expect(document.activeElement).toHaveTextContent('Overview')
   const rows = within(screen.getByTestId('left-tree')).getAllByRole('button').filter((b) => b.hasAttribute('data-nav'))
   for (let i = 0; i < rows.length + 3; i++) await user.keyboard('{ArrowDown}')
   expect(document.activeElement).toBe(rows.at(-1))
@@ -95,7 +95,7 @@ it('[R-DESK-10] ↑ and ↓ move the focus through the rows, from the filter box
 it('[R-DESK-13] ↑ and ↓ skip the rows of a folded section instead of getting lost in them', async () => {
   const user = userEvent.setup()
   render(<LeftPane />)
-  await user.click(screen.getByRole('button', { name: /concepts\//, expanded: true }))
+  await user.click(screen.getByRole('button', { name: /Concept notes/, expanded: true }))
   await user.click(screen.getByLabelText('Filter…'))
   await user.keyboard('{ArrowDown}{ArrowDown}')
   expect(document.activeElement).not.toHaveTextContent('Core architecture')

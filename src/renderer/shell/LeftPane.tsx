@@ -22,7 +22,7 @@ const RAW_ICON: Record<RawKind, LucideIcon> = { pdf: FileText, docx: FileText, x
 /** R-DESK-10: a section title that folds its list away and back; what is folded is remembered. */
 function SectionHeader({ id, label, count, extra, folded, onToggle }: { id: string; label: string; count: number | string; extra?: ReactNode; folded: boolean; onToggle: () => void }) {
   return (
-    <div className="px-2 mb-1 flex items-center justify-between text-xs font-medium uppercase tracking-wider text-fg-3">
+    <div className="px-2 mb-1 flex items-center justify-between text-xs font-medium tracking-wider text-fg-3">
       <button type="button" className="flex items-center gap-1 hover:text-fg" aria-expanded={!folded} aria-controls={`left-${id}`} onClick={onToggle}>
         {folded ? <ChevronRight className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
         {label}
@@ -207,10 +207,9 @@ export function LeftPane() {
         if (view && e.dataTransfer.files.length) void window.sinter.ingest.importFiles(Array.from(e.dataTransfer.files)).catch(importFailed)
       }}
     >
-      <div className="h-8 px-2.5 flex items-center border-b border-line-subtle shrink-0">
-        <span className="text-meta font-medium text-fg-2 flex items-center gap-1.5">
-          <span className="kbd">{modLabel('1')}</span>
-          <span>{t('left.title')}</span>
+      <div className="h-9 px-2.5 flex items-center border-b border-line-subtle shrink-0">
+        <span className="text-meta font-medium text-fg-2" title={t('left.titleTip', { key: modLabel('1') })}>
+          {t('left.title')}
         </span>
         {view && (
           <button className="l-btn ml-auto px-2 text-ui text-accent-soft" onClick={() => void window.sinter.ingest.pick().catch(importFailed)}>
@@ -262,10 +261,10 @@ export function LeftPane() {
           <button
             data-nav
             className={`l-row w-full text-left ${active.id === 'index' ? 'active' : ''}`}
-            onClick={() => useLearning.getState().show({ id: 'index', title: 'INDEX.md', data: 'index' })}
+            onClick={() => useLearning.getState().show({ id: 'index', title: t('left.index'), data: 'index' })}
           >
             <BookOpen className="w-3.5 h-3.5 text-accent-fg shrink-0" />
-            <span className="font-medium text-ui flex-1">INDEX.md</span>
+            <span className="font-medium text-ui flex-1" title="INDEX.md">{t('left.index')}</span>
             <span className="font-mono-num text-2xs text-mastered">
               {view.masteredCount}/{view.concepts.length}
             </span>
@@ -274,7 +273,7 @@ export function LeftPane() {
           <div>
             <SectionHeader
               id="concepts"
-              label="concepts/ (SSOT)"
+              label={t('left.concepts')}
               folded={isFolded('concepts')}
               onToggle={() => fold('concepts')}
               count={shown(concepts.length, view.concepts.length)}
@@ -296,11 +295,16 @@ export function LeftPane() {
               }
             />
             <div className="space-y-0.5" id="left-concepts" hidden={isFolded('concepts')}>
+              {!view.concepts.length && !invalid.length && !q && (
+                <button type="button" className="w-full rounded-md border border-dashed border-line p-2 text-meta text-fg-3 hover:text-fg text-left" onClick={() => useNewConcept.getState().show()}>
+                  {t('left.emptyConcepts')}
+                </button>
+              )}
               {concepts.map((c) => (
                 <button
                   key={c.file}
                   data-nav
-                  onClick={() => useLearning.getState().show({ id: c.id, title: c.slug + '.md', data: 'concept' })}
+                  onClick={() => useLearning.getState().show({ id: c.id, title: c.title, data: 'concept' })}
                   className={`l-row w-full text-left ${active.id === c.id ? 'active' : ''}`}
                   style={{ paddingLeft: 8 + c.depth * 12 }}
                   title={c.file}
@@ -311,11 +315,20 @@ export function LeftPane() {
                 </button>
               ))}
               {invalid.map((f) => (
-                <div key={f.file} className="l-row" style={{ paddingLeft: 8 }} title={fileProblemText(t, f.problem)} data-testid="invalid-file">
+                <button
+                  key={f.file}
+                  type="button"
+                  data-nav
+                  className="l-row w-full text-left"
+                  style={{ paddingLeft: 8 }}
+                  title={fileProblemText(t, f.problem)}
+                  data-testid="invalid-file"
+                  onClick={() => toast({ tone: 'error', title: t('left.invalidTitle', { file: f.file.replace(/^concepts\//, '') }), detail: fileProblemText(t, f.problem) })}
+                >
                   <TriangleAlert className="w-3.5 h-3.5 text-danger shrink-0" />
                   <span className="truncate flex-1 text-ui text-fg-2">{f.file.replace(/^concepts\//, '')}</span>
                   <span className="text-meta px-1 rounded bg-danger/10 text-danger shrink-0">{t('left.invalid')}</span>
-                </div>
+                </button>
               ))}
             </div>
           </div>
@@ -323,7 +336,7 @@ export function LeftPane() {
           <div>
             <SectionHeader
               id="raw"
-              label="raw/"
+              label={t('left.raw')}
               folded={isFolded('raw')}
               onToggle={() => fold('raw')}
               count={shown(raws.length, view.raw.length)}
@@ -346,6 +359,11 @@ export function LeftPane() {
               }
             />
             <div className="space-y-0.5" id="left-raw" hidden={isFolded('raw')}>
+              {!view.raw.length && !q && (
+                <button type="button" className="w-full rounded-md border border-dashed border-line p-2 text-meta text-fg-3 hover:text-fg text-left" onClick={() => void window.sinter.ingest.pick().catch(importFailed)}>
+                  {t('left.emptyRaw')}
+                </button>
+              )}
               {raws.map((f) => (
                 <RawRow key={f.file} file={f} status={ingest.find((i) => i.file === f.file)} Icon={RAW_ICON[f.kind]} active={active.file === f.file} />
               ))}
@@ -387,8 +405,9 @@ export function LeftPane() {
           )}
 
           <div>
-            <SectionHeader id="sessions" label="sessions/" count={shown(sessions.length, view.sessions.length)} folded={isFolded('sessions')} onToggle={() => fold('sessions')} />
+            <SectionHeader id="sessions" label={t('left.sessions')} count={shown(sessions.length, view.sessions.length)} folded={isFolded('sessions')} onToggle={() => fold('sessions')} />
             <div className="space-y-0.5" id="left-sessions" hidden={isFolded('sessions')}>
+              {!view.sessions.length && !q && <p className="rounded-md border border-dashed border-line p-2 m-0 text-meta text-fg-3">{t('left.emptySessions')}</p>}
               {sessions.map((s) => (
                 <SessionRow key={s.file} session={s} active={active.id === s.id} />
               ))}

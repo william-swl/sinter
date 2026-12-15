@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { setLanguage } from '../../src/renderer/i18n'
 import { Actions } from '../../src/renderer/overlays/Actions'
@@ -18,11 +18,14 @@ beforeEach(async () => {
 
 it('[R-PROV-07] the provider panel can re-check on demand and opens the settings', () => {
   useWorkspace.setState({ providers: { providers: [{ id: 'claude_cli', type: 'cli', ok: true, detail: 'v1' }], circuit: { open: false }, configErrors: [], models: {} } })
+  const { container, rerender } = render(<ProviderPanel />)
+  // Everything works, so the strip is not there at all; the settings dialog lists the healthy ones (full).
+  expect(container).toBeEmptyDOMElement()
+  rerender(<ProviderPanel full />)
+  expect(screen.getByTestId('provider-panel')).toHaveTextContent('claude_cli')
+  cleanup()
+  useWorkspace.setState({ providers: { providers: [{ id: 'claude_cli', type: 'cli', ok: false, detail: 'x' }], circuit: { open: false }, configErrors: [], models: {} } })
   render(<ProviderPanel />)
-  // Everything works, so the panel is one quiet line until asked to open.
-  expect(screen.getByTestId('provider-summary')).toHaveTextContent('1 providers working')
-  expect(screen.queryByRole('button', { name: 'Re-check' })).not.toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Show provider details' }))
   fireEvent.click(screen.getByRole('button', { name: 'Re-check' }))
   expect(fake().providers.recheck).toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'Open settings' }))
@@ -52,7 +55,11 @@ it('[R-PROV-07] a provider problem, a config error or an open circuit opens the 
   act(() => useWorkspace.setState({ providers: { ...healthy, configErrors: ['config.yaml: bad'] } }))
   rerender(<ProviderPanel />)
   expect(screen.getByTestId('provider-panel')).toHaveTextContent('config.yaml: bad')
+  // The strip folds to one line on request, and goes away once everything works again.
+  fireEvent.click(screen.getByRole('button', { name: 'Hide provider details' }))
+  expect(screen.getByTestId('provider-summary')).toBeInTheDocument()
   act(() => useWorkspace.setState({ providers: healthy }))
   rerender(<ProviderPanel />)
-  expect(screen.getByTestId('provider-summary')).toBeInTheDocument()
+  expect(screen.queryByTestId('provider-summary')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('provider-panel')).not.toBeInTheDocument()
 })
