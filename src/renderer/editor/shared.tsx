@@ -2,6 +2,7 @@ import { diffLines } from 'diff'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Citation } from '../../shared/workspace'
+import { Combobox } from '../ui/Combobox'
 
 /** The `[^source#chunk]` anchors of a text, checked against the current cache, while `active`. */
 export function useCitations(text: string, active: boolean): Citation[] {
@@ -20,86 +21,28 @@ export function useCitations(text: string, active: boolean): Citation[] {
   return citations
 }
 
-/** R-DESK-06: choose the raw/ files something relates to; files that no longer exist stay listed so they can be removed. */
+/** R-DESK-06: choose the sources something relates to, by file name; a file that no longer exists stays listed (struck through, flagged) so it can be removed. */
 export function RelatedRaw({ value, files, onChange }: { value: string[]; files: string[]; onChange: (next: string[]) => void }) {
   const { t } = useTranslation()
-  const toggle = (file: string) => onChange(value.includes(file) ? value.filter((f) => f !== file) : [...value, file])
   return (
-    <div data-testid="related-raw">
+    <div data-testid="related-raw" className="text-meta text-fg-2">
       <span>{t('desk.related')}</span>
-      <div className="flex flex-wrap gap-1 mt-1">
-        {value.map((file) => (
-          <span key={file} className="inline-flex items-center gap-1 px-2 rounded-full bg-[var(--bg-selected)] text-meta">
-            <span className={files.includes(file) ? '' : 'line-through text-fg-3'}>{file}</span>
-            {!files.includes(file) && (
-              <span className="text-danger" title={t('desk.relatedMissing')} data-testid="source-deleted">
-                ⚠ {t('desk.sourceDeleted')}
-              </span>
-            )}
-            <button type="button" aria-label={`${t('desk.removeRelated')} ${file}`} onClick={() => toggle(file)}>
-              ✕
-            </button>
-          </span>
-        ))}
+      <div className="mt-1">
+        <Combobox label={t('desk.related')} placeholder={t('desk.pickRelated')} missingTip={t('desk.relatedMissing')} fallbackLabel={(f) => f.split('/').pop() ?? f} options={files.map((f) => ({ value: f, label: f.split('/').pop() ?? f }))} value={value} onChange={onChange} />
       </div>
-      <details className="mt-1">
-        <summary className="cursor-pointer text-accent-soft">{t('desk.pickRelated')}</summary>
-        <div className="mt-1 max-h-40 overflow-auto rounded-lg border border-line bg-surface p-1">
-          {files.length === 0 && <p className="p-1 text-fg-3">{t('desk.noRaw')}</p>}
-          {files.map((file) => (
-            <label key={file} className="flex items-center gap-2 px-1.5 py-0.5 rounded hover:bg-hover">
-              <input type="checkbox" className="l-check" checked={value.includes(file)} onChange={() => toggle(file)} />
-              <span className="truncate">{file}</span>
-            </label>
-          ))}
-        </div>
-      </details>
     </div>
   )
 }
 
-/** R-DESK-07: choose related concepts by title, with a filter; ids that no longer exist stay listed (marked) so they can be removed. */
+/** R-DESK-07: choose related concepts by title, with search; an id that no longer exists stays listed (flagged) so it can be removed. */
 export function RelatedConcepts({ value, concepts, onChange }: { value: string[]; concepts: { id: string; title: string }[]; onChange: (next: string[]) => void }) {
   const { t } = useTranslation()
-  const [filter, setFilter] = useState('')
-  const toggle = (id: string) => onChange(value.includes(id) ? value.filter((v) => v !== id) : [...value, id])
-  const shown = concepts.filter((c) => c.title.toLowerCase().includes(filter.trim().toLowerCase()))
   return (
-    <div data-testid="related-concepts">
+    <div data-testid="related-concepts" className="text-meta text-fg-2">
       <span>{t('claims.relatedConcepts')}</span>
-      <div className="flex flex-wrap gap-1 mt-1">
-        {value.map((id) => {
-          const known = concepts.find((c) => c.id === id)
-          return (
-            <span key={id} className="inline-flex items-center gap-1 px-2 rounded-full bg-[var(--bg-selected)] text-meta">
-              {known?.title ?? id}
-              {!known && (
-                <span className="text-danger" title={t('desk.relatedMissing')}>
-                  ⚠
-                </span>
-              )}
-              <button type="button" aria-label={`${t('desk.removeRelated')} ${known?.title ?? id}`} onClick={() => toggle(id)}>
-                ✕
-              </button>
-            </span>
-          )
-        })}
+      <div className="mt-1">
+        <Combobox label={t('claims.relatedConcepts')} placeholder={t('desk.pickConcepts')} missingTip={t('desk.relatedMissing')} options={concepts.map((c) => ({ value: c.id, label: c.title }))} value={value} onChange={onChange} />
       </div>
-      <details className="mt-1">
-        <summary className="cursor-pointer text-accent-soft">{t('desk.pickConcepts')}</summary>
-        <div className="mt-1 rounded-lg border border-line bg-surface p-1">
-          <input className="l-input !mt-0 mb-1" aria-label={t('desk.filterConcepts')} placeholder={t('desk.filterConcepts')} value={filter} onChange={(e) => setFilter(e.target.value)} />
-          <div className="max-h-40 overflow-auto">
-            {shown.map((c) => (
-              <label key={c.id} className="flex items-center gap-2 px-1.5 py-0.5 rounded hover:bg-hover">
-                <input type="checkbox" className="l-check" checked={value.includes(c.id)} onChange={() => toggle(c.id)} />
-                <span className="truncate">{c.title}</span>
-              </label>
-            ))}
-            {shown.length === 0 && <p className="p-1 text-fg-3">{t('desk.noConcepts')}</p>}
-          </div>
-        </div>
-      </details>
     </div>
   )
 }

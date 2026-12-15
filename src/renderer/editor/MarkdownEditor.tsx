@@ -1,0 +1,195 @@
+import { Bold, Code, Eye, Heading2, Italic, List, Quote } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { SourceOutline } from '../../shared/workspace'
+import { RichText } from '../chat/RichText'
+import { useWorkspace } from '../store/workspace'
+import { useCitations } from './shared'
+
+const KEY = 'sinter.editor.preview'
+const readPreview = () => {
+  try {
+    return localStorage.getItem(KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+/** The `[^` the caret is inside of, and what has been typed after it. */
+const OPEN_CITE = /\[\^([^\]\s]*)$/
+
+interface Suggestion {
+  key: string
+  label: string
+  detail: string
+  /** The text that replaces what was typed after `[^`. */
+  insert: string
+}
+
+/**
+ * Markdown with a light toolbar, a live preview beside it (or under it when narrow), and `[^` completion: type it, pick a source,
+ * then a passage, and the anchor is written for you. The text stays plain Markdown in the file.
+ */
+export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h-40' }: { value: string; onChange: (next: string) => void; onCitation?: (c: import('../../shared/workspace').Citation) => void; minHeight?: string }) {
+  const { t } = useTranslation()
+  const box = useRef<HTMLTextAreaElement>(null)
+  const [preview, setPreview] = useState(readPreview)
+  const raw = useWorkspace((s) => s.view?.raw) ?? []
+  const [caret, setCaret] = useState(0)
+  const [pick, setPick] = useState(0)
+  const [outlines, setOutlines] = useState<Record<string, SourceOutline | null>>({})
+  const citations = useCitations(value, preview)
+
+  const open = OPEN_CITE.exec(value.slice(0, caret))
+  const typed = open?.[1] ?? ''
+  const hash = typed.indexOf('#')
+  const file = hash >= 0 ? typed.slice(0, hash) : ''
+  useEffect(() => {
+    if (hash < 0 || !file || file in outlines) return
+    let live = true
+    void Promise.resolve(window.sinter.source.outline(file)).then(
+      (o) => live && setOutlines((s) => ({ ...s, [file]: o ?? null })),
+      () => live && setOutlines((s) => ({ ...s, [file]: null }))
+    )
+    return () => {
+      live = false
+    }
+  }, [hash, file, outlines])
+  const suggestions: Suggestion[] = !open
+    ? []
+    : hash < 0
+      ? raw
+          .filter((f) => f.indexed && f.file.toLowerCase().includes(typed.toLowerCase()))
+          .slice(0, 8)
+          .map((f) => ({ key: f.file, label: f.name, detail: f.file, insert: `${f.file}#` }))
+      : (outlines[file]?.chunks ?? [])
+          .filter((c) => c.id.toLowerCase().includes(typed.slice(hash + 1).toLowerCase()))
+          .slice(0, 8)
+          .map((c) => ({ key: c.id, label: `${c.page ? t('chat.pageN', { n: c.page }) + ' · ' : ''}${outlines[file]!.sections.find((s) => s.id === c.sectionId)?.title ?? c.id}`, detail: c.id, insert: `${file}#${c.id}]` }))
+  const choose = (s: Suggestion) => {
+    const el = box.current
+    if (!el || !open) return
+    const start = caret - typed.length
+    onChange(value.slice(0, start) + s.insert + value.slice(caret))
+    const at = start + s.insert.length
+    requestAnimationFrame(() => {
+      el.focus()
+      el.setSelectionRange(at, at)
+      setCaret(at)
+    })
+  }
+
+  /** Wraps the selection (or inserts the markers around the caret). */
+  const wrap = (before: string, after = before) => {
+    const el = box.current
+    if (!el) return
+    const { selectionStart: a, selectionEnd: b } = el
+    onChange(value.slice(0, a) + before + value.slice(a, b) + after + value.slice(b))
+    requestAnimationFrame(() => {
+      el.focus()
+      el.setSelectionRange(a + before.length, b + before.length)
+    })
+  }
+  /** Puts a marker at the start of every selected line. */
+  const prefix = (marker: string) => {
+    const el = box.current
+    if (!el) return
+    const { selectionStart: a, selectionEnd: b } = el
+    const from = value.lastIndexOf('\n', a - 1) + 1
+    const block = value.slice(from, b).split('\n').map((l) => marker + l).join('\n')
+    onChange(value.slice(0, from) + block + value.slice(b))
+    requestAnimationFrame(() => el.focus())
+  }
+  const TOOLS = [
+    { key: 'heading', icon: Heading2 },
+    { key: 'bold', icon: Bold },
+    { key: 'italic', icon: Italic },
+    { key: 'list', icon: List },
+    { key: 'quote', icon: Quote },
+    { key: 'code', icon: Code }
+  ] as const
+  const act = (key: (typeof TOOLS)[number]['key']) => {
+    if (key === 'heading') prefix('## ')
+    else if (key === 'bold') wrap('**')
+    else if (key === 'italic') wrap('*')
+    else if (key === 'list') prefix('- ')
+    else if (key === 'quote') prefix('> ')
+    else wrap('`')
+  }
+
+  return (
+    <div className="flex-1 flex flex-col gap-1.5 min-h-0" data-testid="markdown-editor">
+      <div className="flex items-center gap-0.5" role="toolbar" aria-label={t('desk.ed_format')}>
+        {TOOLS.map(({ key, icon: Icon }) => (
+          <button key={key} type="button" className="l-btn !px-1.5" title={t(`desk.ed_${key}`)} aria-label={t(`desk.ed_${key}`)} onMouseDown={(e) => e.preventDefault()} onClick={() => act(key)}>
+            <Icon className="w-3.5 h-3.5" />
+          </button>
+        ))}
+        <span className="flex-1" />
+        <button
+          type="button"
+          className="l-btn px-2 gap-1 text-meta"
+          aria-pressed={preview}
+          onClick={() => {
+            setPreview(!preview)
+            try {
+              localStorage.setItem(KEY, preview ? '0' : '1')
+            } catch {
+              // The choice then lasts until the editor closes.
+            }
+          }}
+        >
+          <Eye className="w-3.5 h-3.5" />
+          {t('desk.ed_preview')}
+        </button>
+      </div>
+      <div className="flex-1 flex flex-wrap gap-2 min-h-0">
+        <div className="relative flex-1 basis-[300px] flex flex-col min-h-0">
+          <textarea
+            ref={box}
+            aria-label="Markdown"
+            className={`l-input !mt-0 flex-1 ${minHeight} p-3 font-mono-num text-fg-body select-text`}
+            value={value}
+            onChange={(e) => {
+              onChange(e.target.value)
+              setCaret(e.target.selectionStart)
+              setPick(0)
+            }}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+            onKeyDown={(e) => {
+              if (!suggestions.length || e.nativeEvent.isComposing) return
+              const at = Math.min(pick, suggestions.length - 1)
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault()
+                setPick((at + (e.key === 'ArrowDown' ? 1 : suggestions.length - 1)) % suggestions.length)
+              } else if (e.key === 'Enter' || e.key === 'Tab') {
+                e.preventDefault()
+                choose(suggestions[at]!)
+              } else if (e.key === 'Escape') {
+                e.stopPropagation()
+                setCaret(0)
+              }
+            }}
+          />
+          {suggestions.length > 0 && (
+            <ul role="listbox" aria-label={t('desk.ed_cite')} className="absolute left-2 bottom-2 z-20 m-0 p-1 list-none w-72 max-h-48 overflow-y-auto rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]">
+              {suggestions.map((s, i) => (
+                <li key={s.key} role="option" aria-selected={i === Math.min(pick, suggestions.length - 1)}>
+                  <button type="button" className="l-row w-full text-left aria-selected:bg-[var(--bg-selected)]" aria-selected={i === Math.min(pick, suggestions.length - 1)} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(s)}>
+                    <span className="truncate flex-1">{s.label}</span>
+                    <span className="font-mono-num text-xs text-fg-3 truncate max-w-[40%]">{s.detail}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {preview && (
+          <div className="flex-1 basis-[300px] min-h-32 overflow-auto rounded-md border border-line-subtle p-3 text-body leading-[1.7] text-fg-body select-text" data-testid="markdown-preview">
+            <RichText text={value} citations={citations} {...(onCitation ? { onCitation } : {})} />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

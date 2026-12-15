@@ -6,6 +6,7 @@ import { Modal } from '../ui/Modal'
 import { useLearning } from '../store/learning'
 import { toast } from '../store/toasts'
 import { useWorkspace } from '../store/workspace'
+import { Combobox } from '../ui/Combobox'
 import { useClaimDraft } from './draft'
 
 const NO_CONCEPTS: never[] = []
@@ -87,11 +88,16 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
   // Conditions the person writes themselves; they are part of the claim as soon as they are added.
   const [custom, setCustom] = useState<string[]>([])
   const [newCondition, setNewCondition] = useState('')
-  const [related, setRelated] = useState<Set<string>>(new Set())
+  // The concept being looked at is the natural one for a new claim to belong to.
+  const [initialRelated] = useState<Set<string>>(() => {
+    const active = useLearning.getState().active
+    return new Set(active?.data === 'concept' && concepts.some((c) => c.id === active.id) ? [active.id] : [])
+  })
+  const [related, setRelated] = useState<Set<string>>(initialRelated)
   const [busy, setBusy] = useState(false)
   // Closing with text the person wrote asks first; a dialog nobody typed in closes at once.
   const [asking, setAsking] = useState(false)
-  const dirty = !!draft && (title !== draft.title || claim !== draft.claim || scope !== draft.scope || custom.length > 0 || !!newCondition.trim() || related.size > 0 || ticked.size > 0)
+  const dirty = !!draft && (title !== draft.title || claim !== draft.claim || scope !== draft.scope || custom.length > 0 || !!newCondition.trim() || related.size !== initialRelated.size || [...related].some((r) => !initialRelated.has(r)) || ticked.size > 0)
   const requestClose = () => (dirty && !busy ? setAsking(true) : close())
 
   useEffect(() => {
@@ -190,7 +196,21 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
               <textarea className="l-input min-h-12" value={scope} onChange={(e) => setScope(e.target.value)} />
             </label>
             <fieldset className="space-y-1 border-0 p-0 m-0">
-              <legend className="text-meta text-fg-3">{t('claims.draft.failure')}</legend>
+              <legend className="text-meta text-fg-3">
+                {t('claims.draft.failure')}
+                {draft.failure_conditions.length > 0 && (
+                  <span className="ml-2" data-testid="condition-count">
+                    {t('claims.draft.confirmedCount', { n: ticked.size, total: draft.failure_conditions.length })}
+                    <button
+                      type="button"
+                      className="ml-2 text-accent-soft hover:text-fg"
+                      onClick={() => setTicked(ticked.size === draft.failure_conditions.length ? new Set() : new Set(draft.failure_conditions.map((_, i) => i)))}
+                    >
+                      {t(ticked.size === draft.failure_conditions.length ? 'claims.draft.clearAll' : 'claims.draft.confirmAll')}
+                    </button>
+                  </span>
+                )}
+              </legend>
               {draft.failure_conditions.length === 0 && custom.length === 0 && <p className="text-meta text-fg-2">{t('claims.draft.noFailure')}</p>}
               {draft.failure_conditions.map((f, i) => (
                 <label key={i} className="flex items-start gap-2">
@@ -241,14 +261,13 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
             {concepts.length > 0 && (
               <fieldset className="space-y-1 border-0 p-0 m-0">
                 <legend className="text-meta text-fg-3">{t('claims.draft.concepts')}</legend>
-                <div className="flex flex-wrap gap-3">
-                  {concepts.map((c) => (
-                    <label key={c.id} className="inline-flex items-center gap-1.5">
-                      <input type="checkbox" className="l-check" checked={related.has(c.id)} onChange={() => toggle(related, c.id, setRelated)} />
-                      {c.title}
-                    </label>
-                  ))}
-                </div>
+                <Combobox
+                  label={t('claims.draft.concepts')}
+                  placeholder={t('desk.pickConcepts')}
+                  options={concepts.map((c) => ({ value: c.id, label: c.title }))}
+                  value={[...related]}
+                  onChange={(next) => setRelated(new Set(next))}
+                />
               </fieldset>
             )}
           </>

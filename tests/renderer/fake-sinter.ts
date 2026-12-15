@@ -86,7 +86,7 @@ export function sampleView(over: Partial<WorkspaceView> = {}): WorkspaceView {
     displayPath: '~/Sinter/bispecific-antibodies',
     concepts: [
       { id: 'c_01', title: 'Core architecture', status: 'mastered', slug: 'core', file: 'concepts/core.md', depth: 0 },
-      { id: 'c_02', title: 'Chain pairing', status: 'exploring', slug: 'kih', file: 'concepts/kih.md', depth: 1 }
+      { id: 'c_02', parent_id: 'c_01', title: 'Chain pairing', status: 'exploring', slug: 'kih', file: 'concepts/kih.md', depth: 1 }
     ],
     invalid: [
       {

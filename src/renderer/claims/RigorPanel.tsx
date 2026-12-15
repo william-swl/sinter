@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { isMod } from '../../shared/shortcuts'
 import { useTranslation } from 'react-i18next'
 import { claimSections } from '../../shared/claim-text'
@@ -14,6 +15,13 @@ type Block = 'no_route' | 'family_missing' | 'compiler_family_unknown' | 'same_f
 /** R-AUD-06: the adversarial check of a claim, run by hand, with each challenge for you to decide. */
 export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promise<unknown> }) {
   const { t } = useTranslation()
+  // R-AUD-10: folded to one summary line; the challenges that still need a decision come first, the decided ones fold again below.
+  const [expanded, setExpanded] = useState(false)
+  const [showHandled, setShowHandled] = useState(false)
+  const latest = useRef(doc)
+  useEffect(() => {
+    latest.current = doc
+  })
   const [block, setBlock] = useState<Block | null>(null)
   const [warn, setWarn] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -31,6 +39,7 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
   const setRebuttal = (text: string) => archiving && setRebuttals((r) => ({ ...r, [archiving]: text }))
   const challenges = parseChallenges(claimSections(doc.body)['Pending challenges'])
   const open = challenges.filter((c) => c.state === 'open')
+  const handled = challenges.filter((c) => c.state !== 'open')
 
   const run = async (confirm = false) => {
     setBusy(true)
@@ -65,9 +74,23 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
     guarded(async () => {
       const outcome = await window.sinter.claims.handleChallenge({ id: doc.id, hash: doc.hash, challenge_id, action, ...(note ? { note } : {}) })
       if (outcome !== 'ok') toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
+      else if (action === 'question')
+        toast({ tone: 'success', title: t('claims.rigor.queued'), action: { label: t('claims.rigor.viewQueue'), run: () => window.dispatchEvent(new Event('sinter:openQueue')) } })
+      else if (action === 'ignore')
+        toast({ tone: 'accent', title: t('claims.rigor.ignored'), action: { label: t('claims.rigor.undo'), run: () => void undo(challenge_id) } })
       await reload()
       return outcome === 'ok'
     }).then((ok) => ok === true)
+  /** Undo of an ignore: the challenge is opened again, against the claim as it is by then. */
+  const undo = async (challenge_id: string) => {
+    try {
+      const outcome = await window.sinter.claims.handleChallenge({ id: doc.id, hash: latest.current.hash, challenge_id, action: 'reopen' })
+      if (outcome !== 'ok') toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
+      await reload()
+    } catch {
+      toast({ tone: 'warn', title: t('claims.actionFailed') })
+    }
+  }
   const verify = () =>
     guarded(async () => {
       const outcome = await window.sinter.claims.markVerified({ id: doc.id, hash: doc.hash })
@@ -78,18 +101,26 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
   return (
     <section className="p-3 rounded-lg border border-line-subtle space-y-2" data-testid="rigor-panel" aria-label={t('claims.rigor.title')}>
       <div className="flex flex-wrap items-center gap-2">
-        <b className="text-ui">{t('claims.rigor.title')}</b>
+        <button type="button" className="inline-flex items-center gap-1 font-semibold text-ui" aria-expanded={expanded} onClick={() => setExpanded((e) => !e)}>
+          {expanded ? <ChevronDown className="w-3.5 h-3.5 text-fg-3" aria-hidden /> : <ChevronRight className="w-3.5 h-3.5 text-fg-3" aria-hidden />}
+          {t('claims.rigor.title')}
+        </button>
         <Lamp kind="rigor" value={doc.rigor_light} />
+        {challenges.length > 0 && (
+          <span className="text-meta text-fg-2" data-testid="rigor-summary">
+            {t('claims.rigor.summary', { open: open.length, handled: handled.length })}
+          </span>
+        )}
         <span className="flex-1" />
         <button className="l-btn l-btn-sm" disabled={busy} aria-busy={busy} onClick={() => void run()}>
           {t(busy ? 'claims.rigor.running' : 'claims.rigor.run')}
         </button>
       </div>
-      <p className="text-meta text-fg-2">{t('claims.rigor.help')}</p>
+      {expanded && <p className="text-meta text-fg-2">{t('claims.rigor.help')}</p>}
       {block && (
         <div role="alert" className="p-2 rounded border-l-[3px] border-exploring bg-ink/[0.04] text-dense" data-testid="rigor-blocked">
           {t(`claims.rigor.block.${block}`)}
-          <button className="l-btn l-btn-sm ml-2" onClick={() => useSettingsDialog.getState().show()}>
+          <button className="l-btn l-btn-sm ml-2" onClick={() => useSettingsDialog.getState().show(block === 'compiler_family_unknown' ? 'wiki_compiler' : 'adversarial_auditor')}>
             {t('settings.open')}
           </button>
         </div>
@@ -102,8 +133,9 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
           </button>
         </div>
       )}
+      {expanded && (
       <ul className="space-y-1.5">
-        {challenges.map((c) => (
+        {[...open, ...(showHandled ? handled : [])].map((c) => (
           <li key={c.id} className="p-2 rounded border border-line-subtle text-dense" data-testid="challenge">
             <div className="flex items-center gap-2 text-meta">
               <b>{t(`claims.rigor.kind.${c.kind}`)}</b>
@@ -169,7 +201,13 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
           </li>
         ))}
       </ul>
-      {challenges.length > 0 && (
+      )}
+      {expanded && handled.length > 0 && (
+        <button type="button" className="text-meta text-accent-soft" aria-expanded={showHandled} onClick={() => setShowHandled((v) => !v)}>
+          {t(showHandled ? 'claims.rigor.hideHandled' : 'claims.rigor.showHandled', { count: handled.length })}
+        </button>
+      )}
+      {expanded && challenges.length > 0 && (
         <div className="flex items-center gap-3 text-meta text-fg-2">
           <span>{t('claims.rigor.verifyHint')}</span>
           <span className="flex-1" />

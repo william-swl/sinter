@@ -34,6 +34,9 @@ it('[R-AUD-02] shows metrics, every risk and each statement’s verdict in words
   expect(await screen.findByTestId('lamp-evidence')).toHaveTextContent('Evidence: red')
   expect(screen.getByTestId('evidence-panel')).toHaveTextContent('Coverage 50%')
   expect(screen.getByTestId('evidence-panel')).toHaveTextContent('Citation accuracy 50%')
+  // The details are folded under the one-line summary until asked for.
+  expect(screen.queryByTestId('audit-risks')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Evidence check', expanded: false }))
   const risks = screen.getByTestId('audit-risks')
   expect(risks).toHaveTextContent('A passage contradicts or the claim overstates it')
   expect(risks).toHaveTextContent('A citation points to a source or passage that does not exist')
@@ -41,7 +44,7 @@ it('[R-AUD-02] shows metrics, every risk and each statement’s verdict in words
   expect(statements[0]).toHaveTextContent('Supported')
   expect(statements[0]).toHaveTextContent('supports it')
   expect(statements[1]).toHaveTextContent('Contradicted or overstated')
-  expect(statements[1]).toHaveTextContent('cannot be used (source_missing)')
+  expect(statements[1]).toHaveTextContent('cannot be used (Source no longer available)')
   expect(screen.queryByTestId('audit-stale')).toBeNull()
 })
 
@@ -89,6 +92,11 @@ it('[R-AUD-06] lists challenges with their state, offers the three decisions onl
   vi.mocked(fake().claims.handleChallenge).mockResolvedValue('ok')
   const reload = vi.fn(async () => undefined)
   render(<RigorPanel doc={claim()} reload={reload} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Rigor check', expanded: false }))
+  // Folded to a summary; the open challenge is listed, the decided one waits behind "Show 1 decided".
+  expect(screen.getByTestId('rigor-summary')).toHaveTextContent('1 to decide · 1 decided')
+  expect(screen.getAllByTestId('challenge')).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Show 1 decided' }))
   const items = screen.getAllByTestId('challenge')
   expect(items[0]).toHaveTextContent('Hidden variable')
   expect(items[0]).toHaveTextContent('Expression differences.')
@@ -106,6 +114,7 @@ it('[R-AUD-06] lists challenges with their state, offers the three decisions onl
 it('[R-AUD-06] marking verified is possible only when nothing is open, and only by pressing the button', async () => {
   vi.mocked(fake().claims.markVerified).mockResolvedValue('ok')
   render(<RigorPanel doc={claim({ body: '## Pending challenges\n\n- [i] ch_aaaaaaaa · alternative · Rival.\n' })} reload={async () => undefined} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Rigor check', expanded: false }))
   const button = screen.getByRole('button', { name: 'Mark verified' })
   expect(button).toBeEnabled()
   fireEvent.click(button)
@@ -115,6 +124,7 @@ it('[R-AUD-06] marking verified is possible only when nothing is open, and only 
 it('[R-AUD-06] a blocked run explains why in words, and an evidence warning needs an explicit go-ahead', async () => {
   vi.mocked(fake().claims.runRigor).mockResolvedValueOnce({ outcome: 'blocked', block: 'same_family' })
   render(<RigorPanel doc={claim({ body: '', rigor_light: 'untested' })} reload={async () => undefined} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Rigor check', expanded: false }))
   fireEvent.click(screen.getByRole('button', { name: 'Run rigor check' }))
   expect(await screen.findByTestId('rigor-blocked')).toHaveTextContent('same model family as the compiler')
   expect(fake().claims.runRigor).toHaveBeenCalledWith('cl_1', false)

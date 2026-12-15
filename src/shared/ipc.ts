@@ -240,7 +240,7 @@ export interface SinterApi {
     /** Run the adversarial check by hand (R-AUD-06). Blocked without a different declared model family. */
     runRigor(id: string, confirmEvidence?: boolean): Promise<{ outcome: 'done' | 'blocked' | 'evidence_warning' | 'discarded' | 'failed' | 'missing'; block?: 'no_route' | 'family_missing' | 'compiler_family_unknown' | 'same_family'; added?: number; problem?: TaskProblem }>
     /** Your decision on one challenge: turn it into a question, archive a rebuttal, or ignore it. */
-    handleChallenge(input: { id: string; hash: string; challenge_id: string; action: 'question' | 'archive' | 'ignore'; note?: string }): Promise<'ok' | 'conflict' | 'invalid'>
+    handleChallenge(input: { id: string; hash: string; challenge_id: string; action: 'question' | 'archive' | 'ignore' | 'reopen'; note?: string }): Promise<'ok' | 'conflict' | 'invalid'>
     /** Mark the rigor check finished; only possible when no challenge is open. */
     markVerified(input: { id: string; hash: string }): Promise<'ok' | 'conflict' | 'open_challenges' | 'invalid'>
     /** Passages that met a failure condition you confirmed (R-AUD-07). */

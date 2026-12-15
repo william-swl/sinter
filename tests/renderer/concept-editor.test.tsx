@@ -43,19 +43,20 @@ it('[R-DESK-06] a draft in progress reopens in the editor', async () => {
   expect(await screen.findByLabelText('Markdown')).toHaveValue('half-written')
 })
 
-it('[R-DESK-06] related files are chosen from raw/ with checkboxes, removed with ✕, and a vanished file is flagged', async () => {
+it('[R-DESK-06] related sources are searched and picked by file name, removed from their chip, and a vanished file is flagged', async () => {
   const user = userEvent.setup()
   const onChange = vi.fn()
   const { rerender } = render(<RelatedRaw value={['raw/paper_2025.pdf', 'raw/gone.pdf']} files={['raw/paper_2025.pdf', 'raw/notes.md']} onChange={onChange} />)
-  expect(screen.getByTitle('This file is no longer in raw/')).toBeInTheDocument()
-  await user.click(screen.getByText('Choose files…'))
-  await user.click(screen.getByRole('checkbox', { name: 'raw/notes.md' }))
+  expect(screen.getByTitle('This source is no longer in the knowledge base')).toBeInTheDocument()
+  await user.click(screen.getByRole('combobox', { name: 'Related sources' }))
+  await user.type(screen.getByRole('combobox', { name: 'Related sources' }), 'notes')
+  await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: /notes\.md/ }).querySelector('button')!)
   expect(onChange).toHaveBeenLastCalledWith(['raw/paper_2025.pdf', 'raw/gone.pdf', 'raw/notes.md'])
-  await user.click(screen.getByRole('button', { name: 'Remove raw/gone.pdf' }))
+  await user.click(screen.getByRole('button', { name: 'Remove gone.pdf' }))
   expect(onChange).toHaveBeenLastCalledWith(['raw/paper_2025.pdf'])
-  expect(screen.getByRole('checkbox', { name: 'raw/paper_2025.pdf' })).toBeChecked()
   rerender(<RelatedRaw value={[]} files={[]} onChange={onChange} />)
-  expect(screen.getByText('There are no files in raw/ yet.')).toBeInTheDocument()
+  await user.click(screen.getByRole('combobox', { name: 'Related sources' }))
+  expect(screen.getByText('No match')).toBeInTheDocument()
 })
 
 const conflicted = () => {

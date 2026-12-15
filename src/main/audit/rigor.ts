@@ -116,14 +116,14 @@ export async function runRigor(
   return { outcome: 'done', added: fresh.length }
 }
 
-export type ChallengeAction = 'question' | 'archive' | 'ignore'
+export type ChallengeAction = 'question' | 'archive' | 'ignore' | 'reopen'
 export const ChallengeActionSchema = z
-  .object({ id: z.string().regex(/^cl_[0-9A-Za-z]+$/), hash: z.string(), challenge_id: z.string().regex(/^ch_[0-9a-f]{8}$/), action: z.enum(['question', 'archive', 'ignore']), note: z.string().max(500).optional() })
+  .object({ id: z.string().regex(/^cl_[0-9A-Za-z]+$/), hash: z.string(), challenge_id: z.string().regex(/^ch_[0-9a-f]{8}$/), action: z.enum(['question', 'archive', 'ignore', 'reopen']), note: z.string().max(500).optional() })
   .strict()
 
 /**
  * R-AUD-06: the person's decision on one challenge. Turning it into a question queues it once, linked back
- * to the claim; archiving may carry a short rebuttal; ignoring just closes it.
+ * to the claim; archiving may carry a short rebuttal; ignoring just closes it, and an ignored one can be reopened (undo).
  */
 export async function handleChallenge(
   deps: { root: string; writer: Writer; queue: Pick<QueueStore, 'add'> },
@@ -141,7 +141,8 @@ export async function handleChallenge(
   const challenges = parseChallenges(claimSections(file.body)['Pending challenges'])
   const target = challenges.find((c) => c.id === a.challenge_id)
   if (!target) return 'invalid'
-  const state: ChallengeState = a.action === 'question' ? 'queued' : a.action === 'archive' ? 'archived' : 'ignored'
+  if (a.action === 'reopen' && target.state !== 'ignored') return 'invalid'
+  const state: ChallengeState = a.action === 'question' ? 'queued' : a.action === 'archive' ? 'archived' : a.action === 'reopen' ? 'open' : 'ignored'
   const next = challenges.map((c) => (c.id === target.id ? { ...c, state, note: a.action === 'archive' ? (a.note ?? '').trim() : c.note } : c))
   // The claim is marked first: a lost race then leaves nothing in the queue, instead of a question with no challenge behind it.
   const outcome = await writeChallenges(deps.writer, claim.file, current, file.body, next)

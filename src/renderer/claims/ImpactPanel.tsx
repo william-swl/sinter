@@ -4,6 +4,7 @@ import type { ClaimDoc } from '../../shared/claims'
 import { useLearning } from '../store/learning'
 import { sourceTabId, sourceTabTitle } from '../source/tab'
 import { parseAnchor } from './ClaimDraftDialog'
+import { anchorLabel } from './anchor'
 import { useWorkspace } from '../store/workspace'
 import { toast } from '../store/toasts'
 
@@ -56,12 +57,16 @@ export function ImpactPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Prom
           <div>{r.condition}</div>
           <div className="text-meta text-fg-3">{t('claims.impactPanel.evidence')}</div>
           <mark className="block px-1">{r.excerpt}</mark>
-          <div className="font-mono-num text-meta text-fg-2 break-all">{r.anchor}</div>
-          {parseAnchor(r.anchor) && (
-            <button className="l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => openEvidence(r.anchor)}>
-              {t('claims.impactPanel.open')}
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex max-w-full px-1.5 rounded-full border border-accent/30 bg-accent/10 text-meta text-accent-fg" title={r.anchor}>
+              <span className="truncate">{anchorLabel(t, r.anchor)}</span>
+            </span>
+            {parseAnchor(r.anchor) && (
+              <button className="l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => openEvidence(r.anchor)}>
+                {t('claims.impactPanel.open')}
+              </button>
+            )}
+          </div>
         </div>
       ))}
       <div className="flex flex-wrap items-center justify-end gap-2">

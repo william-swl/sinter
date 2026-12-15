@@ -468,6 +468,24 @@
     "compileNow": "Compile now"
   },
   "desk": {
+    "removeFailed_conflict": "The file changed on disk. Reload and try again.",
+    "removeFailed_referenced": "This concept still has sub-concepts or questions. Move or delete them first.",
+    "deleteConceptBody": "The concept file goes; a snapshot is kept in History so it can be brought back.",
+    "deleteConceptTitle": "Delete “{{name}}”?",
+    "deleteConcept": "Delete concept",
+    "more": "More",
+    "breadcrumb": "Where this concept sits",
+    "autosaved": "Saved",
+    "autosaving": "Saving…",
+    "ed_cite": "Cite a source",
+    "ed_preview": "Preview",
+    "ed_code": "Code",
+    "ed_quote": "Quote",
+    "ed_list": "List",
+    "ed_italic": "Italic",
+    "ed_bold": "Bold",
+    "ed_heading": "Heading",
+    "ed_format": "Formatting",
     "conceptFrom": "Based on: {{files}}",
     "titlePlaceholder": "Name the concept",
     "removeAttachment": "Remove the attached page",
@@ -573,7 +591,7 @@
     "moveHint": "Release to move “{{a}}” under “{{b}}”",
     "moved": "“{{a}}” moved under “{{b}}”",
     "undoMove": "Undo",
-    "pickConcepts": "Choose concepts…",
+    "pickConcepts": "Search and choose concepts…",
     "filterConcepts": "Filter concepts",
     "noConcepts": "No matching concepts.",
     "read": "Read",
@@ -583,10 +601,10 @@
     "overwrite": "Overwrite with my version",
     "disk": "On disk",
     "mine": "Mine",
-    "pickRelated": "Choose files…",
+    "pickRelated": "Search and choose sources…",
     "noRaw": "There are no files in raw/ yet.",
     "removeRelated": "Remove",
-    "relatedMissing": "This file is no longer in raw/",
+    "relatedMissing": "This source is no longer in the knowledge base",
     "close": "Close",
     "loading": "Loading…",
     "cancel": "Cancel",
@@ -791,6 +809,13 @@
     "label": "Claim",
     "evidence": "Evidence",
     "rigor": {
+      "hideHandled": "Hide decided",
+      "showHandled": "Show {{count}} decided",
+      "undo": "Undo",
+      "ignored": "Challenge ignored",
+      "viewQueue": "View queue",
+      "queued": "Added to the question queue",
+      "summary": "{{open}} to decide · {{handled}} decided",
       "running": "Checking…",
       "title": "Rigor check",
       "run": "Run rigor check",
@@ -818,7 +843,7 @@
         "ignored": "ignored"
       },
       "block": {
-        "no_route": "No adversarial_auditor route is configured.",
+        "no_route": "No model is set for the stress test yet.",
         "family_missing": "The adversarial_auditor route does not declare a model family. Add family: to its route.",
         "compiler_family_unknown": "The compiler route (wiki_compiler) does not declare a model family, so the two cannot be compared. Add family: to it.",
         "same_family": "adversarial_auditor uses the same model family as the compiler. A model should not grade its own work."
@@ -832,7 +857,7 @@
       }
     },
     "impact": "impact",
-    "relatedConcepts": "Related concepts (ids, comma separated)",
+    "relatedConcepts": "Related concepts",
     "light": {
       "pending": "pending",
       "green": "green",
@@ -859,6 +884,9 @@
       "open": "Open claim"
     },
     "draft": {
+      "clearAll": "Clear",
+      "confirmAll": "Confirm all",
+      "confirmedCount": "{{n}} of {{total}} confirmed",
       "openSource": "Open in a tab",
       "keepEditing": "Keep editing",
       "discard": "Discard",
@@ -909,6 +937,8 @@
     }
   },
   "audit": {
+    "riskCount_other": "{{count}} risks",
+    "riskCount_one": "1 risk",
     "runFailed": "The evidence check failed to run.",
     "loadFailed": "Could not read the evidence check.",
     "title": "Evidence check",

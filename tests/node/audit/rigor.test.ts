@@ -142,6 +142,19 @@ describe('rigor check', () => {
     expect(await readClaim(dir, claimId)).toMatchObject({ rigor_light: 'verified', status: 'hypothesis' })
   })
 
+  it('[R-AUD-06] an ignored challenge can be reopened (undo); only an ignored one', async () => {
+    await runRigor(deps(router()), claimId)
+    const queue = new QueueStore(dir, writer)
+    const [first, second] = parseChallenges(claimSections((await readClaim(dir, claimId)).body)['Pending challenges'])
+    const act = async (challenge_id: string, action: string) => handleChallenge({ root: dir, writer, queue }, { id: claimId, hash: (await readClaim(dir, claimId)).hash, challenge_id, action })
+    expect(await act(first!.id, 'reopen')).toBe('invalid')
+    expect(await act(first!.id, 'ignore')).toBe('ok')
+    expect(await act(second!.id, 'archive')).toBe('ok')
+    expect(await act(first!.id, 'reopen')).toBe('ok')
+    expect(await act(second!.id, 'reopen')).toBe('invalid')
+    expect(parseChallenges(claimSections((await readClaim(dir, claimId)).body)['Pending challenges']).map((c) => c.state)).toEqual(['open', 'archived'])
+  })
+
   it('[R-AUD-06] turning a challenge into a question marks the claim first: a lost race queues nothing, a queue failure reopens it', async () => {
     await runRigor(deps(router()), claimId)
     const [first, second] = parseChallenges(claimSections((await readClaim(dir, claimId)).body)['Pending challenges'])

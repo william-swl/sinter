@@ -80,9 +80,9 @@ it('[R-DESK-15] a session is renamed in place (Enter saves, Esc cancels) and del
 it('[R-DESK-15] a reference to a deleted source is struck through and marked, and can still be removed', () => {
   const onChange = vi.fn()
   render(<RelatedRaw value={['raw/gone.pdf', 'raw/here.pdf']} files={['raw/here.pdf']} onChange={onChange} />)
-  expect(screen.getAllByTestId('source-deleted')).toHaveLength(1)
-  expect(screen.getByTestId('source-deleted')).toHaveTextContent('Source deleted')
-  act(() => screen.getByRole('button', { name: /raw\/gone\.pdf/ }).click())
+  expect(screen.getAllByTestId('chip-missing')).toHaveLength(1)
+  expect(screen.getByTestId('chip-missing')).toHaveAttribute('title', 'This source is no longer in the knowledge base')
+  act(() => screen.getByRole('button', { name: 'Remove gone.pdf' }).click())
   expect(onChange).toHaveBeenCalledWith(['raw/here.pdf'])
 })
 

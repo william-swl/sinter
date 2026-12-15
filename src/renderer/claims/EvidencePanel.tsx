@@ -7,6 +7,8 @@ import { useLearning } from '../store/learning'
 import { useSettingsDialog } from '../store/settings'
 import { useWorkspace } from '../store/workspace'
 import { parseAnchor } from './ClaimDraftDialog'
+import { anchorLabel } from './anchor'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 
 /** Opens the passage an anchor points at, in the source tab. */
 function readAnchor(anchor: string) {
@@ -27,6 +29,8 @@ export function EvidencePanel({ id }: { id: string }) {
   const [outcome, setOutcome] = useState<AuditOutcome | null>(null)
 
   const [failed, setFailed] = useState(false)
+  // R-AUD-10: the details stay folded under a one-line summary so the text keeps the screen.
+  const [open, setOpen] = useState(false)
   const load = useCallback(
     () =>
       window.sinter.audit.status(id).then(
@@ -62,11 +66,21 @@ export function EvidencePanel({ id }: { id: string }) {
     }
   }
   const { audit } = status
+  const Chevron = open ? ChevronDown : ChevronRight
   return (
     <section className="p-3 rounded-lg border border-line-subtle space-y-2" data-testid="evidence-panel" aria-label={t('audit.title')}>
       <div className="flex flex-wrap items-center gap-2">
-        <b className="text-ui">{t('audit.title')}</b>
+        <button type="button" className="inline-flex items-center gap-1 font-semibold text-ui" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          <Chevron className="w-3.5 h-3.5 text-fg-3" aria-hidden />
+          {t('audit.title')}
+        </button>
         {audit && <Lamp kind="evidence" value={status.current ? audit.light : 'pending'} />}
+        {audit && (
+          <span className="text-meta text-fg-2" data-testid="audit-summary">
+            {t('audit.coverage')} <b className="font-mono-num">{pct(audit.coverage)}</b> · {t('audit.accuracy')} <b className="font-mono-num">{pct(audit.accuracy)}</b>
+            {audit.risks.length > 0 && ` · ${t('audit.riskCount', { count: audit.risks.length })}`}
+          </span>
+        )}
         <span className="flex-1" />
         <button className="l-btn l-btn-sm" disabled={!status.configured || running} aria-busy={running} onClick={() => void run()}>
           {t(running ? 'audit.running' : 'audit.run')}
@@ -75,7 +89,7 @@ export function EvidencePanel({ id }: { id: string }) {
       {!status.configured && (
         <p className="text-meta text-fg-2" data-testid="audit-unconfigured">
           {t('audit.unconfigured')}{' '}
-          <button className="l-btn l-btn-sm" onClick={() => useSettingsDialog.getState().show()}>
+          <button className="l-btn l-btn-sm" onClick={() => useSettingsDialog.getState().show('evidence_auditor')}>
             {t('settings.open')}
           </button>
         </p>
@@ -86,7 +100,7 @@ export function EvidencePanel({ id }: { id: string }) {
           {t('audit.stale')}
         </p>
       )}
-      {audit && (
+      {audit && open && (
         <div className={status.current ? '' : 'opacity-60'}>
           <div className="flex gap-4 text-meta">
             <span>
@@ -115,11 +129,11 @@ export function EvidencePanel({ id }: { id: string }) {
                 <div>{s.text}</div>
                 {s.reason && <div className="text-meta text-fg-2">{s.reason}</div>}
                 {s.pairs.map((p) => (
-                  <div key={p.anchor} className="font-mono-num text-meta text-fg-2 break-all">
-                    <button type="button" disabled={!parseAnchor(p.anchor)} className="text-left underline decoration-dotted underline-offset-2 text-accent-fg hover:text-accent-soft disabled:no-underline disabled:text-fg-3" title={t('claims.draft.readSource')} onClick={() => readAnchor(p.anchor)}>
-                      {p.anchor}
+                  <div key={p.anchor} className="text-meta text-fg-2">
+                    <button type="button" disabled={!parseAnchor(p.anchor)} className="inline-flex max-w-full px-1.5 rounded-full border border-accent/30 bg-accent/10 text-meta text-accent-fg hover:text-accent-soft disabled:text-fg-3" title={t('claims.draft.readSource')} onClick={() => readAnchor(p.anchor)}>
+                      <span className="truncate">{anchorLabel(t, p.anchor)}</span>
                     </button>{' '}
-                    · {p.status === 'valid' ? t(p.supports ? 'audit.pair.supports' : 'audit.pair.doesNot') : t('audit.pair.invalid', { status: p.status })}
+                    · {p.status === 'valid' ? t(p.supports ? 'audit.pair.supports' : 'audit.pair.doesNot') : t('audit.pair.invalid', { status: t(`source.status.${p.status}.title`, { defaultValue: p.status }) })}
                   </div>
                 ))}
               </li>

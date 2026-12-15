@@ -1,3 +1,4 @@
+import { ChevronRight, MoreHorizontal } from 'lucide-react'
 import { isMod, modLabel } from '../../shared/shortcuts'
 import { useState, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -6,7 +7,10 @@ import { CONCEPT_STATUSES } from '../../shared/schema'
 import { EvidencePanel } from '../claims/EvidencePanel'
 import { RichText } from '../chat/RichText'
 import { sourceTabId, sourceTabTitle } from '../source/tab'
+import { ConfirmDelete } from '../ui/ConfirmDelete'
 import { Modal } from '../ui/Modal'
+import { Autosave } from './Autosave'
+import { MarkdownEditor } from './MarkdownEditor'
 import { useFindHighlight } from '../ui/highlight'
 import { useLearning } from '../store/learning'
 import { toast } from '../store/toasts'
@@ -80,6 +84,10 @@ export function ConceptEditor({ id }: { id: string }) {
   // One save at a time: a second press would send the old hash again and report a conflict that is not there.
   const savingRef = useRef(false)
   const [saving, setSaving] = useState(false)
+  // R-DESK-26: what was written moments ago says "Saved" for a short while; a menu offers the rare actions.
+  const [justSaved, setJustSaved] = useState(false)
+  const [menu, setMenu] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   useEffect(() => {
     let active = true
     void window.sinter.note(view.root, id).then(
@@ -117,6 +125,8 @@ export function ConceptEditor({ id }: { id: string }) {
     try {
       if (await commit(view.root, { kind: 'edit', note })) {
         if (draft === useDrafts.getState().notes[id]) discard([id])
+        setJustSaved(true)
+        setTimeout(() => setJustSaved(false), 1500)
       }
     } finally {
       savingRef.current = false
@@ -130,6 +140,32 @@ export function ConceptEditor({ id }: { id: string }) {
   const here = view.concepts.findIndex((c) => c.id === id)
   const below = new Set<string>()
   if (here >= 0) for (let i = here + 1; i < view.concepts.length && view.concepts[i]!.depth > view.concepts[here]!.depth; i++) below.add(view.concepts[i]!.id)
+  // The chain of parents above this concept, from the top.
+  const ancestors: typeof view.concepts = []
+  for (let at = view.concepts.find((c) => c.id === id)?.parent_id; at && at !== 'root'; ) {
+    const parent = view.concepts.find((c) => c.id === at)
+    if (!parent || ancestors.includes(parent)) break
+    ancestors.unshift(parent)
+    at = parent.parent_id
+  }
+  const removeConcept = async () => {
+    try {
+      const outcome = await window.sinter.change(view.root, { kind: 'remove', id, hash: note.hash })
+      if (outcome !== 'ok') return void toast({ tone: 'warn', title: t(`desk.removeFailed_${outcome}`, { defaultValue: t("desk.deleteFailed") }) })
+      discard([id])
+      useLearning.getState().dropTabs({ id })
+    } catch {
+      toast({ tone: 'warn', title: t('desk.deleteFailed') })
+    } finally {
+      setDeleting(false)
+    }
+  }
+  /** The status capsule changes the concept at once, from reading as well as from editing. */
+  const setStatus = (status: Note['status']) => {
+    if (status === note.status) return
+    if (draft) patch({ status })
+    else void write({ ...note, status })
+  }
   const openCitation = (c: Citation) => useLearning.getState().show({ id: sourceTabId(c.source, c.chunkId), title: sourceTabTitle(c.source, c.page), data: 'source' })
   return (
     <div
@@ -141,16 +177,37 @@ export function ConceptEditor({ id }: { id: string }) {
         }
       }}
     >
-      <div className="flex items-center justify-end gap-2">
-        {draft && mode === 'read' && (
-          <>
-            <span className="text-meta text-exploring" data-testid="unsaved">
-              {t('desk.unsaved')}
+      <Autosave token={draft} enabled={!!draft && !conflict && !gone && !saving && !!draft.title.trim()} run={() => draft && void write(draft)} />
+      <div className="flex items-center gap-2 min-h-7">
+        <nav aria-label={t('desk.breadcrumb')} className="flex items-center gap-1 min-w-0 text-meta text-fg-2" data-testid="breadcrumb">
+          {ancestors.length === 0 ? <span>{t('desk.root')}</span> : null}
+          {ancestors.map((c, i) => (
+            <span key={c.id} className="inline-flex items-center gap-1 min-w-0">
+              {i > 0 && <ChevronRight className="w-3 h-3 shrink-0 text-fg-3" aria-hidden />}
+              <button type="button" className="truncate max-w-32 hover:text-fg" onClick={() => useLearning.getState().show({ id: c.id, title: c.title, data: 'concept' })}>
+                {c.title}
+              </button>
             </span>
-            <button className="l-btn l-btn-sm l-btn-primary" disabled={!!conflict || gone || saving} aria-busy={saving} onClick={() => void save()}>
-              {t('desk.save')} {modLabel('S')}
-            </button>
-          </>
+          ))}
+        </nav>
+        <span className="flex-1" />
+        {saving ? (
+          <span className="text-meta text-fg-3" role="status">
+            {t('desk.autosaving')}
+          </span>
+        ) : draft ? (
+          <span className="text-meta text-exploring" data-testid="unsaved">
+            {t('desk.unsaved')}
+          </span>
+        ) : justSaved ? (
+          <span className="text-meta text-mastered" role="status" data-testid="autosaved">
+            {t('desk.autosaved')}
+          </span>
+        ) : null}
+        {draft && mode === 'read' && (
+          <button className="l-btn l-btn-sm l-btn-primary" disabled={!!conflict || gone || saving} aria-busy={saving} onClick={() => void save()}>
+            {t('desk.save')} {modLabel('S')}
+          </button>
         )}
         <span className="inline-flex rounded-md border border-line overflow-hidden" role="group" aria-label={t('desk.mode')}>
           {(['read', 'edit'] as const).map((m) => (
@@ -159,7 +216,24 @@ export function ConceptEditor({ id }: { id: string }) {
             </button>
           ))}
         </span>
+        <span className="relative">
+          <button type="button" className="l-btn !px-1.5" aria-haspopup="menu" aria-expanded={menu} aria-label={t('desk.more')} title={t('desk.more')} onClick={() => setMenu((m) => !m)}>
+            <MoreHorizontal className="w-3.5 h-3.5" />
+          </button>
+          {menu && (
+            <div role="menu" className="absolute right-0 top-8 z-30 min-w-40 p-1 rounded-lg soft-modal border border-line" onMouseLeave={() => setMenu(false)}>
+              <button type="button" role="menuitem" className="l-row w-full text-left text-danger" onClick={() => (setMenu(false), setDeleting(true))}>
+                {t('desk.deleteConcept')}
+              </button>
+            </div>
+          )}
+        </span>
       </div>
+      {deleting && (
+        <ConfirmDelete title={t('desk.deleteConceptTitle', { name: note.title })} onClose={() => setDeleting(false)} onConfirm={removeConcept}>
+          <p>{t('desk.deleteConceptBody')}</p>
+        </ConfirmDelete>
+      )}
       {gone && (
         <div role="alert" className="p-2 rounded border-l-[3px] border-danger bg-danger/5 text-dense flex flex-wrap items-center gap-2" data-testid="concept-gone">
           <span className="flex-1">{t('desk.diskGone')}</span>
@@ -180,10 +254,18 @@ export function ConceptEditor({ id }: { id: string }) {
         </div>
       )}
       {conflict && disk && <ConflictBar disk={disk.body} mine={note.body} facts={[{ label: t('desk.fieldTitle'), disk: disk.title, mine: note.title }, { label: t('desk.fieldParent'), disk: disk.parent_id, mine: note.parent_id }, { label: t('desk.fieldStatus'), disk: disk.status, mine: note.status }, { label: t('desk.fieldRelated'), disk: disk.related_raw.join(', '), mine: note.related_raw.join(', ') }]} onOverwrite={() => void overwrite()} onDiscard={() => discard([id])} />}
-      <EvidencePanel id={id} />
       {mode === 'read' ? (
         <article ref={readRef} className="select-text" data-testid="concept-read">
-          <h1 className="text-display font-semibold text-fg mb-2">{note.title}</h1>
+          <div className="flex items-start gap-3 mb-2">
+            <h1 className="flex-1 text-display font-semibold text-fg">{note.title}</h1>
+            <select className="l-select !mt-1 !w-auto !py-0.5 !rounded-full text-meta" aria-label={t('desk.status')} value={note.status} onChange={(e) => setStatus(e.target.value as Note['status'])}>
+              {CONCEPT_STATUSES.map((st) => (
+                <option key={st} value={st}>
+                  {t('desk.' + st)}
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="text-body leading-[1.7] text-fg-body">
             <RichText text={note.body} citations={citations} onCitation={openCitation} />
           </div>
@@ -194,38 +276,43 @@ export function ConceptEditor({ id }: { id: string }) {
         </article>
       ) : (
         <>
-          <input className="l-input !mt-0 font-semibold text-body" aria-label={t('desk.title')} value={note.title} onChange={(e) => patch({ title: e.target.value })} />
-          <div className="flex gap-2 flex-wrap">
-            <select className="l-select !mt-0 !w-auto" aria-label={t('desk.parentId')} value={note.parent_id} onChange={(e) => patch({ parent_id: e.target.value })}>
-              <option value="root">{t('desk.root')}</option>
-              {view.concepts
-                .filter((c) => c.id !== id && !below.has(c.id))
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.title}
+          <label className="block text-meta text-fg-2">
+            {t('desk.title')}
+            <input className="l-input font-semibold text-body" value={note.title} onChange={(e) => patch({ title: e.target.value })} />
+          </label>
+          <div className="flex gap-3 flex-wrap">
+            <label className="text-meta text-fg-2">
+              {t('desk.parentId')}
+              <select className="l-select !w-auto" value={note.parent_id} onChange={(e) => patch({ parent_id: e.target.value })}>
+                <option value="root">{t('desk.root')}</option>
+                {view.concepts
+                  .filter((c) => c.id !== id && !below.has(c.id))
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {'\u00A0\u00A0'.repeat(c.depth) + c.title}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label className="text-meta text-fg-2">
+              {t('desk.status')}
+              <select className="l-select !w-auto" value={note.status} onChange={(e) => patch({ status: e.target.value as Note['status'] })}>
+                {CONCEPT_STATUSES.map((st) => (
+                  <option key={st} value={st}>
+                    {t('desk.' + st)}
                   </option>
                 ))}
-            </select>
-            <select className="l-select !mt-0 !w-auto" aria-label={t('desk.status')} value={note.status} onChange={(e) => patch({ status: e.target.value as Note['status'] })}>
-              {CONCEPT_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {t('desk.' + s)}
-                </option>
-              ))}
-            </select>
+              </select>
+            </label>
           </div>
           <RelatedRaw value={note.related_raw} files={view.raw.map((f) => f.file)} onChange={(related_raw) => patch({ related_raw })} />
-          <textarea
-            aria-label="Markdown"
-            className="l-input !mt-0 flex-1 min-h-32 p-3 font-mono-num text-fg-body select-text"
-            value={note.body}
-            onChange={(e) => patch({ body: e.target.value })}
-          />
+          <MarkdownEditor value={note.body} onChange={(body) => patch({ body })} onCitation={openCitation} />
           <button className="l-btn l-btn-primary self-end px-3" disabled={!draft || !!conflict || gone || saving} aria-busy={saving} onClick={() => void save()}>
             {t('desk.save')} {modLabel('S')}
           </button>
         </>
       )}
+      <EvidencePanel id={id} />
     </div>
   )
 }

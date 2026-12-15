@@ -18,6 +18,8 @@ import { RigorPanel } from './RigorPanel'
 import { ConfirmDelete } from '../ui/ConfirmDelete'
 import { useFindHighlight } from '../ui/highlight'
 import { ReadRelated } from '../editor/Backlinks'
+import { Autosave } from '../editor/Autosave'
+import { MarkdownEditor } from '../editor/MarkdownEditor'
 import { openInEdit } from './new'
 
 /**
@@ -36,6 +38,7 @@ export function ClaimEditor({ id }: { id: string }) {
   const savingRef = useRef(false)
   const [saving, setSaving] = useState(false)
   const [statusBusy, setStatusBusy] = useState(false)
+  const [justSaved, setJustSaved] = useState(false)
 
   const load = useCallback(
     () =>
@@ -86,6 +89,8 @@ export function ClaimEditor({ id }: { id: string }) {
       const outcome = await window.sinter.claims.update({ id, hash, title: edit.title, body: edit.body, related_concepts: edit.related_concepts, related_raw: edit.related_raw })
       if (outcome !== 'ok') return void toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
       if (edit === useDrafts.getState().claims[id]) discard([id])
+      setJustSaved(true)
+      setTimeout(() => setJustSaved(false), 1500)
       await refresh()
     } catch {
       toast({ tone: 'warn', title: t('claims.saveFailed') })
@@ -144,22 +149,45 @@ export function ClaimEditor({ id }: { id: string }) {
         }
       }}
     >
+      <Autosave token={draft} enabled={!!draft && !conflict && !saving && !!draft.title.trim()} run={() => draft && void send(draft, draft.hash)} />
       <div className="flex flex-wrap items-center gap-3">
-        <span className="font-mono-num text-meta px-2 rounded-full border border-line-subtle">{disk.id}</span>
+        <select
+          className="l-select !mt-0 !w-auto !py-0.5 !rounded-full text-meta"
+          aria-label={t('claims.status.label')}
+          title={t('claims.status.onlyYou')}
+          disabled={statusBusy}
+          value={disk.status}
+          onChange={(e) => void setStatus(e.target.value as ClaimStatus)}
+        >
+          {CLAIM_STATUSES.map((st) => (
+            <option key={st} value={st}>
+              {t(`claims.status.${st}`)}
+            </option>
+          ))}
+        </select>
         <Lamp kind="evidence" value={disk.evidence_light} />
         <Lamp kind="rigor" value={disk.rigor_light} />
         {disk.impact_alert && <span className="px-2 rounded-full border border-danger/40 text-meta text-danger">⚠ {t('claims.impact')}</span>}
+        <span className="flex-1" />
+        {saving ? (
+          <span className="text-meta text-fg-3" role="status">
+            {t('desk.autosaving')}
+          </span>
+        ) : draft ? (
+          <span className="text-meta text-exploring" data-testid="unsaved">
+            {t('desk.unsaved')}
+          </span>
+        ) : justSaved ? (
+          <span className="text-meta text-mastered" role="status" data-testid="autosaved">
+            {t('desk.autosaved')}
+          </span>
+        ) : null}
         {draft && mode === 'read' && (
-          <>
-            <span className="ml-auto text-meta text-exploring" data-testid="unsaved">
-              {t('desk.unsaved')}
-            </span>
-            <button className="l-btn l-btn-sm l-btn-primary" disabled={conflict || saving} aria-busy={saving} onClick={() => void save()}>
-              {t('desk.save')} {modLabel('S')}
-            </button>
-          </>
+          <button className="l-btn l-btn-sm l-btn-primary" disabled={conflict || saving} aria-busy={saving} onClick={() => void save()}>
+            {t('desk.save')} {modLabel('S')}
+          </button>
         )}
-        <button className={`l-btn l-btn-subtle l-btn-sm ${draft && mode === 'read' ? '' : 'ml-auto'}`} onClick={() => setDeleting(true)}>
+        <button className="l-btn l-btn-subtle l-btn-sm" onClick={() => setDeleting(true)}>
           {t('desk.delete')}
         </button>
         <span className="inline-flex rounded-md border border-line overflow-hidden" role="group" aria-label={t('desk.mode')}>
@@ -176,21 +204,6 @@ export function ClaimEditor({ id }: { id: string }) {
         </ConfirmDelete>
       )}
       <ImpactPanel doc={disk} reload={refresh} />
-      <EvidencePanel id={id} />
-      <RigorPanel doc={disk} reload={refresh} />
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="inline-flex items-center gap-2">
-          <span className="text-meta text-fg-3">{t('claims.status.label')}</span>
-          <select className="l-select !mt-0 !w-auto" aria-label={t('claims.status.label')} disabled={statusBusy} value={disk.status} onChange={(e) => void setStatus(e.target.value as ClaimStatus)}>
-            {CLAIM_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {t(`claims.status.${s}`)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <span className="text-meta text-fg-2">{t('claims.status.onlyYou')}</span>
-      </div>
       {conflict && <ConflictBar testId="claim-conflict" disk={disk.body} mine={shown.body} facts={[{ label: t('desk.fieldTitle'), disk: disk.title, mine: shown.title }, { label: t('desk.fieldConcepts'), disk: disk.related_concepts.join(', '), mine: shown.related_concepts.join(', ') }, { label: t('desk.fieldRelated'), disk: disk.related_raw.join(', '), mine: shown.related_raw.join(', ') }]} onOverwrite={() => void overwrite()} onDiscard={() => discard([id])} />}
       {mode === 'read' ? (
         <article ref={readRef} className="select-text" data-testid="claim-read">
@@ -204,20 +217,20 @@ export function ClaimEditor({ id }: { id: string }) {
         </article>
       ) : (
         <>
-          <input className="l-input !mt-0 font-semibold text-body" aria-label={t('desk.title')} value={shown.title} onChange={(e) => patch({ title: e.target.value })} />
+          <label className="block text-meta text-fg-2">
+            {t('desk.title')}
+            <input className="l-input font-semibold text-body" value={shown.title} onChange={(e) => patch({ title: e.target.value })} />
+          </label>
           <RelatedConcepts value={shown.related_concepts} concepts={(view?.concepts ?? []).map((c) => ({ id: c.id, title: c.title }))} onChange={(related_concepts) => patch({ related_concepts })} />
           <RelatedRaw value={shown.related_raw} files={(view?.raw ?? []).map((f) => f.file)} onChange={(related_raw) => patch({ related_raw })} />
-          <textarea
-            aria-label="Markdown"
-            className="l-input !mt-0 flex-1 min-h-40 p-3 font-mono-num text-fg-body select-text"
-            value={shown.body}
-            onChange={(e) => patch({ body: e.target.value })}
-          />
+          <MarkdownEditor value={shown.body} onChange={(body) => patch({ body })} onCitation={openCitation} />
           <button className="l-btn l-btn-primary self-end px-3" disabled={!draft || conflict || saving} aria-busy={saving} onClick={() => void save()}>
             {t('desk.save')} {modLabel('S')}
           </button>
         </>
       )}
+      <EvidencePanel id={id} />
+      <RigorPanel doc={disk} reload={refresh} />
     </div>
   )
 }

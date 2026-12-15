@@ -7,7 +7,7 @@ export interface Option {
 }
 
 /** A searchable multi-select: chips for what is chosen, a filtered list to add from, closes on a click outside or Esc. */
-export function Combobox({ options, value, onChange, placeholder, label, disabled }: { options: Option[]; value: string[]; onChange: (next: string[]) => void; placeholder?: string; label: string; disabled?: boolean }) {
+export function Combobox({ options, value, onChange, placeholder, label, disabled, missingTip, fallbackLabel }: { options: Option[]; value: string[]; onChange: (next: string[]) => void; placeholder?: string; label: string; disabled?: boolean; /** What a chosen value that is no longer among the options is called; such chips are struck through and flagged. */ missingTip?: string; /** How a chosen value that is not among the options is written. */ fallbackLabel?: (value: string) => string }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -21,7 +21,7 @@ export function Combobox({ options, value, onChange, placeholder, label, disable
     document.addEventListener('pointerdown', away)
     return () => document.removeEventListener('pointerdown', away)
   }, [open])
-  const label_of = (v: string) => options.find((o) => o.value === v)?.label ?? v
+  const label_of = (v: string) => options.find((o) => o.value === v)?.label ?? fallbackLabel?.(v) ?? v
   const q = query.trim().toLowerCase()
   const shown = options.filter((o) => !q || o.label.toLowerCase().includes(q))
   const toggle = (v: string) => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v])
@@ -30,7 +30,12 @@ export function Combobox({ options, value, onChange, placeholder, label, disable
       <div className="l-input flex flex-wrap items-center gap-1 min-h-[30px]" onClick={() => setOpen(true)}>
         {value.map((v) => (
           <span key={v} className="inline-flex items-center gap-1 max-w-full px-1.5 h-5 rounded bg-ink/10 text-meta">
-            <span className="truncate">{label_of(v)}</span>
+            <span className={`truncate ${missingTip && !options.some((o) => o.value === v) ? 'line-through text-fg-3' : ''}`}>{label_of(v)}</span>
+            {missingTip && !options.some((o) => o.value === v) && (
+              <span className="text-danger" title={missingTip} data-testid="chip-missing">
+                ⚠
+              </span>
+            )}
             <button type="button" aria-label={`${t('desk.comboRemove')} ${label_of(v)}`} className="text-fg-3 hover:text-fg" disabled={disabled} onClick={(e) => (e.stopPropagation(), toggle(v))}>
               ×
             </button>
