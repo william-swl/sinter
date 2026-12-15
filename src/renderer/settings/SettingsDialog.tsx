@@ -6,6 +6,9 @@ import type { TaskType } from '../../shared/schema'
 import { useSettingsDialog } from '../store/settings'
 import { useWorkspace } from '../store/workspace'
 import { Modal } from '../ui/Modal'
+import { ProviderPanel } from '../workspace/ProviderPanel'
+import { SEARCH_ENGINES, type SearchEngine } from '../../shared/address'
+import { getSearchEngine, setSearchEngine } from '../browser/engine'
 import { healthProblemText } from '../workspace/problems'
 
 /** R-PROV-17 / R-PROV-18: providers, API keys and routing (prototype `settings-providers`). */
@@ -28,6 +31,10 @@ function Dialog() {
   const [removing, setRemoving] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [confirmShared, setConfirmShared] = useState(false)
+  // R-PROV-19: providers and the routing of tasks are two tabs; a failure that names a task opens the second and lights that task's row.
+  const focusTask = useSettingsDialog((s) => s.task)
+  const [tab, setTab] = useState<'providers' | 'routing'>(focusTask ? 'routing' : 'providers')
+  const [engine, setEngine] = useState<SearchEngine>(getSearchEngine)
   // R-PROV-17: the routing tables register how to commit what is still being typed, so closing never drops it.
   const flush = useRef<() => Promise<void>>(async () => {})
   const close = useCallback(async () => {
@@ -47,13 +54,16 @@ function Dialog() {
     void load()
   }, [load])
 
-  const run = async (job: () => Promise<unknown>) => {
+  /** Resolves true when the change was written; a failure is shown at the top of the dialog. */
+  const run = async (job: () => Promise<unknown>): Promise<boolean> => {
     setError('')
     try {
       await job()
       await load()
+      return true
     } catch (e) {
       setError(clean(e as Error))
+      return false
     }
   }
   // R-PROV-17: removing a provider or going back to the shared settings is one change at a time, and first saves any route text that was typed but not yet committed.
@@ -124,6 +134,26 @@ function Dialog() {
             )}
           </div>
         )}
+        <div className="mt-3 flex gap-1 border-b border-line-subtle" role="tablist" aria-label={t('settings.title')}>
+          {(['providers', 'routing'] as const).map((id) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={`settings-tab-${id}`}
+              aria-selected={tab === id}
+              aria-controls={`settings-panel-${id}`}
+              className="px-3 py-1.5 text-ui -mb-px border-b-2 aria-selected:border-accent aria-selected:text-fg border-transparent text-fg-2 hover:text-fg"
+              onClick={() => setTab(id)}
+            >
+              {t(id === 'providers' ? 'settings.tab' : 'settings.tabRouting')}
+            </button>
+          ))}
+        </div>
+        <div role="tabpanel" id="settings-panel-providers" aria-labelledby="settings-tab-providers" hidden={tab !== 'providers'}>
+        <div className="mt-3">
+          <ProviderPanel full />
+        </div>
         <h3 className="mt-4 mb-1.5 text-xs font-semibold text-fg-2">{t('settings.providers')}</h3>
         {view?.providers.map((p) => {
           const h = health?.providers.find((x) => x.id === p.id)
@@ -196,7 +226,21 @@ function Dialog() {
           </button>
         )}
 
-        {view && <Routing view={view} run={run} register={(fn) => (flush.current = fn)} />}
+        <h3 className="mt-5 mb-1.5 text-xs font-semibold text-fg-2">{t('settings.browser')}</h3>
+        <label className="flex items-center gap-2 text-meta text-fg-2">
+          {t('settings.searchEngine')}
+          <select className="l-select !mt-0 !w-auto" value={engine} onChange={(e) => (setSearchEngine(e.target.value as SearchEngine), setEngine(e.target.value as SearchEngine))}>
+            {(Object.keys(SEARCH_ENGINES) as SearchEngine[]).map((k) => (
+              <option key={k} value={k}>
+                {t(`settings.engine_${k}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+        </div>
+        <div role="tabpanel" id="settings-panel-routing" aria-labelledby="settings-tab-routing" hidden={tab !== 'routing'}>
+          {view && <Routing view={view} run={run} register={(fn) => (flush.current = fn)} focusTask={focusTask} visible={tab === 'routing'} />}
+        </div>
       </div>
     </Modal>
   )
@@ -211,6 +255,22 @@ function describe(p: ProviderEntry, t: TFunction): string {
   const where = p.base_url ? ` · ${p.base_url}` : ''
   if (p.type === 'gateway') return `${t('settings.gateway')} · ${proto}${where}`
   return `${proto}${where}${p.keyTail ? ` · ${t('settings.saved', { tail: p.keyTail })}` : ''}`
+}
+
+/** Starting points for a new provider: they fill in the kind, the format and the address, and a name that is free. */
+const PRESETS = [
+  { key: 'anthropic', id: 'anthropic', type: 'api_key', protocol: 'anthropic', url: 'https://api.anthropic.com', command: '' },
+  { key: 'openai', id: 'openai', type: 'api_key', protocol: 'openai_compatible', url: 'https://api.openai.com/v1', command: '' },
+  { key: 'deepseek', id: 'deepseek', type: 'api_key', protocol: 'openai_compatible', url: 'https://api.deepseek.com/v1', command: '' },
+  { key: 'openrouter', id: 'openrouter', type: 'api_key', protocol: 'openai_compatible', url: 'https://openrouter.ai/api/v1', command: '' },
+  { key: 'local', id: 'local_gateway', type: 'gateway', protocol: 'openai_compatible', url: 'http://127.0.0.1:8080/v1', command: '' },
+  { key: 'claude_cli', id: 'claude_cli', type: 'cli', protocol: 'openai_compatible', url: '', command: 'claude' }
+] as const
+
+/** `name`, or `name_2`, `name_3`… — the first one nobody has taken. */
+export function freeId(base: string, taken: string[]): string {
+  if (!taken.includes(base)) return base
+  for (let n = 2; ; n++) if (!taken.includes(`${base}_${n}`)) return `${base}_${n}`
 }
 
 function ProviderForm({
@@ -254,6 +314,15 @@ function ProviderForm({
     const guess = guessProtocol(value.trim())
     if (guess && !touched) setProtocol(guess)
   }
+  const applyPreset = (p: (typeof PRESETS)[number]) => {
+    setId(freeId(p.id, existing))
+    setType(p.type)
+    setProtocol(p.protocol)
+    setTouched(true)
+    setUrl(p.url)
+    setCommand(p.command)
+    setResult(null)
+  }
   const idError = !entry && (!/^[a-z][a-z0-9_]{0,31}$/.test(id) ? t('settings.idRule') : existing.includes(id) ? t('settings.idTaken') : '')
   const needsUrl = type === 'gateway'
   const blocked = !!idError || !id || (type === 'cli' && !command.trim()) || (needsUrl && !url.trim()) || (type === 'api_key' && !secure && !!key)
@@ -290,6 +359,15 @@ function ProviderForm({
   return (
     <div className="mt-2 p-3 rounded-lg border border-line-accent" data-testid="provider-form">
       <b className="text-fg">{entry ? t('settings.edit') : t('settings.add')}</b>
+      {!entry && (
+        <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={t('settings.presets')}>
+          {PRESETS.map((p) => (
+            <button key={p.key} type="button" className="l-pill" onClick={() => applyPreset(p)}>
+              {t(`settings.preset_${p.key}`)}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2.5">
         <label className="block mt-2 text-xs text-fg-2">
           {t('settings.name')} *
@@ -400,13 +478,23 @@ const FAMILIES = ['claude', 'gpt', 'gemini', 'deepseek', 'qwen', 'llama', 'mistr
 
 type Edits = Record<string, { model: string; family: string }>
 
-function Routing({ view, run, register }: { view: SettingsView; run: (job: () => Promise<unknown>) => Promise<void>; register: (flush: () => Promise<void>) => void }) {
+function Routing({ view, run, register, focusTask, visible }: { view: SettingsView; run: (job: () => Promise<unknown>) => Promise<boolean>; register: (flush: () => Promise<void>) => void; focusTask: string | null; visible: boolean }) {
   const { t } = useTranslation()
   const ids = view.providers.map((p) => p.id)
   // What is typed but not yet saved, keyed by scope and task; committed on Enter, on leaving the box, and when the dialog closes.
   const edits = useRef<Edits>({})
   const stored = (scope: 'global' | 'project', task: TaskType) => (scope === 'global' ? view.routing : (view.overrides ?? {}))[task]
-  const set = (task: TaskType, scope: 'global' | 'project', route: RouteEntry | null) => run(() => window.sinter.settings.setRoute({ task, scope, route }))
+  // R-PROV-19: a route that was written says so beside its row for a moment.
+  const [saved, setSaved] = useState<string | null>(null)
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => void (savedTimer.current && clearTimeout(savedTimer.current)), [])
+  const set = (task: TaskType, scope: 'global' | 'project', route: RouteEntry | null) =>
+    run(() => window.sinter.settings.setRoute({ task, scope, route })).then((ok) => {
+      if (!ok) return
+      setSaved(`${scope}|${task}`)
+      if (savedTimer.current) clearTimeout(savedTimer.current)
+      savedTimer.current = setTimeout(() => setSaved(null), 1500)
+    })
   const commit = async (scope: 'global' | 'project', task: TaskType) => {
     const key = `${scope}|${task}`
     const edit = edits.current[key]
@@ -426,8 +514,12 @@ function Routing({ view, run, register }: { view: SettingsView; run: (job: () =>
       }
     })
   })
+  const models = suggestions(view)
   const table = (scope: 'global' | 'project') => (
     <RouteTable
+      scope={scope}
+      saved={saved}
+      focusTask={visible ? focusTask : null}
       view={view}
       entries={scope === 'global' ? view.routing : (view.overrides ?? {})}
       choices={ids}
@@ -439,6 +531,11 @@ function Routing({ view, run, register }: { view: SettingsView; run: (job: () =>
   )
   return (
     <>
+      <datalist id="settings-models">
+        {models.map((m) => (
+          <option key={m} value={m} />
+        ))}
+      </datalist>
       <datalist id="settings-families">
         {FAMILIES.map((f) => (
           <option key={f} value={f} />
@@ -458,6 +555,9 @@ function Routing({ view, run, register }: { view: SettingsView; run: (job: () =>
 }
 
 function RouteTable({
+  scope,
+  saved,
+  focusTask,
   view,
   entries,
   choices,
@@ -466,6 +566,9 @@ function RouteTable({
   onEdit,
   onCommit
 }: {
+  scope: 'global' | 'project'
+  saved: string | null
+  focusTask: string | null
   view: SettingsView
   entries: Partial<Record<TaskType, RouteEntry>>
   choices: string[]
@@ -475,6 +578,11 @@ function RouteTable({
   onCommit: (task: TaskType) => void
 }) {
   const { t } = useTranslation()
+  // A task named by the error that sent the person here is scrolled into view and lit for a moment.
+  const lit = useRef<HTMLTableRowElement>(null)
+  useEffect(() => {
+    if (focusTask) lit.current?.scrollIntoView?.({ block: 'center' })
+  }, [focusTask])
   return (
     <table className="w-full border-collapse mt-1">
       <thead>
@@ -491,16 +599,20 @@ function RouteTable({
         {view.tasks.map((task) => {
           const route = entries[task]
           return (
-            <tr key={task} className="border-t border-line-subtle align-top">
-              <td className="py-1 pr-2" title={task}>
+            <tr key={task} ref={task === focusTask && scope === 'global' ? lit : null} data-task={task} data-lit={task === focusTask ? 'true' : undefined} className={`border-t border-line-subtle align-top ${task === focusTask ? 'bg-accent/10 ring-1 ring-inset ring-accent' : ''}`}>
+              <td className="py-1 pr-2">
                 <div className="text-fg">{t(`settings.taskInfo.${task}.name`)}</div>
                 <div className="text-2xs text-fg-3 leading-tight">{t(`settings.taskInfo.${task}.desc`)}</div>
-                <div className="font-mono-num text-2xs text-fg-3">{task}</div>
+                {saved === `${scope}|${task}` && (
+                  <div className="text-2xs text-mastered" role="status">
+                    {t('settings.routeSaved')}
+                  </div>
+                )}
               </td>
               <td className="py-1 pr-2">
                 <select
                   className="l-select !mt-0"
-                  aria-label={`${task} ${t('settings.prov')}`}
+                  aria-label={`${t(`settings.taskInfo.${task}.name`)} · ${t('settings.prov')}`}
                   value={route?.provider ?? ''}
                   onChange={(e) => {
                     const provider = e.target.value
@@ -522,7 +634,8 @@ function RouteTable({
                     key={`${task}:${route.model}:m`}
                     className="l-input !mt-0"
                     data-model-of={task}
-                    aria-label={`${task} ${t('settings.model')}`}
+                    aria-label={`${t(`settings.taskInfo.${task}.name`)} · ${t('settings.model')}`}
+                    list="settings-models"
                     defaultValue={route.model}
                     onChange={(e) => onEdit(task, { model: e.target.value, family: familyRef(task, e.currentTarget) })}
                     onBlur={() => onCommit(task)}
@@ -539,7 +652,7 @@ function RouteTable({
                     className="l-input !mt-0"
                     list="settings-families"
                     data-family-of={task}
-                    aria-label={`${task} ${t('settings.family')}`}
+                    aria-label={`${t(`settings.taskInfo.${task}.name`)} · ${t('settings.family')}`}
                     placeholder={t('settings.familyNone')}
                     defaultValue={route.family ?? ''}
                     onChange={(e) => onEdit(task, { model: modelRef(task, e.currentTarget), family: e.target.value })}
@@ -564,4 +677,11 @@ function familyRef(task: TaskType, from: HTMLInputElement): string {
 }
 function modelRef(task: TaskType, from: HTMLInputElement): string {
   return from.closest('tr')?.querySelector<HTMLInputElement>(`input[data-model-of="${task}"]`)?.value ?? ''
+}
+
+/** Models worth offering in a route's model box: the ones already used somewhere in the routing, then a few well-known ones. */
+const KNOWN_MODELS = ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
+export function suggestions(view: SettingsView): string[] {
+  const used = [...Object.values(view.routing), ...Object.values(view.overrides ?? {})].map((r) => r.model).filter(Boolean)
+  return [...new Set([...used, ...KNOWN_MODELS])]
 }

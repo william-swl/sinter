@@ -324,7 +324,11 @@
     transition: opacity var(--dur-fast) ease;
   }
   /* A row's actions float over its right end, so a row that is not pointed at keeps its whole width for the title. */
+  .reveal-host {
+    position: relative;
+  }
   .reveal-float {
+    opacity: 0;
     position: absolute;
     right: 4px;
     top: 50%;
@@ -339,7 +343,17 @@
   .reveal-host:hover .reveal-float,
   .reveal-host:focus-within .reveal-float,
   .reveal-host.active .reveal-float {
+    opacity: 1;
     pointer-events: auto;
+  }
+  @media (hover: none) {
+    .reveal-float {
+      opacity: 1;
+      pointer-events: auto;
+      position: static;
+      transform: none;
+      background: none;
+    }
   }
 
   /* Switch: a small pill toggle, the one look for on/off settings. */

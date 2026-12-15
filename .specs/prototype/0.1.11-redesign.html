@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<!-- 状态：已确认（用户，2026-12-15，随 0.1.11 计划「确认开发」）。范围：v0.1.11 新增或改版的界面状态——分屏边界与活动分屏、Switch/胶囊/多选框、异常提示条、活动动态与学习者状态栏、
+     浏览器工具栏与失败卡片、原文阅读器顶栏/核验徽章/章节导航/划词条、对话（停止、重新生成、斜杠联想、附件条）、编辑器（格式栏、预览、自动保存）、折叠的审计摘要、
+     队列筛选与 ⋯ 菜单、脑图工具行、历史左右分栏、设置双标签。颜色、间距、按钮一律复用 src/renderer/styles 的 tokens 与 .l-* 类，本页只示意结构。 -->
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sinter · v0.1.11 redesign (prototype)</title>
+<style>
+:root{--bg:#0C0D10;--panel:#13151B;--line:rgba(255,255,255,.1);--fg:#F5F6F9;--fg2:#9599A6;--fg3:#828796;--acc:#818CF8;--ok:#34D399;--warn:#F59E0B;--bad:#F87171}
+:root[data-theme=light]{--bg:#F6F7F9;--panel:#fff;--line:rgba(0,0,0,.12);--fg:#14161B;--fg2:#4B5160;--fg3:#5F6677;--acc:#4F5BD5;--ok:#047857;--warn:#B45309;--bad:#B91C1C}
+body{margin:0;padding:16px;background:var(--bg);color:var(--fg);font:13px/1.5 system-ui,sans-serif}
+h2{font-size:12px;color:var(--fg2);letter-spacing:.06em;margin:22px 0 6px}
+.top{display:flex;gap:8px;margin-bottom:8px}.top button,.b{background:none;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:2px 10px;height:26px}
+.b.p{background:var(--acc);color:#fff;border-color:transparent}.b.d{border-color:var(--bad);color:var(--bad)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;max-width:760px}
+.split{display:flex;gap:1px;background:var(--line);border-radius:6px;overflow:hidden;max-width:760px}.split>div{flex:1;background:var(--bg);min-height:70px}
+.split .hd{background:var(--panel);border-bottom:1px solid var(--line);padding:6px 10px;color:var(--fg2)}.split .act .hd{box-shadow:inset 0 2px 0 var(--acc);color:var(--fg)}
+.sw{display:inline-block;width:28px;height:16px;border-radius:99px;border:1px solid var(--line);position:relative;vertical-align:middle}.sw::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:99px;background:var(--fg3)}
+.sw.on{background:var(--acc);border-color:var(--acc)}.sw.on::after{background:#fff;left:14px}
+.pill{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:0 9px;height:22px;line-height:20px;margin-right:4px;color:var(--fg2)}.pill.on{border-color:var(--acc);color:var(--fg);background:rgba(129,140,248,.16)}
+.chip{display:inline-block;background:rgba(127,127,127,.18);border-radius:4px;padding:0 6px;margin-right:4px;font-size:12px}
+.strip{display:flex;gap:8px;align-items:center;padding:6px 10px;border-top:1px solid var(--line);background:rgba(248,113,113,.08);max-width:300px;color:var(--fg2)}.dot{width:6px;height:6px;border-radius:99px;background:var(--bad);display:inline-block}
+.bar{display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line);position:relative}.bar input{flex:1;background:rgba(127,127,127,.12);border:1px solid var(--line);border-radius:6px;color:var(--fg);padding:3px 8px}
+.prog{position:absolute;left:0;bottom:0;height:2px;width:35%;background:var(--acc)}
+.err{max-width:340px;margin:18px auto;text-align:center;border:1px solid var(--line);border-radius:12px;padding:14px}
+.m{color:var(--fg3);font-size:11px}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.tools{display:flex;gap:2px;margin-bottom:6px}.tools span{border:1px solid var(--line);border-radius:5px;padding:0 7px}
+.menu{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:4px;width:190px}.menu div{padding:4px 8px;border-radius:5px}
+.cols{display:grid;grid-template-columns:230px 1fr;gap:14px}.dl{background:rgba(52,211,153,.2)}.dr{background:rgba(248,113,113,.2)}
+.sel{display:inline-flex;gap:2px;border:1px solid var(--acc);border-radius:10px;background:var(--panel);padding:3px}.sel span{padding:2px 8px;border-radius:7px}
+</style></head><body>
+<div class="top"><button onclick="document.documentElement.dataset.theme=document.documentElement.dataset.theme=='dark'?'light':'dark'">Dark / Light</button>
+<button onclick="document.querySelectorAll('[data-zh]').forEach(e=>{const t=e.textContent;e.textContent=e.dataset.zh;e.dataset.zh=t})">EN / 中</button></div>
+
+<h2 data-zh="1 · 分屏：实线边界，活动分屏标签栏顶部有 2px 主题色线">1 · Split view: a solid border; the active tabset has a 2px accent line</h2>
+<div class="split"><div class="act"><div class="hd">🌐 arxiv.org</div><p class="m" style="padding:0 10px" data-zh="浏览器（活动）">Browser (active)</p></div><div><div class="hd">📄 paper.pdf · Page 3</div><p class="m" style="padding:0 10px" data-zh="原文阅读">Reader</p></div></div>
+
+<h2 data-zh="2 · 控件原语：开关、筛选胶囊、带搜索的多选框">2 · Primitives: switch, filter pills, searchable multi-select</h2>
+<div class="card"><span class="sw on"></span> <span data-zh="自动保存下载">Save downloads to sources</span> &nbsp; <span class="sw"></span> <span data-zh="论断">Claims</span><br><br>
+<span class="pill on" data-zh="全部">All</span><span class="pill" data-zh="待处理">Open</span><span class="pill" data-zh="待核销">To confirm</span><span class="pill" data-zh="已核销">Resolved</span><br><br>
+<span class="chip">paper.pdf ×</span><span class="chip">notes.md ×</span><span class="chip" style="text-decoration:line-through;color:var(--fg3)">gone.pdf ⚠ ×</span> <span class="m" data-zh="搜索并选择资料…">Search and choose sources…</span></div>
+
+<h2 data-zh="3 · 左下角：只在异常时出现的提示条；底栏只讲学习者的话">3 · Left bottom: an alert strip only when something is wrong; a status bar in the learner's words</h2>
+<div class="strip"><span class="dot"></span><span data-zh="1 个 AI 服务需要处理">1 AI service needs attention</span><button class="b" style="margin-left:auto" data-zh="打开设置">Open settings</button></div><br>
+<div class="card" style="padding:4px 10px;display:flex;gap:10px" ><span class="m">📁 ~/Sinter/bispecific · </span><span class="m" data-zh="12 个概念 · 5 份资料">12 concepts · 5 sources</span><span class="m" style="margin-left:auto">v0.1.11</span></div>
+
+<h2 data-zh="4 · 右栏第三标签：活动动态（原始日志在「技术细节」里）">4 · Right pane, third tab: Activity (the raw log is under “Technical details”)</h2>
+<div class="card"><div class="m">10:42 &nbsp;<span style="color:var(--fg)" data-zh="已读完《paper.pdf》（12 节）">Read “paper.pdf” (12 sections)</span></div><div class="m">10:43 &nbsp;<span style="color:var(--fg)" data-zh="从《paper.pdf》生成了 4 个概念、6 个问题">Built 4 concepts and 6 questions from “paper.pdf”</span></div><div class="m bad">10:51 &nbsp;<span data-zh="AI 服务已暂停">AI service paused</span></div><br><button class="b" data-zh="技术细节">Technical details</button></div>
+
+<h2 data-zh="5 · 浏览器：图标工具栏、加载进度条、失败卡片">5 · Browser: icon toolbar, loading progress, failure card</h2>
+<div class="card" style="padding:0"><div class="bar"><span>←</span><span>→</span><span>✕</span><input value="bispecific antibody" aria-label="address"><span>⧉</span><span>↗</span><span class="sw on"></span><button class="b p" data-zh="摄入">Ingest</button><div class="prog"></div></div>
+<div class="err"><b data-zh="页面没能打开">The page could not be loaded</b><div class="m">https://example.org/paper</div><br><button class="b p" data-zh="重试">Retry</button> <button class="b" data-zh="在系统浏览器打开">Open in the system browser</button></div></div>
+
+<h2 data-zh="6 · 原文阅读器：顶栏、核验徽章浮层、章节导航、划词条">6 · Reader: header, verification popover, section navigation, selection bar</h2>
+<div class="card"><div style="display:flex;gap:10px;align-items:center"><b>Bispecific paper</b><span class="m">Methods · Page 3</span><span style="margin-left:auto;color:var(--ok)">✓ <span data-zh="已与缓存核对">Verified against cache</span> ▾</span><button class="b" data-zh="生成概念">Create concept</button><button class="b" data-zh="引入对话">Add to chat</button></div>
+<div style="margin:6px 0"><button class="b" data-zh="‹ 上一节">‹ Previous section</button> <button class="b" data-zh="第 3 / 12 节 · 第 3 页 ▾">Section 3 of 12 · Page 3 ▾</button> <button class="b" data-zh="下一节 ›">Next section ›</button></div>
+<p class="m" style="opacity:.6">Earlier text fades out…</p><p>We measured binding with surface plasmon resonance.</p>
+<div class="sel"><span data-zh="划词入队">Queue selection</span><span data-zh="起草论断">Draft claim</span><span data-zh="复制">Copy</span></div></div>
+
+<h2 data-zh="7 · 对话：流式中发送钮变停止；重新生成；斜杠联想；附件条">7 · Chat: Send becomes Stop while streaming; Regenerate; slash list; attachment chip</h2>
+<div class="card"><div class="m">Sinter · claude-x</div><p>Sample answer… <button class="b" data-zh="重新生成">Regenerate</button></p>
+<div class="menu"><div style="background:rgba(129,140,248,.16)"><b style="color:var(--acc)">/q</b> <span class="m" data-zh="把一个问题放进队列">Queue a question for later</span></div><div><b style="color:var(--acc)">/claim</b> <span class="m" data-zh="据此起草论断">Draft a claim</span></div></div><br>
+<div style="border:1px solid var(--line);border-radius:12px;padding:8px"><div class="chip" style="display:block;margin-bottom:6px">Paper title · 2,431 chars <span style="color:var(--acc)" data-zh="仅本轮">This turn only</span> ×</div><div style="display:flex"><span class="m">Message…</span><button class="b p" style="margin-left:auto">■</button></div></div></div>
+
+<h2 data-zh="8 · 编辑器：格式栏、预览、自动保存状态；审计面板折叠成摘要条">8 · Editor: toolbar, preview, autosave state; audit panels fold into summary strips</h2>
+<div class="card"><div style="display:flex"><span class="m" data-zh="核心架构 › 链配对">Core architecture › Chain pairing</span><span class="ok" style="margin-left:auto" data-zh="已保存">Saved</span></div>
+<div class="tools"><span>H</span><span><b>B</b></span><span><i>I</i></span><span>•</span><span>❝</span><span>&lt;/&gt;</span><span style="margin-left:auto" data-zh="预览">Preview</span></div>
+<div class="cols" style="grid-template-columns:1fr 1fr"><div style="border:1px solid var(--line);border-radius:6px;padding:6px;font-family:monospace">## Pairing<br>See [^raw/paper.pdf#p3…</div><div style="border:1px solid var(--line);border-radius:6px;padding:6px"><b>Pairing</b><br>See <span class="chip">paper.pdf · Page 3</span></div></div><br>
+<div style="border:1px solid var(--line);border-radius:8px;padding:6px 10px">▸ <b data-zh="证据检查">Evidence check</b> <span class="m" data-zh="覆盖率 50% · 准确率 50% · 2 项风险">Coverage 50% · Accuracy 50% · 2 risks</span> <button class="b" style="float:right" data-zh="运行">Run</button></div></div>
+
+<h2 data-zh="9 · 队列：搜索与状态筛选，卡片 ⋯ 菜单">9 · Queue: search and status filters, card ⋯ menu</h2>
+<div class="card"><input style="width:100%;box-sizing:border-box;background:rgba(127,127,127,.12);border:1px solid var(--line);border-radius:6px;color:var(--fg);padding:3px 8px" value="knob"><br><br>
+<span class="pill on" data-zh="全部">All</span><span class="pill" data-zh="待处理">Open</span><span class="pill" data-zh="待核销">To confirm</span><span class="pill" data-zh="已核销">Resolved</span>
+<div style="border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:8px;position:relative">How do knobs pair?<span style="position:absolute;right:8px;top:6px">📌 ⋯</span><div class="menu" style="position:absolute;right:8px;top:30px"><div data-zh="编辑">Edit</div><div data-zh="改归属概念">Move to concept</div><div data-zh="归档">Archive</div></div><br><br><br><br></div></div>
+
+<h2 data-zh="10 · 历史：左边时间线，右边改动（词级高亮）；红色确认条">10 · History: timeline left, changes right (word-level), red confirm bar</h2>
+<div class="card cols"><div><div style="padding:6px;border-radius:6px;background:rgba(129,140,248,.16)"><div data-zh="编辑了概念">Edited a concept</div><div class="m" data-zh="12 分钟前 · 你">12 min ago · You</div></div><div style="padding:6px"><div data-zh="更新了笔记">Updated notes</div><div class="m">30 min ago · Sinter</div></div></div>
+<div><div class="dr">− The knob fits the cavity.</div><div class="dl">+ The knob fits the <mark style="background:transparent;font-weight:700">new</mark> cavity.</div><br><div style="border-left:3px solid var(--bad);padding:6px 8px;background:rgba(248,113,113,.08)" data-zh="回退会改写这些文件；之后还能再回退。 ">Restoring rewrites these files; you can restore again afterwards. <button class="b" data-zh="取消">Cancel</button> <button class="b d" data-zh="确认回退">Confirm restore</button></div></div></div>
+
+<h2 data-zh="11 · 设置：双标签、模板、已保存提示">11 · Settings: two tabs, templates, saved hint</h2>
+<div class="card"><span style="border-bottom:2px solid var(--acc);padding:4px 10px" data-zh="AI 服务商">AI providers</span><span style="padding:4px 10px;color:var(--fg2)" data-zh="任务模型路由">Task models</span><hr style="border:0;border-top:1px solid var(--line)">
+<span class="pill">Anthropic</span><span class="pill">OpenAI</span><span class="pill on">DeepSeek</span><span class="pill">OpenRouter</span><span class="pill" data-zh="本地网关">Local gateway</span><span class="pill">Claude CLI</span>
+<p class="m" data-zh="模型一栏：已保存 ✓；下拉里有已用过的和常用模型。">Model column: Saved ✓; the dropdown lists models already used and common ones.</p></div>
+</body></html>

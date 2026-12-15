@@ -125,12 +125,14 @@ function SessionRow({ session: s, active }: { session: { id: string; file: strin
         <MessageSquare className="w-3.5 h-3.5 text-accent-fg shrink-0" />
         <span className="truncate flex-1 text-ui">{s.title}</span>
       </button>
-      <button className="reveal text-fg-3 hover:text-fg shrink-0" title={t('desk.rename')} aria-label={`${t('desk.rename')} · ${s.title}`} onClick={() => ((committed.current = false), setRenaming(s.title))}>
-        <Pencil className="w-3 h-3" />
-      </button>
-      <button className="reveal text-fg-3 hover:text-fg shrink-0" title={t('desk.delete')} aria-label={`${t('desk.delete')} · ${s.title}`} onClick={() => setDeleting(true)}>
-        <Trash2 className="w-3 h-3" />
-      </button>
+      <span className="reveal-float">
+        <button className="text-fg-3 hover:text-fg shrink-0 p-0.5" title={t('desk.rename')} aria-label={`${t('desk.rename')} · ${s.title}`} onClick={() => ((committed.current = false), setRenaming(s.title))}>
+          <Pencil className="w-3 h-3" />
+        </button>
+        <button className="text-fg-3 hover:text-fg shrink-0 p-0.5" title={t('desk.delete')} aria-label={`${t('desk.delete')} · ${s.title}`} onClick={() => setDeleting(true)}>
+          <Trash2 className="w-3 h-3" />
+        </button>
+      </span>
       {deleting && (
         <ConfirmDelete
           title={t('desk.deleteSessionTitle', { name: s.title })}

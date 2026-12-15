@@ -84,10 +84,10 @@ test('offline desktop learning loop', async ({ baseURL }, info) => {
     await chat.press('Enter')
     await expect(page.locator('article').filter({ hasText: 'More light?' })).toHaveCount(1)
     await button('Link page').click()
-    await expect(button('This turn only ×')).toBeVisible()
+    await expect(page.getByTestId('attachment-chip')).toContainText('This turn only')
     await chat.fill('Explain')
     await chat.press('Enter')
-    await page.getByText('What is scattering?', { exact: true }).click()
+    await page.getByRole('button', { name: 'Only add to the queue: What is scattering?' }).click()
     await page
       .locator('[data-source=session]')
       .last()
@@ -126,7 +126,7 @@ test('offline desktop learning loop', async ({ baseURL }, info) => {
     await page.keyboard.press('Meta+Shift+z')
     await page
       .getByRole('dialog')
-      .getByText(/user · edit/)
+      .getByText(/Edited a concept/)
       .first()
       .click()
     await button('Restore').click()
@@ -194,7 +194,7 @@ test('offline desktop learning loop', async ({ baseURL }, info) => {
 
     await expect.poll(async () => await readFile(join(ws, 'concepts/optics.md'), 'utf8')).toContain('.pdf')
     await expect.poll(async () => (await readdir(join(ws, 'raw'))).filter((f) => f.endsWith('.pdf')).length).toBe(2)
-    await page.getByLabel('Save downloads to sources').uncheck()
+    await page.getByRole('switch', { name: 'Save downloads to sources' }).uncheck()
     await expect.poll(async () => JSON.parse(await readFile(join(ws, '.workbench/workspace_state.json'), 'utf8')).auto).toBe(false)
     const off = await app.evaluate(
       ({ webContents }, url) =>
@@ -226,7 +226,7 @@ test('offline desktop learning loop', async ({ baseURL }, info) => {
     app = await launch()
     const reopened = await app.firstWindow()
     await expect(reopened.getByPlaceholder('Enter a web address or search…')).toHaveValue(url + '/')
-    await expect(reopened.getByLabel('Save downloads to sources')).not.toBeChecked()
+    await expect(reopened.getByRole('switch', { name: 'Save downloads to sources' })).not.toBeChecked()
     await expect(reopened.locator('[data-tab-id^="sess_"]')).toHaveCount(1)
     await reopened.locator('[data-tab-id^="sess_"]').click()
     await expect(reopened.getByTestId('chat-view')).toBeVisible()

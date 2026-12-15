@@ -57,12 +57,13 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
         <button type="button" data-nav className="truncate flex-1 text-ui text-left" onClick={() => void open()}>
           {file.name}
         </button>
-        <button className="reveal text-fg-3 hover:text-fg shrink-0 disabled:opacity-40" disabled={!!status && !failed} title={t('desk.delete')} aria-label={`${t('desk.delete')} · ${file.name}`} onClick={() => setDeleting(true)}>
+        <span className="reveal-float">
+        <button className="text-fg-3 hover:text-fg shrink-0 p-0.5 disabled:opacity-40" disabled={!!status && !failed} title={t('desk.delete')} aria-label={`${t('desk.delete')} · ${file.name}`} onClick={() => setDeleting(true)}>
           <Trash2 className="w-3 h-3" />
         </button>
         {file.indexed && !failed && (
           <button
-            className="reveal text-fg-3 hover:text-fg shrink-0"
+            className="text-fg-3 hover:text-fg shrink-0 p-0.5"
             title={t('sources.open.links')}
             aria-label={`${t('sources.open.links')} · ${file.name}`}
             onClick={() => useLearning.getState().show({ id: linksTabId(file.file), title: file.name, data: 'links' })}
@@ -70,6 +71,7 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
             <Link2 className="w-3 h-3" />
           </button>
         )}
+        </span>
         {!status && !file.indexed && (
           <button className="text-meta px-1.5 rounded border border-line text-fg-2 hover:text-fg shrink-0" onClick={ingest}>
             {t('ingest.go')}
@@ -133,7 +135,7 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
         </>
       )}
       {failed && status?.problem && (
-        <div className="mt-0.5 ml-5 text-2xs text-danger" data-testid="raw-problem">
+        <div className="mt-0.5 ml-5 text-2xs text-danger select-text" data-testid="raw-problem">
           {taskProblemText(t, status.problem)}
         </div>
       )}

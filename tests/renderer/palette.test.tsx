@@ -213,7 +213,6 @@ it('[R-DESK-09] when the results shrink under the highlighted row, Enter opens t
 })
 
 it('[R-DESK-27] every row of ⌘K has an icon, commands show their shortcut at the right, and the developer commands sit in a group of their own at the end', async () => {
-  const user = userEvent.setup()
   render(<Actions />)
   fireEvent.keyDown(window, { key: 'k', metaKey: true })
   const list = await screen.findByTestId('palette')

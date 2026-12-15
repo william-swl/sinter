@@ -1,4 +1,4 @@
-import { isMacPlatform, modLabel } from '../../shared/shortcuts'
+import { formatShortcut, isMacPlatform, modLabel } from '../../shared/shortcuts'
 import { useOverlayRequest } from '../store/overlay'
 import { useSettingsDialog } from '../store/settings'
 import { openWeb } from '../browser/BrowserTab'
@@ -64,7 +64,7 @@ export function TopBar({ compiler, theme, onToggleTheme, showLeftToggle, showRig
           {t('topbar.languageLabel')}
         </button>
         {showRightToggle && (
-          <button type="button" className="l-btn aria-pressed:bg-[var(--bg-selected)]" aria-pressed={!rightCollapsed} title={t('topbar.toggleRight')} aria-label={t('topbar.toggleRight')} onClick={onToggleRight}>
+          <button type="button" className="l-btn aria-pressed:bg-[var(--bg-selected)]" aria-pressed={!rightCollapsed} title={t('topbar.toggleRight', { key: formatShortcut('mod+shift+B') })} aria-label={t('topbar.toggleRight', { key: formatShortcut('mod+shift+B') })} onClick={onToggleRight}>
             <PanelRight className="w-3.5 h-3.5" />
           </button>
         )}

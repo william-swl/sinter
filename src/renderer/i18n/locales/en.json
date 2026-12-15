@@ -1,7 +1,7 @@
 {
   "topbar": {
     "toggleLeft": "Toggle Explorer ({{key}})",
-    "toggleRight": "Toggle Queue & Graph",
+    "toggleRight": "Toggle Queue & Graph ({{key}})",
     "switchTheme": "Switch Theme (Light / Dark)",
     "switchLanguage": "Switch Language (中文 / EN)",
     "languageLabel": "EN / 中"
@@ -53,6 +53,21 @@
   },
   "toast": {"dismiss": "Dismiss"},
   "settings": {
+    "engine_baidu": "Baidu",
+    "engine_duckduckgo": "DuckDuckGo",
+    "engine_bing": "Bing",
+    "engine_google": "Google",
+    "searchEngine": "Search engine for words typed in the address box",
+    "browser": "Browser",
+    "preset_claude_cli": "Claude CLI",
+    "preset_local": "Local gateway",
+    "preset_openrouter": "OpenRouter",
+    "preset_deepseek": "DeepSeek",
+    "preset_openai": "OpenAI",
+    "preset_anthropic": "Anthropic",
+    "presets": "Start from a template",
+    "routeSaved": "Saved",
+    "tabRouting": "Task models",
     "requiredNote": "* required",
     "useSharedAsk": "Drop this project’s own providers and routes and follow the shared settings?",
     "loadFailed": "Could not load the settings.",
@@ -115,7 +130,7 @@
     "title": "Settings",
     "tab": "AI providers",
     "open": "Settings",
-    "keysNote": "Keys are stored on this Mac only, encrypted with the system keychain. They are never written to your project folder or its git repository.",
+    "keysNote": "Keys are stored on this computer only, encrypted with the system keychain. They are never written to your project folder or its git repository.",
     "insecure": "Secure storage is not available on this Mac, so API keys cannot be saved. Use an environment variable instead.",
     "providers": "Providers",
     "add": "Add provider",
@@ -699,7 +714,7 @@
     "blocked": "Only HTTP and HTTPS addresses are supported.",
     "failed": "Could not load page.",
     "emptySelection": "Select text first.",
-    "download": "Document added to raw/",
+    "download": "Document added to your sources",
     "downloadFailed": "Download interrupted. No document imported.",
     "unreadable": "Cannot read this page. Select text or import a PDF.",
     "queued": "Selection queued",
@@ -915,7 +930,7 @@
       "invalid": "That change is not allowed"
     },
     "list": {
-      "title": "claims/",
+      "title": "Claims",
       "open": "Open claim"
     },
     "draft": {

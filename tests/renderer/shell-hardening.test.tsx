@@ -1,4 +1,4 @@
-import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { FileText } from 'lucide-react'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -8,7 +8,7 @@ import { BriefDialog } from '../../src/renderer/overlays/BriefDialog'
 import { ProviderPanel } from '../../src/renderer/workspace/ProviderPanel'
 import { LogsView } from '../../src/renderer/logs/LogsView'
 import { CompilerPill } from '../../src/renderer/shell/CompilerPill'
-import { useShellLayout } from '../../src/renderer/shell/layout'
+import { usePaneShortcuts, useShellLayout } from '../../src/renderer/shell/layout'
 import { LeftPane } from '../../src/renderer/shell/LeftPane'
 import { RawRow } from '../../src/renderer/shell/RawRow'
 import { useLearning } from '../../src/renderer/store/learning'
@@ -187,4 +187,25 @@ it('[R-PROV-06] only a paused provider is amber, and Re-check is locked while it
   expect(screen.getByRole('button', { name: 'Re-check' })).toBeDisabled()
   await act(async () => release())
   expect(screen.getByRole('button', { name: 'Re-check' })).toBeEnabled()
+})
+
+it('[R-DESK-28] ⌘⇧B folds the right pane the way ⌘B folds the left one, and the row actions float over the row instead of taking its title’s width', () => {
+  const left = vi.fn()
+  const right = vi.fn()
+  const { unmount } = renderHook(() => usePaneShortcuts(() => {}, left, right))
+  fireEvent.keyDown(window, { key: 'b', metaKey: true })
+  expect(left).toHaveBeenCalledTimes(1)
+  expect(right).not.toHaveBeenCalled()
+  fireEvent.keyDown(window, { key: 'B', metaKey: true, shiftKey: true })
+  expect(right).toHaveBeenCalledTimes(1)
+  expect(left).toHaveBeenCalledTimes(1)
+  unmount()
+  useWorkspace.setState({ view: sampleView({ raw: [{ file: 'raw/a.pdf', name: 'a.pdf', kind: 'pdf', indexed: true }] }) })
+  render(<LeftPane />)
+  const row = screen.getByTestId('raw-row')
+  expect(row).toHaveClass('reveal-host')
+  const delete_ = within(row).getByRole('button', { name: /Delete/ })
+  expect(delete_.closest('.reveal-float')).not.toBeNull()
+  // The key caps ⌘1 / ⌘3 are no longer drawn in the headers; they are in the tooltips.
+  expect(screen.queryByText('⌘1')).not.toBeInTheDocument()
 })

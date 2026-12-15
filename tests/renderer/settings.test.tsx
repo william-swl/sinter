@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLanguage } from '../../src/renderer/i18n'
@@ -86,9 +86,10 @@ describe('settings dialog', () => {
     const user = userEvent.setup()
     render(<SettingsDialog />)
     await screen.findAllByTestId('provider-card')
-    await user.selectOptions(screen.getAllByLabelText('chat_primary Provider')[0]!, 'direct_api')
+    fireEvent.click(screen.getByRole('tab', { name: 'Task models' }))
+    await user.selectOptions(screen.getAllByLabelText('Chat answers · Provider')[0]!, 'direct_api')
     expect(fake().settings.setRoute).toHaveBeenCalledWith({ task: 'chat_primary', scope: 'global', route: { provider: 'direct_api', model: 'claude-opus-4-6' } })
-    const selects = screen.getAllByLabelText('raw_router Provider')
+    const selects = screen.getAllByLabelText('Source routing · Provider')
     await user.selectOptions(selects[1]!, '')
     expect(fake().settings.setRoute).toHaveBeenCalledWith({ task: 'raw_router', scope: 'project', route: null })
   })
@@ -125,7 +126,8 @@ describe('settings dialog', () => {
     vi.mocked(fake().settings.setRoute).mockClear()
     render(<SettingsDialog />)
     const banner = await screen.findByTestId('project-banner')
-    const model = screen.getAllByRole('textbox').find((b) => (b as HTMLInputElement).value === 'tiny') as HTMLInputElement | undefined
+    fireEvent.click(screen.getByRole('tab', { name: 'Task models' }))
+    const model = screen.getAllByLabelText(/· Model/).find((b) => (b as HTMLInputElement).value === 'tiny') as HTMLInputElement | undefined
     expect(model).toBeDefined()
     await user.clear(model!)
     await user.type(model!, 'tiny-2')
@@ -227,6 +229,7 @@ describe('settings dialog', () => {
   it('[R-PROV-17] the routing table shows readable task names with a one-line purpose, and a Family column', async () => {
     render(<SettingsDialog />)
     await screen.findAllByTestId('provider-card')
+    fireEvent.click(screen.getByRole('tab', { name: 'Task models' }))
     expect(screen.getAllByText('Chat answers').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Answers your questions in a session.').length).toBeGreaterThan(0)
     expect(screen.getAllByRole('columnheader', { name: 'Family' }).length).toBe(2)
@@ -237,16 +240,17 @@ describe('settings dialog', () => {
     vi.mocked(fake().settings.get).mockResolvedValue(view({ tasks: ['chat_primary', 'wiki_compiler'], routing: { chat_primary: { provider: 'claude_cli', model: 'claude-opus-4-6' }, wiki_compiler: { provider: 'claude_cli', model: 'sonnet' } }, overrides: null }))
     render(<SettingsDialog />)
     await screen.findAllByTestId('provider-card')
-    const model = screen.getByLabelText('chat_primary Model')
+    fireEvent.click(screen.getByRole('tab', { name: 'Task models' }))
+    const model = screen.getByLabelText('Chat answers · Model')
     await user.clear(model)
     await user.type(model, 'opus-5{Enter}')
     await waitFor(() => expect(fake().settings.setRoute).toHaveBeenCalledWith({ task: 'chat_primary', scope: 'global', route: { provider: 'claude_cli', model: 'opus-5' } }))
-    const family = screen.getByLabelText('wiki_compiler Family')
+    const family = screen.getByLabelText('Concept notes · Family')
     await user.type(family, 'claude')
     await user.tab()
     await waitFor(() => expect(fake().settings.setRoute).toHaveBeenCalledWith({ task: 'wiki_compiler', scope: 'global', route: { provider: 'claude_cli', model: 'sonnet', family: 'claude' } }))
     vi.mocked(fake().settings.setRoute).mockClear()
-    const again = screen.getByLabelText('chat_primary Family')
+    const again = screen.getByLabelText('Chat answers · Family')
     await user.type(again, 'gpt')
     await user.keyboard('{Escape}')
     await waitFor(() => expect(fake().settings.setRoute).toHaveBeenCalledWith({ task: 'chat_primary', scope: 'global', route: { provider: 'claude_cli', model: 'opus-5', family: 'gpt' } }))
@@ -263,13 +267,14 @@ describe('settings dialog', () => {
     })
     render(<SettingsDialog />)
     await screen.findAllByTestId('provider-card')
-    const model = screen.getByLabelText('chat_primary Model')
+    fireEvent.click(screen.getByRole('tab', { name: 'Task models' }))
+    const model = screen.getByLabelText('Chat answers · Model')
     await user.clear(model)
     await user.type(model, 'new')
     await user.tab()
     await waitFor(() => expect(fake().settings.setRoute).toHaveBeenCalled())
-    await waitFor(() => expect(screen.getByLabelText('chat_primary Model')).toHaveValue('new'))
-    expect(screen.getByLabelText('chat_primary Family')).toHaveFocus()
+    await waitFor(() => expect(screen.getByLabelText('Chat answers · Model')).toHaveValue('new'))
+    expect(screen.getByLabelText('Chat answers · Family')).toHaveFocus()
   })
 
   it('[R-PROV-17] the form says what is required, and a test result is dropped as soon as the settings it tested change', async () => {
@@ -302,5 +307,67 @@ describe('settings dialog', () => {
     await screen.findAllByTestId('provider-card')
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+})
+
+describe('settings dialog tabs, templates and focus', () => {
+  beforeEach(async () => {
+    await setLanguage('en')
+    localStorage.clear()
+    useSettingsDialog.setState({ open: true, task: null })
+    vi.mocked(fake().settings.get).mockResolvedValue(view())
+  })
+
+  it('[R-PROV-20] providers and task models are two tabs; the provider tab also lists every provider’s health and the browser search engine', async () => {
+    const user = userEvent.setup()
+    render(<SettingsDialog />)
+    await screen.findAllByTestId('provider-card')
+    expect(screen.getByRole('tab', { name: 'AI providers' })).toHaveAttribute('aria-selected', 'true')
+    expect(document.getElementById('settings-panel-providers')).toBeVisible()
+    expect(document.getElementById('settings-panel-routing')).not.toBeVisible()
+    await user.click(screen.getByRole('tab', { name: 'Task models' }))
+    expect(document.getElementById('settings-panel-routing')).toBeVisible()
+    expect(document.getElementById('settings-panel-providers')).not.toBeVisible()
+    // The routing rows show the task's name and purpose, never its internal key.
+    expect(screen.queryByText('chat_primary')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: 'AI providers' }))
+    await user.selectOptions(screen.getByLabelText('Search engine for words typed in the address box'), 'duckduckgo')
+    expect(localStorage.getItem('sinter.searchEngine')).toBe('duckduckgo')
+    expect(screen.getByText(/stored on this computer only/)).toBeInTheDocument()
+  })
+
+  it('[R-PROV-20] a template fills in the kind, format and address with a free name', async () => {
+    const user = userEvent.setup()
+    render(<SettingsDialog />)
+    await screen.findAllByTestId('provider-card')
+    await user.click(screen.getByRole('button', { name: '+ Add provider' }))
+    const form = screen.getByTestId('provider-form')
+    await user.click(within(form).getByRole('button', { name: 'DeepSeek' }))
+    expect(within(form).getByLabelText(/^Name/)).toHaveValue('deepseek')
+    expect(within(form).getByLabelText(/^Address|^URL|Base/i)).toHaveValue('https://api.deepseek.com/v1')
+    await user.click(within(form).getByRole('button', { name: 'Claude CLI' }))
+    expect(within(form).getByLabelText(/^Command/)).toHaveValue('claude')
+  })
+
+  it('[R-PROV-20] opened for a task, the dialog shows the task models tab with that row lit', async () => {
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    useSettingsDialog.setState({ open: true, task: 'raw_router' })
+    render(<SettingsDialog />)
+    await screen.findAllByTestId('provider-card')
+    expect(screen.getByRole('tab', { name: 'Task models' })).toHaveAttribute('aria-selected', 'true')
+    const lit = document.querySelector('tr[data-lit="true"]')
+    expect(lit).toHaveAttribute('data-task', 'raw_router')
+    expect(scroll).toHaveBeenCalled()
+  })
+
+  it('[R-PROV-20] a saved route says so beside its row, and the model box offers the models already used', async () => {
+    const user = userEvent.setup()
+    render(<SettingsDialog />)
+    await screen.findAllByTestId('provider-card')
+    await user.click(screen.getByRole('tab', { name: 'Task models' }))
+    expect([...document.querySelectorAll('#settings-models option')].map((o) => (o as HTMLOptionElement).value)).toContain('claude-opus-4-6')
+    await user.selectOptions(screen.getAllByLabelText('Chat answers · Provider')[0]!, 'direct_api')
+    expect(await screen.findAllByText('Saved')).not.toHaveLength(0)
   })
 })
