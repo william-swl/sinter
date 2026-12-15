@@ -271,6 +271,7 @@
     "yesterday": "昨天 {{time}}"
   },
   "chat": {
+    "pageN": "第 {{n}} 页",
     "askFailed": "没能开启这段对话。",
     "askFirst": "问出你的第一个问题…",
     "slashClaim": "据此或上一条回答起草论断",
@@ -342,12 +343,26 @@
     "send": "发送"
   },
   "source": {
+    "openChat": "打开对话",
+    "addedToChat": "已加入「{{chat}}」",
+    "alreadyInChat": "已经在「{{chat}}」里了",
+    "noChat": "先打开一段对话，再把这一段加进去。",
+    "bringToChatTip": "把这一段加入你最近看的那段对话",
+    "bringToChat": "引入对话",
+    "createConceptTip": "以这份资料为依据新建一个概念",
+    "createConcept": "生成概念",
+    "rangeLabel": "范围",
+    "extractionLabel": "提取方式",
+    "details": "核对依据",
+    "notVerified": "未核对",
+    "contents": "目录",
+    "position": "第 {{n}} / {{total}} 节",
     "chunkFailed": "无法读取这个片段。",
     "importFailed": "无法导入 PDF。",
     "reingestFailed": "无法重新摄入这份资料。",
     "section": "章节",
-    "prev": "‹ 上一片段",
-    "next": "下一片段 ›",
+    "prev": "‹ 上一节",
+    "next": "下一节 ›",
     "loading": "正在读取引用原文…",
     "loadFailed": "无法读取这条引用。",
     "verified": "已与缓存核对",
@@ -453,6 +468,8 @@
     "compileNow": "立即更新"
   },
   "desk": {
+    "conceptFrom": "依据：{{files}}",
+    "titlePlaceholder": "给概念起个名字",
     "removeAttachment": "移除关联页面",
     "openIngested": "打开查看",
     "autoTip": "开启后，在浏览器里下载的文档会自动保存到原始资料。",
@@ -679,9 +696,12 @@
       "hint_only": "仅作启发"
     },
     "panel": {
+      "flags": "标记",
+      "manageLedger": "管理信源名录",
+      "saved": "已保存",
       "loadFailed": "无法读取这份资料的判断信息。",
       "edit": "编辑判断",
-      "done": "完成",
+      "done": "收起",
       "doubtCount": "{{count}} 个疑点",
       "saveFailed": "判断没有保存成功",
       "title": "信源判定",
@@ -695,6 +715,9 @@
       "note": "存疑原因（可选）"
     },
     "ledger": {
+      "fileTip": "保存在 {{path}}",
+      "search": "搜索名录",
+      "duplicate": "有另一条名录的匹配相同。",
       "loadFailed": "无法读取台账。",
       "empty": "还没有条目，可以在下面添加。",
       "deleteAsk": "删除这一条？",

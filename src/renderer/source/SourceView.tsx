@@ -1,7 +1,10 @@
-import { CircleAlert, FileSearch, RotateCw, ShieldCheck } from 'lucide-react'
+import { ChevronDown, CircleAlert, Copy, CornerDownRight, FilePlus, FileSearch, MessageSquarePlus, RotateCw, Scale, ShieldCheck } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { SourceOutline, SourcePassage } from '../../shared/workspace'
+import { MAX_MANUAL_SOURCES, type SourceOutline, type SourcePassage } from '../../shared/workspace'
+import { useClaimDraft } from '../claims/draft'
+import { useNewConcept } from '../store/newConcept'
+import { SelectionBar, type BarAction } from '../ui/SelectionBar'
 import { useLearning } from '../store/learning'
 import { toast } from '../store/toasts'
 import { useFindHighlight } from '../ui/highlight'
@@ -50,7 +53,7 @@ function SheetGrid({ text }: { text: string }) {
         )}
         <tbody>
           {body.map((r, i) => (
-            <tr key={i} className="bg-accent/20">
+            <tr key={i} className="odd:bg-ink/[0.02] even:bg-ink/[0.05]">
               {r.map((c, j) => (
                 <td key={j} className={`px-2 py-1 border border-line-subtle text-fg align-top ${j === 0 ? 'text-fg-2' : ''}`}>
                   {c}
@@ -122,39 +125,108 @@ function RenderBanner({ passage }: { passage: SourcePassage }) {
   )
 }
 
-/** R-ING-26: previous / next fragment, the fragment's place in the file, and a jump to any section. */
+/** R-ING-26: "Previous section / Next section", where the reader is in the file (section, page), and a contents list to jump anywhere. */
 export function Stepper({ outline, chunkId, go }: { outline: SourceOutline; chunkId: string; go: (id: string) => void }) {
   const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLSpanElement>(null)
   const index = outline.chunks.findIndex((c) => c.id === chunkId)
   const current = outline.chunks[index]
+  useEffect(() => {
+    if (!open) return
+    const away = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', away)
+    document.addEventListener('keydown', away)
+    return () => {
+      document.removeEventListener('mousedown', away)
+      document.removeEventListener('keydown', away)
+    }
+  }, [open])
   return (
-    <span className="ml-auto flex items-center gap-1.5" data-testid="source-stepper">
-      <select
-        className="l-select !mt-0 !w-auto max-w-[200px] !py-0.5"
-        aria-label={t('source.section')}
-        value={current?.sectionId ?? ''}
-        onChange={(e) => {
-          const first = outline.chunks.find((c) => c.sectionId === e.target.value)
-          if (first) go(first.id)
-        }}
-      >
-        {outline.sections
-          .filter((s) => outline.chunks.some((c) => c.sectionId === s.id))
-          .map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.title}
-            </option>
-          ))}
-      </select>
+    <span ref={box} className="relative flex items-center gap-1.5" data-testid="source-stepper">
       <button type="button" className="l-btn h-6 px-2 text-meta" disabled={index <= 0} onClick={() => go(outline.chunks[index - 1]!.id)}>
         {t('source.prev')}
       </button>
-      <span className="font-mono-num text-fg-2" data-testid="source-position">
-        {index >= 0 ? index + 1 : '–'} / {outline.chunks.length}
-      </span>
+      <button type="button" className="l-btn h-6 px-2 text-meta font-mono-num gap-1" aria-expanded={open} aria-haspopup="listbox" title={t('source.contents')} onClick={() => setOpen((o) => !o)} data-testid="source-position">
+        {t('source.position', { n: index >= 0 ? index + 1 : '–', total: outline.chunks.length })}
+        {current?.page ? ` · ${t('chat.pageN', { n: current.page })}` : ''}
+        <ChevronDown className="w-3 h-3" />
+      </button>
       <button type="button" className="l-btn h-6 px-2 text-meta" disabled={index < 0 || index >= outline.chunks.length - 1} onClick={() => go(outline.chunks[index + 1]!.id)}>
         {t('source.next')}
       </button>
+      {open && (
+        <div role="listbox" aria-label={t('source.contents')} className="absolute left-0 top-8 z-30 w-72 max-h-[50vh] overflow-y-auto p-1 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]">
+          {outline.chunks.map((c, i) => (
+            <button
+              key={c.id}
+              type="button"
+              role="option"
+              aria-selected={c.id === chunkId}
+              className="l-row w-full text-left aria-selected:bg-[var(--bg-selected)]"
+              onClick={() => (setOpen(false), go(c.id))}
+            >
+              <span className="font-mono-num text-xs text-fg-3 w-6 shrink-0">{i + 1}</span>
+              <span className="truncate flex-1">{outline.sections.find((s) => s.id === c.sectionId)?.title || t('source.untitledSection')}</span>
+              {c.page ? <span className="text-xs text-fg-3 shrink-0">{t('chat.pageN', { n: c.page })}</span> : null}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  )
+}
+
+/** The checks behind "verified": where the fragment sits in the file and what it was compared with. Kept out of the way until asked for. */
+function VerifyBadge({ passage, stale }: { passage: SourcePassage; stale: boolean }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', away)
+    document.addEventListener('keydown', away)
+    return () => {
+      document.removeEventListener('mousedown', away)
+      document.removeEventListener('keydown', away)
+    }
+  }, [open])
+  return (
+    <span ref={box} className="relative">
+      <button
+        type="button"
+        className={`inline-flex items-center gap-1 px-1.5 h-6 rounded-full border text-meta ${stale ? 'border-review/50 text-review' : 'border-mastered/40 text-mastered'}`}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        data-testid="source-badge"
+        onClick={() => setOpen((o) => !o)}
+      >
+        {stale ? <CircleAlert className="w-3.5 h-3.5" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+        {stale ? t('source.notVerified') : t('source.verified')}
+      </button>
+      {open && (
+        <div role="dialog" aria-label={t('source.details')} className="absolute right-0 top-8 z-30 w-72 p-2.5 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] text-meta select-text" data-testid="source-details">
+          <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+            <span className="text-fg-3">{t('source.anchor')}</span>
+            <span className="font-mono-num text-fg-2 break-all">{passage.anchor}</span>
+            <span className="text-fg-3">{t('source.fingerprint')}</span>
+            <span className="font-mono-num text-fg-2">{passage.fingerprint || '—'}</span>
+            <span className="text-fg-3">{t('source.extractionLabel')}</span>
+            <span className="text-fg-2">{t(`source.extraction.${passage.extraction}`)}</span>
+            {passage.range !== null && (
+              <>
+                <span className="text-fg-3">{t('source.rangeLabel')}</span>
+                <span className="font-mono-num text-fg-2">{passage.range}</span>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </span>
   )
 }
@@ -254,6 +326,52 @@ export function SourceView({ id }: { id: string }) {
   }
 
   const stale = passage.status !== 'valid'
+  const displayName = (outline?.title || passage.source.split('/').pop() || passage.source).trim()
+  const barActions: BarAction[] = [
+    {
+      key: 'queue',
+      label: t('chat.queueSelection'),
+      icon: CornerDownRight,
+      run: async (text) => {
+        try {
+          const item = await window.sinter.queue.add(text.slice(0, 500))
+          toast({ tone: 'success', title: t('queue.added'), detail: item.question })
+        } catch {
+          toast({ tone: 'warn', title: t('chat.queueFailed') })
+          return false
+        }
+      }
+    },
+    { key: 'claim', label: t('claims.draft.action'), icon: Scale, run: (text) => useClaimDraft.getState().open({ origin: 'selection', text: text.slice(0, 8000) }) },
+    {
+      key: 'copy',
+      label: t('chat.copy'),
+      icon: Copy,
+      run: async (text) => {
+        try {
+          await navigator.clipboard.writeText(text)
+        } catch {
+          toast({ tone: 'warn', title: t('chat.copyFailed') })
+          return false
+        }
+      }
+    }
+  ]
+  /** Hand this passage to the conversation looked at last: it is added to the passages that session reads from. */
+  const bringToChat = async () => {
+    const chat = useLearning.getState().lastChat
+    const target = chat ? useLearning.getState().sessions[chat] : undefined
+    if (!chat || !target) return toast({ tone: 'warn', title: t('source.noChat') })
+    const manual = target.context.routed.filter((r) => r.manual).map((r) => ({ source: r.source, chunkId: r.chunkId }))
+    if (manual.some((m) => m.source === passage.source && m.chunkId === passage.chunkId)) return toast({ tone: 'success', title: t('source.alreadyInChat', { chat: target.title }) })
+    if (manual.length >= MAX_MANUAL_SOURCES) return toast({ tone: 'warn', title: t('chat.limitReached') })
+    try {
+      await window.sinter.session.setSources(chat, [...manual, { source: passage.source, chunkId: passage.chunkId }], false)
+      toast({ tone: 'success', title: t('source.addedToChat', { chat: target.title }), action: { label: t('source.openChat'), run: () => void useLearning.getState().openSession(chat) } })
+    } catch {
+      toast({ tone: 'warn', title: t('chat.sourcesFailed') })
+    }
+  }
   const reingest = async () => {
     setBusy(true)
     try {
@@ -275,7 +393,7 @@ export function SourceView({ id }: { id: string }) {
       onKeyDown={(e) => {
         if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
         // Arrow keys inside a text box or a list keep their own meaning.
-        if (e.target instanceof HTMLElement && (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable)) return
+        if (e.target instanceof HTMLElement && (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable || e.target.closest('[role=listbox]'))) return
         // A table wider than the view scrolls sideways with the same keys.
         const wide = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>('[data-hscroll]') : null
         if (wide && wide.scrollWidth > wide.clientWidth) return
@@ -286,35 +404,35 @@ export function SourceView({ id }: { id: string }) {
         setChunkId(next.id)
       }}
     >
-      <div className="px-3.5 py-2 border-b border-line-subtle flex flex-wrap items-center gap-2 text-meta shrink-0 bg-ink/[0.015]">
-        <FileSearch className="w-3.5 h-3.5 text-accent-fg" />
-        <span className="font-mono-num text-fg-body truncate" title={passage.source}>
-          {passage.source}
+      <div className="px-3.5 py-2 border-b border-line-subtle flex flex-wrap items-center gap-x-3 gap-y-1.5 text-meta shrink-0 bg-ink/[0.015]">
+        <FileSearch className="w-3.5 h-3.5 text-accent-fg shrink-0" />
+        <span className="min-w-0 truncate text-ui font-medium text-fg" title={passage.source}>
+          {displayName}
         </span>
-        {passage.page !== null && (
-          <span className="px-1.5 py-0.5 rounded bg-ink/5 border border-ink/10 text-fg-2">{passage.extraction === 'pptx' ? t('source.slide', { n: passage.page }) : `p.${passage.page}`}</span>
-        )}
-        {passage.range !== null && <span className="px-1.5 py-0.5 rounded bg-ink/5 border border-ink/10 text-fg-2 font-mono-num">{passage.range}</span>}
-        <span className="px-1.5 py-0.5 rounded bg-ink/5 border border-ink/10 text-fg-2">{t(`source.extraction.${passage.extraction}`)}</span>
-        {outline && outline.chunks.length > 1 && <Stepper outline={outline} chunkId={chunkId} go={setChunkId} />}
-        {!stale && (
-          <span className={`inline-flex items-center gap-1 text-mastered ${outline && outline.chunks.length > 1 ? '' : 'ml-auto'}`}>
-            <ShieldCheck className="w-3.5 h-3.5" />
-            {t('source.verified')}
-          </span>
+        <span className="text-fg-2 truncate" data-testid="source-place">
+          {[passage.sectionTitle, passage.page !== null ? (passage.extraction === 'pptx' ? t('source.slide', { n: passage.page }) : t('chat.pageN', { n: passage.page })) : null, passage.range].filter(Boolean).join(' · ')}
+        </span>
+        <span className="flex-1" />
+        <VerifyBadge passage={passage} stale={stale} />
+        <button type="button" className="l-btn h-6 px-2 text-meta" title={t('source.createConceptTip')} onClick={() => useNewConcept.getState().show('root', { title: displayName.replace(/\.[a-z0-9]+$/i, ''), related: [passage.source] })}>
+          <FilePlus className="w-3 h-3" />
+          {t('source.createConcept')}
+        </button>
+        <button type="button" className="l-btn h-6 px-2 text-meta" title={t('source.bringToChatTip')} onClick={() => void bringToChat()}>
+          <MessageSquarePlus className="w-3 h-3" />
+          {t('source.bringToChat')}
+        </button>
+        {outline && outline.chunks.length > 1 && (
+          <div className="basis-full flex items-center">
+            <Stepper outline={outline} chunkId={chunkId} go={setChunkId} />
+          </div>
         )}
       </div>
 
       <div ref={reader} className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
-        <div className="max-w-[760px] mx-auto">
+        <div className="max-w-3xl mx-auto">
           <div className="text-meta text-fg-2">{passage.sectionTitle || t('source.untitledSection')}</div>
           <h1 className="mt-1 text-display leading-tight font-semibold text-fg">{passage.title}</h1>
-          <div className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-meta">
-            <span className="text-fg-3">{t('source.anchor')}</span>
-            <span className="font-mono-num text-fg-2 break-all">{passage.anchor}</span>
-            <span className="text-fg-3">{t('source.fingerprint')}</span>
-            <span className="font-mono-num text-fg-2">{passage.fingerprint || '—'}</span>
-          </div>
 
           {stale && (
             <div className="mt-4 p-3 rounded-lg border border-review/40 bg-review/10" role="alert" data-testid="source-stale">
@@ -339,19 +457,20 @@ export function SourceView({ id }: { id: string }) {
           {passage.extraction === 'xlsx' && passage.text ? (
             <SheetGrid text={passage.text} />
           ) : (
-            <article className="mt-6 text-body leading-[1.8] text-fg-body whitespace-pre-wrap select-text" data-testid="source-text">
-              {passage.before && <span className="text-fg-3">…{passage.before}</span>}
+            <article className="mt-6 text-body leading-relaxed text-fg-body whitespace-pre-wrap select-text" data-testid="source-text" data-source="raw">
+              {passage.before && <span className="source-fade-before">…{passage.before}</span>}
               {stale ? (
                 <span className="text-fg-body">{passage.text}</span>
               ) : (
                 <mark className="bg-accent/20 text-fg rounded-sm px-0.5">{passage.text}</mark>
               )}
-              {passage.after && <span className="text-fg-3">{passage.after}…</span>}
+              {passage.after && <span className="source-fade-after">{passage.after}…</span>}
             </article>
           )}
           <RiskList risk={passage.risk} />
         </div>
       </div>
+      <SelectionBar scrollRef={reader} region='[data-source="raw"]' actions={barActions} />
     </div>
   )
 }

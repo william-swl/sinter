@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { FileText } from 'lucide-react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { setLanguage } from '../../src/renderer/i18n'
@@ -52,14 +52,16 @@ beforeEach(async () => {
 it('[R-ING-26] steps through the fragments in order, shows the position, and jumps to a section', async () => {
   render(<SourceView id={sourceTabId('raw/paper.pdf', 'p2_chunk1')} />)
   expect(await screen.findByText('text of p2_chunk1')).toBeInTheDocument()
-  expect(screen.getByTestId('source-position')).toHaveTextContent('2 / 3')
-  fireEvent.click(screen.getByRole('button', { name: 'Next ›' }))
+  expect(screen.getByTestId('source-position')).toHaveTextContent('Section 2 of 3')
+  fireEvent.click(screen.getByRole('button', { name: 'Next section ›' }))
   expect(await screen.findByText('text of p3_chunk1')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Next ›' })).toBeDisabled()
-  fireEvent.change(screen.getByLabelText('Section'), { target: { value: 's1' } })
+  expect(screen.getByRole('button', { name: 'Next section ›' })).toBeDisabled()
+  // The contents list jumps to any fragment.
+  fireEvent.click(screen.getByTestId('source-position'))
+  fireEvent.click(within(screen.getByRole('listbox', { name: 'Contents' })).getAllByRole('option')[0]!)
   expect(await screen.findByText('text of p1_chunk1')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '‹ Previous' })).toBeDisabled()
-  expect(screen.getByTestId('source-position')).toHaveTextContent('1 / 3')
+  expect(screen.getByRole('button', { name: '‹ Previous section' })).toBeDisabled()
+  expect(screen.getByTestId('source-position')).toHaveTextContent('Section 1 of 3')
 })
 
 it('[R-ING-26] a source with a single fragment has no stepper', async () => {
@@ -109,7 +111,10 @@ it('[R-ING-26] each fragment opens at its top, and ← / → turn the page unles
   await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 0 }))
   fireEvent.keyDown(screen.getByTestId('source-view'), { key: 'ArrowRight' })
   expect(screen.getByText('text of p3_chunk1')).toBeInTheDocument()
-  fireEvent.keyDown(screen.getByLabelText('Section'), { key: 'ArrowLeft' })
+  // Inside the open contents list the arrow keys keep their own meaning.
+  fireEvent.click(screen.getByTestId('source-position'))
+  fireEvent.keyDown(screen.getByRole('listbox', { name: 'Contents' }), { key: 'ArrowLeft' })
+  fireEvent.keyDown(document.activeElement ?? screen.getByTestId('source-view'), { key: 'Escape' })
   expect(screen.getByText('text of p3_chunk1')).toBeInTheDocument()
   fireEvent.keyDown(screen.getByTestId('source-view'), { key: 'ArrowLeft', metaKey: true })
   expect(screen.getByText('text of p3_chunk1')).toBeInTheDocument()

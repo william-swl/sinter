@@ -271,6 +271,7 @@
     "yesterday": "Yesterday {{time}}"
   },
   "chat": {
+    "pageN": "Page {{n}}",
     "askFailed": "Could not start the conversation.",
     "askFirst": "Ask your first question…",
     "slashClaim": "Draft a claim from this or the last answer",
@@ -342,12 +343,26 @@
     "send": "Send"
   },
   "source": {
+    "openChat": "Open chat",
+    "addedToChat": "Added to “{{chat}}”",
+    "alreadyInChat": "Already in “{{chat}}”",
+    "noChat": "Open a conversation first, then add this passage to it.",
+    "bringToChatTip": "Add this passage to the conversation you looked at last",
+    "bringToChat": "Add to chat",
+    "createConceptTip": "Start a concept from this document",
+    "createConcept": "Create concept",
+    "rangeLabel": "Range",
+    "extractionLabel": "Read by",
+    "details": "How this was checked",
+    "notVerified": "Not verified",
+    "contents": "Contents",
+    "position": "Section {{n}} of {{total}}",
     "chunkFailed": "Could not read this fragment.",
     "importFailed": "Could not import the PDF.",
     "reingestFailed": "Could not re-ingest this source.",
     "section": "Section",
-    "prev": "‹ Previous",
-    "next": "Next ›",
+    "prev": "‹ Previous section",
+    "next": "Next section ›",
     "loading": "Loading cited passage…",
     "loadFailed": "Could not read this citation.",
     "verified": "Verified against cache",
@@ -453,6 +468,8 @@
     "compileNow": "Compile now"
   },
   "desk": {
+    "conceptFrom": "Based on: {{files}}",
+    "titlePlaceholder": "Name the concept",
     "removeAttachment": "Remove the attached page",
     "openIngested": "Open",
     "autoTip": "When on, documents you download in this browser are saved to your sources automatically.",
@@ -679,9 +696,12 @@
       "hint_only": "Use as a hint only"
     },
     "panel": {
+      "flags": "Flags",
+      "manageLedger": "Manage the source ledger",
+      "saved": "Saved",
       "loadFailed": "Could not read what is known about this source.",
       "edit": "Edit judgement",
-      "done": "Done",
+      "done": "Collapse",
       "doubtCount": "{{count}} doubts",
       "saveFailed": "The judgement could not be saved",
       "title": "Source judgement",
@@ -695,6 +715,9 @@
       "note": "Why you doubt it (optional)"
     },
     "ledger": {
+      "fileTip": "Stored at {{path}}",
+      "search": "Search the ledger",
+      "duplicate": "Another entry has the same match.",
       "loadFailed": "Could not read the ledger.",
       "empty": "No entries yet. Add one below.",
       "deleteAsk": "Delete this entry?",

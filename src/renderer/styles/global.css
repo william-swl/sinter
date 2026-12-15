@@ -605,3 +605,21 @@
     color: rgb(var(--c-error));
   }
 }
+
+/* The text around the passage being read fades out instead of ending at a hard line. */
+@layer components {
+  .source-fade-before,
+  .source-fade-after {
+    color: rgb(var(--c-fg-3));
+  }
+  .source-fade-before {
+    display: block;
+    margin-bottom: 0.5rem;
+    mask-image: linear-gradient(to bottom, transparent, black 70%);
+  }
+  .source-fade-after {
+    display: block;
+    margin-top: 0.5rem;
+    mask-image: linear-gradient(to top, transparent, black 70%);
+  }
+}

@@ -55,7 +55,7 @@ it('[R-SRC-02] the source panel shows where the tier comes from and saves a manu
   fireEvent.change(screen.getByLabelText('Tier'), { target: { value: 'secondary' } })
   await waitFor(() => expect(fake().sources.setJudgement).toHaveBeenCalledWith('raw/report.md', { tier: 'secondary' }))
   await waitFor(() => expect(screen.getByTestId('source-tier-state')).toHaveTextContent('Secondary · set by you'))
-  fireEvent.click(screen.getByLabelText('Data missing'))
+  fireEvent.click(screen.getByRole('button', { name: 'Data missing' }))
   await waitFor(() => expect(fake().sources.setJudgement).toHaveBeenLastCalledWith('raw/report.md', { doubts: ['data_missing'] }))
 })
 
@@ -181,11 +181,11 @@ it('[R-DESK-12] the source panel starts as a single summary line with the grade,
   expect(screen.getByTestId('source-doubts')).toHaveTextContent('2 doubts')
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Edit judgement' }))
-  fireEvent.click(screen.getByLabelText('Data missing'))
+  fireEvent.click(screen.getByRole('button', { name: 'Data missing' }))
   await waitFor(() => expect(useToasts.getState().toasts[0]).toMatchObject({ title: 'The judgement could not be saved' }))
   await waitFor(() => expect(fake().sources.info).toHaveBeenCalledTimes(2))
-  fireEvent.click(screen.getByRole('button', { name: 'Done' }))
-  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse' }))
+  expect(screen.queryByRole('button', { name: 'Data missing' })).not.toBeInTheDocument()
 })
 
 it('[R-SRC-05] a page over the size limit names the limit and offers the browser instead of a retry', async () => {
@@ -247,12 +247,13 @@ it('[R-SRC-01] the ledger says it is loading, offers a retry when it cannot be r
   render(<LedgerView />)
   fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
   const row = (await screen.findAllByTestId('ledger-row'))[0]!
-  const domains = within(row).getByLabelText('Authorized domains')
+  const domains = within(row).getByLabelText(/Authorized domains/)
   vi.mocked(fake().sources.saveLedger).mockRejectedValueOnce(new Error('disk'))
-  fireEvent.change(domains, { target: { value: 'biology, chem' } })
-  fireEvent.blur(domains)
-  await waitFor(() => expect(fake().sources.saveLedger).toHaveBeenCalled())
-  await waitFor(() => expect(domains).toHaveValue('biology, chem'))
+  fireEvent.change(domains, { target: { value: 'chem' } })
+  fireEvent.keyDown(domains, { key: 'Enter' })
+  await waitFor(() => expect(fake().sources.saveLedger).toHaveBeenCalledWith([{ match: 'nature.com', tier: 'primary', domains: ['biology', 'chem'] }]))
+  // The tag is not lost when the save fails: it stays typed in the box.
+  await waitFor(() => expect(domains).toHaveValue('chem'))
   // A new entry is not sent twice while the first save is on its way.
   let finish!: () => void
   vi.mocked(fake().sources.saveLedger).mockImplementationOnce(() => new Promise<void>((r) => (finish = r)))
@@ -279,8 +280,8 @@ it('[R-SRC-02] the judgement panel saves one change at a time, keeps text being 
   render(<SourcePanel file="raw/report.md" />)
   fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Edit judgement' }))
-  fireEvent.click(screen.getByLabelText('Data missing'))
-  fireEvent.click(screen.getByLabelText('Conflict of interest'))
+  fireEvent.click(screen.getByRole('button', { name: 'Data missing' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Conflict of interest' }))
   await waitFor(() => expect(calls).toBe(1))
   await new Promise((r) => setTimeout(r, 20))
   expect(calls).toBe(1)
@@ -342,4 +343,52 @@ it('[R-SRC-05] every link can be opened in the browser or copied; a fetched one 
   fireEvent.click(screen.getByRole('button', { name: 'Needs attention' }))
   expect(screen.getAllByTestId('link-row')).toHaveLength(1)
   expect(screen.getByTestId('link-row')).toHaveTextContent('/gone')
+})
+
+it('[R-SRC-01] a ledger row edits its match and its domain tags in place, warns about a repeated match, and the list can be searched', async () => {
+  vi.mocked(fake().sources.ledger).mockResolvedValue(
+    ledger({
+      entries: [
+        { match: 'nature.com', tier: 'primary', domains: ['biology'] },
+        { match: 'arxiv.org', tier: 'secondary', domains: [] },
+        { match: 'arxiv.org', tier: 'primary', domains: ['physics'] }
+      ]
+    })
+  )
+  render(<LedgerView />)
+  const rows = await screen.findAllByTestId('ledger-row')
+  expect(rows).toHaveLength(3)
+  // The file's absolute path is in a tooltip, not on the page; a repeated match is flagged on both rows.
+  expect(screen.queryByText('~/.workbench/sources.yaml')).not.toBeInTheDocument()
+  expect(screen.getAllByTestId('ledger-duplicate')).toHaveLength(2)
+  // Editing the match saves on Enter; Escape puts the saved one back.
+  const match = within(rows[0]!).getByLabelText(/Identity match/)
+  fireEvent.change(match, { target: { value: 'nature.org' } })
+  fireEvent.keyDown(match, { key: 'Enter' })
+  await waitFor(() => expect(fake().sources.saveLedger).toHaveBeenLastCalledWith(expect.arrayContaining([expect.objectContaining({ match: 'nature.org', domains: ['biology'] })])))
+  fireEvent.change(match, { target: { value: 'oops' } })
+  fireEvent.keyDown(match, { key: 'Escape' })
+  expect(match).toHaveValue('nature.com')
+  // A domain tag is added with Enter and removed with its ×.
+  const tags = within(rows[1]!).getByLabelText(/Authorized domains/)
+  fireEvent.change(tags, { target: { value: 'cs' } })
+  fireEvent.keyDown(tags, { key: 'Enter' })
+  await waitFor(() => expect(fake().sources.saveLedger).toHaveBeenLastCalledWith(expect.arrayContaining([expect.objectContaining({ match: 'arxiv.org', domains: ['cs'] })])))
+  fireEvent.click(within(rows[0]!).getByRole('button', { name: 'Remove biology' }))
+  await waitFor(() => expect(fake().sources.saveLedger).toHaveBeenLastCalledWith(expect.arrayContaining([expect.objectContaining({ match: 'nature.com', domains: [] })])))
+  // Searching hides the rows that do not match, by match or by domain.
+  fireEvent.change(screen.getByLabelText('Search the ledger'), { target: { value: 'physics' } })
+  expect(screen.getAllByTestId('ledger-row')).toHaveLength(1)
+})
+
+it('[R-SRC-02] a saved change flashes "Saved", and the panel leads to the ledger where the match came from', async () => {
+  vi.mocked(fake().sources.info).mockResolvedValue(info({ tier: 'primary', tier_by: 'ledger', needs_verification: false, ledger_match: 'nature.com' }))
+  vi.mocked(fake().sources.setJudgement).mockResolvedValue(info({ tier: 'primary', tier_by: 'ledger', needs_verification: false, ledger_match: 'nature.com', doubts: ['conflict_of_interest'] }))
+  render(<SourcePanel file="raw/report.md" />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit judgement' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Conflict of interest' }))
+  expect(await screen.findByTestId('source-saved')).toHaveTextContent('Saved')
+  fireEvent.click(screen.getByRole('button', { name: 'Manage the source ledger' }))
+  const { useLearning } = await import('../../src/renderer/store/learning')
+  expect(useLearning.getState().target).toMatchObject({ data: 'ledger' })
 })

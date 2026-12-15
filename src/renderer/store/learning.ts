@@ -21,6 +21,8 @@ interface LearningState {
   streams: Record<string, Streaming | undefined>
   drafts: Record<string, string>
   active: TabNode<Kind> | null
+  /** The conversation tab looked at most recently, even while another tab is in front: where "bring into chat" goes. */
+  lastChat: string | null
   target: TabNode<Kind> | null
   show(tab: TabNode<Kind>): void
   /** Tabs of something that was just deleted: the tab with this id, or every tab showing this raw file (R-DESK-15). */
@@ -51,6 +53,7 @@ export const useLearning = create<LearningState>((set, get) => ({
   streams: {},
   drafts: {},
   active: null,
+  lastChat: null,
   target: null,
   show(target) {
     set({ target: { ...target } })
@@ -138,6 +141,7 @@ export const useLearning = create<LearningState>((set, get) => ({
     set({
       queue: [],
       queueFilter: 'active',
+      lastChat: null,
       ingest: [],
       compiler: { state: 'idle' },
       sessions: {},

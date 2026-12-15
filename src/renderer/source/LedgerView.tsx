@@ -1,28 +1,49 @@
-import { CircleAlert } from 'lucide-react'
+import { CircleAlert, Info } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TIERS, type LedgerEntry, type LedgerState, type Tier } from '../../shared/sources'
 import { toast } from '../store/toasts'
+import { TagInput } from '../ui/TagInput'
 
 /**
  * One ledger line. The domains text is what the file says until the person types; Enter or leaving the box saves it, Escape
  * puts the saved text back. Deleting asks in the row first (R-SRC-01).
  */
-function LedgerRow({ entry, onChange, onDelete, split }: { entry: LedgerEntry; onChange: (patch: Partial<LedgerEntry>) => Promise<boolean>; onDelete: () => void; split: (text: string) => string[] }) {
+function LedgerRow({ entry, duplicate, onChange, onDelete }: { entry: LedgerEntry; duplicate: boolean; onChange: (patch: Partial<LedgerEntry>) => Promise<boolean>; onDelete: () => void }) {
   const { t } = useTranslation()
-  const [draft, setDraft] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
-  const saved = entry.domains.join(', ')
-  // The typed text is only let go once it is really saved; a failed save keeps it in the box.
-  const commit = async () => {
-    if (draft === null) return
-    if (split(draft).join(',') !== entry.domains.join(',') && !(await onChange({ domains: split(draft) }))) return
-    setDraft(null)
+  // The match is edited in place; Enter or leaving the box saves it, Escape puts the saved text back.
+  const [match, setMatch] = useState<string | null>(null)
+  const commitMatch = async () => {
+    if (match === null) return
+    const next = match.trim()
+    if (!next || next === entry.match) return setMatch(null)
+    if (await onChange({ match: next })) setMatch(null)
   }
   return (
-    <tr data-testid="ledger-row">
-      <td className="px-2 py-1 border border-line-subtle font-mono-num">{entry.match}</td>
-      <td className="px-2 py-1 border border-line-subtle">
+    <tr data-testid="ledger-row" className="border-t border-line-subtle align-top">
+      <td className="px-2 py-1">
+        <input
+          aria-label={`${t('sources.ledger.col.match')} · ${entry.match}`}
+          className="l-input !mt-0 font-mono-num"
+          value={match ?? entry.match}
+          onChange={(ev) => setMatch(ev.target.value)}
+          onBlur={() => void commitMatch()}
+          onKeyDown={(ev) => {
+            if (ev.key === 'Enter' && !ev.nativeEvent.isComposing) void commitMatch()
+            if (ev.key === 'Escape') {
+              setMatch(null)
+              ev.stopPropagation()
+            }
+          }}
+        />
+        {duplicate && (
+          <span className="block mt-0.5 text-2xs text-review" data-testid="ledger-duplicate">
+            {t('sources.ledger.duplicate')}
+          </span>
+        )}
+      </td>
+      <td className="px-2 py-1">
         <select aria-label={t('sources.ledger.col.tier')} className="l-select !mt-0 !w-auto" value={entry.tier} onChange={(ev) => onChange({ tier: ev.target.value as Tier })}>
           {TIERS.map((x) => (
             <option key={x} value={x}>
@@ -31,20 +52,10 @@ function LedgerRow({ entry, onChange, onDelete, split }: { entry: LedgerEntry; o
           ))}
         </select>
       </td>
-      <td className="px-2 py-1 border border-line-subtle">
-        <input
-          aria-label={t('sources.ledger.col.domains')}
-          className="l-input !mt-0"
-          value={draft ?? saved}
-          onChange={(ev) => setDraft(ev.target.value)}
-          onBlur={() => void commit()}
-          onKeyDown={(ev) => {
-            if (ev.key === 'Enter' && !ev.nativeEvent.isComposing) void commit()
-            if (ev.key === 'Escape') setDraft(null)
-          }}
-        />
+      <td className="px-2 py-1">
+        <TagInput label={`${t('sources.ledger.col.domains')} · ${entry.match}`} placeholder={t('sources.ledger.col.domains')} value={entry.domains} onChange={(domains) => onChange({ domains })} />
       </td>
-      <td className="px-2 py-1 border border-line-subtle whitespace-nowrap">
+      <td className="px-2 py-1 whitespace-nowrap">
         {asking ? (
           <span className="inline-flex items-center gap-1.5" role="alert">
             <span className="text-meta text-danger">{t('sources.ledger.deleteAsk')}</span>
@@ -75,6 +86,7 @@ export function LedgerView() {
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [adding, setAdding] = useState(false)
+  const [query, setQuery] = useState('')
 
   useEffect(() => {
     let live = true
@@ -117,6 +129,7 @@ export function LedgerView() {
     seen.set(e.match, n + 1)
     return `${e.match}#${n}`
   })
+  const q = query.trim().toLowerCase()
   const split = (text: string) => text.split(/[,，]/).map((d) => d.trim()).filter(Boolean)
   const update = (i: number, patch: Partial<LedgerEntry>) => persist(state.entries.map((e, k) => (k === i ? { ...e, ...patch } : e)))
 
@@ -124,7 +137,9 @@ export function LedgerView() {
     <div className="h-full overflow-y-auto p-4 space-y-3" data-testid="ledger-view">
       <div className="flex items-baseline gap-3">
         <h2 className="text-title font-semibold text-fg">{t('sources.ledger.title')}</h2>
-        <span className="font-mono-num text-meta text-fg-2">{state.path}</span>
+        <span className="inline-flex text-fg-3" title={state.path} aria-label={t('sources.ledger.fileTip', { path: state.path })}>
+          <Info className="w-3.5 h-3.5" />
+        </span>
       </div>
       <p className="text-meta text-fg-2">{t('sources.ledger.help')}</p>
       {state.problem && (
@@ -136,21 +151,26 @@ export function LedgerView() {
           </span>
         </div>
       )}
+      {state.entries.length > 0 && (
+        <input className="l-input !mt-0" aria-label={t('sources.ledger.search')} placeholder={t('sources.ledger.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
+      )}
       <div className="overflow-x-auto">
       <table className="w-full border-collapse text-dense">
         <thead>
           <tr>
             {['match', 'tier', 'domains', ''].map((h) => (
-              <th key={h} className="px-2 py-1 border border-line-subtle bg-sidebar text-left font-medium text-fg-2">
+              <th key={h} className="px-2 py-1 bg-sidebar text-left font-medium text-fg-2">
                 {h && t(`sources.ledger.col.${h}`)}
               </th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {state.entries.map((e, i) => (
-            <LedgerRow key={keys[i]} entry={e} onChange={(patch) => update(i, patch)} onDelete={() => void persist(state.entries.filter((_, k) => k !== i))} split={split} />
-          ))}
+          {state.entries.map((e, i) =>
+            q && !`${e.match} ${e.domains.join(' ')}`.toLowerCase().includes(q) ? null : (
+              <LedgerRow key={keys[i]} entry={e} duplicate={(seen.get(e.match) ?? 0) > 1} onChange={(patch) => update(i, patch)} onDelete={() => void persist(state.entries.filter((_, k) => k !== i))} />
+            )
+          )}
         </tbody>
       </table>
       </div>

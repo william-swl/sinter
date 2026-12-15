@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '../store/toasts'
+import { useLearning } from '../store/learning'
+import { FilterPill } from '../ui/Switch'
+import { LEDGER_TAB_ID } from './tab'
 import { DOUBTS, TIERS, type Doubt, type JudgementPatchInput, type SourceInfo, type Tier } from '../../shared/sources'
 
 /**
@@ -14,12 +17,20 @@ export function SourcePanel({ file }: { file: string }) {
   const [note, setNote] = useState('')
   const [editing, setEditing] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => void (savedTimer.current && clearTimeout(savedTimer.current)), [])
   // Text being typed is not replaced by a refresh that arrives meanwhile (ledger edits elsewhere, a save finishing).
   const dirty = useRef({ domain: false, note: false })
   // Saves go one after another, each built from the latest state, so two quick clicks can never overwrite each other.
   const chain = useRef<Promise<unknown>>(Promise.resolve())
   const latest = useRef<SourceInfo | null>(null)
 
+  const flashSaved = () => {
+    setSaved(true)
+    if (savedTimer.current) clearTimeout(savedTimer.current)
+    savedTimer.current = setTimeout(() => setSaved(false), 1500)
+  }
   const apply = useCallback((next: SourceInfo) => {
     latest.current = next
     setInfo(next)
@@ -62,7 +73,7 @@ export function SourcePanel({ file }: { file: string }) {
       const patch = typeof make === 'function' ? make(latest.current?.resolved ?? r) : make
       // Nothing to write (Enter and the blur after it both ask): skip.
       if (!patch) return
-      return window.sinter.sources.setJudgement(file, patch).then(apply, () => {
+      return window.sinter.sources.setJudgement(file, patch).then((next) => (apply(next), flashSaved()), () => {
         toast({ tone: 'warn', title: t('sources.panel.saveFailed') })
         dirty.current = { domain: false, note: false }
         return load()
@@ -96,6 +107,11 @@ export function SourcePanel({ file }: { file: string }) {
           </span>
         )}
         <span className="flex-1" />
+        {saved && (
+          <span className="text-meta text-mastered" role="status" data-testid="source-saved">
+            {t('sources.panel.saved')}
+          </span>
+        )}
         <button type="button" className="l-btn l-btn-sm" aria-expanded={editing} onClick={() => setEditing((e) => !e)}>
           {t(editing ? 'sources.panel.done' : 'sources.panel.edit')}
         </button>
@@ -104,6 +120,15 @@ export function SourcePanel({ file }: { file: string }) {
         <div className="text-meta text-review" role="alert">
           {t('sources.panel.ledgerProblem')}
         </div>
+      )}
+      {(info.ledgerProblem || r.ledger_match || (r.tier === null && r.tier_by === 'none')) && (
+        <button
+          type="button"
+          className="text-meta text-accent-soft hover:text-fg"
+          onClick={() => useLearning.getState().show({ id: LEDGER_TAB_ID, title: t('sources.ledger.title'), data: 'ledger' })}
+        >
+          {t('sources.panel.manageLedger')}
+        </button>
       )}
       {editing && (
         <>
@@ -118,34 +143,32 @@ export function SourcePanel({ file }: { file: string }) {
               ))}
             </select>
           </label>
-          <div className="flex flex-wrap items-center gap-3 text-meta">
-            <label className="inline-flex items-center gap-1.5">
-              <span className="text-fg-3">{t('sources.panel.domain')}</span>
-              <input
-                className="l-input !mt-0 !w-32"
-                value={domain}
-                onChange={(e) => ((dirty.current.domain = true), setDomain(e.target.value))}
-                onBlur={commitDomain}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) commitDomain()
-                  if (e.key === 'Escape') {
-                    // Escape puts the saved text back and does not close the dialog or tab around it.
-                    dirty.current.domain = false
-                    setDomain(r.judgement?.domain ?? '')
-                    e.stopPropagation()
-                  }
-                }}
-              />
-            </label>
-            <label className="inline-flex items-center gap-1.5">
-              <input type="checkbox" className="l-check" checked={!!r.judgement?.out_of_domain} onChange={(e) => save({ out_of_domain: e.target.checked })} />
+          <label className="flex items-center gap-2 text-meta">
+            <span className="text-fg-3">{t('sources.panel.domain')}</span>
+            <input
+              className="l-input !mt-0 !w-40"
+              value={domain}
+              onChange={(e) => ((dirty.current.domain = true), setDomain(e.target.value))}
+              onBlur={commitDomain}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) commitDomain()
+                if (e.key === 'Escape') {
+                  // Escape puts the saved text back and does not close the dialog or tab around it.
+                  dirty.current.domain = false
+                  setDomain(r.judgement?.domain ?? '')
+                  e.stopPropagation()
+                }
+              }}
+            />
+          </label>
+          <div className="flex flex-wrap items-center gap-1.5 text-meta" role="group" aria-label={t('sources.panel.flags')}>
+            <FilterPill pressed={!!r.judgement?.out_of_domain} onClick={() => save({ out_of_domain: !r.judgement?.out_of_domain })}>
               {t('sources.panel.markOutOfDomain')}
-            </label>
+            </FilterPill>
             {DOUBTS.map((d) => (
-              <label key={d} className="inline-flex items-center gap-1.5">
-                <input type="checkbox" className="l-check" checked={r.doubts.includes(d)} onChange={() => toggleDoubt(d)} />
+              <FilterPill key={d} pressed={r.doubts.includes(d)} onClick={() => toggleDoubt(d)}>
                 {t(`sources.doubt.${d}`)}
-              </label>
+              </FilterPill>
             ))}
           </div>
           <input

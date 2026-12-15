@@ -17,7 +17,7 @@ export const docSchema = fields.extend({ id: z.string(), hash: z.string() })
 export type Note = z.infer<typeof docSchema>
 export const ChangeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('edit'), note: docSchema }),
-  z.object({ kind: z.literal('add'), title: z.string().trim().min(1), parent: z.string() }),
+  z.object({ kind: z.literal('add'), title: z.string().trim().min(1), parent: z.string(), related_raw: z.array(z.string()).max(20).optional() }),
   z.object({ kind: z.literal('remove'), id: z.string(), hash: z.string() }),
   z.object({ kind: z.literal('graph'), graph: GraphSchema })
 ])

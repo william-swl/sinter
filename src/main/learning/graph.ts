@@ -50,7 +50,7 @@ export async function change(root: string, writer: Writer, input: unknown, queue
     if (c.kind === 'add') {
       if (c.parent !== 'root' && !parents.has(c.parent)) return 'invalid'
       const content = stringifyConcept(
-        { id: 'c_' + ulid(), title: c.title, status: 'blind_spot', parent_id: c.parent, related_raw: [], updated_at: now },
+        { id: 'c_' + ulid(), title: c.title, status: 'blind_spot', parent_id: c.parent, related_raw: c.related_raw ?? [], updated_at: now },
         ''
       )
       await writer.commit([{ path: 'concepts/' + slugify(c.title) + '.md', content, expected: null }], meta)

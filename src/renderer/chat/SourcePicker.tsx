@@ -1,11 +1,35 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { MAX_MANUAL_SOURCES, type SourceOutline } from '../../shared/workspace'
+import { MAX_MANUAL_SOURCES, type SearchHit, type SourceOutline } from '../../shared/workspace'
+import { searchable } from '../../shared/search-query'
 import { useWorkspace } from '../store/workspace'
 import { Modal } from '../ui/Modal'
 
 type Pick = { source: string; chunkId: string }
 const keyOf = (p: Pick) => `${p.source}#${p.chunkId}`
+
+/** R-CTX-11: the first lines of a passage, read once when its row appears; what cannot be read just shows nothing. */
+const excerpts = new Map<string, string>()
+function Excerpt({ pick }: { pick: Pick }) {
+  const key = keyOf(pick)
+  const [text, setText] = useState(excerpts.get(key) ?? '')
+  useEffect(() => {
+    if (excerpts.has(key)) return
+    let live = true
+    void Promise.resolve(window.sinter.source.read(pick.source, pick.chunkId)).then(
+      (p) => {
+        const short = (p?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)
+        excerpts.set(key, short)
+        if (live) setText(short)
+      },
+      () => {}
+    )
+    return () => {
+      live = false
+    }
+  }, [key, pick.source, pick.chunkId])
+  return text ? <span className="block truncate text-xs text-fg-3">{text}</span> : null
+}
 
 /** R-CTX-11: a passage's text, read when its row is opened. */
 function Preview({ pick }: { pick: Pick }) {
@@ -42,6 +66,8 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
   const [attempt, setAttempt] = useState(0)
   const [chosen, setChosen] = useState<Map<string, Pick>>(() => new Map(attached.map((p) => [keyOf(p), p])))
   const [open, setOpen] = useState<string | null>(null)
+  // A typed query also looks through every source's text, not only the section names of the file chosen above.
+  const [found, setFound] = useState<{ query: string; hits: SearchHit[] }>({ query: '', hits: [] })
   useEffect(() => {
     let live = true
     if (file) void window.sinter.source.outline(file).then((o) => live && setLoaded({ file, outline: o }), () => live && setLoaded({ file, outline: null }))
@@ -49,6 +75,22 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
       live = false
     }
   }, [file, attempt])
+  const query = filter.trim()
+  useEffect(() => {
+    if (!searchable(query)) return
+    let live = true
+    const timer = setTimeout(() => {
+      void window.sinter.workspace.search(query).then(
+        (hits) => live && setFound({ query, hits }),
+        () => live && setFound({ query, hits: [] })
+      )
+    }, 150)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [query])
+  const hits = searchable(query) && found.query === query ? found.hits.filter((h): h is Extract<SearchHit, { kind: 'raw' }> => h.kind === 'raw') : null
   const loading = !!file && loaded?.file !== file
   const failed = !!file && loaded?.file === file && !loaded.outline
   const q = filter.trim().toLowerCase()
@@ -112,7 +154,29 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
             </p>
           )}
           <div className="max-h-[40vh] overflow-auto" role="group" aria-label={t('chat.addPassage')}>
-            {rows.map(({ chunk, section }) => {
+            {hits &&
+              hits.map((h) => {
+                const pick = { source: h.source, chunkId: h.chunkId }
+                const key = keyOf(pick)
+                return (
+                  <label key={`${key}@${h.at}`} className="flex items-start gap-2 rounded px-2 py-1.5 hover:bg-hover" data-testid="picker-hit">
+                    <input type="checkbox" className="l-check mt-1" checked={chosen.has(key)} disabled={full && !chosen.has(key)} onChange={() => toggle(pick)} aria-label={`${nameOf(h.source)} ${h.chunkId}`} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">
+                        {nameOf(h.source)}
+                        {h.page ? ` · ${t('chat.pageN', { n: h.page })}` : ''}
+                      </span>
+                      <span className="block text-xs text-fg-3 line-clamp-2">
+                        {h.before}
+                        <mark className="bg-transparent text-fg font-medium">{h.match}</mark>
+                        {h.after}
+                      </span>
+                    </span>
+                  </label>
+                )
+              })}
+            {hits && hits.length === 0 && <p className="px-2 py-3 text-fg-3">{t('desk.noResults')}</p>}
+            {!hits && rows.map(({ chunk, section }) => {
               const pick = { source: file, chunkId: chunk.id }
               const key = keyOf(pick)
               return (
@@ -120,10 +184,12 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
                   <div className="flex items-center gap-2 rounded px-2 py-1.5 hover:bg-hover">
                     <label className="flex flex-1 min-w-0 items-baseline gap-2">
                       <input type="checkbox" className="l-check" checked={chosen.has(key)} disabled={full && !chosen.has(key)} onChange={() => toggle(pick)} aria-label={`${section} ${chunk.id}`} />
-                      <span className="truncate flex-1">{section}</span>
-                      <span className="font-mono-num text-xs text-fg-3">
-                        {chunk.page ? `p.${chunk.page} · ` : ''}
-                        {chunk.id}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">
+                          {chunk.page ? `${t('chat.pageN', { n: chunk.page })} · ` : ''}
+                          {section}
+                        </span>
+                        <Excerpt pick={pick} />
                       </span>
                     </label>
                     <button type="button" className="l-btn l-btn-subtle l-btn-sm" aria-expanded={open === key} aria-label={`${t(open === key ? 'chat.hidePreview' : 'chat.preview')} · ${section}`} onClick={() => setOpen(open === key ? null : key)}>
@@ -134,7 +200,7 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
                 </div>
               )
             })}
-            {outline && rows.length === 0 && <p className="px-2 py-3 text-fg-3">{t('desk.noResults')}</p>}
+            {!hits && outline && rows.length === 0 && <p className="px-2 py-3 text-fg-3">{t('desk.noResults')}</p>}
           </div>
           <div className="flex items-center justify-between gap-2 border-t border-line-subtle pt-2">
             <span className={`text-meta ${over ? 'text-danger' : 'text-fg-3'}`} data-testid="picker-count">

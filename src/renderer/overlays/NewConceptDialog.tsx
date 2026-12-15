@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLearning } from '../store/learning'
 import { useNewConcept } from '../store/newConcept'
 import { useWorkspace } from '../store/workspace'
 import { Modal } from '../ui/Modal'
@@ -15,7 +16,8 @@ export function NewConceptDialog() {
 function Form({ root, concepts }: { root: string; concepts: { id: string; title: string }[] }) {
   const { t } = useTranslation()
   const close = useNewConcept((s) => s.close)
-  const [title, setTitle] = useState('')
+  const preset = useNewConcept.getState().preset
+  const [title, setTitle] = useState(preset.title ?? '')
   const [parent, setParent] = useState(() => (concepts.some((c) => c.id === useNewConcept.getState().parent) ? useNewConcept.getState().parent : 'root'))
   const [busy, setBusy] = useState(false)
   // R-DESK-14: the dialog closes only when the concept exists; otherwise it says what was wrong and keeps what was typed.
@@ -24,8 +26,12 @@ function Form({ root, concepts }: { root: string; concepts: { id: string; title:
     if (!title.trim() || busy) return
     setBusy(true)
     setProblem(null)
-    const result = await window.sinter.change(root, { kind: 'add', title: title.trim(), parent }).catch(() => 'fail' as const)
-    if (result === 'ok') return close()
+    const result = await window.sinter.change(root, { kind: 'add', title: title.trim(), parent, ...(preset.related?.length ? { related_raw: preset.related } : {}) }).catch(() => 'fail' as const)
+    if (result === 'ok') {
+      close()
+      openWhenListed(title.trim())
+      return
+    }
     setProblem(t(`desk.addFailed.${result === 'conflict' || result === 'invalid' ? result : 'fail'}`))
     setBusy(false)
   }
@@ -38,15 +44,26 @@ function Form({ root, concepts }: { root: string; concepts: { id: string; title:
           void submit()
         }}
       >
-        <input autoFocus required className="l-input !mt-0" aria-label={t('desk.title')} placeholder={t('desk.title')} value={title} onChange={(e) => (setTitle(e.target.value), setProblem(null))} />
-        <select className="l-select !mt-0" aria-label={t('desk.parentId')} value={parent} onChange={(e) => setParent(e.target.value)}>
+        <label className="block text-meta text-fg-2">
+          {t('desk.title')}
+          <input autoFocus required className="l-input" placeholder={t('desk.titlePlaceholder')} value={title} onChange={(e) => (setTitle(e.target.value), setProblem(null))} />
+        </label>
+        <label className="block text-meta text-fg-2">
+          {t('desk.parentId')}
+          <select className="l-select" value={parent} onChange={(e) => setParent(e.target.value)}>
           <option value="root">{t('desk.root')}</option>
           {concepts.map((c) => (
             <option key={c.id} value={c.id}>
               {c.title}
             </option>
           ))}
-        </select>
+          </select>
+        </label>
+        {preset.related && preset.related.length > 0 && (
+          <p className="m-0 text-meta text-fg-2" data-testid="new-concept-related">
+            {t('desk.conceptFrom', { files: preset.related.map((f) => f.split('/').pop()).join(', ') })}
+          </p>
+        )}
         {problem && (
           <p role="alert" className="text-meta text-danger" data-testid="new-concept-problem">
             {problem}
@@ -63,4 +80,20 @@ function Form({ root, concepts }: { root: string; concepts: { id: string; title:
       </form>
     </Modal>
   )
+}
+
+/** The new concept appears in the workspace a moment after it is written; open its tab as soon as it is listed. */
+function openWhenListed(title: string) {
+  const find = () => useWorkspace.getState().view?.concepts.find((c) => c.title === title)
+  const open = (c: NonNullable<ReturnType<typeof find>>) => useLearning.getState().show({ id: c.id, title: c.title, data: 'concept' })
+  const now = find()
+  if (now) return open(now)
+  const stop = useWorkspace.subscribe(() => {
+    const c = find()
+    if (!c) return
+    stop()
+    clearTimeout(timer)
+    open(c)
+  })
+  const timer = setTimeout(stop, 5000)
 }

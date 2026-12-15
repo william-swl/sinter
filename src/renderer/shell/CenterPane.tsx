@@ -76,6 +76,7 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
   const approved = useRef<string | null>(null)
   const select = useCallback((tab: TabNode<Kind>) => {
     if (useLearning.getState().active?.id !== tab.id) useLearning.setState({ active: tab })
+    if (tab.data === 'chat' && useLearning.getState().lastChat !== tab.id) useLearning.setState({ lastChat: tab.id })
     if (tab.data === 'chat') focus(tab.id)
   }, [])
   const focused = useRef<string | null>(null)
