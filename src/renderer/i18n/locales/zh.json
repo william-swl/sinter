@@ -265,6 +265,22 @@
     "rendering": "渲染幻灯片"
   },
   "history": {
+    "kind_queue": "问题队列变动",
+    "kind_rollback": "回到了旧版本",
+    "kind_settings": "设置变动",
+    "kind_audit": "论断审计",
+    "kind_source": "资料变动",
+    "kind_kickoff": "从资料生成了概念",
+    "kind_session": "对话变动",
+    "kind_compile": "更新了笔记",
+    "kind_graph": "调整了脑图",
+    "kind_remove": "删除了概念",
+    "kind_add": "新建了概念",
+    "kind_edit": "编辑了概念",
+    "pick": "在左边选一个时间点，看当时改了什么。",
+    "timeline": "快照时间线",
+    "system": "Sinter",
+    "you": "你",
     "justNow": "刚刚",
     "minutesAgo": "{{count}} 分钟前 · {{time}}",
     "today": "今天 {{time}}",
@@ -421,6 +437,17 @@
     }
   },
   "queue": {
+    "hideResolved": "收起已核销的",
+    "showResolved": "显示已核销的 {{count}} 个",
+    "noSummary": "暂无摘要。",
+    "inherited": "继承自父会话",
+    "more": "更多操作",
+    "filter_resolved": "已核销",
+    "filter_suspected_resolved": "待核销",
+    "filter_open": "待处理",
+    "filter_all": "全部",
+    "statusFilter": "状态",
+    "search": "搜索问题",
     "actionFailed": "操作没有成功，请再试一次。",
     "deletedConcept": "已删除的概念",
     "edit": "编辑",
@@ -468,6 +495,13 @@
     "compileNow": "立即更新"
   },
   "desk": {
+    "topLevel": "设为顶层",
+    "parentOf": "「{{title}}」的父概念",
+    "expandHidden": "展开隐藏的 {{count}} 个概念",
+    "allStatuses": "全部状态",
+    "highlightStatus": "突出状态",
+    "layerClaims": "论断",
+    "searchNodes": "查找概念或论断",
     "removeFailed_conflict": "文件在磁盘上已变化，请重新载入后再试。",
     "removeFailed_referenced": "这个概念下还有子概念或问题，请先移走或删除。",
     "deleteConceptBody": "概念文件会被删除，历史记录里保留快照，可以找回。",
@@ -542,6 +576,7 @@
     "searchPlaceholder": "搜索概念、论断、文件、会话，或输入命令…",
     "noResults": "没有匹配项。",
     "group": {
+        "diagnostics": "诊断",
         "body": "正文匹配",
         "recent": "最近打开",
         "commands": "命令",
@@ -978,6 +1013,10 @@
     }
   },
   "brief": {
+    "viewSource": "Markdown 源码",
+    "viewRendered": "阅读视图",
+    "view": "查看方式",
+    "search": "搜索概念和论断",
     "updating": "正在更新预览…",
     "selectAll": "全选",
     "clear": "清空",

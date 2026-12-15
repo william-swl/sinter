@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { EvidencePanel } from '../../src/renderer/claims/EvidencePanel'
 import { setLanguage } from '../../src/renderer/i18n'
@@ -181,9 +182,9 @@ it('[R-BRIEF-02] previews the chosen items, exports the previewed text by hash a
   vi.mocked(fake().brief.preview).mockImplementation(async (r) => ({ title: 't', markdown: `# brief for ${r.claims.join(',') || 'nothing'}\n`, hash: `h-${r.claims.length}`, flagged: r.claims.length }))
   vi.mocked(fake().brief.export).mockResolvedValueOnce({ status: 'changed' }).mockResolvedValueOnce({ status: 'saved', path: '/tmp/b.md' })
   render(<BriefDialog />)
-  await waitFor(() => expect(screen.getByTestId('brief-preview')).toHaveTextContent('# brief for nothing'))
+  await waitFor(() => expect(screen.getByTestId('brief-preview')).toHaveTextContent('brief for nothing'))
   fireEvent.click(screen.getByLabelText('Knobs drive pairing'))
-  await waitFor(() => expect(screen.getByTestId('brief-preview')).toHaveTextContent('# brief for cl_1'))
+  await waitFor(() => expect(screen.getByTestId('brief-preview')).toHaveTextContent('brief for cl_1'))
   expect(screen.getByText('1 place(s) marked unverified or needing a check')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Export Markdown' }))
   await waitFor(() => expect(fake().brief.export).toHaveBeenCalledWith({ concepts: [], claims: ['cl_1'], zh: false }, 'h-1'))
@@ -199,7 +200,7 @@ it('[R-BRIEF-02] with nothing chosen export and copy are off, and a background r
   vi.mocked(fake().brief.preview).mockImplementation(async (r) => ({ title: 't', markdown: `# brief for ${r.claims.join(',') || 'nothing'}\n`, hash: `h-${r.claims.length}`, flagged: 0 }))
   vi.mocked(fake().brief.export).mockResolvedValue({ status: 'saved', path: '/tmp/b.md' })
   render(<BriefDialog />)
-  await waitFor(() => expect(screen.getByTestId('brief-preview')).toHaveTextContent('# brief for nothing'))
+  await waitFor(() => expect(screen.getByTestId('brief-preview')).toHaveTextContent('brief for nothing'))
   expect(screen.getByRole('button', { name: 'Export Markdown' })).toBeDisabled()
   expect(screen.getByRole('button', { name: /^Copy/ })).toBeDisabled()
   fireEvent.click(screen.getByLabelText('Knobs drive pairing'))
@@ -229,4 +230,22 @@ it('[R-AUD-07] acknowledging cannot be sent twice while it is on its way', async
   expect(fake().claims.acknowledgeImpact).toHaveBeenCalledTimes(1)
   finish('ok')
   await waitFor(() => expect(screen.getByRole('button', { name: 'Acknowledge' })).toBeEnabled())
+})
+
+it('[R-BRIEF-03] the brief is two columns — a searchable choice and the preview — and the preview reads rendered or as the Markdown that is saved', async () => {
+  const user = userEvent.setup()
+  useWorkspace.setState({ view: sampleView({ claims: [{ id: 'cl_1', title: 'Knobs drive pairing', status: 'hypothesis', slug: 'k', file: 'claims/k.md', evidence_light: 'pending', rigor_light: 'untested', impact_alert: false, related_concepts: [] }] }) })
+  vi.mocked(fake().brief.preview).mockImplementation(async () => ({ title: 'T', markdown: '# Heading\n\n- item **bold**', hash: 'h', flagged: 0 }))
+  render(<BriefDialog />)
+  const preview = await screen.findByTestId('brief-preview')
+  await waitFor(() => expect(within(preview).getByRole('heading', { name: 'Heading' })).toBeInTheDocument())
+  expect(within(preview).getByText('bold').tagName).toBe('STRONG')
+  await user.click(screen.getByRole('button', { name: 'Markdown' }))
+  expect(screen.getByTestId('brief-preview').querySelector('pre')).toHaveTextContent('# Heading')
+  // The search narrows the lists, and "Select all" then takes only what is shown.
+  const claims = within(screen.getByTestId('brief-claims'))
+  const before = claims.queryAllByRole('checkbox').length
+  await user.type(screen.getByRole('textbox', { name: 'Search concepts and claims' }), 'zzzz-nothing')
+  expect(claims.queryAllByRole('checkbox')).toHaveLength(0)
+  expect(before).toBeGreaterThan(0)
 })

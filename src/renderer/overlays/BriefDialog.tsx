@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { RichText } from '../chat/RichText'
 import { useWorkspace } from '../store/workspace'
 
 type Preview = { title: string; markdown: string; hash: string; flagged: number }
@@ -30,6 +31,9 @@ export function BriefDialog() {
   const [message, setMessage] = useState('')
   const [exporting, setExporting] = useState(false)
   const [copied, setCopied] = useState(false)
+  // R-BRIEF-03: the right side shows the brief as it reads, or as the Markdown that will be saved.
+  const [source, setSource] = useState(false)
+  const [query, setQuery] = useState('')
   const zh = i18n.language === 'zh'
   const request = { concepts: [...concepts].sort(), claims: [...claims].sort(), zh }
   const key = JSON.stringify(request) + view.root
@@ -74,70 +78,96 @@ export function BriefDialog() {
     setMessage(out.status === 'saved' ? t('brief.saved', { path: out.path }) : t(`brief.${out.status}`))
   }
   const empty = view.concepts.length === 0 && view.claims.length === 0
+  const q = query.trim().toLowerCase()
+  const shownClaims = view.claims.filter((c) => !q || c.title.toLowerCase().includes(q))
+  const shownConcepts = view.concepts.filter((c) => !q || c.title.toLowerCase().includes(q))
   return (
-    <div className="space-y-3" data-testid="brief-dialog">
-      <p className="text-meta text-fg-2">{t('brief.help')}</p>
-      {empty && <p className="text-fg-2">{t('brief.none')}</p>}
-      {view.claims.length > 0 && (
-        <fieldset className="space-y-1">
-          <legend className="flex w-full items-center gap-2 text-meta text-fg-3">
-            {t('brief.claims')}
-            <Bulk ids={view.claims.map((c) => c.id)} chosen={claims} apply={setClaims} />
-          </legend>
-          <div className="max-h-[24vh] overflow-y-auto space-y-1" data-testid="brief-claims">
-            {view.claims.map((c) => (
-              <label key={c.id} className="flex items-center gap-2">
-                <input type="checkbox" className="l-check" checked={claims.has(c.id)} onChange={() => toggle(claims, c.id, setClaims)} />
-                {c.title}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-      )}
-      {view.concepts.length > 0 && (
-        <fieldset className="space-y-1">
-          <legend className="flex w-full items-center gap-2 text-meta text-fg-3">
-            {t('brief.concepts')}
-            <Bulk ids={view.concepts.map((c) => c.id)} chosen={concepts} apply={setConcepts} />
-          </legend>
-          <div className="max-h-[24vh] overflow-y-auto space-y-1" data-testid="brief-concepts">
-            {view.concepts.map((c) => (
-              <label key={c.id} className="flex items-center gap-2">
-                <input type="checkbox" className="l-check" checked={concepts.has(c.id)} onChange={() => toggle(concepts, c.id, setConcepts)} />
-                {c.title}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-      )}
-      <div className="text-meta text-fg-3">{t('brief.preview')}</div>
-      <pre className="select-text whitespace-pre-wrap break-words max-h-[36vh] overflow-auto text-meta border border-line-subtle rounded p-2" data-testid="brief-preview">
-        {updating ? t('brief.updating') : (preview?.markdown ?? '')}
-      </pre>
-      <div className="flex items-center gap-3">
-        {preview && preview.flagged > 0 && <span className="text-meta text-review">{t('brief.flagged', { count: preview.flagged })}</span>}
-        <span className="flex-1" />
-        <button
-          className="l-btn px-3"
-          disabled={!preview?.markdown || nothing}
-          onClick={() => {
-            void navigator.clipboard.writeText(preview?.markdown ?? '').then(() => {
-              setCopied(true)
-              setTimeout(() => setCopied(false), 1500)
-            })
-          }}
-        >
-          {copied ? t('chat.copied') : t('brief.copy')}
-        </button>
-        <button className="l-btn l-btn-primary px-3" disabled={!preview || exporting || nothing} aria-busy={exporting || updating} onClick={() => void exportBrief()}>
-          {t(exporting ? 'brief.exporting' : 'brief.export')}
-        </button>
+    <div className="grid gap-4 md:grid-cols-[minmax(0,300px)_minmax(0,1fr)]" data-testid="brief-dialog">
+      <div className="space-y-3 min-w-0">
+        <p className="m-0 text-meta text-fg-2">{t('brief.help')}</p>
+        {empty && <p className="text-fg-2">{t('brief.none')}</p>}
+        {!empty && <input className="l-input !mt-0" aria-label={t('brief.search')} placeholder={t('brief.search')} value={query} onChange={(e) => setQuery(e.target.value)} />}
+        {view.claims.length > 0 && (
+          <fieldset className="space-y-1 border-0 p-0 m-0">
+            <legend className="flex w-full items-center gap-2 text-meta text-fg-3">
+              {t('brief.claims')}
+              <Bulk ids={shownClaims.map((c) => c.id)} chosen={claims} apply={setClaims} />
+            </legend>
+            <div className="max-h-[26vh] overflow-y-auto space-y-1" data-testid="brief-claims">
+              {shownClaims.map((c) => (
+                <label key={c.id} className="flex items-center gap-2">
+                  <input type="checkbox" className="l-check" checked={claims.has(c.id)} onChange={() => toggle(claims, c.id, setClaims)} />
+                  {c.title}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+        {view.concepts.length > 0 && (
+          <fieldset className="space-y-1 border-0 p-0 m-0">
+            <legend className="flex w-full items-center gap-2 text-meta text-fg-3">
+              {t('brief.concepts')}
+              <Bulk ids={shownConcepts.map((c) => c.id)} chosen={concepts} apply={setConcepts} />
+            </legend>
+            <div className="max-h-[26vh] overflow-y-auto space-y-1" data-testid="brief-concepts">
+              {shownConcepts.map((c) => (
+                <label key={c.id} className="flex items-center gap-2">
+                  <input type="checkbox" className="l-check" checked={concepts.has(c.id)} onChange={() => toggle(concepts, c.id, setConcepts)} />
+                  {c.title}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
       </div>
-      {message && (
-        <p role="status" className="select-text break-all">
-          {message}
-        </p>
-      )}
+      <div className="space-y-2 min-w-0 flex flex-col">
+        <div className="flex items-center gap-2 text-meta text-fg-3">
+          <span>{t('brief.preview')}</span>
+          <span className="flex-1" />
+          <span className="inline-flex rounded-md border border-line overflow-hidden" role="group" aria-label={t('brief.view')}>
+            {([false, true] as const).map((v) => (
+              <button key={String(v)} type="button" aria-pressed={source === v} className="px-2 py-0.5 aria-pressed:bg-[var(--bg-selected)]" onClick={() => setSource(v)}>
+                {t(v ? 'brief.viewSource' : 'brief.viewRendered')}
+              </button>
+            ))}
+          </span>
+        </div>
+        <div className="select-text max-h-[52vh] min-h-40 overflow-auto border border-line-subtle rounded p-3 text-meta" data-testid="brief-preview">
+          {updating ? (
+            t('brief.updating')
+          ) : source ? (
+            <pre className="m-0 whitespace-pre-wrap break-words">{preview?.markdown ?? ''}</pre>
+          ) : (
+            <div className="text-body leading-[1.65] text-fg-body">
+              <RichText text={preview?.markdown ?? ''} />
+            </div>
+          )}
+        </div>
+        <div className="flex items-center gap-3">
+          {preview && preview.flagged > 0 && <span className="text-meta text-review">{t('brief.flagged', { count: preview.flagged })}</span>}
+          <span className="flex-1" />
+          <button
+            className="l-btn px-3"
+            disabled={!preview?.markdown || nothing}
+            onClick={() => {
+              void navigator.clipboard.writeText(preview?.markdown ?? '').then(() => {
+                setCopied(true)
+                setTimeout(() => setCopied(false), 1500)
+              })
+            }}
+          >
+            {copied ? t('chat.copied') : t('brief.copy')}
+          </button>
+          <button className="l-btn l-btn-primary px-3" disabled={!preview || exporting || nothing} aria-busy={exporting || updating} onClick={() => void exportBrief()}>
+            {t(exporting ? 'brief.exporting' : 'brief.export')}
+          </button>
+        </div>
+        {message && (
+          <p role="status" className="m-0 select-text break-all">
+            {message}
+          </p>
+        )}
+      </div>
     </div>
   )
 }

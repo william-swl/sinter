@@ -211,3 +211,19 @@ it('[R-DESK-09] when the results shrink under the highlighted row, Enter opens t
   await user.type(box, '{Enter}')
   expect(screen.getByRole('dialog')).toBeInTheDocument()
 })
+
+it('[R-DESK-27] every row of ⌘K has an icon, commands show their shortcut at the right, and the developer commands sit in a group of their own at the end', async () => {
+  const user = userEvent.setup()
+  render(<Actions />)
+  fireEvent.keyDown(window, { key: 'k', metaKey: true })
+  const list = await screen.findByTestId('palette')
+  const rows = within(list).getAllByRole('option')
+  // Icons are decorative svgs inside every row.
+  expect(rows.every((r) => r.querySelector('svg'))).toBe(true)
+  const history = rows.find((r) => /Snapshot history/.test(r.textContent ?? ''))!
+  expect(history.textContent).toMatch(/(⌘⇧Z|Ctrl\+Shift\+Z)/)
+  // Diagnostics are not mixed in with the everyday commands: they come last, under their own heading.
+  const headings = [...list.querySelectorAll('div > div.text-fg-3')].map((h) => h.textContent)
+  expect(headings.at(-1)).toBe('Diagnostics')
+  expect(rows.slice(-2).map((r) => r.textContent)).toEqual([expect.stringContaining('Export Test Diagnostic Report'), expect.stringContaining('Open configuration')])
+})

@@ -54,6 +54,9 @@ it('[R-GRAPH-03] the canvas offers zoom, fit and an optional minimap', () => {
 
 it('[R-GRAPH-03] the new-concept box says where the concept will go, and the parent can be cleared', () => {
   render(<GraphView />)
+  // The input is behind a compact button until asked for.
+  expect(screen.queryByLabelText('New top-level concept…')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'New concept' }))
   expect(screen.getByLabelText('New top-level concept…')).toBeInTheDocument()
   act(() => void (flowProps.onNodeClick as (e: unknown, n: { id: string }) => void)({}, { id: 'c_02' }))
   expect(screen.getByLabelText('New concept under “Chain pairing”…')).toBeInTheDocument()
@@ -220,6 +223,7 @@ it('[R-GRAPH-03] a new concept needs a name and is not sent twice', async () => 
   let finish!: (v: 'ok') => void
   vi.mocked(fake().change).mockImplementationOnce(() => new Promise((r) => (finish = r as never)))
   render(<GraphView />)
+  fireEvent.click(screen.getByRole('button', { name: 'New concept' }))
   const add = screen.getByRole('button', { name: 'Add concept' })
   expect(add).toBeDisabled()
   fireEvent.change(screen.getByLabelText('New top-level concept…'), { target: { value: '  Name  ' } })
@@ -227,4 +231,96 @@ it('[R-GRAPH-03] a new concept needs a name and is not sent twice', async () => 
   expect(add).toBeDisabled()
   expect(fake().change).toHaveBeenCalledWith(expect.any(String), { kind: 'add', title: 'Name', parent: 'root' })
   await act(async () => finish('ok'))
+})
+
+type FlowNode = { id: string; hidden?: boolean; style?: { opacity?: number }; data: { label: React.ReactNode } }
+const flowNodes = () => flowProps.nodes as unknown as FlowNode[]
+
+it('[R-GRAPH-04] a search dims every node whose title does not match, Enter brings the match into view, and the claims layer and a status can thin the map', async () => {
+  useWorkspace.setState({
+    view: sampleView({
+      graph: { nodes: { c_01: { x: 0, y: 0 }, c_02: { x: 40, y: 85 } }, viewport: { x: 0, y: 0, zoom: 1 } },
+      concepts: [
+        { id: 'c_01', title: 'Core architecture', status: 'mastered', slug: 'core', file: 'concepts/core.md', depth: 0, parent_id: 'root' },
+        { id: 'c_02', title: 'Chain pairing', status: 'exploring', slug: 'kih', file: 'concepts/kih.md', depth: 1, parent_id: 'c_01' }
+      ],
+      claims: [{ id: 'cl_1', title: 'Knobs drive pairing', status: 'hypothesis', slug: 'k', file: 'claims/k.md', evidence_light: 'pending', rigor_light: 'untested', impact_alert: false, related_concepts: ['c_02'] }]
+    })
+  })
+  render(<GraphView />)
+  const fit = vi.fn()
+  act(() => void (flowProps.onInit as unknown as (i: unknown) => void)({ fitView: fit }))
+  fireEvent.change(screen.getByLabelText('Find a concept or claim'), { target: { value: 'pairing' } })
+  expect(Object.fromEntries(flowNodes().map((n) => [n.id, n.style?.opacity]))).toEqual({ c_01: 0.3, c_02: 1, 'cl_1': 1 })
+  fireEvent.keyDown(screen.getByLabelText('Find a concept or claim'), { key: 'Enter' })
+  expect(fit).toHaveBeenCalledWith(expect.objectContaining({ nodes: [expect.objectContaining({ id: 'c_02' })] }))
+  fireEvent.change(screen.getByLabelText('Find a concept or claim'), { target: { value: '' } })
+  fireEvent.change(screen.getByLabelText('Highlight status'), { target: { value: 'mastered' } })
+  expect(Object.fromEntries(flowNodes().map((n) => [n.id, n.style?.opacity]))).toMatchObject({ c_01: 1, c_02: 0.3 })
+  fireEvent.click(screen.getByRole('button', { name: 'Claims' }))
+  expect(flowNodes().find((n) => n.id === 'cl_1')!.hidden).toBe(true)
+  expect((flowProps.edges as unknown as { id: string }[]).some((e) => e.id.startsWith('cl_1'))).toBe(false)
+})
+
+it('[R-GRAPH-04] tidying brings the whole map into view afterwards', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    render(<GraphView />)
+    const fit = vi.fn()
+    act(() => void (flowProps.onInit as unknown as (i: unknown) => void)({ fitView: fit }))
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Tidy layout' })))
+    await act(async () => void vi.advanceTimersByTime(400))
+    expect(fit).toHaveBeenCalledWith(expect.objectContaining({ duration: 300 }))
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('[R-GRAPH-04] the +N badge of a folded concept expands it with one click, and the panel can move a concept to another parent or to the top', async () => {
+  useWorkspace.setState({
+    view: sampleView({
+      graph: { nodes: { c_01: { x: 0, y: 0, collapsed: true }, c_02: { x: 40, y: 85 } }, viewport: { x: 0, y: 0, zoom: 1 } },
+      concepts: [
+        { id: 'c_01', title: 'Core architecture', status: 'mastered', slug: 'core', file: 'concepts/core.md', depth: 0, parent_id: 'root' },
+        { id: 'c_02', title: 'Chain pairing', status: 'exploring', slug: 'kih', file: 'concepts/kih.md', depth: 1, parent_id: 'c_01' },
+        { id: 'c_03', title: 'Light chains', status: 'blind_spot', slug: 'light', file: 'concepts/light.md', depth: 0, parent_id: 'root' }
+      ]
+    })
+  })
+  render(<GraphView />)
+  const label = flowNodes().find((n) => n.id === 'c_01')!.data.label
+  const { unmount } = render(<>{label}</>)
+  fireEvent.click(screen.getByTestId('fold-badge'))
+  await waitFor(() => expect(fake().change).toHaveBeenCalledWith(expect.any(String), { kind: 'graph', graph: expect.objectContaining({ nodes: expect.objectContaining({ c_01: expect.objectContaining({ collapsed: false }) }) }) }))
+  unmount()
+  vi.mocked(fake().change).mockClear()
+  act(() => void (flowProps.onNodeClick as (e: unknown, n: { id: string }) => void)({}, { id: 'c_02' }))
+  fireEvent.change(screen.getByLabelText('Parent of Chain pairing'), { target: { value: 'root' } })
+  await waitFor(() => expect(fake().change).toHaveBeenCalledWith(expect.any(String), { kind: 'edit', note: expect.objectContaining({ id: 'c_02', parent_id: 'root' }) }))
+})
+
+it('[R-GRAPH-04] a claim is placed level with the concepts it relates to, and a drop needs the dragged box to really overlap the target', () => {
+  const placed = autoLayout(
+    [
+      { id: 'a', parent_id: 'root' },
+      { id: 'b', parent_id: 'root' },
+      { id: 'c', parent_id: 'root' }
+    ],
+    [
+      { id: 'cl_late', related_concepts: ['c'] },
+      { id: 'cl_early', related_concepts: ['a'] },
+      { id: 'cl_both', related_concepts: ['a', 'c'] },
+      { id: 'cl_none' }
+    ]
+  )
+  expect(placed.cl_early!.y).toBe(placed.a!.y)
+  expect(placed.cl_late!.y).toBeGreaterThanOrEqual(placed.c!.y)
+  // Two claims never share a row, and a claim with no concept goes last.
+  const ys = ['cl_early', 'cl_both', 'cl_late', 'cl_none'].map((id) => placed[id]!.y)
+  expect(new Set(ys).size).toBe(4)
+  expect(ys).toEqual([...ys].sort((x, y) => x - y))
+  const target = { id: 't', position: { x: 0, y: 0 }, measured: { width: 100, height: 40 } }
+  // Barely touching does not count; covering a quarter of the smaller box does.
+  expect(dropTarget([target], { id: 'd', position: { x: 95, y: 35 }, measured: { width: 100, height: 40 } })).toBeUndefined()
+  expect(dropTarget([target], { id: 'd', position: { x: 50, y: 20 }, measured: { width: 100, height: 40 } })?.id).toBe('t')
 })

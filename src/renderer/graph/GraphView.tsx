@@ -1,4 +1,6 @@
-import { ReactFlow, Background, Controls, MiniMap, useNodesState, type Node } from '@xyflow/react'
+import { ReactFlow, Background, Controls, MiniMap, useNodesState, type Node, type ReactFlowInstance } from '@xyflow/react'
+import { Plus, Search } from 'lucide-react'
+import { FilterPill } from '../ui/Switch'
 import '@xyflow/react/dist/style.css'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -33,6 +35,13 @@ export function GraphView() {
   const [deleting, setDeleting] = useState(false)
   const [removing, remove] = useState(false)
   const [minimap, setMinimap] = useState(false)
+  // R-GRAPH-04: a compact "new concept" button instead of a permanent input, a search over the nodes and two layers to thin the map.
+  const [creating, setCreating] = useState(false)
+  const [search, setSearch] = useState('')
+  const [showClaims, setShowClaims] = useState(true)
+  const [focusStatus, setFocusStatus] = useState<ConceptStatus | 'all'>('all')
+  const [flow, setFlow] = useState<ReactFlowInstance | null>(null)
+  const needle = search.trim().toLowerCase()
   // R-GRAPH-03: while a concept is dragged over another, say what letting go would do.
   const [hint, setHint] = useState<{ node: string; target: string } | null>(null)
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([])
@@ -95,12 +104,14 @@ export function GraphView() {
             />
           )
         },
+        hidden: !showClaims,
         position: point ? { x: point.x, y: point.y } : { x: 360, y: i * 85 + 10 },
         style: {
           background: 'var(--bg-surface)',
           color: 'var(--text-primary)',
           border: '1.5px dashed ' + (c.id === selected ? 'var(--accent)' : 'var(--border-strong)'),
-          borderRadius: 4
+          borderRadius: 4,
+          opacity: needle && !c.title.toLowerCase().includes(needle) ? 0.3 : 1
         }
       }
     })
@@ -119,9 +130,19 @@ export function GraphView() {
                   <>
                     <span>{t('desk.' + n.status)}</span>
                     {folded ? (
-                      <span className="px-1 rounded bg-ink/10 text-fg" data-testid="fold-badge" title={t('desk.hiddenCount', { count: folded })}>
+                      <button
+                        type="button"
+                        className="nodrag px-1 rounded bg-ink/10 text-fg hover:bg-ink/20"
+                        data-testid="fold-badge"
+                        title={t('desk.expandHidden', { count: folded })}
+                        aria-label={t('desk.expandHidden', { count: folded })}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          position(n.id, point ?? { x: n.depth * 40 + 10, y: i * 85 + 10 }, false)
+                        }}
+                      >
                         +{folded}
-                      </span>
+                      </button>
                     ) : null}
                   </>
                 }
@@ -132,13 +153,16 @@ export function GraphView() {
           style: {
             background: 'var(--bg-surface)',
             color: 'var(--text-primary)',
-            border: '1px solid ' + (n.id === selected ? 'var(--accent)' : 'var(--border-strong)')
+            border: '1px solid ' + (n.id === selected ? 'var(--accent)' : 'var(--border-strong)'),
+            opacity: (needle && !n.title.toLowerCase().includes(needle)) || (focusStatus !== 'all' && n.status !== focusStatus) ? 0.3 : 1
           }
         }
       }),
       ...claimNodes
     ])
-  }, [view, graph, setNodes, selected, t, hiddenIds, hiddenUnder])
+    // `position` only reads the graph and workspace already listed here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, graph, setNodes, selected, t, hiddenIds, hiddenUnder, needle, showClaims, focusStatus])
   /** R-GRAPH-03: whether the change was really saved (it reports its own failure; the caller must not announce a success then). */
   async function edit(id: string, patch: { parent_id?: string; status?: ConceptStatus }): Promise<boolean> {
     try {
@@ -176,41 +200,72 @@ export function GraphView() {
     const nodes = { ...graph.nodes, ...Object.fromEntries(Object.entries(placed).map(([id, p]) => [id, { ...p, collapsed: graph.nodes[id]?.collapsed }])) }
     const before = graph
     if (!(await commit(view.root, { kind: 'graph', graph: { ...graph, nodes } }))) return
+    // The map is brought into view once the nodes have moved.
+    setTimeout(() => void flow?.fitView({ duration: 300, padding: 0.15 }), 250)
     // Tidying moves every node, so it can be taken back in one step.
     toast({ tone: 'success', title: t('desk.tidied'), action: { label: t('desk.undoTidy'), run: () => void commit(view.root, { kind: 'graph', graph: before }) } })
   }
   return (
     <div className="h-full flex flex-col text-ui">
-      <form
-        className="flex gap-2 p-2"
-        onSubmit={async (e) => {
-          e.preventDefault()
-          if (!title.trim() || adding) return
-          setAdding(true)
-          try {
-            if (await commit(view.root, { kind: 'add', title: title.trim(), parent: c?.id ?? 'root' })) setTitle('')
-          } finally {
-            setAdding(false)
-          }
-        }}
-      >
-        <input
-          className="l-input !mt-0 min-w-0 flex-1"
-          required
-          placeholder={c ? t('desk.newUnder', { title: c.title }) : t('desk.newRoot')}
-          aria-label={c ? t('desk.newUnder', { title: c.title }) : t('desk.newRoot')}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-        {c && (
-          <button type="button" className="l-btn l-btn-subtle px-2" title={t('desk.clearParent')} aria-label={t('desk.clearParent')} onClick={() => select('')}>
-            ✕
-          </button>
-        )}
-        <button className="l-btn" disabled={adding || !title.trim()} aria-busy={adding}>
-          {t('desk.add')}
+      <div className="flex items-center gap-2 p-2">
+        <button type="button" className="l-btn px-2 gap-1 shrink-0" aria-expanded={creating} onClick={() => setCreating((v) => !v)}>
+          <Plus className="w-3.5 h-3.5" />
+          {t('desk.newConcept')}
         </button>
-      </form>
+        <label className="relative flex-1 min-w-0">
+          <Search className="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-fg-3" aria-hidden />
+          <input
+            className="l-input !mt-0 !pl-7"
+            aria-label={t('desk.searchNodes')}
+            placeholder={t('desk.searchNodes')}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter') return
+              const titleOf = (id: string) => view.concepts.find((x) => x.id === id)?.title ?? view.claims.find((x) => x.id === id)?.title ?? ''
+              const hits = nodes.filter((n) => !n.hidden && titleOf(n.id).toLowerCase().includes(needle))
+              if (hits.length) void flow?.fitView({ nodes: hits.slice(0, 1), duration: 300, maxZoom: 1.2 })
+            }}
+          />
+        </label>
+      </div>
+      {creating && (
+        <form
+          className="flex gap-2 px-2 pb-2"
+          onSubmit={async (e) => {
+            e.preventDefault()
+            if (!title.trim() || adding) return
+            setAdding(true)
+            try {
+              if (await commit(view.root, { kind: 'add', title: title.trim(), parent: c?.id ?? 'root' })) {
+                setTitle('')
+                setCreating(false)
+              }
+            } finally {
+              setAdding(false)
+            }
+          }}
+        >
+          <input
+            autoFocus
+            className="l-input !mt-0 min-w-0 flex-1"
+            required
+            placeholder={c ? t('desk.newUnder', { title: c.title }) : t('desk.newRoot')}
+            aria-label={c ? t('desk.newUnder', { title: c.title }) : t('desk.newRoot')}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setCreating(false))}
+          />
+          {c && (
+            <button type="button" className="l-btn l-btn-subtle px-2" title={t('desk.clearParent')} aria-label={t('desk.clearParent')} onClick={() => select('')}>
+              ✕
+            </button>
+          )}
+          <button className="l-btn" disabled={adding || !title.trim()} aria-busy={adding}>
+            {t('desk.add')}
+          </button>
+        </form>
+      )}
       <div className="flex items-center gap-2 px-2 pb-1 text-meta">
         <button className="l-btn l-btn-subtle px-2" onClick={() => void tidy()}>
           {t('desk.autoLayout')}
@@ -218,6 +273,17 @@ export function GraphView() {
         <button className="l-btn l-btn-subtle px-2" aria-pressed={minimap} onClick={() => setMinimap((m) => !m)}>
           {t('desk.minimap')}
         </button>
+        <FilterPill pressed={showClaims} onClick={() => setShowClaims((v) => !v)}>
+          {t('desk.layerClaims')}
+        </FilterPill>
+        <select className="l-select !mt-0 !w-auto !h-6 !py-0" aria-label={t('desk.highlightStatus')} value={focusStatus} onChange={(e) => setFocusStatus(e.target.value as ConceptStatus | 'all')}>
+          <option value="all">{t('desk.allStatuses')}</option>
+          {CONCEPT_STATUSES.map((st) => (
+            <option key={st} value={st}>
+              {t('desk.' + st)}
+            </option>
+          ))}
+        </select>
         {hint && (
           <span className="text-accent-soft truncate" role="status" data-testid="drag-hint">
             {t('desk.moveHint', { a: view.concepts.find((n) => n.id === hint.node)?.title ?? hint.node, b: view.concepts.find((n) => n.id === hint.target)?.title ?? hint.target })}
@@ -227,9 +293,10 @@ export function GraphView() {
       <div className="flex-1 min-h-0">
         <ReactFlow
           nodes={nodes}
+          onInit={setFlow}
           edges={[
             ...view.concepts.filter((n) => n.parent_id && n.parent_id !== 'root').map((n) => ({ id: n.id, source: n.parent_id!, target: n.id, hidden: hiddenIds.has(n.id) || hiddenIds.has(n.parent_id!) })),
-            ...view.claims.flatMap((k) => (k.related_concepts ?? []).filter((id) => view.concepts.some((n) => n.id === id)).map((id) => ({ id: `${k.id}-${id}`, source: id, target: k.id, hidden: hiddenIds.has(id), style: { strokeDasharray: '4 3' } })))
+            ...(showClaims ? view.claims : []).flatMap((k) => (k.related_concepts ?? []).filter((id) => view.concepts.some((n) => n.id === id)).map((id) => ({ id: `${k.id}-${id}`, source: id, target: k.id, hidden: hiddenIds.has(id), style: { strokeDasharray: '4 3' } })))
           ]}
           onNodesChange={onNodesChange}
           nodesConnectable={false}
@@ -315,6 +382,17 @@ export function GraphView() {
                   {t('desk.' + s)}
                 </option>
               ))}
+            </select>
+            <select className="l-select !mt-0 !w-auto" aria-label={t('desk.parentOf', { title: c.title })} value={c.parent_id && c.parent_id !== 'root' ? c.parent_id : 'root'} onChange={(e) => void edit(c.id, { parent_id: e.target.value })}>
+              <option value="root">{t('desk.topLevel')}</option>
+              {view.concepts
+                .filter((n) => n.id !== c.id && !skipFor(c.id).has(n.id))
+                .concat(view.concepts.filter((n) => n.id === c.parent_id && n.id !== 'root' && skipFor(c.id).has(n.id)))
+                .map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {'\u00A0\u00A0'.repeat(n.depth) + n.title}
+                  </option>
+                ))}
             </select>
             {(children > 0 || graph?.nodes[c.id]?.collapsed) && (
               <button className="l-btn" onClick={() => position(c.id, nodes.find((n) => n.id === c.id)!.position, !graph?.nodes[c.id]?.collapsed)}>

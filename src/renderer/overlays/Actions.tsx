@@ -1,4 +1,4 @@
-import { Search } from 'lucide-react'
+import { BookMarked, Bug, FileText, FolderOpen, Globe, History, MessageSquare, MessageSquareWarning, Play, Plus, Search, Settings, StickyNote, Scale, HelpCircle, FilePlus, Wrench, type LucideIcon } from 'lucide-react'
 import { formatShortcut, isMod, modLabel } from '../../shared/shortcuts'
 import { useOverlayRequest } from '../store/overlay'
 import { useSettingsDialog } from '../store/settings'
@@ -21,7 +21,28 @@ import type { SearchHit } from '../../shared/workspace'
 import { searchable } from '../../shared/search-query'
 import { useFind } from '../ui/highlight'
 
-const commands = ['newConcept', 'newQuestion', 'importSource', 'history', 'pin', 'report', 'brief', 'browse', 'compile', 'open', 'settings', 'config']
+const commands = ['newConcept', 'newQuestion', 'importSource', 'history', 'pin', 'brief', 'browse', 'compile', 'open', 'settings']
+/** R-DESK-27: for the developer, not the learner: listed last, in a group of their own. */
+const diagnostics = ['report', 'config']
+const ICON: Record<string, LucideIcon> = {
+  newConcept: Plus,
+  newQuestion: HelpCircle,
+  importSource: FilePlus,
+  history: History,
+  pin: MessageSquareWarning,
+  brief: FileText,
+  browse: Globe,
+  compile: Play,
+  open: FolderOpen,
+  settings: Settings,
+  report: Bug,
+  config: Wrench,
+  concepts: StickyNote,
+  claims: Scale,
+  files: BookMarked,
+  sessions: MessageSquare
+}
+const SHORTCUT: Record<string, string> = { history: 'mod+shift+Z', pin: 'mod+shift+F', open: 'mod+O', settings: 'mod+,' }
 const tags = ['slow', 'wrong', 'miss', 'topic', 'lag', 'helpful']
 function currentAnchor() {
   const { active, sessions } = useLearning.getState()
@@ -112,18 +133,19 @@ export function Actions() {
   type Target = { kind: 'command'; id: string } | { kind: 'concept'; id: string; slug: string; title: string } | { kind: 'claim'; id: string; title: string } | { kind: 'raw'; file: string; name: string; indexed: boolean } | { kind: 'session'; id: string } | { kind: 'hit'; hit: SearchHit }
   const entries: Entry<Target>[] = [
     ...commands.map((c) => ({ group: 'commands', label: label(c), value: { kind: 'command', id: c } as Target })),
+    ...diagnostics.map((c) => ({ group: 'diagnostics', label: label(c), value: { kind: 'command', id: c } as Target })),
     ...view.concepts.map((c) => ({ group: 'concepts', label: c.title, detail: c.slug, value: { kind: 'concept', id: c.id, slug: c.slug, title: c.title } as Target })),
     ...view.claims.map((c) => ({ group: 'claims', label: c.title, value: { kind: 'claim', id: c.id, title: c.title } as Target })),
     ...view.raw.map((f) => ({ group: 'files', label: f.name, detail: f.file, value: { kind: 'raw', file: f.file, name: f.name, indexed: f.indexed } as Target })),
     ...view.sessions.map((x) => ({ group: 'sessions', label: x.title, value: { kind: 'session', id: x.id } as Target }))
   ]
-  const GROUPS = ['commands', 'concepts', 'claims', 'files', 'sessions']
+  const GROUPS = ['commands', 'concepts', 'claims', 'files', 'sessions', 'diagnostics']
   // R-DESK-14: nothing typed yet — what was opened last (only what still exists), then the commands. Typing searches everything.
   const recent = readRecent(view.root).flatMap((r): Entry<Target>[] => {
     const found = entries.find((e) => e.group !== 'commands' && (r.kind === 'raw' ? e.value.kind === 'raw' && e.value.file === r.id : e.value.kind === (r.kind === 'session' ? 'session' : r.kind) && 'id' in e.value && e.value.id === r.id))
     return found ? [{ ...found, group: 'recent' }] : []
   })
-  const titles = value.trim() ? search(value, entries, GROUPS) : [...recent, ...entries.filter((e) => e.group === 'commands')]
+  const titles = value.trim() ? search(value, entries, GROUPS) : [...recent, ...entries.filter((e) => e.group === 'commands'), ...entries.filter((e) => e.group === 'diagnostics')]
   // R-DESK-17: below the title matches, where the words are found in the text itself (150 ms after the last key).
   const [found, setFound] = useState<{ query: string; hits: SearchHit[] }>({ query: '', hits: [] })
   const query = value.trim()
@@ -203,7 +225,7 @@ export function Actions() {
         <span className="font-mono-num text-xs shrink-0">{modLabel('K')}</span>
       </button>
       {mode && (
-        <Modal title={label(mode)} label={label(mode)} onClose={close} width={mode === 'command' ? 'w-[560px]' : 'w-[560px]'}>
+        <Modal title={label(mode)} label={label(mode)} onClose={close} width={mode === 'brief' || mode === 'history' ? 'w-[940px] max-w-[94vw]' : 'w-[560px]'}>
           <div className="space-y-3">
             {mode === 'history' && <HistoryModal close={close} />}
             {mode === 'brief' && <BriefDialog />}
@@ -239,8 +261,12 @@ export function Actions() {
                         aria-selected={Math.min(pos, list.length - 1) === i}
                         onClick={() => go(e.value)}
                         onMouseMove={() => Math.min(pos, list.length - 1) !== i && highlight(i)}
-                        className="w-full text-left rounded px-2 py-1.5 aria-selected:bg-[var(--bg-selected)] flex items-baseline gap-2"
+                        className="w-full text-left rounded px-2 py-1.5 aria-selected:bg-[var(--bg-selected)] flex items-center gap-2"
                       >
+                        {(() => {
+                          const Icon = e.value.kind === 'command' ? ICON[e.value.id] : e.value.kind === 'hit' ? FileText : ICON[e.group === 'recent' ? ({ concept: 'concepts', claim: 'claims', raw: 'files', session: 'sessions' } as Record<string, string>)[e.value.kind] ?? '' : e.group]
+                          return Icon ? <Icon className="w-3.5 h-3.5 shrink-0 text-fg-3" aria-hidden /> : <span className="w-3.5 shrink-0" />
+                        })()}
                         <span className="truncate">{e.label}</span>
                         {e.value.kind === 'hit' ? (
                           <span className="truncate text-xs text-fg-3" data-testid="body-hit">
@@ -251,6 +277,7 @@ export function Actions() {
                         ) : (
                           e.detail && e.detail !== e.label && <span className="truncate font-mono-num text-xs text-fg-3">{e.detail}</span>
                         )}
+                        {e.value.kind === 'command' && SHORTCUT[e.value.id] && <span className="ml-auto shrink-0 font-mono-num text-xs text-fg-3">{formatShortcut(SHORTCUT[e.value.id]!)}</span>}
                       </button>
                     </div>
                   ))}

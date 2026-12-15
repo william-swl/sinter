@@ -2,13 +2,14 @@ import { isMod } from '../../shared/shortcuts'
 import { openWeb } from '../browser/BrowserTab'
 import { nested } from './nesting'
 import { useTranslation } from 'react-i18next'
-import { Archive, ArchiveRestore, Pin, PinOff } from 'lucide-react'
+import { Archive, ArchiveRestore, MoreHorizontal, Pin, PinOff } from 'lucide-react'
+import { FilterPill } from '../ui/Switch'
 import { useClaimDraft } from '../claims/draft'
 import { useLearning } from '../store/learning'
 import { useWorkspace } from '../store/workspace'
 import { toast } from '../store/toasts'
 import { useNewQuestion } from '../store/newQuestion'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 /** R-Q-09: type a question straight into the queue. */
 function NewQuestion() {
@@ -93,6 +94,57 @@ function NewQuestion() {
   )
 }
 
+/** The card's less common actions behind one ⋯ button; it closes on a click elsewhere, on Escape, and after a choice. */
+function CardMenu({ label, children }: { label: string; children: (close: () => void) => React.ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', away)
+    document.addEventListener('keydown', away)
+    return () => {
+      document.removeEventListener('mousedown', away)
+      document.removeEventListener('keydown', away)
+    }
+  }, [open])
+  return (
+    <span ref={box} className="relative">
+      <button type="button" className="l-btn" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen((o) => !o)}>
+        <MoreHorizontal size={13} />
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 top-7 z-30 min-w-40 p-1 rounded-lg soft-modal border border-line">
+          {children(() => setOpen(false))}
+        </div>
+      )}
+    </span>
+  )
+}
+
+/** "Inherited from the parent conversation": the summary it carries is shown on hover or focus. */
+function Inherited({ summary, final }: { summary: string; final: boolean }) {
+  const { t } = useTranslation()
+  const [show, setShow] = useState(false)
+  return (
+    <span className="relative" onMouseEnter={() => setShow(true)} onMouseLeave={() => setShow(false)}>
+      <button type="button" className="text-meta text-fg-2 hover:text-fg" onFocus={() => setShow(true)} onBlur={() => setShow(false)} aria-describedby={show ? 'inherited-tip' : undefined}>
+        {t('queue.inherited')}
+      </button>
+      {show && (
+        <span id="inherited-tip" role="tooltip" className="absolute left-0 bottom-6 z-30 w-60 p-2 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] text-xs leading-snug text-fg-2 whitespace-normal">
+          <span className="block font-medium text-fg-body">{t(final ? 'queue.final' : 'queue.temp')}</span>
+          {summary || t('queue.noSummary')}
+        </span>
+      )}
+    </span>
+  )
+}
+
+type StatusFilter = 'all' | 'open' | 'suspected_resolved' | 'resolved'
+
 export function QueueView() {
   const { t } = useTranslation()
   // Questions whose session is being opened: a second click on the same one does nothing (R-Q-09).
@@ -105,6 +157,10 @@ export function QueueView() {
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  // R-Q-12: search and a status filter narrow the list; answered questions fold away until asked for.
+  const [query, setQuery] = useState('')
+  const [status, setStatus] = useState<StatusFilter>('all')
+  const [showResolved, setShowResolved] = useState(false)
   // One change to a question at a time per question; a failure is said out loud.
   const [working, setWorking] = useState<Set<string>>(new Set())
   const act = async (id: string, job: () => Promise<unknown>) => {
@@ -143,8 +199,18 @@ export function QueueView() {
     }
   }
   const groups = new Map<string | null, typeof queue>()
+  const needle = query.trim().toLowerCase()
+  const matches = (q: (typeof queue)[number]) =>
+    (!needle || q.question.toLowerCase().includes(needle)) && (status === 'all' ? true : status === 'open' ? q.status === 'open' || q.status === 'exploring' : q.status === status)
+  let hiddenResolved = 0
   for (const q of queue) {
     if (q.archived !== (filter === 'archived')) continue
+    if (!matches(q)) continue
+    // Answered questions stay out of the way until the resolved pill (or the fold below) asks for them.
+    if (q.status === 'resolved' && filter === 'active' && status !== 'resolved' && !showResolved && !needle) {
+      hiddenResolved++
+      continue
+    }
     const items = groups.get(q.parent_concept_id) ?? []
     items.push(q)
     groups.set(q.parent_concept_id, items)
@@ -165,7 +231,15 @@ export function QueueView() {
           </button>
         ))}
       </div>
-      {!groups.size && <div className="p-6 text-center text-fg-3">{t('right.queueEmpty')}</div>}
+      <input className="l-input !mt-0" aria-label={t('queue.search')} placeholder={t('queue.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('queue.statusFilter')}>
+        {(['all', 'open', 'suspected_resolved', 'resolved'] as const).map((f) => (
+          <FilterPill key={f} pressed={status === f} onClick={() => setStatus(f)}>
+            {t(`queue.filter_${f}`)}
+          </FilterPill>
+        ))}
+      </div>
+      {!groups.size && <div className="p-6 text-center text-fg-3">{needle || status !== 'all' ? t('desk.noResults') : t('right.queueEmpty')}</div>}
       {Array.from(groups, ([id, items]) => (
         <section key={id ?? ''} className="space-y-2">
           <h3 className="text-meta text-fg-2 truncate">
@@ -206,38 +280,15 @@ export function QueueView() {
                     void explore()
                   }
                 }}
+                onDoubleClick={(e) => {
+                  // A double click on the card itself starts the exploration; one inside a box or on a button keeps its own meaning.
+                  if (e.target instanceof HTMLElement && e.target.closest('button, input, select, textarea, a')) return
+                  if (q.status !== 'resolved' && editing?.id !== q.id) void explore()
+                }}
                 className="reveal-host rounded-lg border border-line bg-canvas p-2.5 space-y-2 break-words"
               >
                 <div className="flex items-center gap-1">
                   <span className="text-meta mr-auto rounded bg-ink/5 px-1.5">{t('queue.' + q.status)}</span>
-                  {q.source === 'manual' && q.status === 'open' && !editing && (
-                    <>
-                      <button className="l-btn l-btn-sm reveal" onClick={() => (setEditing({ id: q.id, text: q.question }), setDeleting(null))}>
-                        {t('queue.edit')}
-                      </button>
-                      <button className="l-btn l-btn-sm reveal" onClick={() => setDeleting(q.id)}>
-                        {t('queue.delete')}
-                      </button>
-                    </>
-                  )}
-                  {q.status !== 'resolved' && concepts && (
-                    <select
-                      className="l-select !mt-0 !h-6 !w-auto max-w-[9rem] reveal"
-                      aria-label={t('queue.rebind')}
-                      value={q.parent_concept_id ?? ''}
-                      onChange={(e) =>
-                        void api.setConcept(q.id, e.target.value || null).catch((err: Error) => toast({ tone: 'warn', title: err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }))
-                      }
-                    >
-                      <option value="">{t('queue.general')}</option>
-                      {q.parent_concept_id && !concepts.some((c) => c.id === q.parent_concept_id) && <option value={q.parent_concept_id}>{t('queue.deletedConcept')}</option>}
-                      {concepts.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.title}
-                        </option>
-                      ))}
-                    </select>
-                  )}
                   <button
                     className={`l-btn ${q.pinned ? '' : 'reveal'}`}
                     aria-label={t(q.pinned ? 'queue.unpin' : 'queue.pin')}
@@ -246,14 +297,54 @@ export function QueueView() {
                   >
                     <PinIcon size={13} />
                   </button>
-                  <button
-                    className={`l-btn ${q.archived ? '' : 'reveal'}`}
-                    aria-label={t(q.archived ? 'queue.restore' : 'queue.archive')}
-                    disabled={working.has(q.id)}
-                    onClick={() => void act(q.id, () => api.setFlags(q.id, { archived: !q.archived }))}
-                  >
-                    <ArchiveIcon size={13} />
-                  </button>
+                  <CardMenu label={t('queue.more')}>
+                    {(close) => (
+                      <>
+                        {q.source === 'manual' && q.status === 'open' && !editing && (
+                          <>
+                            <button type="button" role="menuitem" className="l-row w-full text-left" onClick={() => (close(), setEditing({ id: q.id, text: q.question }), setDeleting(null))}>
+                              {t('queue.edit')}
+                            </button>
+                            <button type="button" role="menuitem" className="l-row w-full text-left text-danger" onClick={() => (close(), setDeleting(q.id))}>
+                              {t('queue.delete')}
+                            </button>
+                          </>
+                        )}
+                        {q.status !== 'resolved' && concepts && (
+                          <label className="block px-2 py-1 text-meta text-fg-3">
+                            {t('queue.rebind')}
+                            <select
+                              className="l-select !mt-0.5"
+                              aria-label={t('queue.rebind')}
+                              value={q.parent_concept_id ?? ''}
+                              onChange={(e) => {
+                                close()
+                                void api.setConcept(q.id, e.target.value || null).catch((err: Error) => toast({ tone: 'warn', title: err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }))
+                              }}
+                            >
+                              <option value="">{t('queue.general')}</option>
+                              {q.parent_concept_id && !concepts.some((c) => c.id === q.parent_concept_id) && <option value={q.parent_concept_id}>{t('queue.deletedConcept')}</option>}
+                              {concepts.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.title}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="l-row w-full text-left"
+                          disabled={working.has(q.id)}
+                          onClick={() => (close(), void act(q.id, () => api.setFlags(q.id, { archived: !q.archived })))}
+                        >
+                          <ArchiveIcon size={13} />
+                          {t(q.archived ? 'queue.restore' : 'queue.archive')}
+                        </button>
+                      </>
+                    )}
+                  </CardMenu>
                 </div>
                 {editing?.id === q.id ? (
                   <div className="space-y-1.5" data-testid="question-edit">
@@ -355,7 +446,7 @@ export function QueueView() {
                 )}
                 {q.status !== 'resolved' && (
                   <div className="flex items-center justify-between border-t border-line-subtle pt-1 text-meta">
-                    <span title={q.parent_summary}>{q.parent_session_id && t(q.parent_summary_finalized ? 'queue.final' : 'queue.temp')}</span>
+                    <span>{q.parent_session_id && <Inherited summary={q.parent_summary} final={!!q.parent_summary_finalized} />}</span>
                     <button className="l-btn text-accent-soft" disabled={isOpening} aria-busy={isOpening} onClick={() => void explore()}>
                       {isOpening ? t('queue.opening') : `${t('queue.explore')} ↗`}
                     </button>
@@ -366,6 +457,16 @@ export function QueueView() {
           })}
         </section>
       ))}
+      {hiddenResolved > 0 && (
+        <button type="button" className="text-meta text-accent-soft" onClick={() => setShowResolved(true)}>
+          {t('queue.showResolved', { count: hiddenResolved })}
+        </button>
+      )}
+      {showResolved && filter === 'active' && status !== 'resolved' && !needle && (
+        <button type="button" className="text-meta text-accent-soft" onClick={() => setShowResolved(false)}>
+          {t('queue.hideResolved')}
+        </button>
+      )}
     </div>
   )
 }

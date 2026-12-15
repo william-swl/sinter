@@ -141,7 +141,7 @@ it('[R-SNAP-06] a history list that fails to load says so and can be retried; a 
   render(<HistoryModal close={() => {}} />)
   expect(await screen.findByText('Could not load the history.')).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Retry' }))
-  await user.click(await screen.findByRole('button', { name: /edit/ }))
+  await user.click(await screen.findByRole('button', { name: /Edited/ }))
   expect(await screen.findByTestId('history-no-diff')).toBeInTheDocument()
 })
 
@@ -155,12 +155,12 @@ it('[R-BRIEF-02] while a new choice is being previewed the old text cannot be co
     .mockResolvedValueOnce({ title: 't', markdown: '# first', hash: 'h0', flagged: 0 })
     .mockImplementationOnce(() => new Promise((r) => (release = r)))
   render(<BriefDialog />)
-  await waitFor(() => expect(screen.getByTestId('brief-preview')).toHaveTextContent('# first'))
+  await waitFor(() => expect(screen.getByTestId('brief-preview')).toHaveTextContent('first'))
   await user.click(screen.getByLabelText('Knobs'))
   expect(screen.getByTestId('brief-preview')).toHaveTextContent('Updating the preview…')
   expect(screen.getByRole('button', { name: 'Export Markdown' })).toBeDisabled()
   await act(async () => release({ title: 't', markdown: '# second', hash: 'h1', flagged: 0 }))
-  expect(screen.getByTestId('brief-preview')).toHaveTextContent('# second')
+  expect(screen.getByTestId('brief-preview')).toHaveTextContent('second')
   expect(screen.getByRole('button', { name: 'Export Markdown' })).toBeEnabled()
 })
 

@@ -2,7 +2,43 @@ import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TimelineEntry } from '../../shared/schema'
 import { guard } from '../editor/drafts'
-import { fileDiff, whenParts } from './diff'
+import { diffWords } from 'diff'
+import { fileDiff, whenParts, type DiffRow } from './diff'
+
+/** What a snapshot's recorded reason means to a reader; an unknown one is shown as written. */
+const REASONS: [RegExp, string][] = [
+  [/^edit$/, 'edit'],
+  [/^add$/, 'add'],
+  [/^remove$/, 'remove'],
+  [/^graph$/, 'graph'],
+  [/^compile /, 'compile'],
+  [/^(start|rename|delete|rebind) session|^sources of|^session$/, 'session'],
+  [/^kickoff /, 'kickoff'],
+  [/^import |^browser ingest|^update raw cache|^render pages|^delete raw\/|^reingest/, 'source'],
+  [/^(rigor|evidence|impact|acknowledge|handle challenge|claim status)/, 'audit'],
+  [/^(routing|project provider|remove project provider|use shared provider|source judgement)/, 'settings'],
+  [/^rollback/, 'rollback'],
+  [/^queue/, 'queue']
+]
+const reasonKey = (reason: string) => REASONS.find(([re]) => re.test(reason))?.[1]
+type WordRow = DiffRow & { words?: { text: string; changed: boolean }[] }
+
+/** A removed line right above an added one is a reworded line: its changed words are marked. */
+function withWords(rows: DiffRow[]): WordRow[] {
+  const out: WordRow[] = rows.map((r) => ({ ...r }))
+  for (let i = 0; i + 1 < out.length; i++) {
+    const a = out[i]!
+    const b = out[i + 1]!
+    if (a.kind !== 'removed' || b.kind !== 'added') continue
+    // Only a pair that is one removed line followed by one added line (not part of a longer block).
+    if (out[i - 1]?.kind === 'removed' || out[i + 2]?.kind === 'added') continue
+    const parts = diffWords(a.text, b.text)
+    a.words = parts.filter((p) => !p.added).map((p) => ({ text: p.value, changed: !!p.removed }))
+    b.words = parts.filter((p) => !p.removed).map((p) => ({ text: p.value, changed: !!p.added }))
+  }
+  return out
+}
+
 /** One changed file: its name, how much changed, and by default only the changed lines with a little context. */
 function FileChange({ file, before, after }: { file: string; before: string; after: string }) {
   const { t } = useTranslation()
@@ -19,7 +55,7 @@ function FileChange({ file, before, after }: { file: string; before: string; aft
         {t(full ? 'desk.changedOnly' : 'desk.fullDiff')}
       </button>
       <pre className="max-h-44 overflow-auto whitespace-pre-wrap select-text text-meta">
-        {diff.rows.map((r, i) =>
+        {withWords(diff.rows).map((r, i) =>
           r.kind === 'skip' ? (
             <span key={i} className="text-fg-3" data-testid="diff-skip">
               {t('desk.unchangedLines', { count: r.count })}
@@ -28,7 +64,7 @@ function FileChange({ file, before, after }: { file: string; before: string; aft
           ) : (
             <span key={i} className={r.kind === 'added' ? 'text-mastered' : r.kind === 'removed' ? 'text-danger' : ''}>
               {r.kind === 'added' ? '+ ' : r.kind === 'removed' ? '− ' : '  '}
-              {r.text}
+              {r.words ? r.words.map((w, j) => (w.changed ? <mark key={j} className={`rounded-sm px-0.5 ${r.kind === 'added' ? 'bg-mastered/20' : 'bg-danger/20'} text-inherit`}>{w.text}</mark> : <span key={j}>{w.text}</span>)) : r.text}
               {'\n'}
             </span>
           )
@@ -85,74 +121,92 @@ export function HistoryModal({ close }: { close: () => void }) {
       live = false
     }
   }, [id])
+  const who = (actor: string) => t(actor === 'user' ? 'history.you' : 'history.system')
   return (
-    <>
-      {listFailed ? (
-        <div role="alert" className="flex items-center gap-2">
-          <span className="text-danger">{t('desk.historyFailed')}</span>
-          <button type="button" className="l-btn l-btn-sm" onClick={() => (setListFailed(false), set(null), setAttempt((n) => n + 1))}>
-            {t('desk.retry')}
-          </button>
-        </div>
-      ) : entries === null ? (
-        <p role="status">{t('desk.loading')}</p>
-      ) : (
-        !entries.length && t('desk.empty')
-      )}
-      <div className="max-h-40 overflow-auto">
-        {(entries ?? []).map((e) => (
-          <button
-            className="block w-full text-left py-2 aria-pressed:text-accent-soft"
-            key={e.snapshot_id}
-            aria-pressed={id === e.snapshot_id}
-            onClick={() => {
-              select(e.snapshot_id)
-              ask(false)
-              fail(false)
-            }}
-          >
-            <span title={new Date(e.ts).toLocaleString()}>{when(e.ts)}</span> · {e.actor} · {e.reason}
-          </button>
-        ))}
-      </div>
-      {id && loaded.id !== id && !error && <p role="status" data-testid="history-loading">{t('desk.loading')}</p>}
-      {id && loaded.id === id && !files.length && <p className="text-fg-3" data-testid="history-no-diff">{t('desk.noDiff')}</p>}
-      <div className="max-h-[40vh] overflow-y-auto">
-        {files.map((f) => (
-          <FileChange key={f.file} file={f.file} before={f.before} after={f.after} />
-        ))}
-      </div>
-      {error && <p role="alert">{t('desk.fail')}</p>}
-      {confirm && <p>{t('desk.undo')}</p>}
-      {!!files.length && (
-        <div className="flex items-center gap-2">
-          <button
-            className="l-btn l-btn-primary px-3"
-            disabled={restoring}
-            aria-busy={restoring}
-            onClick={async () => {
-              if (restoring) return
-              if (!confirm) return ask(true)
-              if (!(await guard())) return
-              setRestoring(true)
-              try {
-                await window.sinter.history.restore(id)
-                close()
-              } catch {
-                fail(true)
-                setRestoring(false)
-              }
-            }}
-          >
-            {restoring ? t('desk.restoring') : t(confirm ? 'desk.confirm' : 'desk.restore')}
-          </button>
-          {confirm && (
-            <button className="l-btn l-btn-subtle px-3" disabled={restoring} onClick={() => ask(false)}>
-              {t('desk.cancel')}
+    <div className="grid gap-4 md:grid-cols-[minmax(0,280px)_minmax(0,1fr)]" data-testid="history-layout">
+      <div className="min-w-0">
+        {listFailed ? (
+          <div role="alert" className="flex items-center gap-2">
+            <span className="text-danger">{t('desk.historyFailed')}</span>
+            <button type="button" className="l-btn l-btn-sm" onClick={() => (setListFailed(false), set(null), setAttempt((n) => n + 1))}>
+              {t('desk.retry')}
             </button>
-          )}
+          </div>
+        ) : entries === null ? (
+          <p role="status">{t('desk.loading')}</p>
+        ) : (
+          !entries.length && t('desk.empty')
+        )}
+        <div className="max-h-[56vh] overflow-auto" role="list" aria-label={t('history.timeline')}>
+          {(entries ?? []).map((e) => {
+            const key = reasonKey(e.reason)
+            return (
+              <button
+                className="block w-full text-left px-2 py-1.5 rounded aria-pressed:bg-[var(--bg-selected)] hover:bg-hover"
+                key={e.snapshot_id}
+                aria-pressed={id === e.snapshot_id}
+                title={e.reason}
+                onClick={() => {
+                  select(e.snapshot_id)
+                  ask(false)
+                  fail(false)
+                }}
+              >
+                <span className="block text-ui text-fg">{key ? t(`history.kind_${key}`) : e.reason}</span>
+                <span className="block text-meta text-fg-3" title={new Date(e.ts).toLocaleString()}>
+                  {when(e.ts)} · {who(e.actor)}
+                </span>
+              </button>
+            )
+          })}
         </div>
-      )}
-    </>
+      </div>
+      <div className="min-w-0 space-y-2">
+        {!id && !!entries?.length && <p className="text-fg-3">{t('history.pick')}</p>}
+        {id && loaded.id !== id && !error && <p role="status" data-testid="history-loading">{t('desk.loading')}</p>}
+        {id && loaded.id === id && !files.length && <p className="text-fg-3" data-testid="history-no-diff">{t('desk.noDiff')}</p>}
+        <div className="max-h-[48vh] overflow-y-auto">
+          {files.map((f) => (
+            <FileChange key={f.file} file={f.file} before={f.before} after={f.after} />
+          ))}
+        </div>
+        {error && <p role="alert">{t('desk.fail')}</p>}
+        {!!files.length && (
+          <div className="flex flex-wrap items-center gap-2">
+            {confirm ? (
+              <div role="alert" className="flex flex-wrap items-center gap-2 w-full p-2 rounded border-l-[3px] border-danger bg-danger/5" data-testid="history-confirm">
+                <span className="flex-1 text-dense">{t('desk.undo')}</span>
+                <button className="l-btn l-btn-subtle px-3" disabled={restoring} onClick={() => ask(false)}>
+                  {t('desk.cancel')}
+                </button>
+                <button
+                  className="l-btn l-btn-danger px-3"
+                  disabled={restoring}
+                  aria-busy={restoring}
+                  onClick={async () => {
+                    if (restoring) return
+                    if (!(await guard())) return
+                    setRestoring(true)
+                    try {
+                      await window.sinter.history.restore(id)
+                      close()
+                    } catch {
+                      fail(true)
+                      setRestoring(false)
+                    }
+                  }}
+                >
+                  {restoring ? t('desk.restoring') : t('desk.confirm')}
+                </button>
+              </div>
+            ) : (
+              <button className="l-btn l-btn-primary px-3" onClick={() => ask(true)}>
+                {t('desk.restore')}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
   )
 }

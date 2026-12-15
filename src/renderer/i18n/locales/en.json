@@ -265,6 +265,22 @@
     "rendering": "Rendering slides"
   },
   "history": {
+    "kind_queue": "Question queue change",
+    "kind_rollback": "Restored a version",
+    "kind_settings": "Settings changed",
+    "kind_audit": "Claim check",
+    "kind_source": "Sources changed",
+    "kind_kickoff": "Built concepts from a source",
+    "kind_session": "Conversation change",
+    "kind_compile": "Updated notes",
+    "kind_graph": "Rearranged the map",
+    "kind_remove": "Deleted a concept",
+    "kind_add": "Created a concept",
+    "kind_edit": "Edited a concept",
+    "pick": "Pick a moment on the left to see what changed then.",
+    "timeline": "Snapshots",
+    "system": "Sinter",
+    "you": "You",
     "justNow": "Just now",
     "minutesAgo": "{{count}} min ago · {{time}}",
     "today": "Today {{time}}",
@@ -421,6 +437,17 @@
     }
   },
   "queue": {
+    "hideResolved": "Hide resolved",
+    "showResolved": "Show {{count}} resolved",
+    "noSummary": "No summary yet.",
+    "inherited": "Inherited from the parent conversation",
+    "more": "More actions",
+    "filter_resolved": "Resolved",
+    "filter_suspected_resolved": "To confirm",
+    "filter_open": "Open",
+    "filter_all": "All",
+    "statusFilter": "Status",
+    "search": "Search questions",
     "actionFailed": "That did not go through. Try again.",
     "deletedConcept": "Deleted concept",
     "edit": "Edit",
@@ -468,6 +495,13 @@
     "compileNow": "Compile now"
   },
   "desk": {
+    "topLevel": "Top level",
+    "parentOf": "Parent of {{title}}",
+    "expandHidden": "Show the {{count}} hidden concepts",
+    "allStatuses": "All statuses",
+    "highlightStatus": "Highlight status",
+    "layerClaims": "Claims",
+    "searchNodes": "Find a concept or claim",
     "removeFailed_conflict": "The file changed on disk. Reload and try again.",
     "removeFailed_referenced": "This concept still has sub-concepts or questions. Move or delete them first.",
     "deleteConceptBody": "The concept file goes; a snapshot is kept in History so it can be brought back.",
@@ -542,6 +576,7 @@
     "searchPlaceholder": "Search concepts, claims, files, sessions — or type a command…",
     "noResults": "Nothing matches.",
     "group": {
+        "diagnostics": "Diagnostics",
         "body": "Body matches",
         "recent": "Recent",
         "commands": "Commands",
@@ -978,6 +1013,10 @@
     }
   },
   "brief": {
+    "viewSource": "Markdown",
+    "viewRendered": "Reading view",
+    "view": "View",
+    "search": "Search concepts and claims",
     "updating": "Updating the preview…",
     "selectAll": "Select all",
     "clear": "Clear",

@@ -42,8 +42,9 @@ it('[R-SNAP-06] the list shows readable times with the exact time on hover; a sm
   ] as never)
   render(<HistoryModal close={() => {}} />)
   const item = await screen.findByRole('button', { name: /min ago/ })
+  expect(item).toHaveTextContent(/Edited a concept/)
   expect(item).toHaveTextContent(/12 min ago · \d\d:\d\d/)
-  expect(item.querySelector('span')).toHaveAttribute('title', expect.stringMatching(/\d/))
+  expect(item.querySelector('span[title]')).toHaveAttribute('title', expect.stringMatching(/\d/))
   fireEvent.click(item)
   const files = await screen.findAllByTestId('history-file')
   expect(files[0]).toHaveAttribute('open')
@@ -98,4 +99,32 @@ it('[R-SNAP-06] the list says it is loading before it says there is nothing, a p
   expect(fake().history.restore).toHaveBeenCalledTimes(1)
   restored()
   await waitFor(() => expect(close).toHaveBeenCalled())
+})
+
+it('[R-SNAP-08] the timeline is in plain words with who did it, the diff marks the changed words, and restoring needs its own red confirmation bar', async () => {
+  vi.mocked(fake().history.list).mockResolvedValue([
+    { snapshot_id: 'snap_1', ts: new Date(Date.now() - 12 * 60000).toISOString(), actor: 'user', reason: 'edit', affected_files: ['concepts/a.md'], absent: [] },
+    { snapshot_id: 'snap_2', ts: new Date(Date.now() - 30 * 60000).toISOString(), actor: 'system', reason: 'compile sess_x', affected_files: [], absent: [] },
+    { snapshot_id: 'snap_3', ts: new Date(Date.now() - 50 * 60000).toISOString(), actor: 'system', reason: 'something unexpected', affected_files: [], absent: [] }
+  ] as never)
+  vi.mocked(fake().preview).mockResolvedValue([{ file: 'concepts/a.md', before: 'The knob fits the cavity.\n', after: 'The knob fits the new cavity.\n' }] as never)
+  render(<HistoryModal close={() => {}} />)
+  const items = await screen.findAllByRole('button', { name: /ago/ })
+  expect(items[0]).toHaveTextContent('Edited a concept')
+  expect(items[0]).toHaveTextContent('You')
+  expect(items[1]).toHaveTextContent('Updated notes')
+  expect(items[1]).toHaveTextContent('Sinter')
+  // A reason nobody has a word for is shown as it was written.
+  expect(items[2]).toHaveTextContent('something unexpected')
+  expect(screen.getByText('Pick a moment on the left to see what changed then.')).toBeInTheDocument()
+  fireEvent.click(items[0]!)
+  const file = await screen.findByTestId('history-file')
+  expect([...file.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['new '])
+  expect(screen.queryByTestId('history-confirm')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
+  const bar = screen.getByTestId('history-confirm')
+  expect(bar).toHaveAttribute('role', 'alert')
+  // The first button is gone, so a second click in the same place cannot confirm by accident.
+  expect(screen.queryByRole('button', { name: 'Restore' })).not.toBeInTheDocument()
+  expect(within(bar).getByRole('button', { name: 'Confirm restore' })).toHaveClass('l-btn-danger')
 })
