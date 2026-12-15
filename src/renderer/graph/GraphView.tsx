@@ -2,7 +2,7 @@ import { ReactFlow, Background, Controls, MiniMap, useNodesState, type Node, typ
 import { Plus, Search } from 'lucide-react'
 import { FilterPill } from '../ui/Switch'
 import '@xyflow/react/dist/style.css'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Lamp } from '../claims/Lamp'
 import { useWorkspace } from '../store/workspace'
@@ -41,7 +41,17 @@ export function GraphView() {
   const [showClaims, setShowClaims] = useState(true)
   const [focusStatus, setFocusStatus] = useState<ConceptStatus | 'all'>('all')
   const [flow, setFlow] = useState<ReactFlowInstance | null>(null)
+  const liveAt = useRef<Record<string, { x: number; y: number }>>({})
   const needle = search.trim().toLowerCase()
+  // Which of the matches Enter has brought into view; Enter goes forward, Shift+Enter back, and the count is shown.
+  const [hitAt, setHitAt] = useState(0)
+  const touched = useRef(false)
+  const hits = needle ? [...view.concepts.map((c) => ({ id: c.id, title: c.title })), ...(showClaims ? view.claims.map((c) => ({ id: c.id, title: c.title })) : [])].filter((x) => x.title.toLowerCase().includes(needle)) : []
+  const ancestorsOf = (id: string): string[] => {
+    const out: string[] = []
+    for (let at = view.concepts.find((n) => n.id === id)?.parent_id; at && at !== 'root' && !out.includes(at); at = view.concepts.find((n) => n.id === at)?.parent_id) out.push(at)
+    return out
+  }
   // R-GRAPH-03: while a concept is dragged over another, say what letting go would do.
   const [hint, setHint] = useState<{ node: string; target: string } | null>(null)
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([])
@@ -82,6 +92,9 @@ export function GraphView() {
     return count
   }, [view.concepts, graph, hiddenIds])
   useEffect(() => {
+    liveAt.current = Object.fromEntries(nodes.map((n) => [n.id, n.position]))
+  }, [nodes])
+  useEffect(() => {
     const claimNodes: Node[] = view.claims.map((c, i) => {
       const point = graph?.nodes[c.id]
       return {
@@ -111,7 +124,7 @@ export function GraphView() {
           color: 'var(--text-primary)',
           border: '1.5px dashed ' + (c.id === selected ? 'var(--accent)' : 'var(--border-strong)'),
           borderRadius: 4,
-          opacity: needle && !c.title.toLowerCase().includes(needle) ? 0.3 : 1
+          opacity: (needle && !c.title.toLowerCase().includes(needle)) || (focusStatus !== 'all' && !(c.related_concepts ?? []).some((id) => view.concepts.find((n) => n.id === id)?.status === focusStatus)) ? 0.3 : 1
         }
       }
     })
@@ -138,7 +151,8 @@ export function GraphView() {
                         aria-label={t('desk.expandHidden', { count: folded })}
                         onClick={(e) => {
                           e.stopPropagation()
-                          position(n.id, point ?? { x: n.depth * 40 + 10, y: i * 85 + 10 }, false)
+                          // The node's live place on the canvas (it may have been dragged since the last save).
+                          position(n.id, liveAt.current[n.id] ?? point ?? { x: n.depth * 40 + 10, y: i * 85 + 10 }, false)
                         }}
                       >
                         +{folded}
@@ -219,14 +233,34 @@ export function GraphView() {
             aria-label={t('desk.searchNodes')}
             placeholder={t('desk.searchNodes')}
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value)
+              setHitAt(0)
+              touched.current = false
+            }}
             onKeyDown={(e) => {
-              if (e.key !== 'Enter') return
-              const titleOf = (id: string) => view.concepts.find((x) => x.id === id)?.title ?? view.claims.find((x) => x.id === id)?.title ?? ''
-              const hits = nodes.filter((n) => !n.hidden && titleOf(n.id).toLowerCase().includes(needle))
-              if (hits.length) void flow?.fitView({ nodes: hits.slice(0, 1), duration: 300, maxZoom: 1.2 })
+              if (e.key === 'Escape' && search) {
+                e.stopPropagation()
+                setSearch('')
+                return setHitAt(0)
+              }
+              if (e.key !== 'Enter' || !hits.length) return
+              e.preventDefault()
+              const next = (hitAt + (e.shiftKey ? hits.length - 1 : 1)) % hits.length
+              const target = hits[hitAt === 0 && !touched.current ? 0 : next]!
+              touched.current = true
+              setHitAt(hits.indexOf(target))
+              // A match inside a folded branch opens the branch first.
+              const folds = Object.entries(graph?.nodes ?? {}).filter(([id, p]) => p.collapsed && ancestorsOf(target.id).includes(id))
+              if (folds.length && graph) void commit(view.root, { kind: 'graph', graph: { ...graph, nodes: { ...graph.nodes, ...Object.fromEntries(folds.map(([id, p]) => [id, { ...p, collapsed: false }])) } } })
+              setTimeout(() => void flow?.fitView({ nodes: [{ id: target.id }], duration: 300, maxZoom: 1.2 }), folds.length ? 250 : 0)
             }}
           />
+          {needle && (
+            <span className="absolute right-2 top-1/2 -translate-y-1/2 text-2xs text-fg-3" data-testid="search-count">
+              {hits.length ? `${hitAt + 1}/${hits.length}` : t('desk.noResults')}
+            </span>
+          )}
         </label>
       </div>
       {creating && (
@@ -266,7 +300,7 @@ export function GraphView() {
           </button>
         </form>
       )}
-      <div className="flex items-center gap-2 px-2 pb-1 text-meta">
+      <div className="flex flex-wrap items-center gap-2 px-2 pb-1 text-meta">
         <button className="l-btn l-btn-subtle px-2" onClick={() => void tidy()}>
           {t('desk.autoLayout')}
         </button>
@@ -386,8 +420,7 @@ export function GraphView() {
             <select className="l-select !mt-0 !w-auto" aria-label={t('desk.parentOf', { title: c.title })} value={c.parent_id && c.parent_id !== 'root' ? c.parent_id : 'root'} onChange={(e) => void edit(c.id, { parent_id: e.target.value })}>
               <option value="root">{t('desk.topLevel')}</option>
               {view.concepts
-                .filter((n) => n.id !== c.id && !skipFor(c.id).has(n.id))
-                .concat(view.concepts.filter((n) => n.id === c.parent_id && n.id !== 'root' && skipFor(c.id).has(n.id)))
+                .filter((n) => n.id !== c.id && (!skipFor(c.id).has(n.id) || n.id === c.parent_id))
                 .map((n) => (
                   <option key={n.id} value={n.id}>
                     {'\u00A0\u00A0'.repeat(n.depth) + n.title}

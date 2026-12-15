@@ -253,7 +253,7 @@ it('[R-GRAPH-04] a search dims every node whose title does not match, Enter brin
   fireEvent.change(screen.getByLabelText('Find a concept or claim'), { target: { value: 'pairing' } })
   expect(Object.fromEntries(flowNodes().map((n) => [n.id, n.style?.opacity]))).toEqual({ c_01: 0.3, c_02: 1, 'cl_1': 1 })
   fireEvent.keyDown(screen.getByLabelText('Find a concept or claim'), { key: 'Enter' })
-  expect(fit).toHaveBeenCalledWith(expect.objectContaining({ nodes: [expect.objectContaining({ id: 'c_02' })] }))
+  await waitFor(() => expect(fit).toHaveBeenCalledWith(expect.objectContaining({ nodes: [expect.objectContaining({ id: 'c_02' })] })))
   fireEvent.change(screen.getByLabelText('Find a concept or claim'), { target: { value: '' } })
   fireEvent.change(screen.getByLabelText('Highlight status'), { target: { value: 'mastered' } })
   expect(Object.fromEntries(flowNodes().map((n) => [n.id, n.style?.opacity]))).toMatchObject({ c_01: 1, c_02: 0.3 })
@@ -323,4 +323,42 @@ it('[R-GRAPH-04] a claim is placed level with the concepts it relates to, and a 
   // Barely touching does not count; covering a quarter of the smaller box does.
   expect(dropTarget([target], { id: 'd', position: { x: 95, y: 35 }, measured: { width: 100, height: 40 } })).toBeUndefined()
   expect(dropTarget([target], { id: 'd', position: { x: 50, y: 20 }, measured: { width: 100, height: 40 } })?.id).toBe('t')
+})
+
+it('[R-GRAPH-05] Enter walks through every match (Shift+Enter back) with a count, Esc clears the search, and the status highlight also dims claims that belong to other statuses', async () => {
+  useWorkspace.setState({
+    view: sampleView({
+      graph: { nodes: {}, viewport: { x: 0, y: 0, zoom: 1 } },
+      concepts: [
+        { id: 'c_01', title: 'Pairing basics', status: 'mastered', slug: 'a', file: 'concepts/a.md', depth: 0, parent_id: 'root' },
+        { id: 'c_02', title: 'Chain pairing', status: 'exploring', slug: 'b', file: 'concepts/b.md', depth: 1, parent_id: 'c_01' },
+        { id: 'c_03', title: 'Light chains', status: 'blind_spot', slug: 'c', file: 'concepts/c.md', depth: 0, parent_id: 'root' }
+      ],
+      claims: [{ id: 'cl_1', title: 'Knobs', status: 'hypothesis', slug: 'k', file: 'claims/k.md', evidence_light: 'pending', rigor_light: 'untested', impact_alert: false, related_concepts: ['c_02'] }]
+    })
+  })
+  render(<GraphView />)
+  const fit = vi.fn()
+  act(() => void (flowProps.onInit as unknown as (i: unknown) => void)({ fitView: fit }))
+  const box = screen.getByLabelText('Find a concept or claim')
+  fireEvent.change(box, { target: { value: 'pairing' } })
+  expect(screen.getByTestId('search-count')).toHaveTextContent('1/2')
+  const focused = () => (fit.mock.calls.at(-1)![0] as { nodes: { id: string }[] }).nodes[0]!.id
+  fireEvent.keyDown(box, { key: 'Enter' })
+  await waitFor(() => expect(focused()).toBe('c_01'))
+  fireEvent.keyDown(box, { key: 'Enter' })
+  await waitFor(() => expect(focused()).toBe('c_02'))
+  expect(screen.getByTestId('search-count')).toHaveTextContent('2/2')
+  fireEvent.keyDown(box, { key: 'Enter', shiftKey: true })
+  await waitFor(() => expect(focused()).toBe('c_01'))
+  fireEvent.keyDown(box, { key: 'Escape' })
+  expect(box).toHaveValue('')
+  fireEvent.change(screen.getByLabelText('Highlight status'), { target: { value: 'mastered' } })
+  expect(flowNodes().find((n) => n.id === 'cl_1')!.style?.opacity).toBe(0.3)
+  fireEvent.change(screen.getByLabelText('Highlight status'), { target: { value: 'exploring' } })
+  expect(flowNodes().find((n) => n.id === 'cl_1')!.style?.opacity).toBe(1)
+  // The parent list keeps the tree's own order, with the concept's own parent in its place.
+  act(() => void (flowProps.onNodeClick as (e: unknown, n: { id: string }) => void)({}, { id: 'c_02' }))
+  const options = [...screen.getByLabelText('Parent of Chain pairing').querySelectorAll('option')].map((o) => o.textContent?.trim())
+  expect(options).toEqual(['Top level', 'Pairing basics', 'Light chains'])
 })

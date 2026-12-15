@@ -9,7 +9,7 @@ import { useLearning } from '../store/learning'
 import { useWorkspace } from '../store/workspace'
 import { toast } from '../store/toasts'
 import { useNewQuestion } from '../store/newQuestion'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
 /** R-Q-09: type a question straight into the queue. */
 function NewQuestion() {
@@ -98,6 +98,11 @@ function NewQuestion() {
 function CardMenu({ label, children }: { label: string; children: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLSpanElement>(null)
+  const [up, setUp] = useState(false)
+  // Near the bottom of the window the menu opens upward instead of being cut off.
+  useLayoutEffect(() => {
+    if (open && box.current) setUp(window.innerHeight - box.current.getBoundingClientRect().bottom < 200)
+  }, [open])
   useEffect(() => {
     if (!open) return
     const away = (e: MouseEvent | KeyboardEvent) => {
@@ -116,7 +121,7 @@ function CardMenu({ label, children }: { label: string; children: (close: () => 
         <MoreHorizontal size={13} />
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 top-7 z-30 min-w-40 p-1 rounded-lg soft-modal border border-line">
+        <div role="menu" className={`absolute right-0 z-30 min-w-40 p-1 rounded-lg soft-modal border border-line ${up ? 'bottom-7' : 'top-7'}`}>
           {children(() => setOpen(false))}
         </div>
       )}
@@ -128,15 +133,19 @@ function CardMenu({ label, children }: { label: string; children: (close: () => 
 function Inherited({ summary, final }: { summary: string; final: boolean }) {
   const { t } = useTranslation()
   const [show, setShow] = useState(false)
+  const tipId = useId()
   return (
     <span className="relative" onMouseEnter={() => setShow(true)} onMouseLeave={() => setShow(false)}>
-      <button type="button" className="text-meta text-fg-2 hover:text-fg" onFocus={() => setShow(true)} onBlur={() => setShow(false)} aria-describedby={show ? 'inherited-tip' : undefined}>
+      <button type="button" className="text-meta text-fg-2 hover:text-fg" onFocus={() => setShow(true)} onBlur={() => setShow(false)} aria-describedby={show ? tipId : undefined}>
         {t('queue.inherited')}
       </button>
       {show && (
-        <span id="inherited-tip" role="tooltip" className="absolute left-0 bottom-6 z-30 w-60 p-2 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] text-xs leading-snug text-fg-2 whitespace-normal">
+        // The card touches the mark (padding bridges the gap), so moving the pointer up onto it does not close it.
+        <span id={tipId} role="tooltip" className="absolute left-0 bottom-full pb-1 z-30 w-60 whitespace-normal">
+          <span className="block p-2 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] text-xs leading-snug text-fg-2">
           <span className="block font-medium text-fg-body">{t(final ? 'queue.final' : 'queue.temp')}</span>
           {summary || t('queue.noSummary')}
+          </span>
         </span>
       )}
     </span>
@@ -231,7 +240,26 @@ export function QueueView() {
           </button>
         ))}
       </div>
-      <input className="l-input !mt-0" aria-label={t('queue.search')} placeholder={t('queue.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
+      <div className="relative">
+        <input
+          className="l-input !mt-0 pr-7"
+          aria-label={t('queue.search')}
+          placeholder={t('queue.search')}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && query) {
+              e.stopPropagation()
+              setQuery('')
+            }
+          }}
+        />
+        {query && (
+          <button type="button" className="absolute right-1.5 top-1/2 -translate-y-1/2 text-fg-3 hover:text-fg" aria-label={t('left.clearFilter')} onClick={() => setQuery('')}>
+            ×
+          </button>
+        )}
+      </div>
       <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('queue.statusFilter')}>
         {(['all', 'open', 'suspected_resolved', 'resolved'] as const).map((f) => (
           <FilterPill key={f} pressed={status === f} onClick={() => setStatus(f)}>
@@ -239,7 +267,7 @@ export function QueueView() {
           </FilterPill>
         ))}
       </div>
-      {!groups.size && <div className="p-6 text-center text-fg-3">{needle || status !== 'all' ? t('desk.noResults') : t('right.queueEmpty')}</div>}
+      {!groups.size && <div className="p-6 text-center text-fg-3">{needle || status !== 'all' ? t('desk.noResults') : hiddenResolved > 0 ? t('queue.noneOpen') : t('right.queueEmpty')}</div>}
       {Array.from(groups, ([id, items]) => (
         <section key={id ?? ''} className="space-y-2">
           <h3 className="text-meta text-fg-2 truncate">
@@ -283,6 +311,8 @@ export function QueueView() {
                 onDoubleClick={(e) => {
                   // A double click on the card itself starts the exploration; one inside a box or on a button keeps its own meaning.
                   if (e.target instanceof HTMLElement && e.target.closest('button, input, select, textarea, a')) return
+                  // Double-clicking text selects a word to copy; that is not a request to open the question.
+                  if ((window.getSelection()?.toString() ?? '').trim() || (e.target instanceof HTMLElement && e.target.closest('.select-text'))) return
                   if (q.status !== 'resolved' && editing?.id !== q.id) void explore()
                 }}
                 className="reveal-host rounded-lg border border-line bg-canvas p-2.5 space-y-2 break-words"

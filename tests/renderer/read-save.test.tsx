@@ -65,7 +65,8 @@ it('[R-DESK-07] pressing save twice sends one request while the first is on its 
   // Deleting a claim that still has unsaved text clears that text, so quitting never asks about it.
   fireEvent.change(screen.getByLabelText('Markdown'), { target: { value: 'again' } })
   expect(draftIds()).toEqual(['cl_1'])
-  await user.click(screen.getByRole('button', { name: 'Delete' }))
+  await user.click(screen.getByRole('button', { name: 'More' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
   await user.click(within(screen.getByTestId('confirm-delete')).getByRole('button', { name: 'Delete' }))
   await waitFor(() => expect(fake().claims.delete).toHaveBeenCalled())
   await waitFor(() => expect(draftIds()).toEqual([]))

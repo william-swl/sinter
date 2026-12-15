@@ -181,3 +181,20 @@ it('[R-CTX-16] the picker searches the file or every source as chosen, says when
     vi.unstubAllGlobals()
   }
 })
+
+it('[R-CLM-08] the evidence preview of a claim draft says when it is cut and that opening a source happens behind the dialog', async () => {
+  const { ClaimDraftDialog } = await import('../../src/renderer/claims/ClaimDraftDialog')
+  const { useClaimDraft } = await import('../../src/renderer/claims/draft')
+  vi.mocked(fake().claims.draft).mockResolvedValue({ title: 'T', claim: 'C', scope: '', failure_conditions: [], evidence: ['[^raw/a.pdf#p1_chunk1]', '[^raw/a.pdf#p1_chunk1]'], related_raw: [], unresolved: [] })
+  vi.mocked(fake().source.read).mockResolvedValue({ text: 'w'.repeat(900) } as never)
+  render(<ClaimDraftDialog />)
+  act(() => useClaimDraft.getState().open({ origin: 'reply', text: 'answer' }))
+  const anchors = await screen.findAllByRole('button', { name: '[^raw/a.pdf#p1_chunk1]' })
+  expect(anchors).toHaveLength(2)
+  await userEvent.setup().click(anchors[0]!)
+  const preview = await screen.findByTestId('anchor-preview')
+  expect(preview).toHaveTextContent('Showing the first 800 of 900 characters')
+  expect(preview.textContent).toContain('…')
+  fireEvent.click(within(preview).getByRole('button', { name: 'Open in a tab' }))
+  expect(useToasts.getState().toasts.at(-1)?.title).toBe('Opened in a tab behind this window.')
+})

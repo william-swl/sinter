@@ -1,4 +1,5 @@
 import { isMod, modLabel } from '../../shared/shortcuts'
+import { MoreHorizontal } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ClaimDoc } from '../../shared/claims'
@@ -39,6 +40,20 @@ export function ClaimEditor({ id }: { id: string }) {
   const [saving, setSaving] = useState(false)
   const [statusBusy, setStatusBusy] = useState(false)
   const [justSaved, setJustSaved] = useState(false)
+  const [menu, setMenu] = useState(false)
+  const menuBox = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!menu) return
+    const away = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !menuBox.current?.contains(e.target as Node)) setMenu(false)
+    }
+    document.addEventListener('mousedown', away)
+    document.addEventListener('keydown', away)
+    return () => {
+      document.removeEventListener('mousedown', away)
+      document.removeEventListener('keydown', away)
+    }
+  }, [menu])
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => void (savedTimer.current && clearTimeout(savedTimer.current)), [])
 
@@ -76,13 +91,13 @@ export function ClaimEditor({ id }: { id: string }) {
   const shown: Pick<ClaimEdit, 'title' | 'body' | 'related_concepts' | 'related_raw'> = draft ?? disk
   const conflict = !!draft && draft.hash !== disk.hash
   // The first edit starts a draft from what is on disk; every later edit changes it.
-  const patch = (value: Partial<ClaimEdit>) =>
-    useDrafts.setState((s) => ({
-      claims: {
-        ...s.claims,
-        [id]: { ...(s.claims[id] ?? { id, hash: disk.hash, title: disk.title, body: disk.body, related_concepts: disk.related_concepts, related_raw: disk.related_raw }), ...value }
-      }
-    }))
+  const patch = (value: Partial<ClaimEdit>) => {
+    const next = { ...(useDrafts.getState().claims[id] ?? { id, hash: disk.hash, title: disk.title, body: disk.body, related_concepts: disk.related_concepts, related_raw: disk.related_raw }), ...value }
+    // Typing the text back to what the file says leaves nothing unsaved.
+    const same = next.hash === disk.hash && next.title === disk.title && next.body === disk.body && next.related_concepts.join('\n') === disk.related_concepts.join('\n') && next.related_raw.join('\n') === disk.related_raw.join('\n')
+    if (same) discard([id])
+    else useDrafts.setState((s) => ({ claims: { ...s.claims, [id]: next } }))
+  }
   const send = async (edit: ClaimEdit, hash: string) => {
     if (savingRef.current) return
     savingRef.current = true
@@ -190,9 +205,18 @@ export function ClaimEditor({ id }: { id: string }) {
             {t('desk.save')} {modLabel('S')}
           </button>
         )}
-        <button className="l-btn l-btn-subtle l-btn-sm" onClick={() => setDeleting(true)}>
-          {t('desk.delete')}
-        </button>
+        <span ref={menuBox} className="relative">
+          <button type="button" className="l-btn !px-1.5" aria-haspopup="menu" aria-expanded={menu} aria-label={t('desk.more')} title={t('desk.more')} onClick={() => setMenu((m) => !m)}>
+            <MoreHorizontal className="w-3.5 h-3.5" />
+          </button>
+          {menu && (
+            <div role="menu" className="absolute right-0 top-8 z-30 min-w-40 p-1 rounded-lg soft-modal border border-line">
+              <button type="button" role="menuitem" className="l-row w-full text-left text-danger" onClick={() => (setMenu(false), setDeleting(true))}>
+                {t('desk.delete')}
+              </button>
+            </div>
+          )}
+        </span>
         <span className="inline-flex rounded-md border border-line overflow-hidden" role="group" aria-label={t('desk.mode')}>
           {(['read', 'edit'] as const).map((m) => (
             <button key={m} type="button" aria-pressed={mode === m} className="px-3 py-0.5 aria-pressed:bg-[var(--bg-selected)]" onClick={() => setMode(m)}>

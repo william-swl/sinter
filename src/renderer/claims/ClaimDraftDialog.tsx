@@ -57,12 +57,17 @@ function AnchorPreview({ anchor }: { anchor: string }) {
       </button>
       {open && a && (
         <div className="mt-1 ml-3 border-l-2 border-line pl-2 text-xs text-fg-2 whitespace-pre-wrap max-h-32 overflow-auto select-text" data-testid="anchor-preview">
-          {text === undefined ? t('desk.loading') : text === null ? t('desk.fail') : text.slice(0, 800)}
+          {text !== undefined && text !== null && text.length > 800 && <span className="block text-2xs text-fg-3">{t('claims.draft.truncated', { count: text.length })}</span>}
+          {text === undefined ? t('desk.loading') : text === null ? t('desk.fail') : text.length > 800 ? `${text.slice(0, 800)}…` : text}
           <div>
             <button
               type="button"
               className="underline"
-              onClick={() => useLearning.getState().show({ id: sourceTabId(a.source, a.chunkId), title: sourceTabTitle(a.source, null), data: 'source' })}
+              onClick={() => {
+                useLearning.getState().show({ id: sourceTabId(a.source, a.chunkId), title: sourceTabTitle(a.source, null), data: 'source' })
+                // The dialog stays in front, so the person is told where the passage went.
+                toast({ tone: 'success', title: t('claims.draft.openedBehind') })
+              }}
             >
               {t('claims.draft.openSource')}
             </button>
@@ -249,8 +254,8 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
             <div className="text-meta text-fg-2 space-y-1" data-testid="draft-evidence">
               <span className="text-fg-3">{t('claims.draft.evidence')}</span>
               {draft.evidence.length === 0 && <div>{t('claims.draft.noEvidence')}</div>}
-              {draft.evidence.map((e) => (
-                <AnchorPreview key={e} anchor={e} />
+              {draft.evidence.map((e, i) => (
+                <AnchorPreview key={`${e}-${i}`} anchor={e} />
               ))}
               {draft.unresolved.length > 0 && (
                 <div role="alert" className="text-review">

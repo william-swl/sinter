@@ -470,6 +470,7 @@
     }
   },
   "queue": {
+    "noneOpen": "暂时没有待处理的问题，只有已核销的。",
     "hideResolved": "收起已核销的",
     "showResolved": "显示已核销的 {{count}} 个",
     "noSummary": "暂无摘要。",
@@ -959,6 +960,8 @@
       "open": "打开论断"
     },
     "draft": {
+      "truncated": "只显示前 800 字（共 {{count}} 字），要看全文请在标签页里打开。",
+      "openedBehind": "已在后面的标签页打开。",
       "clearAll": "全部取消",
       "confirmAll": "全部确认",
       "confirmedCount": "已确认 {{n}} / {{total}}",

@@ -47,6 +47,7 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
       const r = await window.sinter.claims.runRigor(doc.id, confirm)
       setBlock(r.outcome === 'blocked' ? (r.block ?? 'no_route') : null)
       setWarn(r.outcome === 'evidence_warning')
+      if (r.outcome === 'done') setExpanded(true)
       if (r.outcome === 'failed' || r.outcome === 'discarded') toast({ tone: 'warn', title: t(`claims.rigor.outcome.${r.outcome}`), ...(r.problem ? { detail: taskProblemText(t, r.problem) } : {}) })
       await reload()
     } catch {
@@ -82,15 +83,12 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
       return outcome === 'ok'
     }).then((ok) => ok === true)
   /** Undo of an ignore: the challenge is opened again, against the claim as it is by then. */
-  const undo = async (challenge_id: string) => {
-    try {
+  const undo = (challenge_id: string) =>
+    guarded(async () => {
       const outcome = await window.sinter.claims.handleChallenge({ id: doc.id, hash: latest.current.hash, challenge_id, action: 'reopen' })
       if (outcome !== 'ok') toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
       await reload()
-    } catch {
-      toast({ tone: 'warn', title: t('claims.actionFailed') })
-    }
-  }
+    })
   const verify = () =>
     guarded(async () => {
       const outcome = await window.sinter.claims.markVerified({ id: doc.id, hash: doc.hash })

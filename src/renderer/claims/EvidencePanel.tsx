@@ -59,6 +59,8 @@ export function EvidencePanel({ id }: { id: string }) {
     try {
       setOutcome(await window.sinter.audit.run(id))
       await load()
+      // A check the person asked for shows what it found.
+      setOpen(true)
     } catch {
       setOutcome('failed')
     } finally {
@@ -70,10 +72,14 @@ export function EvidencePanel({ id }: { id: string }) {
   return (
     <section className="p-3 rounded-lg border border-line-subtle space-y-2" data-testid="evidence-panel" aria-label={t('audit.title')}>
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="inline-flex items-center gap-1 font-semibold text-ui" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-          <Chevron className="w-3.5 h-3.5 text-fg-3" aria-hidden />
-          {t('audit.title')}
-        </button>
+        {audit ? (
+          <button type="button" className="inline-flex items-center gap-1 font-semibold text-ui" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+            <Chevron className="w-3.5 h-3.5 text-fg-3" aria-hidden />
+            {t('audit.title')}
+          </button>
+        ) : (
+          <b className="text-ui">{t('audit.title')}</b>
+        )}
         {audit && <Lamp kind="evidence" value={status.current ? audit.light : 'pending'} />}
         {audit && (
           <span className="text-meta text-fg-2" data-testid="audit-summary">
@@ -102,14 +108,6 @@ export function EvidencePanel({ id }: { id: string }) {
       )}
       {audit && open && (
         <div className={status.current ? '' : 'opacity-60'}>
-          <div className="flex gap-4 text-meta">
-            <span>
-              {t('audit.coverage')} <b className="font-mono-num">{pct(audit.coverage)}</b>
-            </span>
-            <span>
-              {t('audit.accuracy')} <b className="font-mono-num">{pct(audit.accuracy)}</b>
-            </span>
-          </div>
           {audit.risks.length > 0 && (
             <ul className="mt-1 flex flex-wrap gap-1.5" data-testid="audit-risks">
               {audit.risks.map((r) => (

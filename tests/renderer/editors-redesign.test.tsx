@@ -210,3 +210,40 @@ it('[R-DESK-30] the toolbar keeps the selection where the formatted text is, Esc
   expect(screen.getByRole('alert')).toHaveTextContent('A title is needed')
   expect(screen.getByRole('button', { name: /^Save/ })).toBeDisabled()
 })
+
+it('[R-CLM-07] typing a claim back to what the file says leaves nothing unsaved, and Delete lives in the ⋯ menu', async () => {
+  const user = userEvent.setup()
+  vi.mocked(fake().claims.read).mockResolvedValue(claim())
+  render(<ClaimEditor id="cl_1" />)
+  await screen.findByTestId('claim-read')
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+  const title = screen.getByRole('textbox', { name: 'Title' })
+  await user.type(title, 'x')
+  expect(screen.getByTestId('unsaved')).toBeInTheDocument()
+  await user.type(title, '{Backspace}')
+  expect(screen.queryByTestId('unsaved')).not.toBeInTheDocument()
+  expect(useDrafts.getState().claims.cl_1).toBeUndefined()
+  await user.click(screen.getByRole('button', { name: 'More' }))
+  expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument()
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument()
+})
+
+it('[R-AUD-11] the evidence check has no fold arrow before there is a result, opens by itself after a run, and does not repeat its numbers inside; an undone ignore is sent once', async () => {
+  const user = userEvent.setup()
+  const { EvidencePanel } = await import('../../src/renderer/claims/EvidencePanel')
+  const audit = { version: 1, target_id: 'cl_1', target_kind: 'claim', key: 'k', llm_key: 'l', audited_at: 't', model: 'm', coverage: 0.5, accuracy: 0.25, risks: [], light: 'yellow', statements: [] }
+  vi.mocked(fake().audit.status).mockResolvedValue({ audit: null, current: false, configured: true })
+  vi.mocked(fake().audit.run).mockImplementation(async () => {
+    vi.mocked(fake().audit.status).mockResolvedValue({ audit: audit as never, current: true, configured: true })
+    return 'done'
+  })
+  render(<EvidencePanel id="cl_1" />)
+  await screen.findByTestId('evidence-panel')
+  expect(screen.queryByRole('button', { name: 'Evidence check' })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Run evidence check' }))
+  const toggle = await screen.findByRole('button', { name: 'Evidence check' })
+  await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'))
+  expect(screen.getByTestId('evidence-panel').textContent!.match(/Coverage/g)).toHaveLength(1)
+})

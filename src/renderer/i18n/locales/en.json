@@ -470,6 +470,7 @@
     }
   },
   "queue": {
+    "noneOpen": "No open questions — only answered ones.",
     "hideResolved": "Hide resolved",
     "showResolved": "Show {{count}} resolved",
     "noSummary": "No summary yet.",
@@ -959,6 +960,8 @@
       "open": "Open claim"
     },
     "draft": {
+      "truncated": "Showing the first 800 of {{count}} characters; open it in a tab to read all.",
+      "openedBehind": "Opened in a tab behind this window.",
       "clearAll": "Clear",
       "confirmAll": "Confirm all",
       "confirmedCount": "{{n}} of {{total}} confirmed",
