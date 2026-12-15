@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { NoSession } from '../../src/renderer/chat/NoSession'
 import { setLanguage } from '../../src/renderer/i18n'
+import { useLearning } from '../../src/renderer/store/learning'
 import { useSettingsDialog } from '../../src/renderer/store/settings'
 import { useWorkspace } from '../../src/renderer/store/workspace'
 import { fake, sampleView } from './fake-sinter'
@@ -22,7 +23,7 @@ it('[R-DESK-19] with no model configured the empty page shows three steps and ma
   const steps = await screen.findByTestId('onboarding')
   expect(steps).toHaveTextContent('1. Configure a model')
   expect(steps).toHaveTextContent('2. Import a source')
-  expect(steps).toHaveTextContent('3. Start exploring')
+  expect(steps).toHaveTextContent('Start exploring')
   expect(steps.querySelector('[aria-current="step"]')).toHaveTextContent('Configure a model')
   await user.click(screen.getByRole('button', { name: 'Configure a model first' }))
   expect(useSettingsDialog.getState().open).toBe(true)
@@ -34,7 +35,9 @@ it('[R-DESK-19] once a model is ready the steps move on: importing a source is t
   const { unmount } = render(<NoSession onOpenQueue={() => {}} />)
   const steps = await screen.findByTestId('onboarding')
   expect(steps.querySelector('[aria-current="step"]')).toHaveTextContent('Import a source')
-  expect(steps.querySelector('li')).toHaveClass('line-through')
+  // A finished step turns green with a tick instead of being struck through.
+  expect(steps.querySelector('li')).toHaveAttribute('data-done')
+  expect(steps.querySelector('li')).toHaveClass('text-mastered')
   expect(screen.queryByRole('button', { name: 'Configure a model first' })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: /Ingest/ })).toHaveClass('l-btn-primary')
   unmount()
@@ -68,4 +71,18 @@ it('[R-DESK-19] no button is the main one until the model setup is known, a fail
   expect(await screen.findByText('Could not check the model setup.')).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Retry' }))
   await waitFor(() => expect(screen.queryByText('Could not check the model setup.')).not.toBeInTheDocument())
+})
+
+it('[R-DESK-19] once a model is ready the first question can be typed right on the empty page: it is queued and opened', async () => {
+  const user = userEvent.setup()
+  useWorkspace.setState({ view: sampleView({ raw: [], sessions: [] }) })
+  vi.mocked(fake().queue.add).mockResolvedValue({ id: 'q_new', question: 'Why?' } as never)
+  const explore = vi.fn(async () => {})
+  useLearning.setState({ explore } as never)
+  render(<NoSession onOpenQueue={() => {}} />)
+  const box = await screen.findByRole('textbox', { name: 'Ask your first question…' })
+  expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+  await user.type(box, 'Why does it fail?{Enter}')
+  expect(fake().queue.add).toHaveBeenCalledWith('Why does it fail?')
+  expect(explore).toHaveBeenCalledWith('q_new')
 })

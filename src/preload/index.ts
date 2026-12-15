@@ -109,6 +109,7 @@ const api: SinterApi = {
     open: (id) => invoke(IpcChannel.sessionOpen, id),
     send: (id, text, attachment) => invoke(IpcChannel.sessionSend, id, text, attachment),
     retry: (id) => invoke(IpcChannel.sessionRetry, id),
+    rewind: (id, messageId, text) => (text === undefined ? invoke(IpcChannel.sessionRewind, id, messageId) : invoke(IpcChannel.sessionRewind, id, messageId, text)),
     cancel: (id) => invoke(IpcChannel.sessionCancel, id),
     setSources: (id, picks, reroute) => invoke(IpcChannel.sessionSetSources, id, picks, reroute),
     rename: (id, title) => invoke(IpcChannel.sessionRename, id, title),

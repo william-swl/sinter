@@ -844,6 +844,29 @@ describe('learning engine', () => {
     expect(msgs[1]!.error).toBeUndefined()
   })
 
+  it('[R-CTX-13] rewind writes the last reply afresh, or re-sends an edited question and drops what followed; only the last reply may be rewritten', async () => {
+    let n = 0
+    const { e } = await engine({ chat_primary: () => `Answer ${++n}` })
+    const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })
+    const view = await e.startFromQuestion(item.id)
+    await e.send(view.id, 'First')
+    await e.send(view.id, 'Second')
+    let msgs = sessions.at(-1)!.messages
+    expect(msgs.map((m) => m.text)).toEqual(['First', 'Answer 1', 'Second', 'Answer 2'])
+    // The last reply is written again.
+    await e.rewind(view.id, msgs[3]!.id)
+    msgs = sessions.at(-1)!.messages
+    expect(msgs.map((m) => m.text)).toEqual(['First', 'Answer 1', 'Second', 'Answer 3'])
+    // An earlier reply cannot be rewritten.
+    await expect(e.rewind(view.id, msgs[1]!.id)).rejects.toThrow('Only the last reply')
+    // An edited question drops everything after it.
+    await e.rewind(view.id, msgs[0]!.id, '  First, reworded ')
+    msgs = sessions.at(-1)!.messages
+    expect(msgs.map((m) => m.text)).toEqual(['First, reworded', 'Answer 4'])
+    await expect(e.rewind(view.id, msgs[0]!.id, '   ')).rejects.toThrow('empty')
+    await expect(e.rewind(view.id, 'm_00000000000000000000000000')).rejects.toThrow('gone')
+  })
+
   it('[R-ING-10] external changes queue only existing files under raw/', async () => {
     const { e } = await engine()
     await writeFiles(dir, { 'raw/new.md': '# New\nbody' })

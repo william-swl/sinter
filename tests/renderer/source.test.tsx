@@ -47,7 +47,7 @@ it('[R-ING-14] renders a citation as a button and reports the clicked reference'
 
 it('[R-ING-14] marks stale citations without pretending they are valid', () => {
   render(<RichText text="[^raw/paper.pdf#p3_chunk2]" citations={[{ ...citation, status: 'source_changed' }]} onCitation={() => {}} />)
-  expect(screen.getByTestId('citation')).toHaveAttribute('title', 'source_changed')
+  expect(screen.getByTestId('citation')).toHaveClass('text-review')
 })
 
 it('[R-DESK-04][R-ING-14] shows the cited passage with page, extraction and risk labels', async () => {
@@ -147,7 +147,7 @@ it('[R-CTX-08] shows a stop button while a reply streams', async () => {
       }}
     />
   )
-  fireEvent.click(screen.getByText('Stop'))
+  fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
   expect(fake().session.cancel).toHaveBeenCalledWith('sess_1')
 })
 

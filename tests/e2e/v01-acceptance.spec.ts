@@ -51,7 +51,7 @@ test('offline desktop learning loop', async ({ baseURL }, info) => {
     await page.getByText('New Workspace…').click()
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     await button('Browser').click()
-    const input = page.getByPlaceholder('Enter an HTTP or HTTPS address')
+    const input = page.getByPlaceholder('Enter a web address or search…')
     await input.fill(url)
     await input.press('Enter')
     await expect(page.locator('[data-tab-id^="web_"]')).toContainText('Light')
@@ -194,7 +194,7 @@ test('offline desktop learning loop', async ({ baseURL }, info) => {
 
     await expect.poll(async () => await readFile(join(ws, 'concepts/optics.md'), 'utf8')).toContain('.pdf')
     await expect.poll(async () => (await readdir(join(ws, 'raw'))).filter((f) => f.endsWith('.pdf')).length).toBe(2)
-    await page.getByLabel('Downloads to raw/').uncheck()
+    await page.getByLabel('Save downloads to sources').uncheck()
     await expect.poll(async () => JSON.parse(await readFile(join(ws, '.workbench/workspace_state.json'), 'utf8')).auto).toBe(false)
     const off = await app.evaluate(
       ({ webContents }, url) =>
@@ -225,8 +225,8 @@ test('offline desktop learning loop', async ({ baseURL }, info) => {
     await app.close()
     app = await launch()
     const reopened = await app.firstWindow()
-    await expect(reopened.getByPlaceholder('Enter an HTTP or HTTPS address')).toHaveValue(url + '/')
-    await expect(reopened.getByLabel('Downloads to raw/')).not.toBeChecked()
+    await expect(reopened.getByPlaceholder('Enter a web address or search…')).toHaveValue(url + '/')
+    await expect(reopened.getByLabel('Save downloads to sources')).not.toBeChecked()
     await expect(reopened.locator('[data-tab-id^="sess_"]')).toHaveCount(1)
     await reopened.locator('[data-tab-id^="sess_"]').click()
     await expect(reopened.getByTestId('chat-view')).toBeVisible()

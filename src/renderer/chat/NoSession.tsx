@@ -1,6 +1,7 @@
-import { FilePlus, ListChecks, MessagesSquare, Settings } from 'lucide-react'
+import { ArrowUp, Check, FilePlus, ListChecks, MessagesSquare, Settings } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLearning } from '../store/learning'
 import { useNewQuestion } from '../store/newQuestion'
 import { useSettingsDialog } from '../store/settings'
 import { toast } from '../store/toasts'
@@ -35,11 +36,33 @@ export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
   const done = [configured === true, hasSource, hasSession]
   const current = done.indexOf(false)
   const guide = configured !== null && current >= 0
+  // Once a model is ready the first question can be typed right here: it joins the queue and opens as its own conversation.
+  const [question, setQuestion] = useState('')
+  const [asking, setAsking] = useState(false)
+  const ask = async () => {
+    const text = question.trim()
+    if (!text || asking) return
+    setAsking(true)
+    try {
+      const item = await window.sinter.queue.add(text)
+      await useLearning.getState().explore(item.id)
+      setQuestion('')
+    } catch {
+      toast({ tone: 'warn', title: t('chat.askFailed'), detail: text.slice(0, 80) })
+    } finally {
+      setAsking(false)
+    }
+  }
   // Until the setup is known no button is the main one, so the main one does not jump when it arrives.
   const main = (on: boolean) => (!loading && on ? 'l-btn-primary' : 'l-btn-subtle')
   const step = (n: number, label: string, done: boolean, on: boolean) => (
-    <li key={n} className={`px-2.5 py-0.5 rounded-full border text-meta ${on ? 'border-accent text-accent-soft' : 'border-line-subtle text-fg-3'} ${done ? 'line-through' : ''}`} aria-current={on ? 'step' : undefined}>
-      {n}. {label}
+    <li
+      key={n}
+      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-meta ${done ? 'border-mastered/40 bg-mastered/10 text-mastered' : on ? 'border-accent text-accent-soft' : 'border-line-subtle text-fg-3'}`}
+      aria-current={on ? 'step' : undefined}
+      data-done={done || undefined}
+    >
+      {done ? <Check className="w-3 h-3" aria-hidden /> : `${n}.`} {label}
     </li>
   )
   return (
@@ -64,6 +87,20 @@ export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
               {t('desk.retry')}
             </button>
           </p>
+        )}
+        {configured === true && (
+          <form
+            className="mt-4 flex items-center gap-2 rounded-[13px] border border-line bg-canvas p-2 shadow-[var(--shadow-soft)] focus-within:border-line-accent"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void ask()
+            }}
+          >
+            <input className="flex-1 bg-transparent outline-none text-body text-fg placeholder:text-fg-2" aria-label={t('chat.askFirst')} placeholder={t('chat.askFirst')} value={question} onChange={(e) => setQuestion(e.target.value)} />
+            <button type="submit" className="l-btn l-btn-primary h-7 px-2.5" aria-label={t('chat.send')} disabled={!question.trim() || asking}>
+              <ArrowUp className="w-3.5 h-3.5" />
+            </button>
+          </form>
         )}
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
           {guide && current === 0 && (

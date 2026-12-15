@@ -38,7 +38,7 @@ export class Downloads {
         // R-ING-23: where the page came from, for the source ledger (same record the link fetch makes).
         if (origin) await patchJudgement(ws.writer, root, cacheIdFor(sha256(content)), { origin_url: origin })
         if (ws === this.services.manager.current) this.services.learning().ingest(path)
-        return
+        return path
       } catch (e) {
         if (!(e instanceof VersionConflict) || attempt >= MAX_SAVE_ATTEMPTS) throw e
       }
@@ -63,11 +63,12 @@ export class Downloads {
     if (this.services.manager.current?.root !== root) return
     const bytes = await readFile(path)
     const origin = (await readFile(originFile(path), 'utf-8').catch(() => '')).trim() || undefined
-    await this.save(root, pendingName(basename(path)), bytes, origin)
+    const saved = await this.save(root, pendingName(basename(path)), bytes, origin)
     await unlink(path)
     await unlink(originFile(path)).catch(() => {})
+    return saved
   }
-  accept(item: DownloadItem, root: string, enabled: boolean, notify: (ok: boolean) => void) {
+  accept(item: DownloadItem, root: string, enabled: boolean, notify: (ok: boolean, file?: string) => void) {
     const route = routeDownload(root, enabled, item.getFilename())
     if (!route) return
     item.setSavePath(route.temp)
@@ -85,7 +86,7 @@ export class Downloads {
       void rename(route.temp, route.pending)
         .then(() => this.finish(root, route.pending))
         .then(
-          () => notify(true),
+          (file) => notify(true, file),
           () => notify(false)
         )
     })

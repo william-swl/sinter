@@ -1,6 +1,7 @@
 import { isMod } from '../../shared/shortcuts'
 import 'katex/dist/katex.min.css'
-import { Children, createContext, isValidElement, useContext, useState, type ComponentProps, type ReactNode } from 'react'
+import rehypeHighlight from 'rehype-highlight'
+import { Children, createContext, isValidElement, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
@@ -34,10 +35,22 @@ function textOf(node: ReactNode): string {
   return ''
 }
 
-/** A code block with a copy button in its corner. */
+/** The language a fenced block was marked with (`language-ts` → `ts`), if any. */
+function languageOf(node: ReactNode): string {
+  for (const child of Children.toArray(node)) {
+    if (!isValidElement(child)) continue
+    const cls = (child.props as { className?: string }).className
+    const m = /language-([\w+-]+)/.exec(cls ?? '')
+    if (m) return m[1]!
+  }
+  return ''
+}
+
+/** A code block under a slim bar with its language and a copy button, so the first line is never covered. */
 function CodeBlock({ children }: { children: ReactNode }) {
   const { t } = useTranslation()
   const [copied, setCopied] = useState(false)
+  const lang = languageOf(children)
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(textOf(children).replace(/\n$/, ''))
@@ -48,16 +61,14 @@ function CodeBlock({ children }: { children: ReactNode }) {
     }
   }
   return (
-    <div className="relative group my-2">
-      <pre className="p-2.5 rounded-lg border border-line-subtle bg-sunken overflow-x-auto font-mono-num text-dense leading-[1.5]">{children}</pre>
-      <button
-        type="button"
-        className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded border border-line bg-elevated text-2xs text-fg-2 hover:text-fg opacity-70 group-hover:opacity-100 focus:opacity-100"
-        onClick={() => void copy()}
-        data-testid="copy-code"
-      >
-        {copied ? t('chat.copied') : t('chat.copy')}
-      </button>
+    <div className="my-2 rounded-lg border border-line-subtle bg-sunken overflow-hidden">
+      <div className="flex items-center justify-between px-2.5 h-6 border-b border-line-subtle bg-ink/[0.03] text-2xs text-fg-3">
+        <span className="font-mono-num">{lang}</span>
+        <button type="button" className="hover:text-fg" onClick={() => void copy()} data-testid="copy-code">
+          {copied ? t('chat.copied') : t('chat.copy')}
+        </button>
+      </div>
+      <pre className="p-2.5 overflow-x-auto font-mono-num text-dense leading-[1.5]">{children}</pre>
     </div>
   )
 }
@@ -65,24 +76,66 @@ function CodeBlock({ children }: { children: ReactNode }) {
 /** What a link needs from the answer around it; read through context so the component map below can be one stable object. */
 const Cite = createContext<{ anchors: string[]; citations: Citation[]; onCitation?: (c: Citation) => void }>({ anchors: [], citations: [] })
 
+const excerpts = new Map<string, string>()
+
+/** A citation as a readable chip — the document and where in it — with the passage and its check on hover. */
+function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: Citation) => void) | undefined }) {
+  const { t } = useTranslation()
+  const [tip, setTip] = useState(false)
+  const [excerpt, setExcerpt] = useState('')
+  const key = `${citation.source}#${citation.chunkId}`
+  const live = useRef(true)
+  useEffect(
+    () => () => {
+      live.current = false
+    },
+    []
+  )
+  const stale = citation.status !== 'valid'
+  const name = citation.source.split('/').pop() ?? citation.source
+  const label = citation.page !== null ? `${name} · p.${citation.page}` : name
+  const show = () => {
+    setTip(true)
+    const known = excerpts.get(key)
+    if (known !== undefined) return setExcerpt(known)
+    if (stale) return
+    void Promise.resolve(window.sinter.source.read(citation.source, citation.chunkId)).then(
+      (p) => {
+        const text = (p?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 220)
+        excerpts.set(key, text)
+        if (live.current) setExcerpt(text)
+      },
+      () => {}
+    )
+  }
+  return (
+    <span className="relative inline-block" onMouseEnter={show} onMouseLeave={() => setTip(false)} onFocus={show} onBlur={() => setTip(false)}>
+      <button
+        type="button"
+        className={`inline-flex items-center max-w-[220px] px-1.5 mx-0.5 rounded-full border text-meta align-baseline ${stale ? 'border-review/50 bg-review/10 text-review' : 'border-accent/30 bg-accent/10 text-accent-fg hover:text-accent-soft'}`}
+        aria-label={`${label} (${citation.raw})`}
+        data-testid="citation"
+        onClick={() => onOpen?.(citation)}
+      >
+        <span className="truncate">{label}</span>
+      </button>
+      {tip && (
+        <span role="tooltip" className="absolute left-0 top-full z-30 mt-1 w-64 p-2 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] text-xs leading-snug text-fg-2 whitespace-normal">
+          <span className={`block font-medium ${stale ? 'text-review' : 'text-mastered'}`}>{stale ? t(`source.status.${citation.status}.title`) : t('source.verified')}</span>
+          {excerpt && <span className="block mt-1">{excerpt}…</span>}
+        </span>
+      )}
+    </span>
+  )
+}
+
 function Anchor({ href, children }: ComponentProps<'a'>) {
   const { anchors, citations, onCitation } = useContext(Cite)
   if (href?.startsWith(MARK)) {
     const raw = anchors[Number(href.slice(MARK.length))] ?? ''
     const citation = citations.find((c) => c.raw === raw)
     if (!citation) return <span className="font-mono-num text-meta text-fg-3">{raw}</span>
-    const stale = citation.status !== 'valid'
-    return (
-      <button
-        type="button"
-        className={`font-mono-num text-meta underline decoration-dotted underline-offset-2 ${stale ? 'text-review hover:text-review' : 'text-accent-fg hover:text-accent-soft'}`}
-        title={stale ? citation.status : citation.source}
-        data-testid="citation"
-        onClick={() => onCitation?.(citation)}
-      >
-        {raw}
-      </button>
-    )
+    return <CitationChip citation={citation} onOpen={onCitation} />
   }
   // http(s) links open in Sinter's own browser (it keeps your sign-ins and can ingest the page); Alt or ⌘ opens the
   // system browser instead. The window itself never navigates away from the app, and other schemes are plain text.
@@ -150,7 +203,7 @@ export function RichText({
   const { text: marked, anchors } = markCitations(text)
   return (
     <Cite.Provider value={{ anchors, citations, ...(onCitation ? { onCitation } : {}) }}>
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]} components={components}>
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex, [rehypeHighlight, { detect: false, ignoreMissing: true }]]} components={components}>
         {marked}
       </ReactMarkdown>
     </Cite.Provider>

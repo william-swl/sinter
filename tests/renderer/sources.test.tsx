@@ -308,3 +308,38 @@ it('[R-SRC-04] the links page says it is loading, offers a retry when the links 
   act(() => fake().emit('sources:linksProgress', { file: 'raw/report.md', results: [{ url: 'https://a.example/one', state: 'failed', detail: '404' }, { url: 'https://a.example/two', state: 'fetching' }] }))
   expect(within(screen.getByTestId('links-view').querySelector('ul')!).getByRole('button', { name: 'Retry' })).toBeDisabled()
 })
+
+it('[R-SRC-05] every link can be opened in the browser or copied; a fetched one can be ingested or viewed; filters narrow by type and state', async () => {
+  vi.mocked(fake().sources.info).mockRejectedValue(new Error('x'))
+  const writeText = vi.fn(async () => {})
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  const links = [
+    { url: 'https://a.example/ok', kind: 'web' as const, places: [] },
+    { url: 'https://a.example/paper.pdf', kind: 'pdf' as const, places: [] },
+    { url: 'https://a.example/gone', kind: 'web' as const, places: [] }
+  ]
+  vi.mocked(fake().sources.links).mockResolvedValue(links)
+  render(<LinksView file="raw/report.md" />)
+  await screen.findAllByTestId('link-row')
+  fireEvent.click(screen.getByRole('button', { name: 'Copy link https://a.example/ok' }))
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://a.example/ok'))
+  expect(screen.getByRole('button', { name: 'Open in browser https://a.example/ok' })).toBeInTheDocument()
+  act(() =>
+    fake().emit('sources:linksProgress', {
+      file: 'raw/report.md',
+      results: [
+        { url: 'https://a.example/ok', state: 'done', saved: 'raw/a-example-ok.md' },
+        { url: 'https://a.example/gone', state: 'failed', detail: '404' }
+      ]
+    })
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Ingest now' }))
+  expect(fake().ingest.file).toHaveBeenCalledWith('raw/a-example-ok.md')
+  expect(screen.getByRole('button', { name: 'Open' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'PDF' }))
+  expect(screen.getAllByTestId('link-row')).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Any type' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Needs attention' }))
+  expect(screen.getAllByTestId('link-row')).toHaveLength(1)
+  expect(screen.getByTestId('link-row')).toHaveTextContent('/gone')
+})

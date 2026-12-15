@@ -1,7 +1,7 @@
-import { isMod, modLabel } from '../../shared/shortcuts'
+import { modLabel } from '../../shared/shortcuts'
 import { usePage } from '../browser/BrowserTab'
 import { useWorkspace } from '../store/workspace'
-import { ArrowUp, Check, CircleAlert, Copy, CornerDownRight, PlusCircle, RotateCw, Scale, Sparkles } from 'lucide-react'
+import { ArrowUp, Check, CircleAlert, Copy, CornerDownRight, MessageSquareQuote, Pencil, PlusCircle, RotateCw, Scale, Sparkles, Square, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SOURCE_BUDGET_CHARS, type ChatMessage, type Citation, type SessionView } from '../../shared/workspace'
@@ -13,6 +13,13 @@ import { useLearning } from '../store/learning'
 import { toast } from '../store/toasts'
 import { taskProblemText } from '../workspace/problems'
 import { RichText } from './RichText'
+import { Modal } from '../ui/Modal'
+import { SelectionBar, type BarAction } from '../ui/SelectionBar'
+
+const SLASH = [
+  { name: '/q', key: 'chat.slashQ' },
+  { name: '/claim', key: 'chat.slashClaim' }
+] as const
 
 function Avatar() {
   return <span className="w-4 h-4 rounded flex items-center justify-center bg-accent/20 text-accent-soft font-semibold text-2xs">S</span>
@@ -46,6 +53,22 @@ function AssistantMessage({ session, message }: { session: SessionView; message:
       .finally(() =>
         setQueuing((s) => {
           const next = new Set(s)
+          next.delete(i)
+          return next
+        })
+      )
+  }
+  /** Ask this one straight away: it goes into the queue and opens as its own exploration. */
+  const askBubble = (i: number, text: string) => {
+    if (queuing.has(i)) return
+    setQueuing((q) => new Set(q).add(i))
+    window.sinter.session
+      .queueBubble(session.id, message.id, i)
+      .then((item) => useLearning.getState().explore(item.id))
+      .catch(() => toast({ tone: 'warn', title: t('queue.addFailed'), detail: text }))
+      .finally(() =>
+        setQueuing((q) => {
+          const next = new Set(q)
           next.delete(i)
           return next
         })
@@ -97,6 +120,17 @@ function AssistantMessage({ session, message }: { session: SessionView; message:
               {t('claims.draft.action')}
             </button>
           )}
+          {!message.error && isLast && (
+            <button
+              type="button"
+              className="l-btn l-btn-subtle h-6 px-2 text-meta"
+              disabled={session.busy}
+              onClick={() => void window.sinter.session.rewind(session.id, message.id).catch(() => toast({ tone: 'warn', title: t('chat.regenerateFailed') }))}
+            >
+              <RotateCw className="w-3 h-3" />
+              {t('chat.regenerate')}
+            </button>
+          )}
         </div>
       )}
       {message.error && (
@@ -133,21 +167,36 @@ function AssistantMessage({ session, message }: { session: SessionView; message:
             {message.bubbles.map((b, i) => {
               const added = message.queued?.includes(i)
               return (
-                <button
+                <span
                   key={i}
-                  type="button"
-                  disabled={added || queuing.has(i)}
-                  aria-busy={queuing.has(i)}
-                  onClick={() => queueBubble(i, b)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-dense border text-left transition-colors ${
-                    added
-                      ? 'bg-mastered/8 border-mastered/35 text-fg-body'
-                      : 'bg-ink/[0.03] border-line-subtle text-fg-body hover:border-accent/55 hover:bg-accent/10'
+                  className={`inline-flex items-stretch rounded-full text-dense border overflow-hidden transition-colors ${
+                    added ? 'bg-mastered/8 border-mastered/35 text-fg-body' : 'bg-ink/[0.03] border-line-subtle text-fg-body hover:border-accent/55'
                   }`}
                 >
-                  {added ? <Check className="w-3 h-3 shrink-0" /> : <PlusCircle className="w-3 h-3 shrink-0 text-accent-fg" />}
-                  <span>{b}</span>
-                </button>
+                  <button
+                    type="button"
+                    disabled={queuing.has(i)}
+                    aria-busy={queuing.has(i)}
+                    title={t('chat.bubbleExploreTip')}
+                    onClick={() => askBubble(i, b)}
+                    className="inline-flex items-center gap-1.5 pl-3 pr-2 py-1.5 text-left hover:bg-accent/10"
+                  >
+                    {added ? <Check className="w-3 h-3 shrink-0" /> : <MessageSquareQuote className="w-3 h-3 shrink-0 text-accent-fg" />}
+                    <span>{b}</span>
+                  </button>
+                  {!added && (
+                    <button
+                      type="button"
+                      disabled={queuing.has(i)}
+                      className="px-2 border-l border-line-subtle text-fg-3 hover:text-fg hover:bg-accent/10"
+                      title={t('chat.bubbleQueueTip')}
+                      aria-label={`${t('chat.bubbleQueueTip')}: ${b}`}
+                      onClick={() => queueBubble(i, b)}
+                    >
+                      <PlusCircle className="w-3 h-3" />
+                    </button>
+                  )}
+                </span>
               )
             })}
           </div>
@@ -157,105 +206,86 @@ function AssistantMessage({ session, message }: { session: SessionView; message:
   )
 }
 
-/** Floating "Queue selection ⌘J" pill over selected chat text (R-Q-01). */
-function SelectionPill({ sessionId, scrollRef }: { sessionId: string; scrollRef: React.RefObject<HTMLDivElement | null> }) {
+/** A message of the learner's: copy it, or edit it and send it again from there (the answers after it are dropped). */
+function UserMessage({ session, message }: { session: SessionView; message: ChatMessage }) {
   const { t } = useTranslation()
-  const [pos, setPos] = useState<{ x: number; y: number; text: string; below: boolean } | null>(null)
-
-  const queue = async (text: string) => {
+  const [editing, setEditing] = useState(false)
+  const [text, setText] = useState(message.text)
+  const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const resend = async () => {
+    const next = text.trim()
+    if (!next || busy) return
+    setBusy(true)
     try {
-      const item = await window.sinter.session.queueSelection(sessionId, text)
-      // The selection is only cleared once the question really is in the queue; a failure leaves it to try again.
-      window.getSelection()?.removeAllRanges()
-      setPos(null)
-      if (item) toast({ tone: 'success', title: t('queue.added'), detail: item.question })
+      await window.sinter.session.rewind(session.id, message.id, next)
+      setEditing(false)
     } catch {
-      toast({ tone: 'warn', title: t('chat.queueFailed') })
+      toast({ tone: 'warn', title: t('chat.resendFailed') })
+    } finally {
+      setBusy(false)
     }
   }
-
-  // The listeners are attached once. They reach the current `queue` through a ref, so a re-render never unbinds and rebinds them.
-  const queueRef = useRef(queue)
-  useEffect(() => {
-    queueRef.current = queue
-  })
-  useEffect(() => {
-    const selectedText = () => {
-      const sel = window.getSelection()
-      const text = sel?.toString().trim() ?? ''
-      if (!sel || !text || !sel.anchorNode || !scrollRef.current?.contains(sel.anchorNode)) return null
-      const el = sel.anchorNode.nodeType === Node.ELEMENT_NODE ? (sel.anchorNode as Element) : sel.anchorNode.parentElement
-      return el?.closest('[data-source="session"]') ? { sel, text } : null
-    }
-    const onUp = () => {
-      const hit = selectedText()
-      if (!hit) return setPos(null)
-      const rect = hit.sel.getRangeAt(0).getBoundingClientRect()
-      // Kept inside the window: centred on the selection but never past either edge, and below it when there is no room above.
-      const x = Math.min(Math.max(rect.left + rect.width / 2, 130), Math.max(130, window.innerWidth - 130))
-      const below = rect.top < 72
-      setPos({ x, y: below ? rect.bottom : rect.top, text: hit.text, below })
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') return setPos(null)
-      if (!isMod(e) || e.key.toLowerCase() !== 'j') return
-      const hit = selectedText()
-      if (!hit) return
-      e.preventDefault()
-      void queueRef.current(hit.text)
-    }
-    // Scrolling moves the text away from the pill, so the pill goes away with it.
-    const onScroll = () => setPos(null)
-    const scroller = scrollRef.current
-    // A selection made with the keyboard (Shift+arrows) gets the pill too, a moment after the last key.
-    let pending: ReturnType<typeof setTimeout> | undefined
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (!e.shiftKey && !/^(Arrow|Home|End|Page)/.test(e.key)) return
-      clearTimeout(pending)
-      pending = setTimeout(onUp, 150)
-    }
-    document.addEventListener('keyup', onKeyUp)
-    document.addEventListener('mouseup', onUp)
-    window.addEventListener('keydown', onKey)
-    scroller?.addEventListener('scroll', onScroll, { passive: true })
-    return () => {
-      clearTimeout(pending)
-      document.removeEventListener('keyup', onKeyUp)
-      document.removeEventListener('mouseup', onUp)
-      window.removeEventListener('keydown', onKey)
-      scroller?.removeEventListener('scroll', onScroll)
-    }
-  }, [scrollRef])
-
-  if (!pos) return null
+  if (editing)
+    return (
+      <div className="flex justify-end animate-view-in">
+        <div className="w-[85%] space-y-1.5">
+          <textarea
+            autoFocus
+            rows={3}
+            aria-label={t('chat.editMessage')}
+            className="l-input !mt-0 resize-y"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation()
+                setEditing(false)
+              } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                void resend()
+              }
+            }}
+          />
+          <p className="m-0 text-xs text-fg-3">{t('chat.editHint')}</p>
+          <div className="flex justify-end gap-1.5">
+            <button type="button" className="l-btn l-btn-subtle px-2" onClick={() => setEditing(false)}>
+              {t('desk.cancel')}
+            </button>
+            <button type="button" className="l-btn l-btn-primary px-2" disabled={!text.trim() || busy} onClick={() => void resend()}>
+              {t('chat.resend')}
+            </button>
+          </div>
+        </div>
+      </div>
+    )
   return (
-    <div
-      className={`fixed z-50 -translate-x-1/2 ${pos.below ? '' : '-translate-y-full'} px-2.5 py-1.5 rounded-xl soft-modal border border-line-accent animate-modal`}
-      style={{ left: pos.x, top: pos.below ? pos.y + 6 : pos.y - 6 }}
-    >
-      <button
-        type="button"
-        className="flex items-center gap-1.5 text-dense font-medium text-fg hover:text-accent-soft"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => void queue(pos.text)}
+    <div className="flex flex-col items-end gap-1 reveal-host animate-view-in">
+      <div
+        data-source="session"
+        className="max-w-[85%] px-4 py-2.5 rounded-2xl rounded-tr-md text-body leading-relaxed select-text whitespace-pre-wrap break-words border border-accent/30 bg-accent/15 text-fg shadow-[var(--shadow-soft)]"
       >
-        <CornerDownRight className="w-3 h-3 text-accent-fg" />
-        {t('chat.queueSelection')}
-        <span className="kbd">{modLabel('J')}</span>
-      </button>
-      <button
-        type="button"
-        className="mt-1 flex items-center gap-1.5 text-dense font-medium text-fg hover:text-accent-soft"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => {
-          window.getSelection()?.removeAllRanges()
-          setPos(null)
-          useClaimDraft.getState().open({ origin: 'selection', text: pos.text.slice(0, 8000) })
-        }}
-      >
-        <Scale className="w-3 h-3 text-accent-fg" />
-        {t('claims.draft.action')}
-      </button>
+        {message.text}
+      </div>
+      <div className="flex gap-1 reveal">
+        <button
+          type="button"
+          className="l-btn l-btn-subtle h-6 px-2 text-meta"
+          onClick={() =>
+            void navigator.clipboard.writeText(message.text).then(
+              () => (setCopied(true), setTimeout(() => setCopied(false), 1500)),
+              () => toast({ tone: 'warn', title: t('chat.copyFailed') })
+            )
+          }
+        >
+          {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+          {copied ? t('chat.copied') : t('chat.copy')}
+        </button>
+        <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" disabled={session.busy} onClick={() => (setText(message.text), setEditing(true))}>
+          <Pencil className="w-3 h-3" />
+          {t('chat.editResend')}
+        </button>
+      </div>
     </div>
   )
 }
@@ -389,10 +419,13 @@ export function ChatView({ session }: { session: SessionView }) {
     }
   }
   const isSlash = /^\/q(\s|$)/i.test(input.trimStart())
+  const isClaim = /^\/claim(\s|$)/i.test(input.trimStart())
   // /q and /claim never go to the model, so they may be sent while a reply is still streaming.
   const local = isSlash || /^\/claim(\s|$)/i.test(input.trimStart())
   const attachmentTitle = attachment ? t('chat.attachmentTitle', { title: attachment.split('\n').map((l) => l.replace(/^#+\s*/, '').trim()).find(Boolean)?.slice(0, 60) || page.url, count: attachment.length }) : page.url
   const live = streaming?.sessionId === session.id ? streaming : null
+  // The model that wrote the latest reply names the one being written now.
+  const model = [...session.messages].reverse().find((m) => m.role === 'assistant' && m.model)?.model
 
   useEffect(() => {
     if (following) scrollRef.current?.scrollTo?.({ top: scrollRef.current.scrollHeight })
@@ -430,16 +463,64 @@ export function ChatView({ session }: { session: SessionView }) {
     }
   }
 
+  /** What the selection bar offers over any text of the conversation. */
+  const barActions: BarAction[] = [
+    {
+      key: 'follow',
+      label: t('chat.followUp'),
+      icon: MessageSquareQuote,
+      run: (text) => {
+        const quote = text.split('\n').map((l) => `> ${l}`).join('\n')
+        setInput(`${input ? input + '\n\n' : ''}${quote.slice(0, 1200)}\n\n`)
+        composer.current?.focus()
+      }
+    },
+    {
+      key: 'queue',
+      label: t('chat.queueSelection'),
+      icon: CornerDownRight,
+      shortcut: { key: 'j', label: modLabel('J') },
+      run: async (text) => {
+        try {
+          const item = await window.sinter.session.queueSelection(session.id, text)
+          if (item) toast({ tone: 'success', title: t('queue.added'), detail: item.question })
+        } catch {
+          toast({ tone: 'warn', title: t('chat.queueFailed') })
+          return false
+        }
+      }
+    },
+    { key: 'claim', label: t('claims.draft.action'), icon: Scale, run: (text) => useClaimDraft.getState().open({ origin: 'selection', text: text.slice(0, 8000) }) },
+    {
+      key: 'copy',
+      label: t('chat.copy'),
+      icon: Copy,
+      run: async (text) => {
+        try {
+          await navigator.clipboard.writeText(text)
+        } catch {
+          toast({ tone: 'warn', title: t('chat.copyFailed') })
+          return false
+        }
+      }
+    }
+  ]
+  // `/` opens a short list of the commands; ↑ ↓ choose, Tab or Enter fills one in.
+  const [slashAt, setSlashAt] = useState(0)
+  const slashMatches = /^\/[a-z]*$/i.test(input) ? SLASH.filter((c) => c.name.startsWith(input.toLowerCase())) : []
   const ctx = session.context
+  const [parentOpen, setParentOpen] = useState(false)
   return (
     <div className="h-full flex flex-col bg-canvas" data-testid="chat-view">
       <div className="px-3.5 py-2 border-b border-line-subtle flex flex-wrap items-center gap-1.5 text-meta shrink-0 bg-ink/[0.015]">
         <span className="text-fg-2 mr-0.5">{t('chat.isolatedContext')}</span>
-        <span className="px-1.5 py-0.5 rounded bg-ink/5 border border-ink/10 text-fg-body font-mono-num text-xs">INDEX.md</span>
+        <span className="px-1.5 py-0.5 rounded bg-ink/5 border border-ink/10 text-fg-body text-xs" title={t('chat.overviewTip')}>
+          {t('chat.overview')}
+        </span>
         {ctx.parentSummary !== 'none' && (
-          <span className="px-1.5 py-0.5 rounded bg-ink/5 border border-ink/10 text-fg-2 truncate max-w-[180px]" title={ctx.parentPreview}>
+          <button type="button" className="px-1.5 py-0.5 rounded bg-ink/5 border border-ink/10 text-fg-2 hover:text-fg truncate max-w-[180px]" title={t('chat.parentOpenTip')} onClick={() => setParentOpen(true)}>
             {t('chat.parent', { preview: ctx.parentPreview.slice(0, 14) })}
-          </span>
+          </button>
         )}
         <RoutedSources session={session} />
       </div>
@@ -457,14 +538,7 @@ export function ChatView({ session }: { session: SessionView }) {
         </div>
         {session.messages.map((m) =>
           m.role === 'user' ? (
-            <div key={m.id} className="flex justify-end animate-view-in">
-              <div
-                data-source="session"
-                className="max-w-[85%] px-4 py-2.5 rounded-2xl rounded-tr-md text-body leading-relaxed select-text whitespace-pre-wrap break-words border border-accent/30 bg-accent/15 text-fg shadow-[var(--shadow-soft)]"
-              >
-                {m.text}
-              </div>
-            </div>
+            <UserMessage key={m.id} session={session} message={m} />
           ) : (
             <AssistantMessage key={m.id} session={session} message={m} />
           )
@@ -473,16 +547,14 @@ export function ChatView({ session }: { session: SessionView }) {
           <div className="space-y-2.5" data-testid="streaming">
             <div className="flex items-center gap-2 text-meta text-fg-2">
               <Avatar />
+              <span className="font-medium text-fg-body">Sinter{model ? ` · ${model}` : ''}</span>
               {!live?.text && <TypingDots />}
             </div>
             {live?.text && (
-              <div className="text-body leading-[1.65] text-fg">
+              <div className="text-body leading-[1.65] text-fg select-text" data-source="session">
                 <RichText text={live.text} />
               </div>
             )}
-            <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta text-fg-2" onClick={() => void window.sinter.session.cancel(session.id)}>
-              {t('chat.stop')}
-            </button>
           </div>
         )}
       </div>
@@ -497,21 +569,47 @@ export function ChatView({ session }: { session: SessionView }) {
             {t('chat.jumpToLatest')}
           </button>
         )}
+        {slashMatches.length > 0 && (
+          <ul role="listbox" aria-label={t('chat.slashList')} className="absolute bottom-full left-3 mb-1 z-20 min-w-56 m-0 p-1 list-none rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]">
+            {slashMatches.map((c, i) => (
+              <li key={c.name} role="option" aria-selected={i === Math.min(slashAt, slashMatches.length - 1)}>
+                <button
+                  type="button"
+                  className="l-row w-full text-left aria-selected:bg-[var(--bg-selected)]"
+                  aria-selected={i === Math.min(slashAt, slashMatches.length - 1)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => (setInput(c.name + ' '), composer.current?.focus())}
+                >
+                  <span className="font-mono-num text-accent-soft">{c.name}</span>
+                  <span className="text-meta text-fg-2 truncate">{t(c.key)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="rounded-[13px] border border-line bg-canvas p-2.5 shadow-[var(--shadow-soft)] focus-within:border-line-accent">
+          {attachment && (
+            <div className="mb-2 flex items-center gap-2 px-2 py-1 rounded-lg border border-line-subtle bg-ink/[0.03] text-meta" data-testid="attachment-chip">
+              <span className="truncate text-fg-body" title={attachmentTitle}>
+                {attachmentTitle}
+              </span>
+              <span className="shrink-0 px-1.5 rounded bg-accent/15 text-accent-soft text-2xs">{t('desk.once')}</span>
+              <button type="button" className="ml-auto text-fg-3 hover:text-fg" aria-label={t('desk.removeAttachment')} onClick={() => attach('')}>
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
           <div className="flex items-center gap-2">
-            {(page.url || attachment) && (
-              <button
-                className="l-btn text-meta text-accent-soft"
-                title={attachmentTitle}
-                aria-pressed={!!attachment}
-                disabled={reading}
-                onClick={() => void link()}
-              >
-                {attachment ? t('desk.once') + ' ×' : t('desk.link')}
+            {page.url && !attachment && (
+              <button className="l-btn text-meta text-accent-soft" title={attachmentTitle} aria-pressed={false} disabled={reading} onClick={() => void link()}>
+                {t('desk.link')}
               </button>
             )}
             {isSlash && (
               <span className="px-1.5 py-0.5 rounded text-xs font-medium bg-accent/25 text-accent-soft shrink-0">{t('chat.slashPill')}</span>
+            )}
+            {isClaim && (
+              <span className="px-1.5 py-0.5 rounded text-xs font-medium bg-accent/25 text-accent-soft shrink-0">{t('chat.claimPill')}</span>
             )}
             <textarea
               ref={composer}
@@ -520,6 +618,22 @@ export function ChatView({ session }: { session: SessionView }) {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
+                if (slashMatches.length && !e.nativeEvent.isComposing) {
+                  const at = Math.min(slashAt, slashMatches.length - 1)
+                  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    e.preventDefault()
+                    return setSlashAt((at + (e.key === 'ArrowDown' ? 1 : slashMatches.length - 1)) % slashMatches.length)
+                  }
+                  if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && input !== slashMatches[at]!.name)) {
+                    e.preventDefault()
+                    return setInput(slashMatches[at]!.name + ' ')
+                  }
+                }
+                // Esc stops a reply that is still being written.
+                if (e.key === 'Escape' && session.busy && !local) {
+                  e.stopPropagation()
+                  return void window.sinter.session.cancel(session.id)
+                }
                 // Enter sends, Shift+Enter breaks the line; a key that is only confirming an input-method composition does neither.
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault()
@@ -529,20 +643,41 @@ export function ChatView({ session }: { session: SessionView }) {
               className="flex-1 resize-none bg-transparent text-body text-fg placeholder:text-fg-2 outline-none leading-[1.5] max-h-[200px]"
               placeholder={t('chat.placeholder')}
             />
-            <button
-              type="button"
-              aria-label={t('chat.send')}
-              className="l-btn l-btn-primary h-7 px-2.5"
-              onClick={() => void submit()}
-              disabled={!input.trim() || (session.busy && !local)}
-            >
-              <ArrowUp className="w-3.5 h-3.5" />
-            </button>
+            {session.busy && !local ? (
+              <button type="button" aria-label={t('chat.stop')} title={`${t('chat.stop')} (Esc)`} className="l-btn l-btn-primary h-7 px-2.5" onClick={() => void window.sinter.session.cancel(session.id)}>
+                <Square className="w-3 h-3 fill-current" />
+              </button>
+            ) : (
+              <button type="button" aria-label={t('chat.send')} className="l-btn l-btn-primary h-7 px-2.5" onClick={() => void submit()} disabled={!input.trim()}>
+                <ArrowUp className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
       </div>
 
-      <SelectionPill sessionId={session.id} scrollRef={scrollRef} />
+      <SelectionBar scrollRef={scrollRef} region='[data-source="session"]' actions={barActions} />
+      {parentOpen && (
+        <Modal title={t('chat.parentTitle')} width="w-[520px]" onClose={() => setParentOpen(false)}>
+          <p className="m-0 whitespace-pre-wrap text-fg-body select-text max-h-[50vh] overflow-y-auto" data-testid="parent-summary">
+            {ctx.parentPreview}
+          </p>
+          {session.parentSessionId && (
+            <div className="flex justify-end mt-3">
+              <button
+                type="button"
+                className="l-btn l-btn-primary px-3"
+                onClick={() => {
+                  setParentOpen(false)
+                  void useLearning.getState().openSession(session.parentSessionId!)
+                }}
+              >
+                {t('chat.parentOpen')}
+              </button>
+            </div>
+          )}
+        </Modal>
+      )}
     </div>
   )
 }

@@ -229,6 +229,8 @@ export function createIpcHandlers(deps: IpcDeps) {
       const key = matching(id, SESSION_ID, 'session id')
       return attachment === undefined ? s.learning().send(key, text(input)) : s.learning().send(key, text(input), text(attachment))
     },
+    [IpcChannel.sessionRewind]: (id: unknown, messageId: unknown, input?: unknown) =>
+      s.learning().rewind(matching(id, SESSION_ID, 'session id'), matching(messageId, MESSAGE_ID, 'message id'), input === undefined ? undefined : text(input)),
     [IpcChannel.sessionRetry]: (id: unknown) => s.learning().retry(matching(id, SESSION_ID, 'session id')),
     [IpcChannel.sessionRename]: (id: unknown, title: unknown) => s.learning().renameSession(matching(id, SESSION_ID, 'session id'), text(title)),
     [IpcChannel.sessionSetSources]: (id: unknown, picks: unknown, reroute?: unknown) => s.learning().setSessionSources(matching(id, SESSION_ID, 'session id'), sourcePicks(picks), reroute === true),

@@ -589,6 +589,33 @@ export class LearningEngine {
     })
   }
 
+  /**
+   * R-CTX-13: answer again from one message. The last reply is dropped and written afresh; a question of the learner's is kept (with `text` instead
+   * of its own words when given) and everything after it is dropped. Not while a reply is being written.
+   */
+  rewind(id: string, messageId: string, text?: string): Promise<void> {
+    return withTrace(async () => {
+      if (this.busy.has(id)) throw new Error('A reply is already being generated')
+      const edited = text?.trim()
+      if (text !== undefined && !edited) throw new Error('The message is empty')
+      await this.updateSession(id, (file) => {
+        const at = file.messages.findIndex((m) => m.id === messageId)
+        const message = file.messages[at]
+        if (!message) throw new Error('That message is gone')
+        if (message.role === 'assistant') {
+          if (at !== file.messages.length - 1) throw new Error('Only the last reply can be written again')
+          file.messages.pop()
+        } else {
+          file.messages.length = at + 1
+          if (edited) message.text = edited
+        }
+      })
+      const reply = this.reply(id)
+      this.track(reply)
+      await reply
+    })
+  }
+
   /** R-CTX-08: whatever fails while a reply is produced or stored, the session is released. */
   private async reply(id: string, attachment?: string): Promise<void> {
     this.busy.add(id)

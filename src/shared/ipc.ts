@@ -98,6 +98,7 @@ export const IpcChannel = {
   sessionOpen: 'session:open',
   sessionSend: 'session:send',
   sessionRetry: 'session:retry',
+  sessionRewind: 'session:rewind',
   sessionCancel: 'session:cancel',
   sessionRename: 'session:rename',
   sessionSetSources: 'session:setSources',
@@ -290,6 +291,8 @@ export interface SinterApi {
     open(id: string): Promise<SessionView>
     send(id: string, text: string, attachment?: string): Promise<{ queued?: QueueItem }>
     retry(id: string): Promise<void>
+    /** R-CTX-13: answer again from a message — the last reply is written afresh, or a question of yours is re-sent (with new text if given), dropping what followed. */
+    rewind(id: string, messageId: string, text?: string): Promise<void>
     /** Stop the active reply; the partial answer is kept (R-CTX-08). */
     cancel(id: string): Promise<void>
     /** Change the title shown for a session (R-DESK-15). */

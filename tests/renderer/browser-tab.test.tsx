@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { BrowserTab } from '../../src/renderer/browser/BrowserTab'
 import { setLanguage } from '../../src/renderer/i18n'
@@ -85,7 +85,7 @@ it('[R-BRW-04] the half-minute fallback of a waiting Ingest button does not outl
 it('[R-BRW-04] what is typed in the address box survives the page navigating in the background, and Escape brings the page’s own address back', async () => {
   tab()
   act(() => fake().emit('browser:update', { id: 'web_1', url: 'https://a.example/', title: 'A' }))
-  const box = screen.getByLabelText('Enter an HTTP or HTTPS address')
+  const box = screen.getByLabelText('Address')
   fireEvent.change(box, { target: { value: 'https://typed.example' } })
   act(() => fake().emit('browser:update', { id: 'web_1', url: 'https://redirected.example/', title: 'B' }))
   expect(box).toHaveValue('https://typed.example')
@@ -98,9 +98,8 @@ it('[R-BRW-04] what is typed in the address box survives the page navigating in 
 it('[R-BRW-04] an empty address is not sent, a blank page says how to start, and a blocked address has nothing to retry', async () => {
   tab()
   expect(screen.getByTestId('browser-blank')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Go' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Reload page' })).toBeDisabled()
-  fireEvent.submit(screen.getByLabelText('Enter an HTTP or HTTPS address').closest('form')!)
+  fireEvent.submit(screen.getByLabelText('Address').closest('form')!)
   expect(ops()).not.toContain('go')
   act(() => fake().emit('browser:update', { id: 'web_1', url: 'file:///x', state: 'blocked' }))
   expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
@@ -112,7 +111,7 @@ it('[R-BRW-04] a failed action names what failed, and the download switch goes b
   tab()
   act(() => fake().emit('browser:update', { id: 'web_1', url: 'https://a.example/', title: 'A', auto: true }))
   vi.mocked(fake().browser).mockRejectedValueOnce(new Error('x'))
-  const box = screen.getByRole('checkbox')
+  const box = screen.getByRole('switch')
   fireEvent.click(box)
   await waitFor(() => expect(useToasts.getState().toasts[0]?.title).toBe('Could not change the download setting.'))
   await waitFor(() => expect(box).toBeChecked())
@@ -136,4 +135,43 @@ it('[R-BRW-04] a waiting Ingest is freed only by the answer to it, and when half
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('[R-BRW-05] a bare domain gets https, words are searched, and focusing the box selects it', async () => {
+  tab()
+  const box = screen.getByLabelText('Address') as HTMLInputElement
+  expect(box).toHaveAttribute('placeholder', 'Enter a web address or search…')
+  fireEvent.change(box, { target: { value: 'arxiv.org' } })
+  fireEvent.submit(box.closest('form')!)
+  await waitFor(() => expect(vi.mocked(fake().browser)).toHaveBeenCalledWith(expect.objectContaining({ op: 'go', url: 'https://arxiv.org' })))
+  fireEvent.change(box, { target: { value: 'bispecific antibody' } })
+  fireEvent.submit(box.closest('form')!)
+  await waitFor(() => expect(vi.mocked(fake().browser)).toHaveBeenCalledWith(expect.objectContaining({ op: 'go', url: 'https://www.google.com/search?q=bispecific%20antibody' })))
+  expect(screen.queryByRole('button', { name: 'Go' })).not.toBeInTheDocument()
+  box.setSelectionRange(0, 0)
+  fireEvent.focus(box)
+  expect(box.selectionEnd).toBe(box.value.length)
+})
+
+it('[R-BRW-05] while loading the reload button is Stop and a thin progress bar shows; a failed page is a card with Retry and the system browser', async () => {
+  tab()
+  act(() => fake().emit('browser:update', { id: 'web_1', url: 'https://a.example/', state: 'loading' }))
+  expect(screen.getByRole('progressbar')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Reload page' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Stop loading' }))
+  await waitFor(() => expect(vi.mocked(fake().browser)).toHaveBeenCalledWith(expect.objectContaining({ op: 'stop' })))
+  act(() => fake().emit('browser:update', { id: 'web_1', url: 'https://a.example/', state: 'failed' }))
+  const card = screen.getByTestId('browser-error')
+  expect(card).toHaveTextContent('https://a.example/')
+  expect(within(card).getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+  expect(within(card).getByRole('button', { name: 'Open in the system browser' })).toBeInTheDocument()
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+})
+
+it('[R-BRW-05] a saved page says so with an Open action for the new file', async () => {
+  tab()
+  act(() => fake().emit('browser:update', { id: 'web_1', url: 'https://a.example/', notice: 'download', file: 'raw/page.md' }))
+  const toast = useToasts.getState().toasts[0]!
+  expect(toast.detail).toBe('page.md')
+  expect(toast.action?.label).toBe('Open')
 })

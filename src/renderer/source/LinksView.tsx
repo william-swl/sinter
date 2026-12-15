@@ -1,9 +1,33 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MAX_LINK_BYTES, MAX_LINKS_PER_FETCH, type LinkCandidate, type LinkResult } from '../../shared/sources'
+import { Copy, ExternalLink } from 'lucide-react'
 import { openWeb } from '../browser/BrowserTab'
+import { FilterPill } from '../ui/Switch'
+import { openRawFile } from './open'
+import { useLearning } from '../store/learning'
+import { useWorkspace } from '../store/workspace'
 import { toast } from '../store/toasts'
 import { SourcePanel } from './SourcePanel'
+
+/** What a fetched link offers next: read it into the knowledge base, or look at it. */
+function SavedActions({ file }: { file: string }) {
+  const { t } = useTranslation()
+  const raw = useWorkspace((s) => s.view?.raw.find((f) => f.file === file))
+  const busy = useLearning((s) => s.ingest.some((i) => i.file === file))
+  return (
+    <>
+      {!raw?.indexed && !busy && (
+        <button className="l-btn l-btn-subtle h-6 px-2" onClick={() => void window.sinter.ingest.file(file).catch(() => toast({ tone: 'warn', title: t('left.importFailed') }))}>
+          {t('sources.links.ingestNow')}
+        </button>
+      )}
+      <button className="l-btn l-btn-subtle h-6 px-2" onClick={() => void openRawFile(file, raw?.name ?? file, { indexed: !!raw?.indexed, busy, t })}>
+        {t('desk.openIngested')}
+      </button>
+    </>
+  )
+}
 
 /** R-SRC-04 / R-SRC-05: links found in a report. Nothing is requested until some are selected and fetched. */
 export function LinksView({ file }: { file: string }) {
@@ -14,6 +38,8 @@ export function LinksView({ file }: { file: string }) {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const [kindFilter, setKindFilter] = useState<'all' | 'web' | 'pdf'>('all')
+  const [stateFilter, setStateFilter] = useState<'all' | 'todo' | 'done' | 'attention'>('all')
 
   const reload = () => window.sinter.sources.links(file).then(setLinks)
   useEffect(() => {
@@ -33,6 +59,14 @@ export function LinksView({ file }: { file: string }) {
     }
   }, [file, attempt])
 
+  const matches = (l: LinkCandidate) => {
+    const r = results.get(l.url)
+    if (kindFilter !== 'all' && l.kind !== kindFilter) return false
+    if (stateFilter === 'todo') return !r || r.state === 'queued'
+    if (stateFilter === 'done') return r?.state === 'done'
+    if (stateFilter === 'attention') return !!r && ['failed', 'login_required', 'cancelled', 'cross_site'].includes(r.state)
+    return true
+  }
   const running = useMemo(() => [...results.values()].some((r) => r.state === 'queued' || r.state === 'fetching'), [results])
   if (!links)
     return failed ? (
@@ -85,14 +119,49 @@ export function LinksView({ file }: { file: string }) {
         {results.size ? t('sources.links.fetchNote') : t('sources.links.noRequest')}
       </div>
       {links.length === 0 && <p className="text-meta text-fg-2">{t('sources.links.empty')}</p>}
+      {links.length > 0 && (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('sources.links.filter')}>
+          {(['all', 'web', 'pdf'] as const).map((k) => (
+            <FilterPill key={k} pressed={kindFilter === k} onClick={() => setKindFilter(k)}>
+              {t(k === 'all' ? 'sources.links.filter_allKinds' : `sources.links.kind.${k}`)}
+            </FilterPill>
+          ))}
+          <span className="w-px bg-line mx-1" aria-hidden />
+          {(['all', 'todo', 'done', 'attention'] as const).map((k) => (
+            <FilterPill key={k} pressed={stateFilter === k} onClick={() => setStateFilter(k)}>
+              {t(`sources.links.filter_${k}`)}
+            </FilterPill>
+          ))}
+        </div>
+      )}
       <ul className="space-y-2">
-        {links.map((l) => {
+        {links.filter((l) => matches(l)).map((l) => {
           const r = results.get(l.url)
           return (
             <li key={l.url} className="p-2.5 rounded-lg border border-line-subtle" data-testid="link-row">
               <label className="flex items-start gap-2">
                 <input type="checkbox" className="l-check mt-1" checked={selected.has(l.url)} disabled={running || (!selected.has(l.url) && selected.size >= MAX_LINKS_PER_FETCH)} onChange={() => toggle(l.url)} aria-label={l.url} />
-                <span className="font-mono-num text-dense break-all">{l.url}</span>
+                <span className="font-mono-num text-dense break-all flex-1">{l.url}</span>
+                <span className="flex shrink-0 gap-0.5">
+                  <button type="button" className="l-btn !px-1.5" title={t('sources.links.openBrowser')} aria-label={`${t('sources.links.openBrowser')} ${l.url}`} onClick={(e) => (e.preventDefault(), openWeb(l.url))}>
+                    <ExternalLink className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    className="l-btn !px-1.5"
+                    title={t('desk.copyLink')}
+                    aria-label={`${t('desk.copyLink')} ${l.url}`}
+                    onClick={(e) => (
+                      e.preventDefault(),
+                      void navigator.clipboard.writeText(l.url).then(
+                        () => toast({ tone: 'success', title: t('desk.linkCopied') }),
+                        () => toast({ tone: 'warn', title: t('chat.copyFailed') })
+                      )
+                    )}
+                  >
+                    <Copy className="w-3 h-3" />
+                  </button>
+                </span>
               </label>
               <div className="ml-6 mt-1 text-meta text-fg-2">
                 {t(`sources.links.kind.${l.kind}`)}
@@ -121,6 +190,7 @@ export function LinksView({ file }: { file: string }) {
                     </button>
                   )}
                   {r.saved && <span className="font-mono-num text-fg-2">{r.saved}</span>}
+                  {r.state === 'done' && r.saved && <SavedActions file={r.saved} />}
                 </div>
               )}
             </li>

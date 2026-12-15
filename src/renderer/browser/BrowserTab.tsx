@@ -1,4 +1,10 @@
+import { ArrowLeft, ArrowRight, Copy, ExternalLink, RotateCw, X } from 'lucide-react'
+import { normalizeAddressInput } from '../../shared/address'
 import { isMacPlatform } from '../../shared/shortcuts'
+import { Switch } from '../ui/Switch'
+import { getSearchEngine } from './engine'
+import { openRawFile } from '../source/open'
+import { useWorkspace } from '../store/workspace'
 import { perFrame } from './frame'
 import { useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
@@ -42,7 +48,7 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
     if (ingestTimer.current) finishIngest()
   }, [info.url])
   /** Resolves true when main took the request, false (after telling the person) when it could not. */
-  const FAILED: Partial<Record<Action['op'], string>> = { go: 'Go', back: 'Back', forward: 'Forward', reload: 'Reload', external: 'External', auto: 'Auto', ingest: 'Ingest' }
+  const FAILED: Partial<Record<Action['op'], string>> = { go: 'Go', back: 'Back', forward: 'Forward', reload: 'Reload', external: 'External', auto: 'Auto', ingest: 'Ingest', stop: 'Go' }
   const send = (op: Action['op'], extra: Partial<Action> = {}) =>
     window.sinter.browser({ id, root, op, ...extra }).then(
       () => true,
@@ -61,9 +67,22 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
       if (e.notice) {
         // Only an answer to the capture (a saved document, or "cannot read") ends the wait; a queued selection or a download is someone else's news.
         if (e.notice === 'download' || e.notice === 'unreadable') finishIngest()
+        const file = e.file
         toast({
-          tone: ['download', 'queued'].includes(e.notice) ? 'success' : 'warn',
-          title: i18n.t('desk.' + (e.notice === 'empty' ? 'emptySelection' : e.notice))
+          tone: ['download', 'queued'].includes(e.notice) ? 'success' : e.notice === 'downloadFailed' ? 'error' : 'warn',
+          title: i18n.t('desk.' + (e.notice === 'empty' ? 'emptySelection' : e.notice)),
+          ...(e.notice === 'download' && file
+            ? {
+                detail: file.split('/').pop() ?? file,
+                action: {
+                  label: i18n.t('desk.openIngested'),
+                  run: () => {
+                    const raw = useWorkspace.getState().view?.raw.find((f) => f.file === file)
+                    void openRawFile(file, raw?.name ?? file, { indexed: !!raw?.indexed, busy: useLearning.getState().ingest.some((i) => i.file === file) || !raw?.indexed, t: i18n.t })
+                  }
+                }
+              }
+            : {})
         })
         return
       }
@@ -122,33 +141,46 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
   return (
     <div className="h-full flex flex-col text-ui" onFocusCapture={() => usePage.setState({ id, url: info.url ?? '' })}>
       <form
-        className="p-2 flex flex-wrap gap-1 items-center border-b border-line"
+        className="relative p-2 flex gap-1 items-center border-b border-line"
         onSubmit={(e) => {
           e.preventDefault()
           if (!address.trim()) return
           typed.current = false
-          void send('go', { url: address })
+          void send('go', { url: normalizeAddressInput(address, getSearchEngine()) })
         }}
       >
-        {(['back', 'forward', 'reload'] as const).map((op, i) => (
-          <button
-            key={op}
-            type="button"
-            className="l-btn"
-            disabled={op === 'back' ? !info.canGoBack : op === 'forward' ? !info.canGoForward : !info.url}
-            aria-label={t(op === 'reload' ? 'desk.reloadPage' : 'desk.' + op)}
-            title={t(op === 'reload' ? 'desk.reloadPage' : 'desk.' + op)}
-            onClick={() => void send(op)}
-          >
-            {['←', '→', '↻'][i]}
+        {(['back', 'forward'] as const).map((op) => {
+          const Icon = op === 'back' ? ArrowLeft : ArrowRight
+          return (
+            <button
+              key={op}
+              type="button"
+              className="l-btn !px-1.5"
+              disabled={op === 'back' ? !info.canGoBack : !info.canGoForward}
+              aria-label={t('desk.' + op)}
+              title={t('desk.' + op)}
+              onClick={() => void send(op)}
+            >
+              <Icon className="w-3.5 h-3.5" />
+            </button>
+          )
+        })}
+        {info.state === 'loading' ? (
+          <button type="button" className="l-btn !px-1.5" aria-label={t('desk.stopLoading')} title={t('desk.stopLoading')} onClick={() => void send('stop')}>
+            <X className="w-3.5 h-3.5" />
           </button>
-        ))}
+        ) : (
+          <button type="button" className="l-btn !px-1.5" disabled={!info.url} aria-label={t('desk.reloadPage')} title={t('desk.reloadPage')} onClick={() => void send('reload')}>
+            <RotateCw className="w-3.5 h-3.5" />
+          </button>
+        )}
         <input
           ref={addressBox}
           aria-label={t('desk.address')}
           className="l-input !mt-0 flex-1 min-w-28"
           value={address}
-          placeholder={t('desk.address')}
+          placeholder={t('desk.addressPlaceholder')}
+          onFocus={(e) => e.currentTarget.select()}
           onChange={(e) => {
             typed.current = true
             edit(e.target.value)
@@ -161,12 +193,9 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
             e.stopPropagation()
           }}
         />
-        <button className="l-btn px-2" disabled={!address.trim()}>
-          {t('desk.go')}
-        </button>
         <button
           type="button"
-          className="l-btn l-btn-sm"
+          className="l-btn !px-1.5"
           disabled={!info.url}
           title={t('desk.copyLink')}
           aria-label={t('desk.copyLink')}
@@ -177,34 +206,30 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
             )
           }
         >
-          ⧉
+          <Copy className="w-3.5 h-3.5" />
         </button>
-        <button type="button" className="l-btn l-btn-sm" disabled={!info.url} title={t('desk.openExternal')} aria-label={t('desk.openExternal')} onClick={() => void send('external')}>
-          ↗
+        <button type="button" className="l-btn !px-1.5" disabled={!info.url} title={t('desk.openExternal')} aria-label={t('desk.openExternal')} onClick={() => void send('external')}>
+          <ExternalLink className="w-3.5 h-3.5" />
         </button>
-        <label className="flex items-center gap-1 text-meta">
-          <input
-            type="checkbox"
-            className="l-check"
-            checked={info.auto ?? true}
-            disabled={autoBusy}
-            onChange={(e) => {
-              if (autoBusy) return
-              const enabled = e.target.checked
-              setAutoBusy(true)
-              set((s) => ({ ...s, auto: enabled }))
-              // The box goes back to what main still has if it could not take the change.
-              void send('auto', { enabled }).then((ok) => {
-                if (!ok) set((s) => ({ ...s, auto: !enabled }))
-                setAutoBusy(false)
-              })
-            }}
-          />
-          {t('desk.auto')}
-        </label>
+        <Switch
+          label={t('desk.auto')}
+          title={t('desk.autoTip')}
+          checked={info.auto ?? true}
+          disabled={autoBusy}
+          onChange={(enabled) => {
+            if (autoBusy) return
+            setAutoBusy(true)
+            set((s) => ({ ...s, auto: enabled }))
+            // The switch goes back to what main still has if it could not take the change.
+            void send('auto', { enabled }).then((ok) => {
+              if (!ok) set((s) => ({ ...s, auto: !enabled }))
+              setAutoBusy(false)
+            })
+          }}
+        />
         <button
           type="button"
-          className="l-btn px-2 text-accent-soft"
+          className="l-btn px-2 text-accent-soft shrink-0"
           disabled={!info.url || ingesting}
           aria-busy={ingesting}
           onClick={() => {
@@ -219,18 +244,26 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
         >
           {t(ingesting ? 'desk.ingesting' : 'desk.ingest')}
         </button>
-        {info.state === 'loading' && <span role="status">{t('desk.loading')}</span>}
+        {info.state === 'loading' && <div className="progress-bar absolute left-0 right-0 bottom-0 h-0.5" role="progressbar" aria-label={t('desk.loading')} />}
       </form>
       <div ref={slot} className="flex-1 min-h-0 grid place-items-center">
         {hidden && (
-          <div>
-            {t('desk.' + info.state)}{' '}
-            {/* A blocked address (not http or https) cannot be retried; only a failed load can. */}
-            {info.state === 'failed' && (
-              <button className="l-btn" onClick={() => void send('go', { url: info.url || address })}>
-                {t('desk.retry')}
-              </button>
-            )}
+          <div className="max-w-sm text-center p-4 rounded-xl border border-line bg-surface select-text" role="alert" data-testid="browser-error">
+            <p className="m-0 font-medium text-fg">{t('desk.' + info.state)}</p>
+            {(info.url || address) && <p className="m-0 mt-1 font-mono-num text-xs text-fg-3 break-all">{info.url || address}</p>}
+            <div className="flex gap-2 justify-center mt-3">
+              {/* A blocked address (not http or https) cannot be retried or opened elsewhere; only a failed load can. */}
+              {info.state === 'failed' && (
+                <>
+                  <button className="l-btn l-btn-primary px-3" onClick={() => void send('go', { url: info.url || address })}>
+                    {t('desk.retry')}
+                  </button>
+                  <button className="l-btn px-3" onClick={() => void send('external')}>
+                    {t('desk.openExternal')}
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         )}
         {!hidden && !info.url && info.state !== 'loading' && <p className="m-0 text-fg-3" data-testid="browser-blank">{t('desk.blankGuide')}</p>}

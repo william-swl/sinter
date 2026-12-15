@@ -87,3 +87,25 @@ it('[R-CTX-10] re-rendering an answer keeps its DOM, so a text selection made in
   rerender(<RichText text={'Some **bold** text with `code`.'} citations={[]} />)
   expect(window.getSelection()!.toString()).toBe('Some bold text with code.')
 })
+
+it('[R-CTX-14] a citation is a readable chip with the document and page, and shows its check and passage on hover', async () => {
+  const { fake } = await import('./fake-sinter')
+  vi.mocked(fake().source.read).mockResolvedValue({ text: 'The antibody binds both targets with high affinity.' } as never)
+  render(<RichText text={`Evidence ${citation.raw}.`} citations={[citation]} />)
+  const chip = screen.getByTestId('citation')
+  expect(chip).toHaveTextContent('paper.pdf · p.3')
+  expect(chip).not.toHaveTextContent('chunk')
+  fireEvent.mouseEnter(chip.parentElement!)
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('Verified against cache')
+  expect(await screen.findByText(/binds both targets/)).toBeInTheDocument()
+  fireEvent.mouseLeave(chip.parentElement!)
+  expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+})
+
+it('[R-CTX-14] a fenced code block has a bar with its language and a copy button, and is highlighted', () => {
+  const { container } = render(<RichText text={'```python\nprint("hi")  # note\n```'} />)
+  expect(screen.getByText('python')).toBeInTheDocument()
+  expect(screen.getByTestId('copy-code')).toBeInTheDocument()
+  expect(container.querySelector('.hljs-string')).not.toBeNull()
+  expect(container.querySelector('.hljs-comment')).not.toBeNull()
+})

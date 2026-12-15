@@ -66,14 +66,17 @@ it('[R-Q-01] a keyboard selection raises the pill and Escape puts it away', asyn
 it('[R-CLM-05] Send is off for an empty box, off while the answer streams, but /claim still goes through then', async () => {
   const user = userEvent.setup()
   render(<ChatView session={session({ busy: true })} />)
-  const send = screen.getByRole('button', { name: 'Send' })
-  expect(send).toBeDisabled()
+  // While the answer streams the send button is the Stop button; only /claim (which never reaches the model) brings Send back.
+  expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument()
+  const stop = screen.getByRole('button', { name: 'Stop' })
+  fireEvent.click(stop)
+  expect(fake().session.cancel).toHaveBeenCalledWith('sess_1')
   const box = screen.getByRole('textbox')
   await user.type(box, 'hello')
-  expect(send).toBeDisabled()
+  expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument()
   await user.clear(box)
   await user.type(box, '/claim Knobs drive pairing')
-  expect(send).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
 })
 
 it('[R-CTX-10] linking the page can only run once at a time, and says which page and how much was attached', async () => {
@@ -86,9 +89,11 @@ it('[R-CTX-10] linking the page can only run once at a time, and says which page
   await user.click(link)
   expect(link).toBeDisabled()
   await act(async () => release('# Paper title\n\nBody text'))
-  const once = await screen.findByRole('button', { name: /This turn only/ })
-  expect(once).toHaveAttribute('title', expect.stringContaining('Paper title'))
-  expect(once).toHaveAttribute('title', expect.stringContaining('24'))
+  const chip = await screen.findByTestId('attachment-chip')
+  expect(chip).toHaveTextContent('This turn only')
+  expect(within(chip).getByTitle(/Paper title/)).toHaveAttribute('title', expect.stringContaining('24'))
+  await user.click(within(chip).getByRole('button', { name: 'Remove the attached page' }))
+  expect(screen.queryByTestId('attachment-chip')).not.toBeInTheDocument()
 })
 
 it('[R-CTX-11] the list of sources used scrolls inside a limit, and Escape while the picker is open closes the picker only', async () => {

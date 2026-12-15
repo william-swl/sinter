@@ -35,7 +35,7 @@ export class BrowserOrchestrator {
     this.partition.on('will-download', (_, item, wc) => {
       const g = Array.from(this.guests.values()).find((g) => g.view.webContents === wc)
       if (!g) return
-      this.downloads.accept(item, g.ws.root, g.ws.desktop.auto !== false, (ok) => this.emit(g, { notice: ok ? 'download' : 'downloadFailed' }))
+      this.downloads.accept(item, g.ws.root, g.ws.desktop.auto !== false, (ok, file) => this.emit(g, { notice: ok ? 'download' : 'downloadFailed', ...(file ? { file } : {}) }))
     })
   }
   async opened(ws: Workspace) {
@@ -169,20 +169,21 @@ export class BrowserOrchestrator {
     const url = webUrl(link ?? wc.getURL())
     if (!url) throw new Error('Invalid address')
     const name = slugify(link ? new URL(url).pathname : wc.getTitle())
+    let saved: string | undefined
     if (link || g.pdf || /\.(pdf|docx|xlsx|pptx)($|[?#])/i.test(url)) {
       const { extension, bytes } = await fetchDocument(wc, url)
       // R-ING-23: a web page is stored as Markdown with its source; documents keep their own format.
       if (extension === '.html') {
         const page = webPageToRaw(decodeHtml(bytes), { url, fallbackTitle: name, retrievedAt: new Date().toISOString() })
-        await this.downloads.save(g.ws.root, name + '.md', Buffer.from(page.markdown), url)
-      } else await this.downloads.save(g.ws.root, name + extension, bytes, url)
+        saved = await this.downloads.save(g.ws.root, name + '.md', Buffer.from(page.markdown), url)
+      } else saved = await this.downloads.save(g.ws.root, name + extension, bytes, url)
     } else {
       const doc = await pageContent(wc)
       if (!doc.markdown_content.trim()) throw new Error('Empty page')
       const markdown = withProvenance(doc.markdown_content, { source_url: doc.url, title: doc.title, retrieved_at: doc.extracted_at })
-      await this.downloads.save(g.ws.root, name + '.md', Buffer.from(markdown), doc.url)
+      saved = await this.downloads.save(g.ws.root, name + '.md', Buffer.from(markdown), doc.url)
     }
-    this.emit(g, { notice: 'download' })
+    this.emit(g, { notice: 'download', ...(saved ? { file: saved } : {}) })
   }
   async handle(input: unknown) {
     const a = BrowserAction.parse(input)
@@ -209,6 +210,9 @@ export class BrowserOrchestrator {
         break
       case 'reload':
         wc.reload()
+        break
+      case 'stop':
+        wc.stop()
         break
       case 'external': {
         // R-BRW-04: hand the page's own address (never one sent by the page) to the system browser.
