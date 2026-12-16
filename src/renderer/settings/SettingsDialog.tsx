@@ -8,7 +8,8 @@ import { useWorkspace } from '../store/workspace'
 import { Modal } from '../ui/Modal'
 import { ProviderPanel } from '../workspace/ProviderPanel'
 import { SEARCH_ENGINES, type SearchEngine } from '../../shared/address'
-import { getSearchEngine, setSearchEngine } from '../browser/engine'
+import { toast } from '../store/toasts'
+import { useSearchEngine, setSearchEngine } from '../browser/engine'
 import { healthProblemText } from '../workspace/problems'
 
 /** R-PROV-17 / R-PROV-18: providers, API keys and routing (prototype `settings-providers`). */
@@ -40,9 +41,15 @@ function Dialog() {
     setSeenTask(focusTask)
     if (focusTask) setTab('routing')
   }
-  const [engine, setEngine] = useState<SearchEngine>(getSearchEngine)
+  const engine = useSearchEngine()
   // R-PROV-17: the routing tables register how to commit what is still being typed, so closing never drops it.
   const flush = useRef<() => Promise<void>>(async () => {})
+  const providerDirty = useRef(false)
+  const [discard, setDiscard] = useState<{ run: () => void } | null>(null)
+  const confirmProvider = (run: () => void) => {
+    if (providerDirty.current) setDiscard({ run })
+    else run()
+  }
   const close = useCallback(async () => {
     await flush.current().catch(() => {})
     hide()
@@ -86,7 +93,13 @@ function Dialog() {
   }
 
   return (
-    <Modal title={t('settings.title')} subtitle={`${t('settings.tab')} · ${t('settings.keysNote')}`} onClose={() => void close()} width="w-[680px]">
+    <Modal title={t('settings.title')} subtitle={`${t(tab === 'providers' ? 'settings.tab' : tab === 'routing' ? 'settings.tabRouting' : 'settings.tabGeneral')} · ${t('settings.keysNote')}`} onClose={() => discard ? setDiscard(null) : confirmProvider(() => void close())} width="w-[680px]">
+      {discard && <Modal title={t('providerDiscard')} onClose={() => setDiscard(null)}>
+        <div className="flex justify-end gap-2">
+          <button className="l-btn l-btn-sm" autoFocus onClick={() => setDiscard(null)}>{t('keepProvider')}</button>
+          <button className="l-btn l-btn-danger" onClick={() => { providerDirty.current = false; setDiscard(null); discard.run() }}>{t('discardProvider')}</button>
+        </div>
+      </Modal>}
       <div>
         {error && (
           <p role="alert" className="mt-2 text-danger text-meta">
@@ -201,7 +214,7 @@ function Dialog() {
                   </>
                 ) : (
                   <>
-                    <button className="l-btn l-btn-subtle px-2" onClick={() => setEditing(p)}>
+                    <button className="l-btn l-btn-subtle px-2" onClick={() => confirmProvider(() => setEditing(p))}>
                       {t('settings.edit')}
                     </button>
                     <button className="l-btn l-btn-subtle px-2 text-fg-3 hover:text-danger" onClick={() => setRemoving(p.id)}>
@@ -220,7 +233,8 @@ function Dialog() {
             secure={view?.secure ?? false}
             hasProject={view?.overrides != null}
             existing={view?.providers.map((p) => p.id) ?? []}
-            onCancel={() => setEditing(null)}
+            dirtyRef={providerDirty}
+            onCancel={() => confirmProvider(() => setEditing(null))}
             onSaved={() => {
               setEditing(null)
               void load()
@@ -240,7 +254,7 @@ function Dialog() {
         <h3 className="mt-5 mb-1.5 text-xs font-semibold text-fg-2">{t('settings.browser')}</h3>
         <label className="flex items-center gap-2 text-meta text-fg-2">
           {t('settings.searchEngine')}
-          <select className="l-select !mt-0 !w-auto" value={engine} onChange={(e) => (setSearchEngine(e.target.value as SearchEngine), setEngine(e.target.value as SearchEngine))}>
+          <select className="l-select !mt-0 !w-auto" value={engine} onChange={(e) => { setSearchEngine(e.target.value as SearchEngine); toast({ tone: 'success', title: t('engineChanged') }) }}>
             {(Object.keys(SEARCH_ENGINES) as SearchEngine[]).map((k) => (
               <option key={k} value={k}>
                 {t(`settings.engine_${k}`)}
@@ -282,6 +296,7 @@ export function freeId(base: string, taken: string[]): string {
 }
 
 function ProviderForm({
+  dirtyRef,
   entry,
   secure,
   hasProject,
@@ -289,6 +304,7 @@ function ProviderForm({
   onCancel,
   onSaved
 }: {
+  dirtyRef: React.RefObject<boolean>
   entry: ProviderEntry | null
   secure: boolean
   hasProject: boolean
@@ -310,6 +326,12 @@ function ProviderForm({
   const [message, setMessage] = useState('')
   const [testing, setTesting] = useState(false)
   const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    dirtyRef.current = id !== (entry?.id ?? '') || type !== (entry?.type ?? 'api_key') || scope !== (entry?.scope ?? 'global') ||
+      protocol !== (entry?.protocol ?? 'openai_compatible') || url !== (entry?.base_url ?? '') || command !== (entry?.command ?? '') || !!key
+    return () => { dirtyRef.current = false }
+  }, [dirtyRef, entry, id, type, scope, protocol, url, command, key])
 
   // A result belongs to the settings it tested: change one and the old "Connected" is gone.
   const stale = <T,>(set: (v: T) => void) => (v: T) => {
@@ -365,7 +387,7 @@ function ProviderForm({
   }
 
   return (
-    <div className="mt-2 p-3 rounded-lg border border-line-accent" data-testid="provider-form">
+    <form onSubmit={e => { e.preventDefault(); if (!blocked && !saving && !testing) void save() }} className="mt-2 p-3 rounded-lg border border-line-accent" data-testid="provider-form">
       <b className="text-fg">{entry ? t('settings.edit') : t('settings.add')}</b>
       {!entry && (
         <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={t('settings.presets')}>
@@ -466,19 +488,19 @@ function ProviderForm({
         {message}
       </p>
       <div className="flex justify-end gap-2 mt-3">
-        <button className="l-btn l-btn-subtle px-3" onClick={onCancel}>
+        <button type="button" className="l-btn l-btn-subtle px-3" onClick={onCancel}>
           {t('settings.cancel')}
         </button>
         {type !== 'cli' && (
-          <button className="l-btn px-3" disabled={blocked || testing || saving} aria-busy={testing} onClick={() => void test()}>
+          <button type="button" className="l-btn px-3" disabled={blocked || testing || saving} aria-busy={testing} onClick={() => void test()}>
             {testing ? t('settings.testing') : t('settings.test')}
           </button>
         )}
-        <button className="l-btn l-btn-primary px-3" disabled={blocked || saving || testing} aria-busy={saving} onClick={() => void save()}>
+        <button className="l-btn l-btn-primary px-3" disabled={blocked || saving || testing} aria-busy={saving} type="submit">
           {saving ? t('settings.saving') : t('settings.save')}
         </button>
       </div>
-    </div>
+    </form>
   )
 }
 
@@ -491,6 +513,12 @@ function Routing({ view, run, register, focusTask, visible }: { view: SettingsVi
   const ids = view.providers.map((p) => p.id)
   // What is typed but not yet saved, keyed by scope and task; committed on Enter, on leaving the box, and when the dialog closes.
   const edits = useRef<Edits>({})
+  const [pending, setPending] = useState<Record<string, RouteEntry>>({})
+  const clearPending = (key: string) => setPending(prev => {
+    const next = { ...prev }
+    delete next[key]
+    return next
+  })
   const stored = (scope: 'global' | 'project', task: TaskType) => (scope === 'global' ? view.routing : (view.overrides ?? {}))[task]
   // R-PROV-19: a route that was written says so beside its row for a moment.
   const [saved, setSaved] = useState<string | null>(null)
@@ -499,6 +527,7 @@ function Routing({ view, run, register, focusTask, visible }: { view: SettingsVi
   const set = (task: TaskType, scope: 'global' | 'project', route: RouteEntry | null) =>
     run(() => window.sinter.settings.setRoute({ task, scope, route })).then((ok) => {
       if (!ok) return
+      clearPending(`${scope}|${task}`)
       setSaved(`${scope}|${task}`)
       if (savedTimer.current) clearTimeout(savedTimer.current)
       savedTimer.current = setTimeout(() => setSaved(null), 1500)
@@ -506,11 +535,12 @@ function Routing({ view, run, register, focusTask, visible }: { view: SettingsVi
   const commit = async (scope: 'global' | 'project', task: TaskType) => {
     const key = `${scope}|${task}`
     const edit = edits.current[key]
-    const route = stored(scope, task)
+    const route = pending[key] ?? stored(scope, task)
     delete edits.current[key]
     if (!edit || !route) return
     const model = edit.model.trim() || route.model
     const family = edit.family.trim()
+    if (!model) return
     if (model === route.model && family === (route.family ?? '')) return
     await set(task, scope, { provider: route.provider, model, ...(family ? { family } : {}) })
   }
@@ -528,10 +558,15 @@ function Routing({ view, run, register, focusTask, visible }: { view: SettingsVi
       saved={saved}
       focusTask={visible ? focusTask : null}
       view={view}
-      entries={scope === 'global' ? view.routing : (view.overrides ?? {})}
+      entries={Object.fromEntries(view.tasks.map(task => [task, pending[`${scope}|${task}`] ?? stored(scope, task)]))}
       choices={ids}
       allowDefault={scope === 'project'}
-      onProvider={(task, route) => void set(task, scope, route)}
+      onProvider={(task, route) => {
+        const key = `${scope}|${task}`
+        delete edits.current[key]
+        if (route && !route.model) setPending(prev => ({ ...prev, [key]: route }))
+        else void set(task, scope, route)
+      }}
       onEdit={(task, edit) => (edits.current[`${scope}|${task}`] = edit)}
       onCommit={(task) => void commit(scope, task)}
     />
@@ -619,7 +654,14 @@ function RouteTable({
                   onChange={(e) => {
                     const provider = e.target.value
                     if (!provider) return onProvider(task, null)
-                    onProvider(task, { provider, model: route?.model ?? view.routing[task]?.model ?? '', ...(route?.family ? { family: route.family } : {}) })
+                    const previous = route ?? view.routing[task]
+                    const from = view.providers.find(p => p.id === previous?.provider)
+                    const to = view.providers.find(p => p.id === provider)
+                    if (!previous || !from || !to || from.type !== to.type || from.protocol !== to.protocol || !previous.model) {
+                      const row = e.currentTarget.closest('tr')
+                      onProvider(task, { provider, model: '' })
+                      requestAnimationFrame(() => row?.querySelector<HTMLInputElement>('[data-model-of]')?.focus())
+                    } else onProvider(task, { ...previous, provider })
                   }}
                 >
                   <option value="">{allowDefault ? t('settings.useDefault') : '—'}</option>
@@ -639,14 +681,18 @@ function RouteTable({
                     ))}
                   </datalist>
                   <input
-                    key={`${task}:${route.model}:m`}
+                    key={`${task}:${route.provider}:${route.model}:m`}
+                    placeholder={t('chooseModel')}
                     className="l-input !mt-0"
                     data-model-of={task}
                     aria-label={`${t(`settings.taskInfo.${task}.name`)} · ${t('settings.model')}`}
                     list={`settings-models-${scope}-${task}`}
                     defaultValue={route.model}
                     onChange={(e) => onEdit(task, { model: e.target.value, family: familyRef(task, e.currentTarget) })}
-                    onBlur={() => onCommit(task)}
+                    onBlur={e => {
+                      if (!e.currentTarget.value.trim()) e.currentTarget.value = route.model
+                      onCommit(task)
+                    }}
                     onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && onCommit(task)}
                   />
                   </>
@@ -657,7 +703,7 @@ function RouteTable({
               <td className="py-1">
                 {route ? (
                   <input
-                    key={`${task}:${route.family ?? ''}:f`}
+                    key={`${task}:${route.provider}:${route.family ?? ''}:f`}
                     className="l-input !mt-0"
                     list="settings-families"
                     data-family-of={task}

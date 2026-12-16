@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MAX_LINK_BYTES, MAX_LINKS_PER_FETCH, type LinkCandidate, type LinkResult } from '../../shared/sources'
 import { Copy, ExternalLink } from 'lucide-react'
@@ -32,7 +32,7 @@ function SavedActions({ file }: { file: string }) {
 /** R-SRC-04 / R-SRC-05: links found in a report. Nothing is requested until some are selected and fetched. */
 export function LinksView({ file }: { file: string }) {
   const { t } = useTranslation()
-  const [links, setLinks] = useState<LinkCandidate[] | null>(null)
+  const [links, updateLinks] = useState<LinkCandidate[] | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [results, setResults] = useState<Map<string, LinkResult>>(new Map())
   const [busy, setBusy] = useState(false)
@@ -41,6 +41,12 @@ export function LinksView({ file }: { file: string }) {
   const [kindFilter, setKindFilter] = useState<'all' | 'web' | 'pdf'>('all')
   const [stateFilter, setStateFilter] = useState<'all' | 'todo' | 'done' | 'attention'>('all')
 
+  const anchor = useRef<string | null>(null)
+  const setLinks = (rows: LinkCandidate[]) => {
+    const urls = new Set(rows.map(row => row.url))
+    updateLinks(rows)
+    setSelected(prev => new Set([...prev].filter(url => urls.has(url))))
+  }
   const reload = () => window.sinter.sources.links(file).then(setLinks)
   useEffect(() => {
     let live = true
@@ -83,13 +89,22 @@ export function LinksView({ file }: { file: string }) {
         {t('desk.loading')}
       </p>
     )
-  const toggle = (url: string) =>
-    setSelected((prev) => {
+  const visible = links.filter(matches).map(l => l.url)
+  const hidden = links.filter(l => selected.has(l.url) && !matches(l))
+  const toggle = (url: string, shift: boolean) => {
+    const from = anchor.current ? visible.indexOf(anchor.current) : -1
+    const to = visible.indexOf(url)
+    anchor.current = url
+    const range = shift && from >= 0 ? visible.slice(Math.min(from, to), Math.max(from, to) + 1) : [url]
+    setSelected(prev => {
       const next = new Set(prev)
-      if (next.has(url)) next.delete(url)
-      else next.add(url)
+      for (const item of range) {
+        if (prev.has(url)) next.delete(item)
+        else if (next.size < MAX_LINKS_PER_FETCH) next.add(item)
+      }
       return next
     })
+  }
   const fetchSelected = (urls: string[]) => {
     setBusy(true)
     void window.sinter.sources
@@ -106,7 +121,7 @@ export function LinksView({ file }: { file: string }) {
   }
   // The first links, in the order of the report, that have not been fetched yet; never more than one request may carry.
   const unfetched = links.filter((l) => results.get(l.url)?.state !== 'done' && matches(l)).map((l) => l.url)
-  const firstBatch = unfetched.slice(0, MAX_LINKS_PER_FETCH)
+  const firstBatch = unfetched.filter(url => !selected.has(url)).slice(0, MAX_LINKS_PER_FETCH - selected.size)
 
   return (
     <div className="h-full overflow-y-auto p-4 space-y-3" data-testid="links-view">
@@ -148,7 +163,7 @@ export function LinksView({ file }: { file: string }) {
           return (
             <li key={l.url} className="p-2.5 rounded-lg border border-line-subtle" data-testid="link-row">
               <label className="flex items-start gap-2">
-                <input type="checkbox" className="l-check mt-1" checked={selected.has(l.url)} disabled={running || (!selected.has(l.url) && selected.size >= MAX_LINKS_PER_FETCH)} onChange={() => toggle(l.url)} aria-label={l.url} />
+                <input type="checkbox" className="l-check mt-1" checked={selected.has(l.url)} disabled={running || (!selected.has(l.url) && selected.size >= MAX_LINKS_PER_FETCH)} onChange={e => toggle(l.url, (e.nativeEvent as MouseEvent).shiftKey)} aria-label={l.url} />
                 <span className="font-mono-num text-dense break-all flex-1">{l.url}</span>
                 <span className="flex shrink-0 gap-0.5">
                   <button type="button" className="l-btn !px-1.5" title={t('sources.links.openBrowser')} aria-label={`${t('sources.links.openBrowser')} ${l.url}`} onClick={(e) => (e.preventDefault(), openWeb(l.url))}>
@@ -207,13 +222,15 @@ export function LinksView({ file }: { file: string }) {
       </ul>
       <div className="sticky bottom-0 -mx-4 px-4 py-2 flex flex-wrap items-center gap-3 text-meta text-fg-2 bg-canvas border-t border-line-subtle">
         <span>{t('sources.links.limits')}</span>
-        {[...selected].some((u) => !matches(links.find((l) => l.url === u)!)) && (
+        {hidden.length > 0 && (
           <span className="text-review" data-testid="links-hidden-selected">
-            {t('sources.links.hiddenSelected', { count: [...selected].filter((u) => links.find((l) => l.url === u) && !matches(links.find((l) => l.url === u)!)).length })}
+            {t('sources.links.hiddenSelected', { count: hidden.length })}
+            <button className="l-btn l-btn-sm" onClick={() => { setKindFilter('all'); setStateFilter('all') }}>{t('resetFilters')}</button>
+            <button className="l-btn l-btn-sm" onClick={() => setSelected(new Set(visible.filter(url => selected.has(url))))}>{t('clearHidden')}</button>
           </span>
         )}
         <span className="flex-1" />
-        <button className="l-btn l-btn-subtle h-7 px-3" disabled={running || !firstBatch.length} onClick={() => setSelected(new Set(firstBatch))}>
+        <button className="l-btn l-btn-subtle h-7 px-3" disabled={running || !firstBatch.length} onClick={() => setSelected(new Set([...selected, ...firstBatch]))}>
           {t('sources.links.selectFirst', { count: firstBatch.length })}
         </button>
         <button className="l-btn l-btn-subtle h-7 px-3" disabled={running || !selected.size} onClick={() => setSelected(new Set())}>

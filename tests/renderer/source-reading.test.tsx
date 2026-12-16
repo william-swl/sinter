@@ -58,6 +58,7 @@ it('[R-ING-26] steps through the fragments in order, shows the position, and jum
   expect(screen.getByRole('button', { name: 'Next section ›' })).toBeDisabled()
   // The contents list jumps to any fragment.
   fireEvent.click(screen.getByTestId('source-position'))
+  expect(screen.getByRole("option", { selected: true })).toHaveFocus()
   fireEvent.click(within(screen.getByRole('listbox', { name: 'Contents' })).getAllByRole('option')[0]!)
   expect(await screen.findByText('text of p1_chunk1')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '‹ Previous section' })).toBeDisabled()

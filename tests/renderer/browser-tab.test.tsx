@@ -175,3 +175,11 @@ it('[R-BRW-05] a saved page says so with an Open action for the new file', async
   expect(toast.detail).toBe('page.md')
   expect(toast.action?.label).toBe('Open')
 })
+
+it('[R-BRW-04] updates the engine of an already open tab', async () => {
+  const { setSearchEngine } = await import('../../src/renderer/browser/engine')
+  tab()
+  act(() => setSearchEngine('duckduckgo'))
+  expect(screen.getByPlaceholderText(/DuckDuckGo/)).toBeInTheDocument()
+  act(() => setSearchEngine('google'))
+})

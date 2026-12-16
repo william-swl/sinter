@@ -392,3 +392,31 @@ it('[R-SRC-02] a saved change flashes "Saved", and the panel leads to the ledger
   const { useLearning } = await import('../../src/renderer/store/learning')
   expect(useLearning.getState().target).toMatchObject({ data: 'ledger' })
 })
+
+it('[R-SRC-05] selects a visible range and drops missing links on refresh', async () => {
+  const file = 'raw/report.md'
+  const links = [1,2,3].map(i => ({ url: 'https://a.example/' + i, kind: 'web' as const, places: [] }))
+  vi.mocked(fake().sources.links).mockResolvedValueOnce(links).mockResolvedValue(links.slice(1))
+  render(<LinksView file={file} />)
+  const boxes = await screen.findAllByRole('checkbox')
+  fireEvent.click(boxes[0]!)
+  fireEvent.click(boxes[2]!, { shiftKey: true })
+  expect(boxes[1]).toBeChecked()
+  await act(async () => fake().emit('sources:linksProgress', { file, results: [{ url: links[0]!.url, state: 'cross_site', candidate: 'https://b.example' }] }))
+  expect(screen.getAllByRole('checkbox', { checked: true })).toHaveLength(2)
+  expect(screen.queryByTestId('links-hidden-selected')).toBeNull()
+})
+
+it('[R-SRC-01] a deletion preserves the neighboring row and its draft', async () => {
+  const a = ledger().entries[0]!
+  const b = { ...a, match: 'b.example' }
+  vi.mocked(fake().sources.ledger).mockResolvedValue(ledger({ entries: [a,b] }))
+  vi.mocked(fake().sources.saveLedger).mockImplementationOnce(async () => fake().emit('sources:ledgerChanged', ledger({ entries: [b] })))
+  render(<LedgerView />)
+  const [first, second] = await screen.findAllByTestId('ledger-row')
+  const input = within(second!).getByLabelText(/Identity match/)
+  fireEvent.change(input, { target: { value: 'draft' } })
+  for (let n = 0; n < 2; n++) fireEvent.click(within(first!).getByRole('button', { name: 'Delete' }))
+  await waitFor(() => expect(screen.getByTestId('ledger-row')).toBe(second))
+  expect(input).toHaveValue('draft')
+})

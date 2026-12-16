@@ -1,4 +1,4 @@
-import { forwardedShortcut } from '../../shared/shortcuts'
+import { browserShortcut } from '../../shared/shortcuts'
 import { decodeHtml, webPageToRaw, withProvenance } from '../ingest/html'
 import { WebContentsView, session, Menu, shell, type BrowserWindow } from 'electron'
 import { join } from 'node:path'
@@ -84,13 +84,13 @@ export class BrowserOrchestrator {
     const allow = (e: Electron.Event, url: string) => {
       if (!webUrl(url)) {
         e.preventDefault()
-        this.emit(g, { state: 'blocked' })
+        this.emit(g, webUrl(g.view.webContents.getURL()) ? { notice: 'blocked' } : { state: 'blocked' })
       }
     }
     wc.on('will-navigate', (e, url) => allow(e, url))
     wc.on('will-redirect', (e, url) => allow(e, url))
     wc.setWindowOpenHandler(({ url }) => {
-      this.emit(g, webUrl(url) ? { open: url } : { state: 'blocked' })
+      this.emit(g, webUrl(url) ? { open: url } : webUrl(g.view.webContents.getURL()) ? { notice: 'blocked' } : { state: 'blocked' })
       return { action: 'deny' }
     })
     const sync = () => {
@@ -122,9 +122,8 @@ export class BrowserOrchestrator {
       if (main && code !== -3) this.emit(g, { state: 'failed' })
     })
     wc.on('before-input-event', (e, input) => {
-      if (!input.meta || input.type !== 'keyDown') return
-      const shortcut = forwardedShortcut(input, process.platform === 'darwin')
-      if (!input.shift && input.key.toLowerCase() === 'j') {
+      const shortcut = browserShortcut(input, process.platform === 'darwin')
+      if (shortcut === 'queue') {
         e.preventDefault()
         void this.queue(g).catch(() => this.emit(g, { notice: 'empty' }))
       } else if (shortcut) {
@@ -153,7 +152,7 @@ export class BrowserOrchestrator {
   private navigate(g: Guest, input: string) {
     const url = webUrl(input)
     if (url) void g.view.webContents.loadURL(url).catch(() => this.emit(g, { state: 'failed' }))
-    else this.emit(g, { state: 'blocked' })
+    else this.emit(g, webUrl(g.view.webContents.getURL()) ? { notice: 'blocked' } : { state: 'blocked' })
   }
   private async queue(g: Guest) {
     const { selected, url } = await pageContent(g.view.webContents)

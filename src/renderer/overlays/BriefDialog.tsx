@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from '../store/toasts'
 import { RichText } from '../chat/RichText'
 import { useWorkspace } from '../store/workspace'
 
@@ -30,6 +31,8 @@ export function BriefDialog() {
   const [made, setMade] = useState<{ key: string; preview: Preview | null }>({ key: '', preview: null })
   const [message, setMessage] = useState('')
   const [exporting, setExporting] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
   const [copied, setCopied] = useState(false)
   // R-BRIEF-03: the right side shows the brief as it reads, or as the Markdown that will be saved.
   const [source, setSource] = useState(false)
@@ -86,11 +89,12 @@ export function BriefDialog() {
       <div className="space-y-3 min-w-0">
         <p className="m-0 text-meta text-fg-2">{t('brief.help')}</p>
         {empty && <p className="text-fg-2">{t('brief.none')}</p>}
-        {!empty && <input className="l-input !mt-0" aria-label={t('brief.search')} placeholder={t('brief.search')} value={query} onChange={(e) => setQuery(e.target.value)} />}
+        {q && <button className="l-btn l-btn-sm" onClick={() => setQuery('')}>{t('filteredOnly')} ×</button>}
+        {!empty && <input className="l-input !mt-0" aria-label={t('brief.search')} placeholder={t('brief.search')} value={query} onKeyDown={e => { if (e.key === 'Escape' && query && !e.nativeEvent.isComposing) { e.stopPropagation(); setQuery('') } }} onChange={(e) => setQuery(e.target.value)} />}
         {view.claims.length > 0 && (
           <fieldset className="space-y-1 border-0 p-0 m-0">
             <legend className="flex w-full items-center gap-2 text-meta text-fg-3">
-              {t('brief.claims')}
+              {t('brief.claims')} · {t('briefCount', { n: claims.size, total: view.claims.length })} {q && t('filteredOnly')}
               <Bulk ids={shownClaims.map((c) => c.id)} chosen={claims} apply={setClaims} />
             </legend>
             <div className="max-h-[26vh] overflow-y-auto space-y-1" data-testid="brief-claims">
@@ -107,7 +111,7 @@ export function BriefDialog() {
         {view.concepts.length > 0 && (
           <fieldset className="space-y-1 border-0 p-0 m-0">
             <legend className="flex w-full items-center gap-2 text-meta text-fg-3">
-              {t('brief.concepts')}
+              {t('brief.concepts')} · {t('briefCount', { n: concepts.size, total: view.concepts.length })} {q && t('filteredOnly')}
               <Bulk ids={shownConcepts.map((c) => c.id)} chosen={concepts} apply={setConcepts} />
             </legend>
             <div className="max-h-[26vh] overflow-y-auto space-y-1" data-testid="brief-concepts">
@@ -154,8 +158,9 @@ export function BriefDialog() {
             onClick={() => {
               void navigator.clipboard.writeText(preview?.markdown ?? '').then(() => {
                 setCopied(true)
-                setTimeout(() => setCopied(false), 1500)
-              })
+                clearTimeout(timer.current)
+                timer.current = setTimeout(() => setCopied(false), 1500)
+              }).catch(() => toast({ tone: 'warn', title: t('chat.copyFailed') }))
             }}
           >
             {copied ? t('chat.copied') : t('brief.copy')}

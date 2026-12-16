@@ -343,6 +343,7 @@ it('[R-GRAPH-05] Enter walks through every match (Shift+Enter back) with a count
   const box = screen.getByLabelText('Find a concept or claim')
   fireEvent.change(box, { target: { value: 'pairing' } })
   expect(screen.getByTestId('search-count')).toHaveTextContent('1/2')
+  expect(screen.getByRole("button", { name: "Previous match" })).toBeEnabled()
   const focused = () => (fit.mock.calls.at(-1)![0] as { nodes: { id: string }[] }).nodes[0]!.id
   fireEvent.keyDown(box, { key: 'Enter' })
   await waitFor(() => expect(focused()).toBe('c_01'))

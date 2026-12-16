@@ -1,3 +1,6 @@
+import en from '../renderer/i18n/locales/en.json'
+import zh from '../renderer/i18n/locales/zh.json'
+import type { IpcEventPayloads } from '../shared/ipc'
 import type { MenuItemConstructorOptions } from 'electron'
 
 export const CLOSE_TAB_EVENT = 'desktop:closeTab'
@@ -7,12 +10,17 @@ export const CLOSE_TAB_EVENT = 'desktop:closeTab'
  * (through the page, so unsaved text is asked about first) and ⇧⌘W closes the window. The accelerators live in the
  * menu because the menu sees the key before the page does.
  */
-export function menuTemplate(opts: { isMac: boolean; name: string; dev: boolean; closeTab: () => void }): MenuItemConstructorOptions[] {
+export function menuTemplate(opts: { isMac: boolean; name: string; dev: boolean; closeTab: () => void; zh?: boolean; command?: (command: IpcEventPayloads['desktop:menuCommand']) => void }): MenuItemConstructorOptions[] {
+  const t = (opts.zh ? zh : en).nativeMenu
   const file: MenuItemConstructorOptions = {
-    label: 'File',
+    label: t.file,
     submenu: [
-      { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: opts.closeTab },
-      { label: 'Close Window', accelerator: 'Shift+CmdOrCtrl+W', role: 'close' },
+      { label: t.open, accelerator: 'CmdOrCtrl+O', click: () => opts.command?.('open') },
+      { label: t.create, click: () => opts.command?.('create') },
+      { label: t.settings, accelerator: 'CmdOrCtrl+,', click: () => opts.command?.('settings') },
+      { type: 'separator' },
+      { label: t.tab, accelerator: 'CmdOrCtrl+W', click: opts.closeTab },
+      { label: t.window, accelerator: 'Shift+CmdOrCtrl+W', role: 'close' },
       ...(opts.isMac ? [] : ([{ type: 'separator' }, { role: 'quit' }] as MenuItemConstructorOptions[]))
     ]
   }
@@ -20,7 +28,14 @@ export function menuTemplate(opts: { isMac: boolean; name: string; dev: boolean;
     ...(opts.isMac ? ([{ label: opts.name, role: 'appMenu' }] as MenuItemConstructorOptions[]) : []),
     file,
     { role: 'editMenu' },
-    { label: 'View', submenu: [{ role: 'togglefullscreen' }, ...(opts.dev ? ([{ role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[]) : [])] },
+    { label: t.view, submenu: [
+      { label: t.left, click: () => opts.command?.('left') },
+      { label: t.right, click: () => opts.command?.('right') },
+      { type: 'separator' },
+      { label: t.zoomIn, role: 'zoomIn' },
+      { label: t.zoomOut, role: 'zoomOut' },
+      { label: t.resetZoom, role: 'resetZoom' },
+      { label: t.fullscreen, role: 'togglefullscreen' }, ...(opts.dev ? ([{ role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[]) : [])] },
     { role: 'windowMenu' }
   ]
 }

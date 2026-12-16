@@ -57,14 +57,14 @@ function NewQuestion() {
         placeholder={t('queue.newPlaceholder')}
         value={text}
         maxLength={500}
-        disabled={busy}
+        readOnly={busy}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
             e.preventDefault()
             void submit()
           }
-          if (e.key === 'Escape') close()
+          if (!busy && e.key === 'Escape') close()
         }}
         className="w-full bg-transparent text-fg placeholder:text-fg-2 outline-none"
       />
@@ -287,6 +287,8 @@ export function QueueView() {
               setOpening((s) => new Set(s).add(q.id))
               try {
                 await useLearning.getState().explore(q.id)
+              } catch {
+                toast({ tone: 'warn', title: t('exploreFailed') })
               } finally {
                 setOpening((s) => {
                   const next = new Set(s)
@@ -330,7 +332,7 @@ export function QueueView() {
                   <CardMenu label={t('queue.more')}>
                     {(close) => (
                       <>
-                        {q.source === 'manual' && q.status === 'open' && !editing && (
+                        {q.source === 'manual' && q.status === 'open' && editing?.id !== q.id && (
                           <>
                             <button type="button" role="menuitem" className="l-row w-full text-left" onClick={() => (close(), setEditing({ id: q.id, text: q.question }), setDeleting(null))}>
                               {t('queue.edit')}

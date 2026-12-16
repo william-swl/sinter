@@ -1,3 +1,4 @@
+import { citationExcerpts } from './excerpts'
 import { isMod } from '../../shared/shortcuts'
 import 'katex/dist/katex.min.css'
 import rehypeHighlight from 'rehype-highlight'
@@ -76,7 +77,6 @@ function CodeBlock({ children }: { children: ReactNode }) {
 /** What a link needs from the answer around it; read through context so the component map below can be one stable object. */
 const Cite = createContext<{ anchors: string[]; citations: Citation[]; onCitation?: (c: Citation) => void }>({ anchors: [], citations: [] })
 
-const excerpts = new Map<string, string>()
 
 /** A citation as a readable chip — the document and where in it — with the passage and its check on hover. */
 function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: Citation) => void) | undefined }) {
@@ -84,6 +84,7 @@ function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: C
   const [tip, setTip] = useState(false)
   const [excerpt, setExcerpt] = useState('')
   const [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle')
+  const [offset, setOffset] = useState(0)
   const [flip, setFlip] = useState(false)
   const wrap = useRef<HTMLSpanElement>(null)
   const key = `${citation.source}#${citation.chunkId}`
@@ -98,10 +99,18 @@ function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: C
   const name = citation.source.split('/').pop() ?? citation.source
   const label = citation.page !== null ? `${name} · p.${citation.page}` : name
   const show = () => {
+    const excerpts = citationExcerpts
     setTip(true)
     // The tooltip opens upward when the chip is low in the window.
     const r = wrap.current?.getBoundingClientRect()
-    if (r) setFlip(window.innerHeight - r.bottom < 160)
+    if (r) {
+      setFlip(window.innerHeight - r.bottom < 160)
+      const pane = wrap.current?.closest('[class*="overflow-y-auto"]')?.getBoundingClientRect()
+      const left = Math.max(8, (pane?.left ?? 0) + 8)
+      const right = Math.min(window.innerWidth, pane?.right ?? window.innerWidth) - 8
+      setOffset(Math.max(left, Math.min(r.left, right - 256)) - r.left)
+    }
+    setExcerpt('')
     if (!excerpts.has(key) && !stale) setState('loading')
     const known = excerpts.get(key)
     if (known !== undefined) return setExcerpt(known)
@@ -112,7 +121,7 @@ function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: C
         // The three dots only appear when something was really cut off.
         const text = whole.length > 220 ? `${whole.slice(0, 220)}…` : whole
         excerpts.set(key, text)
-        if (live.current) {
+        if (live.current && excerpts === citationExcerpts) {
           setExcerpt(text)
           setState('idle')
         }
@@ -132,7 +141,7 @@ function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: C
         <span className="truncate">{label}</span>
       </button>
       {tip && (
-        <span role="tooltip" className={`absolute left-0 z-30 w-64 ${flip ? 'bottom-full mb-1' : 'top-full mt-1'} p-2 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] text-xs leading-snug text-fg-2 whitespace-normal`}>
+        <span role="tooltip" style={{ left: offset }} className={`absolute z-30 w-64 max-w-[calc(100vw-16px)] ${flip ? 'bottom-full mb-1' : 'top-full mt-1'} p-2 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] text-xs leading-snug text-fg-2 whitespace-normal`}>
           <span className={`block font-medium ${stale ? 'text-review' : 'text-mastered'}`}>{stale ? t(`source.status.${citation.status}.title`) : t('source.verified')}</span>
           {excerpt ? <span className="block mt-1">{excerpt}</span> : state === 'loading' ? <span className="block mt-1 text-fg-3">{t('desk.loading')}</span> : state === 'failed' ? <span className="block mt-1 text-fg-3">{t('source.loadFailed')}</span> : null}
         </span>

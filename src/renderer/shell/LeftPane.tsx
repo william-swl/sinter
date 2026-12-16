@@ -35,10 +35,9 @@ function SectionHeader({ id, label, count, extra, folded, onToggle }: { id: stri
   )
 }
 
-const FOLD_KEY = 'sinter.left.folded'
-function readFolded(): Record<string, boolean> {
+function readFolded(key: string): Record<string, boolean> {
   try {
-    return JSON.parse(localStorage.getItem(FOLD_KEY) ?? '{}') as Record<string, boolean>
+    return JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, boolean>
   } catch {
     return {}
   }
@@ -163,13 +162,14 @@ export function LeftPane() {
   const active = activeTarget(useLearning((s) => s.active))
   const [filter, setFilter] = useState('')
   const [attention, setAttention] = useState<ClaimAttention | null>(null)
-  const [folded, setFolded] = useState(readFolded)
+  const foldKey = 'sinter.left.folded:' + view?.root
+  const [folded, setFolded] = useState(() => readFolded(foldKey))
   const tree = useRef<HTMLDivElement>(null)
   const fold = (id: string) =>
     setFolded((prev) => {
       const next = { ...prev, [id]: !prev[id] }
       try {
-        localStorage.setItem(FOLD_KEY, JSON.stringify(next))
+        localStorage.setItem(foldKey, JSON.stringify(next))
       } catch {
         // Folding still works for this session when storage is unavailable.
       }

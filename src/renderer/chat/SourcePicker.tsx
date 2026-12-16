@@ -1,3 +1,4 @@
+import { pickerExcerpts } from './excerpts'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MAX_MANUAL_SOURCES, type SearchHit, type SourceOutline } from '../../shared/workspace'
@@ -9,8 +10,8 @@ type Pick = { source: string; chunkId: string }
 const keyOf = (p: Pick) => `${p.source}#${p.chunkId}`
 
 /** R-CTX-11: the first lines of a passage, read once when its row appears; what cannot be read just shows nothing. */
-const excerpts = new Map<string, string>()
 function Excerpt({ pick }: { pick: Pick }) {
+  const excerpts = pickerExcerpts
   const key = keyOf(pick)
   const [text, setText] = useState(excerpts.get(key) ?? '')
   // Only a row that has scrolled into view is read, so a long file does not start hundreds of reads at once.
@@ -24,7 +25,8 @@ function Excerpt({ pick }: { pick: Pick }) {
     return () => watch.disconnect()
   }, [seen])
   useEffect(() => {
-    if (!seen || excerpts.has(key)) return
+    if (excerpts.has(key)) return
+    if (!seen) return
     let live = true
     void Promise.resolve(window.sinter.source.read(pick.source, pick.chunkId)).then(
       (p) => {
@@ -37,10 +39,11 @@ function Excerpt({ pick }: { pick: Pick }) {
     return () => {
       live = false
     }
-  }, [seen, key, pick.source, pick.chunkId])
-  return text ? (
+  }, [seen, key, pick.source, pick.chunkId, excerpts])
+  const visible = excerpts.get(key) ?? text
+  return visible ? (
     <span ref={mark} className="block truncate text-xs text-fg-3">
-      {text}
+      {visible}
     </span>
   ) : (
     <span ref={mark} className="block h-4" aria-hidden />
@@ -82,7 +85,6 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
   const [attempt, setAttempt] = useState(0)
   const [chosen, setChosen] = useState<Map<string, Pick>>(() => new Map(attached.map((p) => [keyOf(p), p])))
   const [open, setOpen] = useState<string | null>(null)
-  // A typed query also looks through every source's text, not only the section names of the file chosen above.
   const [found, setFound] = useState<{ query: string; hits: SearchHit[]; failed?: boolean }>({ query: '', hits: [] })
   // R-CTX-16: a typed query looks through every source, or only through the file chosen above.
   const [scope, setScope] = useState<'all' | 'file'>('file')
@@ -95,7 +97,7 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
   }, [file, attempt])
   const query = filter.trim()
   useEffect(() => {
-    if (!searchable(query)) return
+    if (scope !== 'all' || !searchable(query)) return
     let live = true
     const timer = setTimeout(() => {
       void window.sinter.workspace.search(query).then(
@@ -107,7 +109,7 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
       live = false
       clearTimeout(timer)
     }
-  }, [query])
+  }, [query, scope])
   const hits = scope === 'all' && searchable(query) && found.query === query ? found.hits.filter((h): h is Extract<SearchHit, { kind: 'raw' }> => h.kind === 'raw') : null
   const searching = scope === 'all' && searchable(query) && found.query !== query
   const searchFailed = scope === 'all' && searchable(query) && found.query === query && !!found.failed
@@ -134,7 +136,7 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
         <p className="text-fg-3">{t('chat.noIngested')}</p>
       ) : (
         <div className="space-y-2">
-          <select
+          <select disabled={scope === 'all'}
             className="l-select !mt-0"
             aria-label={t('chat.pickSource')}
             value={file}
@@ -186,7 +188,8 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
                 const pick = { source: h.source, chunkId: h.chunkId }
                 const key = keyOf(pick)
                 return (
-                  <label key={`${key}@${h.at}`} className="flex items-start gap-2 rounded px-2 py-1.5 hover:bg-hover" data-testid="picker-hit">
+                  <div key={`${key}@${h.at}`} data-testid="picker-hit">
+                  <label className="flex items-start gap-2 rounded px-2 py-1.5 hover:bg-hover">
                     <input type="checkbox" className="l-check mt-1" checked={chosen.has(key)} disabled={full && !chosen.has(key)} onChange={() => toggle(pick)} aria-label={`${nameOf(h.source)} ${h.chunkId}`} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate">
@@ -200,6 +203,9 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
                       </span>
                     </span>
                   </label>
+                  <button type="button" className="l-btn l-btn-sm" aria-expanded={open === key} onClick={() => setOpen(open === key ? null : key)}>{t(open === key ? 'chat.hidePreview' : 'chat.preview')}</button>
+                  {open === key && <Preview pick={pick} />}
+                  </div>
                 )
               })}
             {searching && <p role="status" className="px-2 py-3 text-fg-3">{t('desk.searching')}</p>}
@@ -213,7 +219,7 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
               const pick = { source: file, chunkId: chunk.id }
               const key = keyOf(pick)
               return (
-                <div key={chunk.id}>
+                <div key={key}>
                   <div className="flex items-center gap-2 rounded px-2 py-1.5 hover:bg-hover">
                     <label className="flex flex-1 min-w-0 items-baseline gap-2">
                       <input type="checkbox" className="l-check" checked={chosen.has(key)} disabled={full && !chosen.has(key)} onChange={() => toggle(pick)} aria-label={`${section} ${chunk.id}`} />

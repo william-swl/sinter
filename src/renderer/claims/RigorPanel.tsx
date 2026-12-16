@@ -183,14 +183,15 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
                 </div>
               </div>
             )}
+            {(c.state === 'archived' || c.state === 'ignored') && <button className="l-btn l-btn-sm" disabled={acting} onClick={() => void undo(c.id)}>{t('reopenChallenge')}</button>}
             {c.state === 'open' && (
               <div className="flex gap-2">
                 <button className="l-btn l-btn-subtle l-btn-sm" disabled={acting} onClick={() => void act(c.id, 'question')}>
                   {t('claims.rigor.toQuestion')}
                 </button>
-                <button className="l-btn l-btn-subtle l-btn-sm" aria-pressed={archiving === c.id} onClick={() => setArchiving(archiving === c.id ? null : c.id)}>
+                {archiving !== c.id && <button disabled={acting} className="l-btn l-btn-subtle l-btn-sm" onClick={() => setArchiving(c.id)}>
                   {t('claims.rigor.archive')}
-                </button>
+                </button>}
                 <button className="l-btn l-btn-subtle l-btn-sm" disabled={acting} onClick={() => void act(c.id, 'ignore')}>
                   {t('claims.rigor.ignore')}
                 </button>

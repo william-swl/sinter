@@ -86,6 +86,36 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
     if (tab.data === 'chat' && useLearning.getState().lastChat !== tab.id) useLearning.setState({ lastChat: tab.id })
     if (tab.data === 'chat') focus(tab.id)
   }, [])
+  const host = useRef<HTMLDivElement>(null)
+  const activeId = useLearning(s => s.active?.id)
+  useEffect(() => {
+    const dock = ref.current
+    if (!dock) return
+    const groups = leaves(dock.getModel().root)
+    const group = groups.find(g => g.id === dock.getActiveTabsetId()) ?? groups[0]
+    const selected = group?.tabs.find(tab => tab.id === group.selectedId) ?? group?.tabs[0]
+    const chat = groups.flatMap(g => g.tabs).find(tab => tab.data === 'chat')
+    if (chat) useLearning.setState({ lastChat: chat.id })
+    if (selected) select(selected)
+  }, [ref, select])
+  useEffect(() => {
+    const el = host.current
+    if (!el) return
+    const update = () => {
+      el.querySelectorAll<HTMLElement>('.tab-scroll').forEach(bar => {
+        bar.toggleAttribute('data-overflow-start', bar.scrollLeft > 0)
+        bar.toggleAttribute('data-overflow-end', bar.scrollWidth > bar.scrollLeft + bar.clientWidth + 1)
+      })
+    }
+    Array.from(el.querySelectorAll<HTMLElement>('[data-dock-id]')).find(button => button.dataset.dockId === activeId)?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
+    const observer = new MutationObserver(update)
+    observer.observe(el, { childList: true, subtree: true, characterData: true })
+    const size = new ResizeObserver(update)
+    size.observe(el)
+    el.addEventListener('scroll', update, true)
+    update()
+    return () => { size.disconnect(); observer.disconnect(); el.removeEventListener('scroll', update, true) }
+  }, [activeId])
   const focused = useRef<string | null>(null)
   const [closing, setClosing] = useState<string>()
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null)
@@ -175,16 +205,16 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
       const tab = tabs.find((x) => x.id === id)
       return !!tab && !(tab.data === 'chat' && isBusy(id))
     })
-    // A conversation still writing its reply stays open; the person is told, once.
-    if (closable.length < ids.length) toast({ tone: 'warn', title: t('desk.tab_busyKept', { count: ids.length - closable.length }) })
     // Every tab with unsaved text is asked about in one go, not one question after another.
     const dirtyIds = closable.filter((id) => dirty[id])
     if (dirtyIds.length && !(await guard(dirtyIds))) return
+    // A conversation still writing its reply stays open; the person is told, once.
+    if (closable.length < ids.length) toast({ tone: 'warn', title: t('desk.tab_busyKept', { count: ids.length - closable.length }) })
     for (const id of closable) closeTab(id)
   }
   function allTabIds(except?: string) {
     const dock = ref.current
-    return dock ? leaves(dock.getModel().root).flatMap((l) => l.tabs.map((x) => x.id)).filter((id) => id !== except) : []
+    return dock ? leaves(dock.getModel().root).filter(l => !except || l.tabs.some(tab => tab.id === except)).flatMap((l) => l.tabs.map((x) => x.id)).filter((id) => id !== except) : []
   }
   const menuEl = useRef<HTMLDivElement>(null)
   const menuFrom = useRef<HTMLElement | null>(null)
@@ -192,12 +222,13 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
     if (!menu) return
     menuFrom.current = document.activeElement as HTMLElement | null
     menuEl.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus()
-    return () => menuFrom.current?.focus?.()
+
   }, [menu])
   useEffect(() => {
     if (!menu) return
     const away = (e: Event) => {
       if (e instanceof KeyboardEvent && e.key !== 'Escape') return
+      menuFrom.current?.focus()
       setMenu(null)
     }
     document.addEventListener('pointerdown', away)
@@ -251,7 +282,7 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
     )
   }
   return (
-    <div className="h-full" onWheel={wheel}>
+    <div ref={host} className="h-full" onWheel={wheel}>
       <Workspace<Kind>
         workspaceRef={ref}
         defaultModel={initial}
@@ -283,6 +314,7 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
           return (
             <div
               {...props}
+              data-dock-id={tab.id}
               className={`${props.className ?? ''} reveal-host`}
               onAuxClick={(e) => {
                 if (e.button !== 1) return
@@ -347,7 +379,7 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
               key={item.key}
               type="button"
               role="menuitem"
-              disabled={item.key === 'closeOthers' && allTabIds().length <= 1}
+              disabled={item.key === 'closeOthers' && !allTabIds(menu.id).length}
               className="l-row w-full text-left text-ui disabled:opacity-45"
               onClick={() => {
                 setMenu(null)

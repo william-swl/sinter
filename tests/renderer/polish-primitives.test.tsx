@@ -105,3 +105,37 @@ it('[R-BRW-06] retrying a page that never loaded goes to the address that was as
   fireEvent.click(within(screen.getByTestId('browser-error')).getByRole('button', { name: 'Open in the system browser' }))
   expect(fake().browser).toHaveBeenCalledWith(expect.objectContaining({ op: 'external', url: 'http://nas:8080' }))
 })
+
+it('[R-DESK-08] nested dialog returns focus and links keep Enter', () => {
+  const confirm = vi.fn()
+  const outer = <Modal title="outer" onClose={vi.fn()} onConfirm={confirm}><a href="#here">Here</a></Modal>
+  const { rerender } = render(<>{outer}</>)
+  const link = screen.getByRole('link')
+  link.focus()
+  fireEvent.keyDown(link, { key: 'Enter' })
+  rerender(<>{outer}<Modal title="inner" onClose={vi.fn()}><input autoFocus /></Modal></>)
+  rerender(<>{outer}</>)
+  expect(link).toHaveFocus()
+  expect(confirm).not.toHaveBeenCalled()
+})
+
+it('[R-DESK-08] composition and refused tag saves preserve the input', async () => {
+  const save = vi.fn(async () => false)
+  render(<TagInput label="Tags" value={[]} onChange={save} />)
+  const box = screen.getByLabelText('Tags')
+  fireEvent.compositionStart(box)
+  fireEvent.change(box, { target: { value: '测试，' } })
+  expect(save).not.toHaveBeenCalled()
+  fireEvent.compositionEnd(box)
+  await act(async () => { fireEvent.change(box, { target: { value: '测试，abc' } }) })
+  expect(box).toHaveValue('测试，abc')
+})
+
+it('[R-DESK-29] combobox escapes clipping and closes on Tab', async () => {
+  const user = userEvent.setup()
+  const { container } = render(<Combobox label="Pick" options={[]} value={[]} onChange={vi.fn()} />)
+  await user.click(screen.getByLabelText('Pick'))
+  expect(container.contains(screen.getByRole('listbox'))).toBe(false)
+  await user.tab()
+  expect(screen.queryByRole('listbox')).toBeNull()
+})

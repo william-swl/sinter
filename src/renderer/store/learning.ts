@@ -1,6 +1,11 @@
+import { clearCitationExcerptCache } from '../chat/excerpts'
 import type { TabNode } from 'react-resizable-panels'
 import type { Kind } from '../dock/layout'
 import i18n from '../i18n'
+import { useClaimDraft } from '../claims/draft'
+import { useNewConcept } from './newConcept'
+import { useNewQuestion } from './newQuestion'
+import { useOverlayRequest } from './overlay'
 import { toast, useToasts } from './toasts'
 import { problemAction, taskProblemText } from '../workspace/problems'
 import { create } from 'zustand'
@@ -96,7 +101,7 @@ export const useLearning = create<LearningState>((set, get) => ({
           })
       }),
       api().on('queue:changed', (queue) => set({ queue })),
-      api().on('ingest:changed', (ingest) => set({ ingest })),
+      api().on('ingest:changed', (ingest) => { clearCitationExcerptCache(); set({ ingest }) }),
       api().on('compiler:changed', (compiler) => {
         set({ compiler })
         if (compiler.state === 'error')
@@ -136,8 +141,13 @@ export const useLearning = create<LearningState>((set, get) => ({
   },
 
   reset() {
+    clearCitationExcerptCache()
     sessionRequest++
-    useToasts.setState({ toasts: [] })
+    useClaimDraft.getState().close()
+    useNewConcept.getState().close()
+    useNewQuestion.getState().setOpen(false)
+    useOverlayRequest.getState().clear()
+    useToasts.setState(s => ({ toasts: s.toasts.filter(t => t.scope === 'global') }))
     set({
       queue: [],
       queueFilter: 'active',
@@ -148,6 +158,8 @@ export const useLearning = create<LearningState>((set, get) => ({
       streams: {},
       drafts: {},
       active: null,
+      retitle: null,
+      dropped: null,
       target: null
     })
   },

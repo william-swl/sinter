@@ -89,10 +89,14 @@ export function SelectionBar({ scrollRef, region, actions }: { scrollRef: React.
   useLayoutEffect(() => {
     const el = bar.current
     if (!el || !pos) return
+    const y = pos.y + (pos.below ? 6 : -6)
+    el.style.left = pos.x + 'px'
+    el.style.top = y + 'px'
     const r = el.getBoundingClientRect()
     const dx = r.left < 8 ? 8 - r.left : r.right > window.innerWidth - 8 ? window.innerWidth - 8 - r.right : 0
     const dy = r.top < 8 ? 8 - r.top : r.bottom > window.innerHeight - 8 ? window.innerHeight - 8 - r.bottom : 0
-    if (dx || dy) el.style.transform = `translate(calc(-50% + ${dx}px), calc(${pos.below ? '0%' : '-100%'} + ${dy}px))`
+    el.style.left = pos.x + dx + 'px'
+    el.style.top = y + dy + 'px'
   }, [pos])
 
   if (!pos) return null
@@ -100,9 +104,10 @@ export function SelectionBar({ scrollRef, region, actions }: { scrollRef: React.
     <div
       ref={bar}
       role="toolbar"
-      className={`fixed z-50 -translate-x-1/2 ${pos.below ? '' : '-translate-y-full'} flex items-center gap-0.5 p-1 rounded-xl soft-modal border border-line-accent animate-modal`}
+      className={`fixed z-50 -translate-x-1/2 ${pos.below ? '' : '-translate-y-full'}`}
       style={{ left: pos.x, top: pos.below ? pos.y + 6 : pos.y - 6 }}
     >
+      <div className="flex items-center gap-0.5 p-1 rounded-xl soft-modal border border-line-accent animate-modal">
       {actions.map((a) => (
         <button
           key={a.key}
@@ -116,6 +121,7 @@ export function SelectionBar({ scrollRef, region, actions }: { scrollRef: React.
           {a.shortcut && <span className="kbd">{a.shortcut.label}</span>}
         </button>
       ))}
+      </div>
     </div>
   )
 }

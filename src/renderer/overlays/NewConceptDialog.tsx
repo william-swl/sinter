@@ -13,7 +13,7 @@ export function NewConceptDialog() {
   return <Form root={view.root} concepts={view.concepts} />
 }
 
-function Form({ root, concepts }: { root: string; concepts: { id: string; title: string }[] }) {
+function Form({ root, concepts }: { root: string; concepts: { id: string; title: string; depth: number }[] }) {
   const { t } = useTranslation()
   const close = useNewConcept((s) => s.close)
   const preset = useNewConcept.getState().preset
@@ -29,7 +29,7 @@ function Form({ root, concepts }: { root: string; concepts: { id: string; title:
     const result = await window.sinter.change(root, { kind: 'add', title: title.trim(), parent, ...(preset.related?.length ? { related_raw: preset.related } : {}) }).catch(() => 'fail' as const)
     if (result === 'ok') {
       close()
-      openWhenListed(title.trim())
+      openWhenListed(root, parent, title.trim(), new Set(concepts.map(c => c.id)))
       return
     }
     setProblem(t(`desk.addFailed.${result === 'conflict' || result === 'invalid' ? result : 'fail'}`))
@@ -54,7 +54,7 @@ function Form({ root, concepts }: { root: string; concepts: { id: string; title:
           <option value="root">{t('desk.root')}</option>
           {concepts.map((c) => (
             <option key={c.id} value={c.id}>
-              {c.title}
+              {'\u00a0\u00a0'.repeat(c.depth)}{c.title}
             </option>
           ))}
           </select>
@@ -83,8 +83,11 @@ function Form({ root, concepts }: { root: string; concepts: { id: string; title:
 }
 
 /** The new concept appears in the workspace a moment after it is written; open its tab as soon as it is listed. */
-function openWhenListed(title: string) {
-  const find = () => useWorkspace.getState().view?.concepts.find((c) => c.title === title)
+function openWhenListed(root: string, parent: string, title: string, before: Set<string>) {
+  const find = () => {
+    const view = useWorkspace.getState().view
+    return view?.root === root ? view.concepts.find(c => !before.has(c.id) && (c.parent_id ?? 'root') === parent && c.title === title) : undefined
+  }
   const open = (c: NonNullable<ReturnType<typeof find>>) => useLearning.getState().show({ id: c.id, title: c.title, data: 'concept' })
   const now = find()
   if (now) return open(now)

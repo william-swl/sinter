@@ -12,6 +12,7 @@ const api: SinterApi = {
   layout: (root, model) => invoke(IpcChannel.layout, root, model),
   readSession: (id) => invoke(IpcChannel.readSession, id),
   cacheStats: () => invoke(IpcChannel.cacheStats),
+  desktopState: language => invoke(IpcChannel.desktopState, language),
   focusSession: (id) => invoke(IpcChannel.focusSession, id),
   note: (root, id) => invoke(IpcChannel.note, root, id),
   change: (root, value) => invoke(IpcChannel.change, root, value),

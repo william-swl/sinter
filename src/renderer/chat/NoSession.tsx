@@ -41,13 +41,15 @@ export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
   const [asking, setAsking] = useState(false)
   // Enter that only confirms a word in an input method does not send the question.
   const composing = useRef(false)
+  const created = useRef<{ text: string; id: string } | null>(null)
   const ask = async () => {
     const text = question.trim()
     if (!text || asking) return
     setAsking(true)
     try {
-      const item = await window.sinter.queue.add(text)
-      await useLearning.getState().explore(item.id)
+      if (created.current?.text !== text) created.current = { text, id: (await window.sinter.queue.add(text)).id }
+      await useLearning.getState().explore(created.current.id)
+      created.current = null
       setQuestion('')
     } catch {
       toast({ tone: 'warn', title: t('chat.askFailed'), detail: text.slice(0, 80) })
@@ -99,9 +101,14 @@ export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
               void ask()
             }}
           >
-            <input onCompositionStart={() => (composing.current = true)} onCompositionEnd={() => setTimeout(() => (composing.current = false), 0)} onKeyDown={(e) => e.key === 'Enter' && e.nativeEvent.isComposing && e.preventDefault()} className="flex-1 bg-transparent outline-none text-body text-fg placeholder:text-fg-2" aria-label={t('chat.askFirst')} placeholder={t('chat.askFirst')} value={question} onChange={(e) => setQuestion(e.target.value)} />
+            <textarea rows={1} disabled={asking} onCompositionStart={() => (composing.current = true)} onCompositionEnd={() => setTimeout(() => (composing.current = false), 0)} onKeyDown={e => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !composing.current) {
+                e.preventDefault()
+                void ask()
+              }
+            }} className="resize-none max-h-[200px] [field-sizing:content] min-w-0 flex-1 bg-transparent outline-none text-body text-fg placeholder:text-fg-2" aria-label={t('chat.askFirst')} placeholder={t('chat.askFirst')} value={question} onChange={(e) => setQuestion(e.target.value)} />
             <button type="submit" className="l-btn l-btn-primary h-7 px-2.5" aria-label={t('chat.send')} disabled={!question.trim() || asking}>
-              <ArrowUp className="w-3.5 h-3.5" />
+              {asking ? t('desk.loading') : <ArrowUp className="w-3.5 h-3.5" />}
             </button>
           </form>
         )}

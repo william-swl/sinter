@@ -1,5 +1,5 @@
 import { CircleAlert, Info } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TIERS, type LedgerEntry, type LedgerState, type Tier } from '../../shared/sources'
 import { toast } from '../store/toasts'
@@ -9,7 +9,7 @@ import { TagInput } from '../ui/TagInput'
  * One ledger line. The domains text is what the file says until the person types; Enter or leaving the box saves it, Escape
  * puts the saved text back. Deleting asks in the row first (R-SRC-01).
  */
-function LedgerRow({ entry, duplicate, onChange, onDelete }: { entry: LedgerEntry; duplicate: boolean; onChange: (patch: Partial<LedgerEntry>) => Promise<boolean>; onDelete: () => void }) {
+function LedgerRow({ rowId, entry, duplicate, onChange, onDelete }: { rowId: number; entry: LedgerEntry; duplicate: boolean; onChange: (patch: Partial<LedgerEntry>) => Promise<boolean>; onDelete: () => void }) {
   const { t } = useTranslation()
   const [asking, setAsking] = useState(false)
   // The match is edited in place; Enter or leaving the box saves it, Escape puts the saved text back.
@@ -21,7 +21,7 @@ function LedgerRow({ entry, duplicate, onChange, onDelete }: { entry: LedgerEntr
     if (await onChange({ match: next })) setMatch(null)
   }
   return (
-    <tr data-testid="ledger-row" className="border-t border-line-subtle align-top">
+    <tr data-row-id={rowId} data-testid="ledger-row" className="border-t border-line-subtle align-top">
       <td className="px-2 py-1">
         <input
           aria-label={`${t('sources.ledger.col.match')} · ${entry.match}`}
@@ -87,15 +87,27 @@ export function LedgerView() {
   const [attempt, setAttempt] = useState(0)
   const [adding, setAdding] = useState(false)
   const [query, setQuery] = useState('')
-  const [generation, setGeneration] = useState(0)
+  const [rowIds, setRowIds] = useState<number[]>([])
+  const nextId = useRef(0)
+  const table = useRef<HTMLTableSectionElement>(null)
+  const deleting = useRef<number | null>(null)
 
   useEffect(() => {
     let live = true
+    const receive = (next: LedgerState) => {
+      const removed = deleting.current
+      const ids = next.entries.map(() => nextId.current++)
+      setRowIds(old => {
+        const previous = old.length === ids.length + 1 && removed !== null ? old.filter(id => id !== removed) : old
+        return ids.map((id, index) => previous[index] ?? id)
+      })
+      setState(next)
+    }
     void window.sinter.sources.ledger().then(
-      (s) => live && (setState(s), setFailed(false)),
+      (s) => live && (receive(s), setFailed(false)),
       () => live && setFailed(true)
     )
-    const off = window.sinter.on('sources:ledgerChanged', (s) => setState(s))
+    const off = window.sinter.on('sources:ledgerChanged', receive)
     return () => {
       live = false
       off()
@@ -123,8 +135,14 @@ export function LedgerView() {
       () => true,
       () => (toast({ title: t('sources.ledger.saveFailed'), tone: 'warn' }), false)
     )
-  // A row is known by its place in the list, so editing its match never remounts it (and loses the focus); after a delete every row is
-  // remounted, so the half-typed text of the deleted one is not handed to the row below.
+  const remove = async (index: number) => {
+    const rows = Array.from(table.current?.rows ?? [])
+    const at = rows.findIndex(row => row.dataset.rowId === String(rowIds[index]))
+    const neighbor = rows[at + 1] ?? rows[at - 1]
+    deleting.current = rowIds[index]!
+    if (!(await persist(state.entries.filter((_, k) => k !== index)))) deleting.current = null
+    else neighbor?.querySelector('input')?.focus()
+  }
   const seen = new Map<string, number>()
   for (const e of state.entries) seen.set(e.match, (seen.get(e.match) ?? 0) + 1)
   const q = query.trim().toLowerCase()
@@ -163,10 +181,10 @@ export function LedgerView() {
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody ref={table}>
           {state.entries.map((e, i) =>
             q && !`${e.match} ${e.domains.join(' ')}`.toLowerCase().includes(q) ? null : (
-              <LedgerRow key={`${generation}-${i}`} entry={e} duplicate={(seen.get(e.match) ?? 0) > 1} onChange={(patch) => update(i, patch)} onDelete={() => void persist(state.entries.filter((_, k) => k !== i)).then((ok) => ok && setGeneration((g) => g + 1))} />
+              <LedgerRow key={rowIds[i]} rowId={rowIds[i]!} entry={e} duplicate={(seen.get(e.match) ?? 0) > 1} onChange={(patch) => update(i, patch)} onDelete={() => void remove(i)} />
             )
           )}
         </tbody>
@@ -183,6 +201,7 @@ export function LedgerView() {
           void persist([...state.entries, { match: match.trim(), tier, domains: split(domains) }])
             .then((saved) => {
               if (!saved) return
+              if (q && !`${match} ${domains}`.toLowerCase().includes(q)) toast({ tone: 'accent', title: t('ledgerHidden'), action: { label: t('left.clearFilter'), run: () => setQuery('') } })
               setMatch('')
               setDomains('')
             })

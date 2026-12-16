@@ -12,5 +12,5 @@ export const useNewConcept = create<{ open: boolean; parent: string; preset: Con
   parent: 'root',
   preset: {},
   show: (parent = 'root', preset = {}) => set({ open: true, parent, preset }),
-  close: () => set({ open: false })
+  close: () => set({ open: false, parent: 'root', preset: {} })
 }))

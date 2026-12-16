@@ -22,6 +22,10 @@ const TONE = { supported: 'bg-mastered', partial: 'bg-exploring', unsupported: '
 
 /** R-AUD-02..05: the evidence check of a claim or concept, in words: metrics, each risk, each statement. */
 export function EvidencePanel({ id }: { id: string }) {
+  return <Evidence key={id} id={id} />
+}
+
+function Evidence({ id }: { id: string }) {
   const { t } = useTranslation()
   const view = useWorkspace((s) => s.view)
   const [status, setStatus] = useState<Status | null>(null)
@@ -57,10 +61,11 @@ export function EvidencePanel({ id }: { id: string }) {
     setOutcome(null)
     setRunning(true)
     try {
-      setOutcome(await window.sinter.audit.run(id))
+      const result = await window.sinter.audit.run(id)
+      setOutcome(result)
       await load()
       // A check the person asked for shows what it found.
-      setOpen(true)
+      if (result === 'done') setOpen(true)
     } catch {
       setOutcome('failed')
     } finally {

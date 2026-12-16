@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 /**
@@ -10,6 +10,9 @@ export function TagInput({ value, onChange, label, placeholder }: { value: strin
   const { t } = useTranslation()
   const [buffer, setBuffer] = useState('')
   const [flash, setFlash] = useState<string | null>(null)
+  const composing = useRef(false)
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(flashTimer.current), [])
   const input = useRef<HTMLInputElement>(null)
   /** Adds the tags in `raw`; resolves false when the change was refused. It never touches the box, so text typed after a pasted comma stays. */
   const add = async (raw: string): Promise<boolean> => {
@@ -20,14 +23,19 @@ export function TagInput({ value, onChange, label, placeholder }: { value: strin
       const same = next.find((x) => x.toLowerCase() === tag.toLowerCase())
       if (same) {
         setFlash(same)
-        setTimeout(() => setFlash(null), 900)
+        clearTimeout(flashTimer.current)
+        flashTimer.current = setTimeout(() => setFlash(null), 900)
       } else next.push(tag)
     }
     if (next.length === value.length) return true
-    return (await onChange(next)) !== false
+    try {
+      return (await onChange(next)) !== false
+    } catch {
+      return false
+    }
   }
   const addBuffer = async () => {
-    if (await add(buffer)) setBuffer('')
+    if (!composing.current && await add(buffer)) setBuffer(current => current === buffer ? '' : current)
   }
   return (
     <div className="l-input !mt-0 flex flex-wrap items-center gap-1 min-h-[30px]" onClick={() => input.current?.focus()}>
@@ -45,18 +53,23 @@ export function TagInput({ value, onChange, label, placeholder }: { value: strin
         className="flex-1 min-w-[70px] bg-transparent outline-none text-ui"
         placeholder={value.length ? '' : placeholder}
         value={buffer}
+        onCompositionStart={() => { composing.current = true }}
+        onCompositionEnd={() => { composing.current = false }}
         onChange={(e) => {
           const text = e.target.value
           // A comma, typed or pasted, closes the tags before it; what follows the last one stays in the box.
           const last = Math.max(text.lastIndexOf(','), text.lastIndexOf('，'))
-          if (last >= 0) {
+          if (!composing.current && last >= 0) {
             setBuffer(text.slice(last + 1))
-            void add(text.slice(0, last))
+            void add(text.slice(0, last)).then(ok => {
+              if (!ok) setBuffer(current => text.slice(0, last + 1) + current)
+            })
           } else setBuffer(text)
         }}
         onBlur={() => void addBuffer()}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+          if (composing.current || e.nativeEvent.isComposing) return
+          if (e.key === 'Enter') {
             e.preventDefault()
             void addBuffer()
           } else if (e.key === 'Backspace' && !buffer && value.length) void onChange(value.slice(0, -1))

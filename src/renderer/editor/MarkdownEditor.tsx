@@ -1,3 +1,4 @@
+import { isMod } from '../../shared/shortcuts'
 import { Bold, Code, Eye, Heading2, Italic, List, Quote } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -98,6 +99,9 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
     const el = box.current
     if (!el) return
     const { selectionStart: a, selectionEnd: b } = el
+    if (value.slice(0, a).endsWith(before) && value.slice(b).startsWith(after)) {
+      return edit(a - before.length, b + after.length, value.slice(a, b), a - before.length, b - before.length)
+    }
     edit(a, b, before + value.slice(a, b) + after, a + before.length, b + before.length)
   }
   /** Puts a marker at the start of every selected line; the selection keeps covering the same text. */
@@ -105,9 +109,23 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
     const el = box.current
     if (!el) return
     const { selectionStart: a, selectionEnd: b } = el
-    const from = value.lastIndexOf('\n', a - 1) + 1
-    const lines = value.slice(from, b).split('\n')
-    edit(from, b, lines.map((l) => marker + l).join('\n'), a + marker.length, b + marker.length * lines.length)
+    const from = value.slice(0, a).lastIndexOf('\n') + 1
+    const end = value.indexOf('\n', b)
+    const to = end < 0 ? value.length : end
+    const lines = value.slice(from, to).split('\n')
+    const strip = marker === '' || (marker !== '  ' && lines.every(l => l.startsWith(marker)))
+    const changed = lines.map(l => !strip ? marker + l : marker ? l.slice(marker.length) : l.replace(/^ {1,2}/, ''))
+    const text = changed.join('\n')
+    const delta = changed[0]!.length - lines[0]!.length
+    const start = Math.max(from, a + delta)
+    edit(from, to, text, start, Math.max(start, b + text.length - (to - from)))
+  }
+  const [popup, place] = useState<React.CSSProperties>({})
+  const locate = (el: HTMLTextAreaElement) => {
+    const style = getComputedStyle(el)
+    const height = parseFloat(style.lineHeight) || 20
+    const y = (parseFloat(style.paddingTop) || 0) + (el.value.slice(0, el.selectionStart).split('\n').length - 1) * height - el.scrollTop
+    place(y > el.clientHeight / 2 ? { bottom: Math.max(0, el.clientHeight - y) } : { top: Math.max(0, y + height) })
   }
   const TOOLS = [
     { key: 'heading', icon: Heading2 },
@@ -161,22 +179,41 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
             value={value}
             onChange={(e) => {
               onChange(e.target.value)
+              locate(e.currentTarget)
               setCaret(e.target.selectionStart)
               setPick(0)
               if (!OPEN_CITE.test(e.target.value.slice(0, e.target.selectionStart))) setDismissed(null)
             }}
             onSelect={(e) => {
+              locate(e.currentTarget)
               setCaret(e.currentTarget.selectionStart)
               if (dismissed !== null && OPEN_CITE.exec(e.currentTarget.value.slice(0, e.currentTarget.selectionStart))?.index !== dismissed) setDismissed(null)
             }}
             onScroll={(e) => {
+              locate(e.currentTarget)
               // The preview follows the text by proportion.
               const el = e.currentTarget
               const pv = previewBox.current
               if (pv && el.scrollHeight > el.clientHeight) pv.scrollTop = (el.scrollTop / (el.scrollHeight - el.clientHeight)) * (pv.scrollHeight - pv.clientHeight)
             }}
             onKeyDown={(e) => {
-              if (!suggestions.length || e.nativeEvent.isComposing) return
+              if (e.nativeEvent.isComposing) return
+              if (open && e.key === 'Escape') {
+                e.stopPropagation()
+                return setDismissed(open.index)
+              }
+              const key = e.key.toLowerCase()
+              if (isMod(e) && !e.altKey && ['b','i','e'].includes(key)) {
+                e.preventDefault()
+                return wrap(key === 'b' ? '**' : key === 'i' ? '*' : '`')
+              }
+              if (!suggestions.length) {
+                if (e.key === 'Tab' && !open) {
+                  e.preventDefault()
+                  prefix(e.shiftKey ? '' : '  ')
+                }
+                return
+              }
               const at = Math.min(pick, suggestions.length - 1)
               if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                 e.preventDefault()
@@ -184,14 +221,12 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
               } else if (e.key === 'Enter' || e.key === 'Tab') {
                 e.preventDefault()
                 choose(suggestions[at]!)
-              } else if (e.key === 'Escape') {
-                e.stopPropagation()
-                setDismissed(found?.index ?? null)
               }
             }}
           />
-          {suggestions.length > 0 && (
-            <ul role="listbox" aria-label={t('desk.ed_cite')} className={`absolute left-2 ${value.slice(0, caret).split('\n').length > value.split('\n').length / 2 ? 'top-2' : 'bottom-2'} z-20 m-0 p-1 list-none w-72 max-h-48 overflow-y-auto rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]`}>
+          {(suggestions.length > 0 || (open && hash >= 0)) && (
+            <ul role="listbox" aria-label={t('desk.ed_cite')} style={popup} className={`absolute left-2 max-w-full z-20 m-0 p-1 list-none w-72 max-h-48 overflow-y-auto rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]`}>
+              {!suggestions.length && <li role="status" className="p-2">{t(file && !(file in outlines) ? 'loadingSections' : 'noSections')}</li>}
               {suggestions.map((s, i) => (
                 <li key={s.key} role="option" aria-selected={i === Math.min(pick, suggestions.length - 1)}>
                   <button type="button" className="l-row w-full text-left aria-selected:bg-[var(--bg-selected)]" aria-selected={i === Math.min(pick, suggestions.length - 1)} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(s)}>

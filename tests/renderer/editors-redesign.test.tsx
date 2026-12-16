@@ -247,3 +247,19 @@ it('[R-AUD-11] the evidence check has no fold arrow before there is a result, op
   await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'))
   expect(screen.getByTestId('evidence-panel').textContent!.match(/Coverage/g)).toHaveLength(1)
 })
+
+it('[R-DESK-26] Markdown shortcuts toggle formatting and indent selected lines', async () => {
+  render(<Harness initial="abc" />)
+  const box = screen.getByLabelText('Markdown') as HTMLTextAreaElement
+  box.setSelectionRange(0, 3)
+  fireEvent.keyDown(box, { key: 'b', metaKey: true })
+  expect(box).toHaveValue('**abc**')
+  await waitFor(() => expect(box.selectionStart).toBe(2))
+  fireEvent.keyDown(box, { key: 'b', metaKey: true })
+  expect(box).toHaveValue('abc')
+  box.setSelectionRange(0, 3)
+  fireEvent.keyDown(box, { key: 'Tab' })
+  expect(box).toHaveValue('  abc')
+  fireEvent.keyDown(box, { key: 'Tab', shiftKey: true })
+  expect(box).toHaveValue('abc')
+})

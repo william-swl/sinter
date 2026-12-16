@@ -100,6 +100,10 @@ it('[R-CTX-14] a citation is a readable chip with the document and page, and sho
   expect(await screen.findByText(/binds both targets/)).toBeInTheDocument()
   fireEvent.mouseLeave(chip.parentElement!)
   expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+  useLearning.getState().reset()
+  vi.mocked(fake().source.read).mockResolvedValue({ text: "Fresh passage" } as never)
+  fireEvent.mouseEnter(chip.parentElement!)
+  expect(await screen.findByText("Fresh passage")).toBeVisible()
 })
 
 it('[R-CTX-14] a fenced code block has a bar with its language and a copy button, and is highlighted', () => {

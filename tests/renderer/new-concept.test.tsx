@@ -48,3 +48,16 @@ it('[R-DESK-14] a failed create keeps the dialog open with the title and says wh
   await user.click(screen.getByRole('button', { name: 'Add concept' }))
   expect(await screen.findByTestId('new-concept-problem')).toHaveTextContent('could not be created')
 })
+
+it('[R-DESK-14] opens only the newly listed id for a duplicate title', async () => {
+  const { useLearning } = await import('../../src/renderer/store/learning')
+  const view = sampleView()
+  const old = view.concepts[0]!
+  const user = userEvent.setup()
+  vi.mocked(fake().change).mockResolvedValue('ok')
+  render(<NewConceptDialog />)
+  act(() => useNewConcept.getState().show('root', { title: old.title }))
+  await user.click(screen.getByRole('button', { name: 'Add concept' }))
+  act(() => useWorkspace.setState({ view: { ...view, concepts: [...view.concepts, { ...old, id: 'other', parent_id: old.id }, { ...old, id: 'added', parent_id: 'root' }] } }))
+  expect(useLearning.getState().target?.id).toBe('added')
+})

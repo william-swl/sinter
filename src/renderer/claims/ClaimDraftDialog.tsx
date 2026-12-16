@@ -1,3 +1,4 @@
+import { isMod } from '../../shared/shortcuts'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ClaimDraft, ClaimDraftRequest } from '../../shared/claims'
@@ -103,7 +104,7 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
   // Closing with text the person wrote asks first; a dialog nobody typed in closes at once.
   const [asking, setAsking] = useState(false)
   const dirty = !!draft && (title !== draft.title || claim !== draft.claim || scope !== draft.scope || custom.length > 0 || !!newCondition.trim() || related.size !== initialRelated.size || [...related].some((r) => !initialRelated.has(r)) || ticked.size > 0)
-  const requestClose = () => (dirty && !busy ? setAsking(true) : close())
+  const requestClose = () => { if (!busy) { if (dirty) setAsking(!asking); else close() } }
 
   useEffect(() => {
     let live = true
@@ -175,7 +176,15 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
       width="w-[600px]"
       onClose={requestClose}
     >
-      <div className="space-y-3">
+      <div className="space-y-3" onKeyDown={e => {
+        if (isMod(e) && e.key === 'Enter' && !e.nativeEvent.isComposing && !asking && draft && title.trim() && claim.trim() && !busy) {
+          e.preventDefault()
+          e.stopPropagation()
+          void create()
+        }
+      }}>
+        {draft && !title.trim() && <p role="alert">{t('requiredTitle')}</p>}
+        {draft && !claim.trim() && <p role="alert">{t('requiredClaim')}</p>}
         <p className="m-0 text-meta text-fg-2">{t('claims.draft.help')}</p>
         {!draft && !failed && <p className="text-fg-2">{t('claims.draft.loading')}</p>}
         {failed && (

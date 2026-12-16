@@ -123,7 +123,7 @@ export const ChallengeActionSchema = z
 
 /**
  * R-AUD-06: the person's decision on one challenge. Turning it into a question queues it once, linked back
- * to the claim; archiving may carry a short rebuttal; ignoring just closes it, and an ignored one can be reopened (undo).
+ * to the claim; archiving may carry a short rebuttal; ignoring just closes it, and both ignored and archived challenges can be reopened.
  */
 export async function handleChallenge(
   deps: { root: string; writer: Writer; queue: Pick<QueueStore, 'add'> },
@@ -141,7 +141,7 @@ export async function handleChallenge(
   const challenges = parseChallenges(claimSections(file.body)['Pending challenges'])
   const target = challenges.find((c) => c.id === a.challenge_id)
   if (!target) return 'invalid'
-  if (a.action === 'reopen' && target.state !== 'ignored') return 'invalid'
+  if (a.action === 'reopen' && target.state !== 'ignored' && target.state !== 'archived') return 'invalid'
   const state: ChallengeState = a.action === 'question' ? 'queued' : a.action === 'archive' ? 'archived' : a.action === 'reopen' ? 'open' : 'ignored'
   const next = challenges.map((c) => (c.id === target.id ? { ...c, state, note: a.action === 'archive' ? (a.note ?? '').trim() : c.note } : c))
   // The claim is marked first: a lost race then leaves nothing in the queue, instead of a question with no challenge behind it.
@@ -173,7 +173,8 @@ async function writeChallenges(writer: Writer, path: string, current: string, bo
   const section = claimSections(body)['Pending challenges']
   const others = section.split('\n').filter((l) => l.trim() && !CHALLENGE_LINE.test(l.trim()))
   const newBody = replaceSection(body, 'Pending challenges', [...others, ...challenges.map(challengeLine)].join('\n'))
-  const content = current.slice(0, current.length - splitFrontmatter(current).body.length) + newBody
+  const updated = challenges.some(c => c.state === 'open') ? updateFrontmatter(current, { rigor_light: 'challenged' }) : current
+  const content = updated.slice(0, updated.length - splitFrontmatter(updated).body.length) + newBody
   try {
     await writer.commit([{ path, content, expected: sha256(current) }], { actor: 'user', reason: 'handle challenge' })
     return 'ok'

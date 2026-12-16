@@ -142,7 +142,8 @@ it('[R-DESK-07] a save from the leave prompt that throws is reported and the pro
   let answer: boolean | undefined
   const asked = guard().then((ok) => (answer = ok))
   fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
-  await asked
+  fireEvent.click(await screen.findByRole('button', { name: 'Go to tab' }))
+    await asked
   expect(answer).toBe(false)
   expect(draftIds()).toEqual(['cl_1'])
   expect(useToasts.getState().toasts.length).toBeGreaterThan(0)
@@ -179,4 +180,26 @@ it('[R-DESK-18] a backlink shows its full text on hover, and a section folded by
   details.dispatchEvent(new Event('toggle'))
   act(() => useWorkspace.setState({ view: { ...useWorkspace.getState().view! } }))
   expect(details.open).toBe(false)
+})
+
+it.each(['concept', 'claim'])('[R-DESK-26] %s retains edits made while saving against the acknowledged version', async kind => {
+  const user = userEvent.setup()
+  let finish!: (value: 'ok') => void
+  const pending = new Promise<'ok'>(resolve => { finish = resolve })
+  const isClaim = kind === 'claim'
+  vi.mocked(fake().claims.read).mockResolvedValue(claim())
+  if (isClaim) vi.mocked(fake().claims.update).mockReturnValueOnce(pending)
+  else vi.mocked(fake().change).mockReturnValueOnce(pending)
+  render(isClaim ? <ClaimEditor id="cl_1" /> : <ConceptEditor id="c_01" />)
+  await user.click(await screen.findByRole('button', { name: 'Edit' }))
+  const type = (value: string) => fireEvent.change(screen.getByLabelText('Markdown'), { target: { value } })
+  type('first')
+  await user.click(screen.getAllByRole('button', { name: /^Save/ })[0]!)
+  type('second')
+  const saved = { hash: 'new', body: 'first' }
+  vi.mocked(fake().note).mockResolvedValue({ ...note, ...saved })
+  vi.mocked(fake().claims.read).mockResolvedValue(claim(saved))
+  await act(async () => finish('ok'))
+  const drafts = useDrafts.getState()
+  expect(isClaim ? drafts.claims.cl_1 : drafts.notes.c_01).toMatchObject({ hash: 'new', body: 'second' })
 })

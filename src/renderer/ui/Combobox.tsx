@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -15,14 +16,14 @@ export function Combobox({ options, value, onChange, placeholder, label, disable
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
-  const [up, setUp] = useState(false)
+  const [position, setPosition] = useState<React.CSSProperties>({})
   const box = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLUListElement>(null)
   const listId = useId()
   useEffect(() => {
     if (!open) return
     const away = (e: PointerEvent) => {
-      if (!box.current?.contains(e.target as Node)) setOpen(false)
+      if (!box.current?.contains(e.target as Node) && !list.current?.contains(e.target as Node)) setOpen(false)
     }
     document.addEventListener('pointerdown', away)
     return () => document.removeEventListener('pointerdown', away)
@@ -30,8 +31,21 @@ export function Combobox({ options, value, onChange, placeholder, label, disable
   // Opens upward when the room below the box cannot hold the list.
   useLayoutEffect(() => {
     if (!open || !box.current) return
-    const rect = box.current.getBoundingClientRect()
-    setUp(window.innerHeight - rect.bottom < 220 && rect.top > window.innerHeight - rect.bottom)
+    const anchor = box.current
+    const place = () => {
+      const rect = anchor.getBoundingClientRect()
+      const below = window.innerHeight - rect.bottom
+      const up = below < 220 && rect.top > below
+      setPosition({ left: rect.left, width: rect.width, maxHeight: Math.max(0, Math.min(192, (up ? rect.top : below) - 8)),
+        ...(up ? { bottom: window.innerHeight - rect.top + 4 } : { top: rect.bottom + 4 }) })
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
   }, [open, value.length])
   const label_of = (v: string) => options.find((o) => o.value === v)?.label ?? fallbackLabel?.(v) ?? v
   const q = query.trim().toLowerCase()
@@ -70,6 +84,7 @@ export function Combobox({ options, value, onChange, placeholder, label, disable
           placeholder={value.length ? '' : placeholder}
           value={query}
           disabled={disabled}
+          onBlur={() => setOpen(false)}
           onFocus={() => !disabled && setOpen(true)}
           onChange={(e) => (setQuery(e.target.value), setOpen(true), setActive(0))}
           onKeyDown={(e) => {
@@ -96,18 +111,18 @@ export function Combobox({ options, value, onChange, placeholder, label, disable
           }}
         />
       </div>
-      {open && !disabled && (
-        <ul ref={list} id={listId} role="listbox" aria-multiselectable className={`absolute z-30 left-0 right-0 max-h-48 overflow-y-auto p-1 rounded-md border border-line bg-[var(--bg-toast)] shadow-[var(--shadow-toast)] m-0 list-none ${up ? 'bottom-full mb-1' : 'mt-1'}`}>
+      {open && !disabled && createPortal(
+        <ul ref={list} id={listId} role="listbox" aria-multiselectable style={position} className="fixed z-[60] overflow-y-auto p-1 rounded-md border border-line bg-[var(--bg-toast)] shadow-[var(--shadow-toast)] m-0 list-none">
           {shown.length === 0 && <li className="px-2 py-1 text-meta text-fg-3">{t('desk.comboEmpty')}</li>}
           {shown.map((o, i) => (
             <li key={o.value} id={`${listId}-${i}`} role="option" aria-selected={value.includes(o.value)}>
-              <button type="button" className={`l-row w-full text-left ${i === at ? 'bg-[var(--bg-selected)]' : ''}`} onMouseMove={() => i !== at && setActive(i)} onClick={() => toggle(o.value)}>
+              <button type="button" tabIndex={-1} onMouseDown={e => e.preventDefault()} className={`l-row w-full text-left ${i === at ? 'bg-[var(--bg-selected)]' : ''}`} onMouseMove={() => i !== at && setActive(i)} onClick={() => toggle(o.value)}>
                 <input type="checkbox" className="l-check" tabIndex={-1} readOnly checked={value.includes(o.value)} />
                 <span className="truncate">{o.label}</span>
               </button>
             </li>
           ))}
-        </ul>
+        </ul>, document.body
       )}
     </div>
   )

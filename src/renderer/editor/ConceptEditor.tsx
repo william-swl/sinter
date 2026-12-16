@@ -25,8 +25,9 @@ export function DraftPrompt() {
   const prompt = useDrafts((s) => s.confirm)
   const root = useWorkspace((s) => s.view?.root)
   const [saving, setSaving] = useState(false)
+  const [failure, setFailure] = useState<{ prompt: typeof prompt; id: string }>()
   if (!prompt || !root) return null
-  // Whatever happens, the prompt is answered: a save that throws must not leave the guard waiting forever.
+  const failed = failure?.prompt === prompt ? failure.id : undefined
   const save = async () => {
     if (saving) return
     setSaving(true)
@@ -35,30 +36,35 @@ export function DraftPrompt() {
         const { notes, claims } = useDrafts.getState()
         const note = notes[id]
         const claim = claims[id]
-        if (note && !(await commit(root, { kind: 'edit', note }))) {
-          prompt.done(false)
-          return
-        }
-        if (claim) {
-          const outcome = await window.sinter.claims.update({ id, hash: claim.hash, title: claim.title, body: claim.body, related_concepts: claim.related_concepts, related_raw: claim.related_raw })
-          if (outcome !== 'ok') {
-            toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
-            prompt.done(false)
-            return
+        if (!note && !claim) continue
+        try {
+          if (!(note ?? claim)?.title.trim()) return setFailure({ prompt, id })
+          if (note && !(await commit(root, { kind: 'edit', note }))) return setFailure({ prompt, id })
+          if (claim) {
+            const outcome = await window.sinter.claims.update(claim)
+            if (outcome !== 'ok') {
+              toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
+              return setFailure({ prompt, id })
+            }
           }
+          discard([id])
+        } catch {
+          toast({ tone: 'warn', title: t('desk.saveFailedToast', { name: draftTitle(id) }) })
+          return setFailure({ prompt, id })
         }
-        discard([id])
       }
       prompt.done(true)
-    } catch {
-      toast({ tone: 'warn', title: t('desk.saveFailedToast', { name: prompt.ids.map((id) => draftTitle(id)).join(', ') }) })
-      prompt.done(false)
     } finally {
       setSaving(false)
     }
   }
   return (
     <Modal title={t('desk.dirty')} width="w-[440px]" onClose={() => !saving && prompt.done(false)} onConfirm={() => void save()}>
+      {failed && <div role="alert" className="text-danger">{t('desk.saveFailedToast', { name: draftTitle(failed) })}
+        <button className="l-btn l-btn-sm" disabled={saving} onClick={() => {
+          prompt.done(false)
+          useLearning.getState().show({ id: failed, title: draftTitle(failed), data: useDrafts.getState().claims[failed] ? 'claim' : 'concept' })
+        }}>{t('gotoDraft')}</button></div>}
       <p className="m-0 text-fg-body">{prompt.ids.map((id) => draftTitle(id)).join(', ')}</p>
       <div className="flex gap-2 mt-4 justify-end">
         <button className="l-btn l-btn-subtle px-3" disabled={saving} onClick={() => prompt.done(false)}>
@@ -80,6 +86,7 @@ export function ConceptEditor({ id }: { id: string }) {
   const [disk, setDisk] = useState<Note | null>()
   const draft = useDrafts((s) => s.notes[id])
   // R-DESK-06: concepts open for reading; a draft in progress reopens in the editor.
+  const titleField = useRef<HTMLInputElement>(null)
   const [mode, setMode] = useState<'read' | 'edit'>(draft ? 'edit' : 'read')
   // One save at a time: a second press would send the old hash again and report a conflict that is not there.
   const savingRef = useRef(false)
@@ -125,22 +132,30 @@ export function ConceptEditor({ id }: { id: string }) {
   if (!note) return <p className="p-4">{t(disk === null ? 'desk.fail' : 'desk.loading')}</p>
   // The file was removed (or cannot be read) while this text was being written.
   const gone = !!draft && disk === null
-  const conflict = draft && disk !== undefined && disk !== null && draft.hash !== disk.hash
+  const conflict = !saving && draft && disk !== undefined && disk !== null && draft.hash !== disk.hash
   function patch(value: Partial<Note>) {
     if (!note) return
     const next = { ...note, ...value }
     // Typing the text back to what the file says leaves nothing unsaved.
     const same = disk && next.title === disk.title && next.parent_id === disk.parent_id && next.status === disk.status && next.body === disk.body && next.related_raw.join('\n') === disk.related_raw.join('\n')
-    if (same && !conflict) discard([id])
+    if (same && !conflict && !savingRef.current) discard([id])
     else useDrafts.setState((s) => ({ notes: { ...s.notes, [id]: next } }))
   }
   async function write(note: Note) {
-    if (savingRef.current) return
+    if (savingRef.current || !note.title.trim()) return
     savingRef.current = true
     setSaving(true)
     try {
       if (await commit(view.root, { kind: 'edit', note })) {
-        if (draft === useDrafts.getState().notes[id]) discard([id])
+        const doc = await window.sinter.note(view.root, id).catch(() => null)
+        if (useWorkspace.getState().view?.root !== view.root) return
+        if (doc) setDisk(doc)
+        const current = useDrafts.getState().notes[id]
+        if (draft === current) discard([id])
+        else if (current && current.hash === draft?.hash && doc && doc.title === note.title && doc.body === note.body &&
+          doc.parent_id === note.parent_id && doc.status === note.status && doc.related_raw.join('\n') === note.related_raw.join('\n')) {
+          useDrafts.setState(s => ({ notes: { ...s.notes, [id]: { ...current, hash: doc.hash } } }))
+        }
         setJustSaved(true)
         if (savedTimer.current) clearTimeout(savedTimer.current)
         savedTimer.current = setTimeout(() => setJustSaved(false), 1500)
@@ -150,7 +165,15 @@ export function ConceptEditor({ id }: { id: string }) {
       setSaving(false)
     }
   }
-  const save = () => (draft && !conflict && !gone ? write(draft) : undefined)
+  const save = () => {
+    if (draft && !draft.title.trim()) {
+      toast({ tone: 'warn', title: t('requiredTitle') })
+      setMode('edit')
+      requestAnimationFrame(() => titleField.current?.focus())
+      return
+    }
+    return (draft && !conflict && !gone ? write(draft) : undefined)
+  }
   // R-DESK-06: keep my version on purpose: it is saved on top of whatever is on disk now, and the disk version stays in the history snapshot.
   const overwrite = () => (draft && disk ? write({ ...draft, hash: disk.hash }) : undefined)
   // Descendants cannot be a parent: they come right after it in the tree with a greater depth.
@@ -274,7 +297,7 @@ export function ConceptEditor({ id }: { id: string }) {
       {mode === 'read' ? (
         <article ref={readRef} className="select-text" data-testid="concept-read">
           <div className="flex items-start gap-3 mb-2">
-            <h1 className="flex-1 text-display font-semibold text-fg">{note.title}</h1>
+            <h1 className="flex-1 text-display font-semibold text-fg">{note.title.trim() || t('requiredTitle')}</h1>
             <select className="l-select !mt-1 !w-auto !py-0.5 !rounded-full text-meta" aria-label={t('desk.status')} value={note.status} onChange={(e) => setStatus(e.target.value as Note['status'])}>
               {CONCEPT_STATUSES.map((st) => (
                 <option key={st} value={st}>
@@ -295,7 +318,7 @@ export function ConceptEditor({ id }: { id: string }) {
         <>
           <label className="block text-meta text-fg-2">
             {t('desk.title')}
-            <input className="l-input font-semibold text-body" value={note.title} aria-invalid={!note.title.trim() || undefined} onChange={(e) => patch({ title: e.target.value })} />
+            <input ref={titleField} className="l-input font-semibold text-body" value={note.title} aria-invalid={!note.title.trim() || undefined} onChange={(e) => patch({ title: e.target.value })} />
             {!note.title.trim() && (
               <span className="block mt-0.5 text-meta text-danger" role="alert">
                 {t('desk.titleRequired')}

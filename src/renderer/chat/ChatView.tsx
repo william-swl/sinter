@@ -41,6 +41,7 @@ function AssistantMessage({ session, message }: { session: SessionView; message:
   const retry = useLearning((s) => s.retry)
   const isLast = session.messages.at(-1)?.id === message.id
   const [copied, setCopied] = useState(false)
+  const [confirmRegen, setConfirmRegen] = useState(false)
   const [regenerating, setRegenerating] = useState(false)
   // R-CTX-06: a suggestion goes to the queue once; while it is on its way a second press is ignored, and a failure is shown.
   const [queuing, setQueuing] = useState<Set<number>>(new Set())
@@ -122,12 +123,19 @@ function AssistantMessage({ session, message }: { session: SessionView; message:
             </button>
           )}
           {!message.error && isLast && (
+            <div className="flex flex-wrap items-center gap-1" onKeyDown={e => {
+              if (e.key === 'Escape' && confirmRegen) { e.stopPropagation(); setConfirmRegen(false) }
+            }}>
+            {confirmRegen && <><span role="alert" className="text-danger">{t('confirmRegenerate')}</span>
+              <button className="l-btn l-btn-sm" onClick={() => setConfirmRegen(false)}>{t('desk.cancel')}</button></>}
             <button
               type="button"
               className="l-btn l-btn-subtle h-6 px-2 text-meta"
               disabled={session.busy || regenerating}
               onClick={() => {
                 if (regenerating) return
+                if (!confirmRegen) return setConfirmRegen(true)
+                setConfirmRegen(false)
                 setRegenerating(true)
                 void window.sinter.session
                   .rewind(session.id, message.id)
@@ -137,7 +145,7 @@ function AssistantMessage({ session, message }: { session: SessionView; message:
             >
               <RotateCw className="w-3 h-3" />
               {t('chat.regenerate')}
-            </button>
+            </button></div>
           )}
         </div>
       )}
@@ -251,10 +259,11 @@ function UserMessage({ session, message }: { session: SessionView; message: Chat
             aria-label={t('chat.editMessage')}
             className="l-input !mt-0 resize-y"
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => (setConfirming(false), setText(e.target.value))}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 e.stopPropagation()
+                setConfirming(false)
                 setEditing(false)
               } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault()
@@ -270,7 +279,7 @@ function UserMessage({ session, message }: { session: SessionView; message: Chat
             <p className="m-0 text-xs text-fg-3">{t('chat.editHint')}</p>
           )}
           <div className="flex justify-end gap-1.5">
-            <button type="button" className="l-btn l-btn-subtle px-2" onClick={() => setEditing(false)}>
+            <button type="button" className="l-btn l-btn-subtle px-2" onClick={() => (setConfirming(false), setEditing(false))}>
               {t('desk.cancel')}
             </button>
             <button type="button" className="l-btn l-btn-primary px-2" disabled={!text.trim() || busy} onClick={() => void resend(confirming)}>
@@ -302,7 +311,7 @@ function UserMessage({ session, message }: { session: SessionView; message: Chat
           {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
           {copied ? t('chat.copied') : t('chat.copy')}
         </button>
-        <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" disabled={session.busy} onClick={() => (setText(message.text), setEditing(true))}>
+        <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" disabled={session.busy} onClick={() => (setConfirming(false), setText(message.text), setEditing(true))}>
           <Pencil className="w-3 h-3" />
           {t('chat.editResend')}
         </button>
@@ -547,7 +556,7 @@ export function ChatView({ session }: { session: SessionView }) {
       data-testid="chat-view"
       onKeyDown={(e) => {
         // Esc anywhere in a conversation stops a reply that is being written, unless something closer already took the key (a menu, an editor).
-        if (e.key !== 'Escape' || e.defaultPrevented || !session.busy || local) return
+        if (e.key !== 'Escape' || e.defaultPrevented || !session.busy || e.nativeEvent.isComposing) return
         if ((e.target as HTMLElement).closest('[aria-label="' + t('chat.editMessage') + '"], [role=dialog], [role=menu], [role=listbox]')) return
         stop()
       }}
@@ -612,7 +621,7 @@ export function ChatView({ session }: { session: SessionView }) {
         {slashMatches.length > 0 && (
           <ul role="listbox" aria-label={t('chat.slashList')} className="absolute bottom-full left-3 mb-1 z-20 min-w-56 m-0 p-1 list-none rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]">
             {slashMatches.map((c, i) => (
-              <li key={c.name} role="option" aria-selected={i === Math.min(slashAt, slashMatches.length - 1)}>
+              <li key={c.name} onMouseEnter={() => setSlashAt(i)} role="option" aria-selected={i === Math.min(slashAt, slashMatches.length - 1)}>
                 <button
                   type="button"
                   className="l-row w-full text-left aria-selected:bg-[var(--bg-selected)]"
@@ -656,7 +665,7 @@ export function ChatView({ session }: { session: SessionView }) {
               rows={1}
               aria-label={t('chat.placeholder')}
               value={input}
-              onChange={(e) => (setInput(e.target.value), setSlashAt(0))}
+              onChange={(e) => (setInput(e.target.value), setSlashOff(null), setSlashAt(0))}
               onKeyDown={(e) => {
                 if (slashMatches.length && !e.nativeEvent.isComposing) {
                   const at = Math.min(slashAt, slashMatches.length - 1)
@@ -674,7 +683,7 @@ export function ChatView({ session }: { session: SessionView }) {
                   }
                 }
                 // Esc stops a reply that is still being written.
-                if (e.key === 'Escape' && session.busy && !local) {
+                if (e.key === 'Escape' && session.busy && !e.nativeEvent.isComposing) {
                   e.stopPropagation()
                   return stop()
                 }
@@ -687,11 +696,12 @@ export function ChatView({ session }: { session: SessionView }) {
               className="flex-1 resize-none bg-transparent text-body text-fg placeholder:text-fg-2 outline-none leading-[1.5] max-h-[200px]"
               placeholder={t('chat.placeholder')}
             />
-            {session.busy && !local ? (
+            {session.busy && (
               <button type="button" aria-label={t('chat.stop')} title={`${t('chat.stop')} (Esc)`} className="l-btn l-btn-primary h-7 px-2.5" disabled={stopping} onClick={stop}>
                 <Square className="w-3 h-3 fill-current" />
               </button>
-            ) : (
+            )}
+            {(!session.busy || local) && (
               <button type="button" aria-label={t('chat.send')} className="l-btn l-btn-primary h-7 px-2.5" onClick={() => void submit()} disabled={!input.trim()}>
                 <ArrowUp className="w-3.5 h-3.5" />
               </button>

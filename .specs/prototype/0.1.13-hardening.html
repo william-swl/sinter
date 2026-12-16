@@ -1,0 +1,64 @@
+<!doctype html><!-- 已确认 -->
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sinter · 0.1.13</title><style>
+:root{--bg:#0C0D10;--panel:#13151B;--line:rgba(255,255,255,.1);--fg:#F5F6F9;--fg2:#9599A6;--fg3:#828796;--acc:#818CF8;--ok:#34D399;--warn:#F59E0B;--bad:#F87171}
+:root[data-theme=light]{--bg:#F6F7F9;--panel:#fff;--line:rgba(0,0,0,.12);--fg:#14161B;--fg2:#4B5160;--fg3:#5F6677;--acc:#4F5BD5;--ok:#047857;--warn:#B45309;--bad:#B91C1C}
+body{margin:0;padding:16px;background:var(--bg);color:var(--fg);font:13px/1.5 system-ui,sans-serif}
+h2{font-size:12px;color:var(--fg2);letter-spacing:.06em;margin:22px 0 6px}
+.top{display:flex;gap:8px;margin-bottom:8px}.top button,.b{background:none;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:2px 10px;height:26px}
+.b.p{background:var(--acc);color:#fff;border-color:transparent}.b.d{border-color:var(--bad);color:var(--bad)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;max-width:760px}
+.split{display:flex;gap:1px;background:var(--line);border-radius:6px;overflow:hidden;max-width:760px}.split>div{flex:1;background:var(--bg);min-height:70px}
+.split .hd{background:var(--panel);border-bottom:1px solid var(--line);padding:6px 10px;color:var(--fg2)}.split .act .hd{box-shadow:inset 0 2px 0 var(--acc);color:var(--fg)}
+.sw{display:inline-block;width:28px;height:16px;border-radius:99px;border:1px solid var(--line);position:relative;vertical-align:middle}.sw::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:99px;background:var(--fg3)}
+.sw.on{background:var(--acc);border-color:var(--acc)}.sw.on::after{background:#fff;left:14px}
+.pill{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:0 9px;height:22px;line-height:20px;margin-right:4px;color:var(--fg2)}.pill.on{border-color:var(--acc);color:var(--fg);background:rgba(129,140,248,.16)}
+.chip{display:inline-block;background:rgba(127,127,127,.18);border-radius:4px;padding:0 6px;margin-right:4px;font-size:12px}
+.strip{display:flex;gap:8px;align-items:center;padding:6px 10px;border-top:1px solid var(--line);background:rgba(248,113,113,.08);max-width:300px;color:var(--fg2)}.dot{width:6px;height:6px;border-radius:99px;background:var(--bad);display:inline-block}
+.bar{display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line);position:relative}.bar input{flex:1;background:rgba(127,127,127,.12);border:1px solid var(--line);border-radius:6px;color:var(--fg);padding:3px 8px}
+.prog{position:absolute;left:0;bottom:0;height:2px;width:35%;background:var(--acc)}
+.err{max-width:340px;margin:18px auto;text-align:center;border:1px solid var(--line);border-radius:12px;padding:14px}
+.m{color:var(--fg3);font-size:11px}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.tools{display:flex;gap:2px;margin-bottom:6px}.tools span{border:1px solid var(--line);border-radius:5px;padding:0 7px}
+.menu{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:4px;width:190px}.menu div{padding:4px 8px;border-radius:5px}
+.cols{display:grid;grid-template-columns:230px 1fr;gap:14px}.dl{background:rgba(52,211,153,.2)}.dr{background:rgba(248,113,113,.2)}
+.sel{display:inline-flex;gap:2px;border:1px solid var(--acc);border-radius:10px;background:var(--panel);padding:3px}.sel span{padding:2px 8px;border-radius:7px}
+
+.b.p{background:#4853bd;color:white}.card{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}.card span{flex:1 1 160px;white-space:pre-line}.b{height:auto;min-height:28px}main{max-width:780px;margin:auto}.card small{color:var(--fg2)}button{cursor:pointer}
+</style><main><div class="top"><button onclick="zh=!zh;draw()">English / 中文</button><button onclick="light=!light;draw()">Light / 深色</button></div><section></section></main>
+<script>
+let zh=localStorage.lang13==='zh',light=localStorage.theme13?localStorage.theme13==='light':matchMedia('(prefers-color-scheme: light)').matches
+const rows=[
+'##Workspace|工作区',
+'Close other tabs in this group|关闭本组其他标签;Close all tabs|关闭全部标签',
+'Contents · Filter headings…|目录 · 筛选标题…;×',
+'Added link hidden by filters|新链接被筛选条件隐藏;Clear filters|清除筛选',
+'##Conversation|对话',
+'Regenerating will discard this reply and later messages.|重新生成会删除这条回复及后续消息。;Cancel|取消;!Regenerate|重新生成',
+'What changes at low temperatures?\nCompare both models.|低温下有哪些变化？\n请比较两个模型。;!Starting…|正在启动…',
+'/q    ·    Generating…|/q    ·    正在生成…;Stop|停止',
+'All sources · Review.pdf #4|全部来源 · Review.pdf #4;Preview full text|预览全文',
+'##Editor & review|编辑与审计',
+'[^Review.pdf#    ·    Loading sections…|[^Review.pdf#    ·    正在加载章节…',
+'[^Review.pdf#    ·    No matching sections|[^Review.pdf#    ·    无匹配段落',
+'Title required|标题不能为空;Save|保存;Edit|编辑;⋯',
+'Archived challenge|已归档质询;Reopen|重新打开',
+'Reason for archiving…|归档原因…;Cancel|取消;!Archive|归档',
+'##Graph & dialogs|图谱与弹窗',
+'Model   2 / 4;↑;↓;×',
+'Brief · 3 of 12 selected|简报 · 已选 3 / 12;Select filtered|全选筛选结果;Clear filtered|清除筛选结果',
+'Snapshot preview failed|快照预览失败;Retry|重试',
+'Parent · Research → Models|父级 · 研究 → 模型;!Create|创建',
+'Feedback|反馈;Sending…|发送中…',
+'##Settings|设置',
+'Task routing · Choose a model|任务路由 · 请选择模型;Provider B;Model…|模型…',
+'Discard unsaved provider changes?|放弃未保存的供应商修改？;Keep editing|继续编辑;!Discard|放弃',
+'Search engine updated|已更新搜索引擎']
+function draw(){
+const root=document.documentElement
+root.lang=localStorage.lang13=zh?'zh':'en'
+root.dataset.theme=localStorage.theme13=light?'light':'dark'
+const t=s=>s.split('|')[+zh]||s.split('|')[0]
+document.querySelector('section').innerHTML=rows.map(r=>r.startsWith('##')?'<h2>'+t(r.slice(2))+'</h2>':'<div class="card">'+r.split(';').map((s,i)=>i?'<button class="b '+(s.startsWith('!')?'p':'')+'">'+t(s.replace(/^!/,''))+'</button>':'<span>'+t(s)+'</span>').join('')+'</div>').join('')
+}
+draw()
+</script></html>

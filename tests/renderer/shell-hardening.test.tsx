@@ -209,3 +209,13 @@ it('[R-DESK-28] ⌘⇧B folds the right pane the way ⌘B folds the left one, an
   // The key caps ⌘1 / ⌘3 are no longer drawn in the headers; they are in the tooltips.
   expect(screen.queryByText('⌘1')).not.toBeInTheDocument()
 })
+
+it('[R-DESK-28] pane shortcuts respect editing and modal focus', () => {
+  const action = vi.fn()
+  renderHook(() => usePaneShortcuts(action, action))
+  render(<input aria-label="editor" />)
+  fireEvent.keyDown(screen.getByLabelText('editor'), { key: 'b', metaKey: true })
+  render(<div role="dialog" aria-modal="true" />)
+  fireEvent.keyDown(window, { key: '1', metaKey: true })
+  expect(action).not.toHaveBeenCalled()
+})

@@ -104,6 +104,7 @@ export function HistoryModal({ close }: { close: () => void }) {
   const [loaded, show] = useState<{ id: string; files: Awaited<ReturnType<typeof window.sinter.preview>> }>({ id: '', files: [] })
   const files = loaded.id === id ? loaded.files : []
   const [confirm, ask] = useState(false)
+  const [previewAttempt, retryPreview] = useState(0)
   const [error, fail] = useState(false)
   const [listFailed, setListFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -131,7 +132,7 @@ export function HistoryModal({ close }: { close: () => void }) {
     return () => {
       live = false
     }
-  }, [id])
+  }, [id, previewAttempt])
   const who = (actor: string) => t(actor === 'user' ? 'history.you' : 'history.system')
   return (
     <div className="grid gap-4 md:grid-cols-[minmax(0,280px)_minmax(0,1fr)]" data-testid="history-layout">
@@ -178,10 +179,10 @@ export function HistoryModal({ close }: { close: () => void }) {
         {id && loaded.id === id && !files.length && <p className="text-fg-3" data-testid="history-no-diff">{t('desk.noDiff')}</p>}
         <div className="max-h-[48vh] overflow-y-auto">
           {files.map((f) => (
-            <FileChange key={f.file} file={f.file} before={f.before} after={f.after} />
+            <FileChange key={`${id}:${f.file}`} file={f.file} before={f.before} after={f.after} />
           ))}
         </div>
-        {error && <p role="alert">{t('desk.fail')}</p>}
+        {error && <p role="alert">{t('desk.fail')} {loaded.id !== id && <button className="l-btn l-btn-sm" onClick={() => { fail(false); retryPreview(n => n + 1) }}>{t('desk.retry')}</button>}</p>}
         {!!files.length && (
           <div className="flex flex-wrap items-center gap-2">
             {confirm ? (

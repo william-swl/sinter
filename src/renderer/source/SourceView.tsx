@@ -130,16 +130,22 @@ export function Stepper({ outline, chunkId, go }: { outline: SourceOutline; chun
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLSpanElement>(null)
+  const [filter, setFilter] = useState('')
+  const trigger = useRef<HTMLButtonElement>(null)
+  const closeList = () => { setOpen(false); setFilter(''); trigger.current?.focus() }
   const index = outline.chunks.findIndex((c) => c.id === chunkId)
   const current = outline.chunks[index]
   // The contents list opens on the fragment being read.
   useEffect(() => {
-    if (open) box.current?.querySelector('[aria-selected=true]')?.scrollIntoView?.({ block: 'center' })
+    if (!open) return
+    const selected = box.current?.querySelector<HTMLElement>('[aria-selected=true]') ?? box.current?.querySelector<HTMLElement>('[role=option]')
+    selected?.scrollIntoView?.({ block: 'center' })
+    selected?.focus()
   }, [open])
   useEffect(() => {
     if (!open) return
     const away = (e: MouseEvent | KeyboardEvent) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) setOpen(false)
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) closeList()
     }
     document.addEventListener('mousedown', away)
     document.addEventListener('keydown', away)
@@ -153,7 +159,7 @@ export function Stepper({ outline, chunkId, go }: { outline: SourceOutline; chun
       <button type="button" className="l-btn h-6 px-2 text-meta" disabled={index <= 0} onClick={() => go(outline.chunks[index - 1]!.id)}>
         {t('source.prev')}
       </button>
-      <button type="button" className="l-btn h-6 px-2 text-meta font-mono-num gap-1" aria-expanded={open} aria-haspopup="listbox" title={t('source.contents')} onClick={() => setOpen((o) => !o)} data-testid="source-position">
+      <button type="button" className="l-btn h-6 px-2 text-meta font-mono-num gap-1" aria-expanded={open} aria-haspopup="listbox" title={t('source.contents')} ref={trigger} onClick={() => open ? closeList() : setOpen(true)} data-testid="source-position">
         {t('source.position', { n: index >= 0 ? index + 1 : '–', total: outline.chunks.length })}
         {current?.page ? ` · ${t('chat.pageN', { n: current.page })}` : ''}
         <ChevronDown className="w-3 h-3" />
@@ -166,21 +172,22 @@ export function Stepper({ outline, chunkId, go }: { outline: SourceOutline; chun
           role="listbox"
           aria-label={t('source.contents')}
           onKeyDown={(e) => {
-            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+            if (!['ArrowDown','ArrowUp','Home','End'].includes(e.key) || (e.target instanceof HTMLInputElement && e.key !== 'ArrowDown')) return
             const items = [...(box.current?.querySelectorAll<HTMLElement>('[role=option]') ?? [])]
             e.preventDefault()
             const at = items.indexOf(document.activeElement as HTMLElement)
-            items[Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))]?.focus()
+            items[e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))]?.focus()
           }}
           className="absolute left-0 top-8 z-30 w-72 max-h-[50vh] overflow-y-auto p-1 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]">
-          {outline.chunks.map((c, i) => (
+          {outline.chunks.length > 15 && <input className="l-input" value={filter} aria-label={t('left.filter')} onChange={e => setFilter(e.target.value)} />}
+          {outline.chunks.map((c, i) => (!filter || [i + 1, c.page, c.id, outline.sections.find(s => s.id === c.sectionId)?.title].join(' ').toLowerCase().includes(filter.toLowerCase())) && (
             <button
               key={c.id}
               type="button"
               role="option"
               aria-selected={c.id === chunkId}
               className="l-row w-full text-left aria-selected:bg-[var(--bg-selected)]"
-              onClick={() => (setOpen(false), go(c.id))}
+              onClick={() => (closeList(), go(c.id))}
             >
               <span className="font-mono-num text-xs text-fg-3 w-6 shrink-0">{i + 1}</span>
               <span className="truncate flex-1">{outline.sections.find((s) => s.id === c.sectionId)?.title || t('source.untitledSection')}</span>

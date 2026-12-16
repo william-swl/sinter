@@ -137,6 +137,7 @@ describe('claim drafts and the unsaved-text guard', () => {
     let answer: boolean | undefined
     const asked = guard().then((ok) => (answer = ok))
     fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Go to tab' }))
     await asked
     expect(answer).toBe(false)
     expect(draftIds()).toEqual(['cl_1'])
@@ -164,10 +165,10 @@ describe('claim drafts and the unsaved-text guard', () => {
     const concepts = screen.getByTestId('related-concepts')
     expect(within(concepts).getAllByText('Chain pairing').length).toBeGreaterThan(0)
     fireEvent.focus(within(concepts).getByRole('combobox'))
-    fireEvent.click(within(concepts).getByRole('option', { name: 'Core architecture' }).querySelector('button')!)
+    fireEvent.click(screen.getByRole('option', { name: 'Core architecture' }).querySelector('button')!)
     expect(useDrafts.getState().claims.cl_1!.related_concepts).toEqual(['c_02', 'c_01'])
     fireEvent.change(within(concepts).getByRole('combobox'), { target: { value: 'zzz' } })
-    expect(within(concepts).getByText('No match')).toBeInTheDocument()
+    expect(screen.getByText('No match')).toBeInTheDocument()
     fireEvent.click(within(screen.getByTestId('related-raw')).getByRole('button', { name: 'Remove 01.pdf' }))
     expect(useDrafts.getState().claims.cl_1!.related_raw).toEqual([])
   })

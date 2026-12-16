@@ -31,6 +31,7 @@ export const IpcChannel = {
   settingsSetRoute: 'settings:setRoute',
   settingsTest: 'settings:test',
   settingsUseShared: 'settings:useShared',
+  desktopState: 'desktop:state',
   focusSession: 'desktop:focusSession',
   note: 'desktop:note',
   change: 'desktop:change',
@@ -121,6 +122,8 @@ export const IpcEvent = {
   chatDelta: 'chat:delta',
   compilerChanged: 'compiler:changed',
   confirmExit: 'desktop:confirm-exit',
+  menuCommand: 'desktop:menuCommand',
+  fullscreen: 'desktop:fullscreen',
   closeTab: 'desktop:closeTab',
   browserUpdate: 'browser:update',
   ledgerChanged: 'sources:ledgerChanged',
@@ -134,6 +137,8 @@ export type Notice =
 
 export interface IpcEventPayloads {
   [IpcEvent.confirmExit]: undefined
+  [IpcEvent.menuCommand]: 'open' | 'create' | 'settings' | 'left' | 'right'
+  [IpcEvent.fullscreen]: boolean
   [IpcEvent.closeTab]: undefined
   [IpcEvent.browserUpdate]: import('./browser').BrowserUpdate
   [IpcEvent.workspaceChanged]: WorkspaceView | null
@@ -160,6 +165,7 @@ export interface SinterApi {
   readSession(id: string): Promise<import('./workspace').SessionView>
   /** R-OBS-08: prompt-cache hit per session and for background tasks. */
   cacheStats(): Promise<import('./workspace').CacheStats>
+  desktopState(language: 'en' | 'zh'): Promise<boolean>
   focusSession(id: string | null): Promise<void>
   note(root: string, id: string): Promise<import('./desktop').Note>
   change(root: string, value: import('./desktop').Change): Promise<import('./desktop').Outcome>

@@ -8,7 +8,9 @@ function ToastCard({ toast }: { toast: Toast }) {
   const { t } = useTranslation()
   const dismiss = useToasts((s) => s.dismiss)
   // R-DESK-11: the countdown stops while the pointer or the keyboard focus is on the toast, and starts over when it leaves.
-  const [paused, setPaused] = useState(false)
+  const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const paused = hovered || focused
   useEffect(() => {
     if (paused) return
     const timer = setTimeout(() => dismiss(toast.id), toast.tone === 'error' ? 8000 : toast.action ? 8000 : 3200)
@@ -19,10 +21,10 @@ function ToastCard({ toast }: { toast: Toast }) {
     <div
       role={toast.tone === 'error' ? 'alert' : 'status'}
       className={`pointer-events-auto relative overflow-hidden flex items-start gap-2.5 pl-3.5 pr-8 py-3 rounded-xl border max-w-[330px] select-text ${toast.tone === 'error' ? 'border-danger/50' : 'border-line'} animate-modal bg-[var(--bg-toast)] shadow-[var(--shadow-toast)] backdrop-blur-md`}
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      onFocus={() => setPaused(true)}
-      onBlur={() => setPaused(false)}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false) }}
     >
       <button type="button" className="absolute top-1.5 right-1.5 l-btn l-btn-sm !px-1.5 text-fg-3" aria-label={t('toast.dismiss')} onClick={() => dismiss(toast.id)}>
         ×

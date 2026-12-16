@@ -1,7 +1,8 @@
+import { readWindow, trackWindow } from './window-state'
 import { BrowserOrchestrator } from './browser/orchestrator'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, safeStorage, screen, shell } from 'electron'
 import { IpcEvent, WINDOW_BACKGROUND, type IpcEventName, type IpcEventPayloads } from '../shared/ipc'
 import { createIpcHandlers, registerIpcHandlers } from './ipc'
 import { CLOSE_TAB_EVENT, menuTemplate } from './menu'
@@ -41,9 +42,10 @@ function send<E extends IpcEventName>(event: E, payload: IpcEventPayloads[E]): v
 }
 
 function createWindow(): BrowserWindow {
+  const file = join(app.getPath('userData'), 'window-state.json')
+  const bounds = readWindow(file, rect => screen.getDisplayMatching(rect).workArea)
   const win = new BrowserWindow({
-    width: 1440,
-    height: 900,
+    ...(bounds ? { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height } : { width: 1440, height: 900, center: true }),
     minWidth: 720,
     minHeight: 480,
     show: false,
@@ -58,7 +60,13 @@ function createWindow(): BrowserWindow {
     }
   })
 
-  win.once('ready-to-show', () => win.show())
+  trackWindow(win, file)
+  win.on('enter-full-screen', () => send(IpcEvent.fullscreen, true))
+  win.on('leave-full-screen', () => send(IpcEvent.fullscreen, false))
+  win.once('ready-to-show', () => {
+    if (bounds?.maximized) win.maximize()
+    win.show()
+  })
   win.on('close', (e) => {
     deferExit(e, 'close')
   })
@@ -149,16 +157,24 @@ const services = new AppServices({
   }
 })
 
-void app.whenReady().then(async () => {
+function installMenu(zh: boolean) {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(
-      menuTemplate({ isMac: process.platform === 'darwin', name: app.name, dev: !app.isPackaged, closeTab: () => mainWindow?.webContents.send(CLOSE_TAB_EVENT) })
+      menuTemplate({ zh, command: command => send(IpcEvent.menuCommand, command), isMac: process.platform === 'darwin', name: app.name, dev: !app.isPackaged, closeTab: () => mainWindow?.webContents.send(CLOSE_TAB_EVENT) })
     )
   )
+}
+
+void app.whenReady().then(async () => {
+  installMenu(false)
   browser = new BrowserOrchestrator(services, () => mainWindow)
   registerIpcHandlers(
     ipcMain,
     createIpcHandlers({
+      desktopState: zh => {
+        installMenu(zh)
+        return mainWindow?.isFullScreen() ?? false
+      },
       version: app.getVersion(),
       platform: process.platform,
       nativeTheme,

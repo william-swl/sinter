@@ -33,6 +33,7 @@ export function ClaimEditor({ id }: { id: string }) {
   // The claim as the file says now; the draft remembers the version it started from.
   const [disk, setDisk] = useState<ClaimDoc | null | undefined>()
   const draft = useDrafts((s) => s.claims[id])
+  const titleField = useRef<HTMLInputElement>(null)
   const [mode, setMode] = useState<'read' | 'edit'>(draft || openInEdit.delete(id) ? 'edit' : 'read')
   const [deleting, setDeleting] = useState(false)
   // R-DESK-07: one save at a time; a second press while the first is on its way would send the old hash again and report a conflict that is not there.
@@ -89,27 +90,34 @@ export function ClaimEditor({ id }: { id: string }) {
   if (disk === undefined) return <p className="p-4">{t('desk.loading')}</p>
   if (disk === null) return <p className="p-4">{t('desk.fail')}</p>
   const shown: Pick<ClaimEdit, 'title' | 'body' | 'related_concepts' | 'related_raw'> = draft ?? disk
-  const conflict = !!draft && draft.hash !== disk.hash
+  const conflict = !saving && !!draft && draft.hash !== disk.hash
   // The first edit starts a draft from what is on disk; every later edit changes it.
   const patch = (value: Partial<ClaimEdit>) => {
     const next = { ...(useDrafts.getState().claims[id] ?? { id, hash: disk.hash, title: disk.title, body: disk.body, related_concepts: disk.related_concepts, related_raw: disk.related_raw }), ...value }
     // Typing the text back to what the file says leaves nothing unsaved.
     const same = next.hash === disk.hash && next.title === disk.title && next.body === disk.body && next.related_concepts.join('\n') === disk.related_concepts.join('\n') && next.related_raw.join('\n') === disk.related_raw.join('\n')
-    if (same) discard([id])
+    if (same && !savingRef.current) discard([id])
     else useDrafts.setState((s) => ({ claims: { ...s.claims, [id]: next } }))
   }
   const send = async (edit: ClaimEdit, hash: string) => {
-    if (savingRef.current) return
+    if (savingRef.current || !edit.title.trim()) return
     savingRef.current = true
     setSaving(true)
     try {
       const outcome = await window.sinter.claims.update({ id, hash, title: edit.title, body: edit.body, related_concepts: edit.related_concepts, related_raw: edit.related_raw })
       if (outcome !== 'ok') return void toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
-      if (edit === useDrafts.getState().claims[id]) discard([id])
+      const doc = await load()
+      if (useWorkspace.getState().view?.root !== view?.root) return
+      if (doc) setDisk(doc)
+      const current = useDrafts.getState().claims[id]
+      if (edit === current) discard([id])
+      else if (current?.hash === edit.hash && doc && doc.title === edit.title && doc.body === edit.body &&
+        doc.related_concepts.join('\n') === edit.related_concepts.join('\n') && doc.related_raw.join('\n') === edit.related_raw.join('\n')) {
+        useDrafts.setState(s => ({ claims: { ...s.claims, [id]: { ...current, hash: doc.hash } } }))
+      }
       setJustSaved(true)
       if (savedTimer.current) clearTimeout(savedTimer.current)
       savedTimer.current = setTimeout(() => setJustSaved(false), 1500)
-      await refresh()
     } catch {
       toast({ tone: 'warn', title: t('claims.saveFailed') })
     } finally {
@@ -117,7 +125,15 @@ export function ClaimEditor({ id }: { id: string }) {
       setSaving(false)
     }
   }
-  const save = () => (draft && !conflict ? send(draft, draft.hash) : undefined)
+  const save = () => {
+    if (draft && !draft.title.trim()) {
+      toast({ tone: 'warn', title: t('requiredTitle') })
+      setMode('edit')
+      requestAnimationFrame(() => titleField.current?.focus())
+      return
+    }
+    return (draft && !conflict ? send(draft, draft.hash) : undefined)
+  }
   // R-DESK-07: keep my version on purpose; it is saved against the file's current version.
   const overwrite = () => (draft ? send(draft, disk.hash) : undefined)
   const setStatus = async (status: ClaimStatus) => {
@@ -205,6 +221,13 @@ export function ClaimEditor({ id }: { id: string }) {
             {t('desk.save')} {modLabel('S')}
           </button>
         )}
+        <span className="inline-flex rounded-md border border-line overflow-hidden" role="group" aria-label={t('desk.mode')}>
+          {(['read', 'edit'] as const).map((m) => (
+            <button key={m} type="button" aria-pressed={mode === m} className="px-3 py-0.5 aria-pressed:bg-[var(--bg-selected)]" onClick={() => setMode(m)}>
+              {t('desk.' + m)}
+            </button>
+          ))}
+        </span>
         <span ref={menuBox} className="relative">
           <button type="button" className="l-btn !px-1.5" aria-haspopup="menu" aria-expanded={menu} aria-label={t('desk.more')} title={t('desk.more')} onClick={() => setMenu((m) => !m)}>
             <MoreHorizontal className="w-3.5 h-3.5" />
@@ -217,13 +240,6 @@ export function ClaimEditor({ id }: { id: string }) {
             </div>
           )}
         </span>
-        <span className="inline-flex rounded-md border border-line overflow-hidden" role="group" aria-label={t('desk.mode')}>
-          {(['read', 'edit'] as const).map((m) => (
-            <button key={m} type="button" aria-pressed={mode === m} className="px-3 py-0.5 aria-pressed:bg-[var(--bg-selected)]" onClick={() => setMode(m)}>
-              {t('desk.' + m)}
-            </button>
-          ))}
-        </span>
       </div>
       {deleting && (
         <ConfirmDelete title={t('desk.deleteClaimTitle', { name: shown.title })} onConfirm={remove} onClose={() => setDeleting(false)}>
@@ -234,7 +250,7 @@ export function ClaimEditor({ id }: { id: string }) {
       {conflict && <ConflictBar testId="claim-conflict" disk={disk.body} mine={shown.body} facts={[{ label: t('desk.fieldTitle'), disk: disk.title, mine: shown.title }, { label: t('desk.fieldConcepts'), disk: disk.related_concepts.join(', '), mine: shown.related_concepts.join(', ') }, { label: t('desk.fieldRelated'), disk: disk.related_raw.join(', '), mine: shown.related_raw.join(', ') }]} onOverwrite={() => void overwrite()} onDiscard={() => discard([id])} />}
       {mode === 'read' ? (
         <article ref={readRef} className="select-text" data-testid="claim-read">
-          <h1 className="text-display font-semibold text-fg mb-2">{shown.title}</h1>
+          <h1 className="text-display font-semibold text-fg mb-2">{shown.title.trim() || t('requiredTitle')}</h1>
           <div className="text-body leading-[1.7] text-fg-body">
             <RichText text={shown.body} citations={citations} onCitation={openCitation} />
           </div>
@@ -246,7 +262,7 @@ export function ClaimEditor({ id }: { id: string }) {
         <>
           <label className="block text-meta text-fg-2">
             {t('desk.title')}
-            <input className="l-input font-semibold text-body" value={shown.title} aria-invalid={!shown.title.trim() || undefined} onChange={(e) => patch({ title: e.target.value })} />
+            <input ref={titleField} className="l-input font-semibold text-body" value={shown.title} aria-invalid={!shown.title.trim() || undefined} onChange={(e) => patch({ title: e.target.value })} />
             {!shown.title.trim() && (
               <span className="block mt-0.5 text-meta text-danger" role="alert">
                 {t('desk.titleRequired')}

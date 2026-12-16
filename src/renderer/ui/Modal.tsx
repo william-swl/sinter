@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 /** R-DESK-08: the open dialogs, last one on top. Only the top one answers Escape. */
@@ -31,18 +31,21 @@ export function Modal({
 }) {
   const { t } = useTranslation()
   const dialog = useRef<HTMLElement>(null)
+  const [from] = useState(() => document.activeElement as HTMLElement | null)
   const token = useRef(Symbol('modal'))
   // The dialog takes focus when it opens (unless a field inside already has it) and hands it back to what opened it.
   useEffect(() => {
     const id = token.current
     stack.push(id)
-    const from = document.activeElement as HTMLElement | null
     if (!dialog.current?.contains(document.activeElement)) dialog.current?.focus()
     return () => {
+      const top = stack.at(-1) === id
       stack.splice(stack.indexOf(id), 1)
-      if (from && from.isConnected && !stack.length) from.focus?.()
+      if (!top) return
+      if (from?.isConnected && from !== document.body) from.focus()
+      else if (stack.length) Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')).at(-1)?.focus()
     }
-  }, [])
+  }, [from])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -54,7 +57,7 @@ export function Modal({
       if (e.key !== 'Enter' || !onConfirm || e.isComposing) return
       // Enter inside a text box or on a button keeps its own meaning.
       const target = e.target as HTMLElement | null
-      if (target && /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(target.tagName)) return
+      if (e.defaultPrevented || (target instanceof HTMLElement && (target.isContentEditable || target.closest('input,textarea,select,button,a,[contenteditable="true"]')))) return
       e.preventDefault()
       onConfirm()
     }
@@ -72,7 +75,7 @@ export function Modal({
         tabIndex={-1}
         onKeyDown={(e) => {
           // Tab and Shift+Tab go round inside the dialog.
-          if (e.key !== 'Tab') return
+          if (stack.at(-1) !== token.current || e.key !== 'Tab') return
           const items = [...(dialog.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter((el) => !el.closest('[hidden]'))
           if (!items.length) return e.preventDefault()
           const first = items[0]!

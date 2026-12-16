@@ -31,3 +31,5 @@
 - 页面一直没加载成功时，失败卡片的「重试」和「在系统浏览器打开」使用刚才请求的那个地址（地址栏文字规范化之后的），不会因为页面还没有自己的地址而变成「被拦截」或没有反应；主进程对这个地址同样只接受 http / https。
 - 地址栏的占位符写明当前搜索引擎；空白页上可直接切换引擎；工具栏窄于约 560px 时，复制地址与在系统浏览器打开收进 `⋯` 菜单，地址栏和「摄入」始终可见。
 - `host:port`（如 `nas:8080`、`devbox:3000/docs`）补 `http://`；域名只认 ASCII 顶级域，`react.js`、`notes.md`、`3.5版本` 这样的文件名或中文文字走搜索，带路径的（`example.org/readme.md`）仍是网址。
+
+R-BRW-04、R-BRW-06、R-DESK-21。网页焦点下 macOS 使用 Command，其余平台使用 Ctrl。J 将选区入队，工作台快捷键转交主界面。已有网页拦截非网页地址时保留当前页，空白页允许退回。首次加载失败按原始目标重试或外部打开。窄栏菜单在点击外部、Esc 或恢复宽栏时关闭。搜索引擎由设置与已开页面共享。见 tests/node/shortcuts.test.ts、tests/renderer/browser-tab.test.tsx 和 polish-primitives.test.tsx。

@@ -31,7 +31,7 @@ export const draftIds = (s: Pick<Drafts, 'notes' | 'claims'> = useDrafts.getStat
 export const hasDrafts = (): boolean => draftIds().length > 0
 export const draftTitle = (id: string): string => {
   const s = useDrafts.getState()
-  return s.notes[id]?.title ?? s.claims[id]?.title ?? id
+  return (s.notes[id]?.title ?? s.claims[id]?.title)?.trim() || i18n.t('untitledDraft', { id })
 }
 
 export function discard(ids: string[]) {

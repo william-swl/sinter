@@ -185,6 +185,7 @@ export function Actions() {
     [root]
   )
   function go(target: Target) {
+    if (target.kind === 'hit' && found.query !== query) return
     close()
     if (target.kind === 'command') return run(target.id)
     const learning = useLearning.getState()
@@ -202,13 +203,18 @@ export function Actions() {
     else if (target.kind === 'session') void learning.openSession(target.id)
     else void openRawFile(target.file, target.name, { indexed: target.indexed, busy: ingest.some((i) => i.file === target.file), t })
   }
+  const [submitting, setSubmitting] = useState(false)
   async function submit() {
+    if (submitting || !value.trim()) return
+    setSubmitting(true)
     try {
       await window.sinter.feedback(view.root, { ...anchor, tag, text: value })
       toast({ tone: 'success', title: t('desk.feedbackSaved') })
       close()
     } catch {
       status(t('desk.fail'))
+    } finally {
+      setSubmitting(false)
     }
   }
   return (
@@ -248,7 +254,6 @@ export function Actions() {
                       e.preventDefault()
                       const chosen = list[Math.min(pos, list.length - 1)]!
                       // A text match left over from the previous words is not what was typed now.
-                      if (chosen.value.kind === 'hit' && found.query !== query) return
                       go(chosen.value)
                     }
                     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -264,6 +269,7 @@ export function Actions() {
                       <button
                         role="option"
                         aria-selected={Math.min(pos, list.length - 1) === i}
+                        disabled={e.value.kind === 'hit' && found.query !== query}
                         onClick={() => go(e.value)}
                         onMouseMove={() => Math.min(pos, list.length - 1) !== i && highlight(i)}
                         className="w-full text-left rounded px-2 py-1.5 aria-selected:bg-[var(--bg-selected)] flex items-center gap-2"
@@ -314,7 +320,7 @@ export function Actions() {
                     </button>
                   ))}
                 </div>
-                <button className="l-btn l-btn-primary px-3">{t('desk.save')} ↵</button>
+                <button disabled={submitting || !value.trim()} className="l-btn l-btn-primary px-3">{t('desk.save')} ↵</button>
               </form>
             )}
             {mode === 'report' && (

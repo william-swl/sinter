@@ -70,3 +70,18 @@ it('[R-Q-09] Explore shows “Opening…” and ignores a second click until the
   expect(screen.queryByRole('button', { name: 'Opening…' })).not.toBeInTheDocument()
   expect(screen.getAllByRole('button', { name: /Explore/ })).toHaveLength(2)
 })
+
+it('[R-Q-09] a delayed failure leaves the question focused for retry or Escape', async () => {
+  let reject!: (e: Error) => void
+  vi.mocked(fake().queue.add).mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
+  render(<QueueView />)
+  fireEvent.click(screen.getByRole('button', { name: '+ New question' }))
+  const box = screen.getByPlaceholderText('Type a question…')
+  fireEvent.change(box, { target: { value: 'Q?' } })
+  fireEvent.keyDown(box, { key: 'Enter' })
+  expect(box).not.toBeDisabled()
+  await act(async () => reject(new Error("offline")))
+  await waitFor(() => expect(box).toHaveFocus())
+  await userEvent.setup().keyboard('{Escape}')
+  expect(screen.queryByTestId('new-question')).toBeNull()
+})

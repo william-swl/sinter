@@ -35,3 +35,12 @@ describe('how shortcuts are written', () => {
     expect(modLabel(',', false)).toBe('Ctrl+,')
   })
 })
+
+it('[R-DESK-21] routes browser Ctrl+J locally and Ctrl+K to the shell', async () => {
+  const { browserShortcut } = await import('../../src/shared/shortcuts')
+  const input = { type: 'keyDown', meta: false, shift: false, control: true, key: 'j' }
+  expect(browserShortcut(input, false)).toBe('queue')
+  expect(browserShortcut({ ...input, key: 'k' }, false)).toBe('k')
+  expect(browserShortcut({ ...input, type: 'keyUp' }, false)).toBeNull()
+  expect(browserShortcut(input, true)).toBeNull()
+})

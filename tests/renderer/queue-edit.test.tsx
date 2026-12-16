@@ -260,3 +260,13 @@ it('[R-Q-13] the search box has a clear button and Escape clears it; when only a
   expect(tip).toHaveClass('bottom-full', 'pb-1')
   expect(screen.getByRole('button', { name: 'Inherited from the parent conversation' })).toHaveAttribute('aria-describedby', tip.id)
 })
+
+it('[R-Q-10] editing one question leaves another question editable', async () => {
+  useLearning.setState({ queue: [item({ source: 'manual' }), item({ source: 'manual', id: 'q_2' })] })
+  const user = userEvent.setup()
+  render(<QueueView />)
+  const cards = screen.getAllByRole('article')
+  await choose(user, cards[0]!, 'Edit')
+  await user.click(within(cards[1]!).getByRole('button', { name: 'More actions' }))
+  expect(within(cards[1]!).getByRole('menuitem', { name: 'Edit' })).toBeVisible()
+})

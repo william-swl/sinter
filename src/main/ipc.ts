@@ -7,6 +7,7 @@ export interface IpcDeps {
   version: string
   platform: string
   nativeTheme: { themeSource: ThemeSource; readonly shouldUseDarkColors: boolean }
+  desktopState(zh: boolean): boolean
   setWindowBackground(color: string): void
   services: Pick<
     AppServices,
@@ -131,6 +132,10 @@ export function createIpcHandlers(deps: IpcDeps) {
     [IpcChannel.settingsTest]: (input: unknown) => s.settings.test(input),
     [IpcChannel.cacheStats]: () => s.learning().cacheStats(),
     [IpcChannel.readSession]: (id: unknown) => s.learning().view(matching(id, SESSION_ID, 'session id')),
+    [IpcChannel.desktopState]: (language: unknown) => {
+      if (language !== 'en' && language !== 'zh') throw new Error('Invalid language')
+      return deps.desktopState(language === 'zh')
+    },
     [IpcChannel.focusSession]: (id: unknown) => s.learning().focus(id === null ? null : matching(id, SESSION_ID, 'session id')),
     [IpcChannel.note]: (root: unknown, id: unknown) => s.note(absolutePath(root), text(id)),
     [IpcChannel.change]: (root: unknown, value: unknown) => s.change(absolutePath(root), value),

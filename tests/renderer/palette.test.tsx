@@ -237,6 +237,7 @@ it('[R-DESK-30] Enter never opens a text match left over from the previous words
   // A new query is typed: the old match is still on screen (faded) but Enter must not take it.
   vi.mocked(fake().workspace.search).mockImplementation(() => new Promise(() => {}))
   fireEvent.change(box, { target: { value: 'pairing now' } })
+  expect(screen.getByTestId("body-hit").closest("button")).toBeDisabled()
   fireEvent.keyDown(box, { key: 'Enter' })
   expect(useLearning.getState().target).toBeNull()
 })

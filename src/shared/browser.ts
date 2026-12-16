@@ -15,7 +15,7 @@ export interface BrowserUpdate {
   url?: string
   title?: string
   state?: 'loading' | 'ready' | 'failed' | 'blocked'
-  notice?: 'empty' | 'queued' | 'download' | 'downloadFailed' | 'unreadable'
+  notice?: 'blocked' | 'empty' | 'queued' | 'download' | 'downloadFailed' | 'unreadable'
   open?: string
   /** The `raw/` file a `download` notice saved. */
   file?: string

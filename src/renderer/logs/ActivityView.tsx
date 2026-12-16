@@ -50,6 +50,7 @@ export function ActivityView() {
   const [attempt, setAttempt] = useState(0)
   const [only, setOnly] = useState<'all' | 'sources' | 'problems'>('all')
   const [tech, setTech] = useState(false)
+  const root = useWorkspace(s => s.view?.root)
   const traceId = useWorkspace((s) => s.traceId)
   const [copied, setCopied] = useState(false)
   useEffect(() => {
@@ -65,7 +66,7 @@ export function ActivityView() {
       active = false
       off()
     }
-  }, [attempt])
+  }, [attempt, root])
   const problem = (e: LogEvent) => e.event === 'error.caught' || e.event === 'circuit.tripped' || e.event === 'ingest.degraded'
   const rows = events.flatMap((e) => {
     const text = describe(t, e)

@@ -29,3 +29,19 @@ describe('application menu', () => {
     expect(menuTemplate({ isMac: false, name: 'Sinter', dev: false, closeTab: () => {} })[0]).not.toMatchObject({ role: 'appMenu' })
   })
 })
+
+it('[R-DESK-09] localizes file and view commands and dispatches open', () => {
+  const command = vi.fn()
+  const template = menuTemplate({ isMac: false, name: 'Sinter', dev: false, closeTab: vi.fn(), zh: true, command })
+  const items = template.find(m => m.label === '文件')!.submenu as { accelerator?: string; click?: () => void }[]
+  items.find(m => m.accelerator === 'CmdOrCtrl+O')!.click?.()
+  expect(command).toHaveBeenCalledWith('open')
+  expect(JSON.stringify(template)).toContain('zoomIn')
+})
+
+it('[R-DESK-ROOT] rejects unreachable bounds and preserves a visible secondary display', async () => {
+  const { restoreWindow } = await import('../../src/main/window-state')
+  const saved = { x: -1300, y: 40, width: 1200, height: 800, maximized: true }
+  expect(restoreWindow(saved, () => ({ x: 0, y: 0, width: 1400, height: 900 }))).toBeNull()
+  expect(restoreWindow(saved, () => ({ x: -1400, y: 0, width: 1400, height: 900 }))).toEqual(saved)
+})

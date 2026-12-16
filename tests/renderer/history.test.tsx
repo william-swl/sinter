@@ -138,3 +138,11 @@ it('[R-SNAP-09] every reworded line of a block gets its changed words marked, an
   expect([...file.querySelectorAll('mark')].map((m) => m.textContent?.trim())).toEqual(['big', 'red'])
   expect(file.querySelector('pre')!.className).not.toMatch(/max-h/)
 })
+
+it('[R-SNAP-06] retries a failed preview', async () => {
+  vi.mocked(fake().preview).mockRejectedValueOnce(new Error()).mockResolvedValue([])
+  render(<HistoryModal close={() => {}} />)
+  fireEvent.click(await screen.findByRole('button', { name: /min ago/ }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+  expect(await screen.findByTestId('history-no-diff')).toBeVisible()
+})

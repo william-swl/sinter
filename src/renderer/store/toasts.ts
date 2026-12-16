@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 
 export interface Toast {
+  scope?: 'workspace' | 'global'
   id: number
   title: string
   detail?: string
@@ -20,7 +21,14 @@ export const useToasts = create<ToastState>((set) => ({
   toasts: [],
   push(toast) {
     const id = nextId++
-    set((s) => ({ toasts: [...s.toasts, { ...toast, id }] }))
+    set((s) => {
+      const toasts = s.toasts.filter(t => t.title !== toast.title || t.detail !== toast.detail || t.tone !== toast.tone || (t.scope ?? 'workspace') !== (toast.scope ?? 'workspace'))
+      if (toasts.length >= 4) {
+        const index = toasts.findIndex(t => t.tone !== 'error' && t.tone !== 'warn')
+        toasts.splice(Math.max(0, index), 1)
+      }
+      return { toasts: [...toasts, { ...toast, id }] }
+    })
     return id
   },
   dismiss(id) {

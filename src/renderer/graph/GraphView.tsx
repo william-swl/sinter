@@ -180,6 +180,7 @@ export function GraphView() {
   /** R-GRAPH-03: whether the change was really saved (it reports its own failure; the caller must not announce a success then). */
   async function edit(id: string, patch: { parent_id?: string; status?: ConceptStatus }): Promise<boolean> {
     try {
+      if (!(await guard([id]))) return false
       const note = await window.sinter.note(view.root, id)
       return await commit(view.root, { kind: 'edit', note: { ...note, ...patch } })
     } catch {
@@ -219,6 +220,35 @@ export function GraphView() {
     // Tidying moves every node, so it can be taken back in one step.
     toast({ tone: 'success', title: t('desk.tidied'), action: { label: t('desk.undoTidy'), run: () => void commit(view.root, { kind: 'graph', graph: before }) } })
   }
+  const at = Math.min(hitAt, hits.length - 1)
+  function step(back: boolean) {
+    if (!hits.length) return
+    const next = (at + (back ? hits.length - 1 : 1)) % hits.length
+    const target = hits[!touched.current ? (back ? hits.length - 1 : 0) : next]!
+    select(target.id)
+    remove(false)
+    touched.current = true
+    setHitAt(hits.indexOf(target))
+    // A match inside a folded branch opens the branch first.
+    const folds = Object.entries(graph?.nodes ?? {}).filter(([id, p]) => p.collapsed && ancestorsOf(target.id).includes(id))
+    if (folds.length && graph) void commit(view.root, { kind: 'graph', graph: { ...graph, nodes: { ...graph.nodes, ...Object.fromEntries(folds.map(([id, p]) => [id, { ...p, collapsed: false }])) } } })
+    setTimeout(() => void flow?.fitView({ nodes: [{ id: target.id }], duration: 300, maxZoom: 1.2 }), folds.length ? 250 : 0)
+  }
+  async function move(id: string, parent: string) {
+    const dragged = view.concepts.find((n) => n.id === id)
+    const into = view.concepts.find((n) => n.id === parent)
+    const before = dragged?.parent_id ?? 'root'
+    // R-GRAPH-03: only a move that was saved is announced; a refused one has already said so.
+    if (!(await edit(id, { parent_id: parent }))) return
+    const point = graph?.nodes[parent]
+    if (point?.collapsed) position(parent, point, false)
+    // R-GRAPH-03: a move is never final the moment it is made.
+    toast({
+      tone: 'success',
+      title: t('desk.moved', { a: dragged?.title ?? id, b: into?.title ?? parent }),
+      action: { label: t('desk.undoMove'), run: () => void edit(id, { parent_id: before }) }
+    })
+  }
   return (
     <div className="h-full flex flex-col text-ui">
       <div className="flex items-center gap-2 p-2">
@@ -229,7 +259,7 @@ export function GraphView() {
         <label className="relative flex-1 min-w-0">
           <Search className="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-fg-3" aria-hidden />
           <input
-            className="l-input !mt-0 !pl-7"
+            className="l-input !mt-0 !pl-7 !pr-16"
             aria-label={t('desk.searchNodes')}
             placeholder={t('desk.searchNodes')}
             value={search}
@@ -246,22 +276,20 @@ export function GraphView() {
               }
               if (e.key !== 'Enter' || !hits.length) return
               e.preventDefault()
-              const next = (hitAt + (e.shiftKey ? hits.length - 1 : 1)) % hits.length
-              const target = hits[hitAt === 0 && !touched.current ? 0 : next]!
-              touched.current = true
-              setHitAt(hits.indexOf(target))
-              // A match inside a folded branch opens the branch first.
-              const folds = Object.entries(graph?.nodes ?? {}).filter(([id, p]) => p.collapsed && ancestorsOf(target.id).includes(id))
-              if (folds.length && graph) void commit(view.root, { kind: 'graph', graph: { ...graph, nodes: { ...graph.nodes, ...Object.fromEntries(folds.map(([id, p]) => [id, { ...p, collapsed: false }])) } } })
-              setTimeout(() => void flow?.fitView({ nodes: [{ id: target.id }], duration: 300, maxZoom: 1.2 }), folds.length ? 250 : 0)
+              step(e.shiftKey)
             }}
           />
           {needle && (
             <span className="absolute right-2 top-1/2 -translate-y-1/2 text-2xs text-fg-3" data-testid="search-count">
-              {hits.length ? `${hitAt + 1}/${hits.length}` : t('desk.noResults')}
+              {hits.length ? `${at + 1}/${hits.length}` : t('desk.noResults')}
             </span>
           )}
         </label>
+        {needle && <div className="flex">
+          <button className="l-btn l-btn-sm" aria-label={t('prevMatch')} disabled={!hits.length} onClick={() => step(true)}>↑</button>
+          <button className="l-btn l-btn-sm" aria-label={t('nextMatch')} disabled={!hits.length} onClick={() => step(false)}>↓</button>
+          <button className="l-btn l-btn-sm" aria-label={t('left.clearFilter')} onClick={() => { setSearch(''); setHitAt(0); touched.current = false }}>×</button>
+        </div>}
       </div>
       {creating && (
         <form
@@ -324,7 +352,11 @@ export function GraphView() {
           </span>
         )}
       </div>
-      <div className="flex-1 min-h-0">
+      <div className="flex-1 min-h-0" tabIndex={0} onKeyDown={e => {
+        if (e.defaultPrevented || (e.target as HTMLElement).closest('button,input,textarea,select')) return
+        if (e.key === 'Escape') { select(''); remove(false) }
+        if (e.key === 'Enter' && (cl || c)) useLearning.getState().show({ id: selected, title: (cl ?? c)?.title, data: cl ? 'claim' : 'concept' })
+      }}>
         <ReactFlow
           nodes={nodes}
           onInit={setFlow}
@@ -363,22 +395,12 @@ export function GraphView() {
             if (node.id.startsWith('cl_')) return position(node.id, node.position)
             const target = dropTarget(nodes, node, skipFor(node.id))
             if (target) {
-              const dragged = view.concepts.find((n) => n.id === node.id)
-              const into = view.concepts.find((n) => n.id === target.id)
-              const before = dragged?.parent_id ?? 'root'
               const old = graph?.nodes[node.id] ?? {
                 x: 10 + 40 * (view.concepts.find((n) => n.id === node.id)?.depth ?? 0),
                 y: 10 + 85 * view.concepts.findIndex((n) => n.id === node.id)
               }
               setNodes((prev) => prev.map((n) => ({ ...n, className: '', position: n.id === node.id ? old : n.position })))
-              // R-GRAPH-03: only a move that was saved is announced; a refused one has already said so.
-              if (!(await edit(node.id, { parent_id: target.id }))) return
-              // R-GRAPH-03: a move is never final the moment it is made.
-              toast({
-                tone: 'success',
-                title: t('desk.moved', { a: dragged?.title ?? node.id, b: into?.title ?? target.id }),
-                action: { label: t('desk.undoMove'), run: () => void edit(node.id, { parent_id: before }) }
-              })
+              await move(node.id, target.id)
             } else position(node.id, node.position)
           }}
         >
@@ -417,7 +439,7 @@ export function GraphView() {
                 </option>
               ))}
             </select>
-            <select className="l-select !mt-0 !w-auto" aria-label={t('desk.parentOf', { title: c.title })} value={c.parent_id && c.parent_id !== 'root' ? c.parent_id : 'root'} onChange={(e) => void edit(c.id, { parent_id: e.target.value })}>
+            <select className="l-select !mt-0 !w-auto" aria-label={t('desk.parentOf', { title: c.title })} value={c.parent_id && c.parent_id !== 'root' ? c.parent_id : 'root'} onChange={(e) => void move(c.id, e.target.value)}>
               <option value="root">{t('desk.topLevel')}</option>
               {view.concepts
                 .filter((n) => n.id !== c.id && (!skipFor(c.id).has(n.id) || n.id === c.parent_id))

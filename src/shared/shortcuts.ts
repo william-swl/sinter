@@ -34,3 +34,9 @@ export function formatShortcut(keys: string, mac: boolean = isMacPlatform()): st
 
 /** R-DESK-21: the main modifier plus one key, e.g. `modLabel('K')` is ⌘K or Ctrl+K. */
 export const modLabel = (key: string, mac: boolean = isMacPlatform()): string => formatShortcut(`mod+${key}`, mac)
+
+export function browserShortcut(input: Parameters<typeof forwardedShortcut>[0] & { type: string }, mac: boolean): string | null {
+  if (input.type !== 'keyDown') return null
+  if (!input.shift && !input.alt && input.key.toLowerCase() === 'j' && isMod({ metaKey: input.meta, ctrlKey: !!input.control }, mac)) return 'queue'
+  return forwardedShortcut(input, mac)
+}

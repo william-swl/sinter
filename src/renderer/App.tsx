@@ -56,6 +56,7 @@ export function App() {
   // ⌘O opens a folder from anywhere (prototype shortcut).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || document.querySelector('[role="dialog"][aria-modal="true"]')) return
       if (isMod(e) && !e.shiftKey && !e.altKey && e.key === ',') {
         e.preventDefault()
         useSettingsDialog.getState().show()
@@ -93,6 +94,13 @@ export function App() {
   const { toggle: toggleSide } = layout
   const toggleLeft = useCallback(() => toggleSide('left'), [toggleSide])
   const toggleRight = useCallback(() => toggleSide('right'), [toggleSide])
+  useEffect(() => window.sinter.on('desktop:menuCommand', command => {
+    if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+    if (command === 'open') void useWorkspace.getState().openFolder()
+    else if (command === 'create') void useWorkspace.getState().newWorkspace()
+    else if (command === 'settings') useSettingsDialog.getState().show()
+    else if (hasWorkspace) toggleSide(command)
+  }), [toggleSide, hasWorkspace])
   usePaneShortcuts(focusPane, hasWorkspace ? toggleLeft : undefined, hasWorkspace ? toggleRight : undefined)
 
   const pane = (id: PaneId, children: ReactNode) => (
@@ -153,7 +161,7 @@ export function App() {
           orientation="horizontal"
           className="flex-1 min-h-0"
           defaultLayout={persisted.defaultLayout}
-          onLayoutChanged={persisted.onLayoutChanged}
+          onLayoutChanged={layout.narrow ? undefined : persisted.onLayoutChanged}
         >
           <Panel
             id="left"
@@ -165,7 +173,7 @@ export function App() {
             groupResizeBehavior="preserve-pixel-size"
             onResize={() => layout.syncCollapsed('left')}
           >
-            {pane('left', <LeftPane />)}
+            {pane('left', <LeftPane key={root} />)}
           </Panel>
           <Separator className="pane-resize-handle" />
           <Panel id="center" minSize={320}>
@@ -191,7 +199,7 @@ export function App() {
             groupResizeBehavior="preserve-pixel-size"
             onResize={() => layout.syncCollapsed('right')}
           >
-            {pane('right', <RightPane queueRequest={queueRequest} />)}
+            {pane('right', <RightPane key={root} queueRequest={queueRequest} />)}
           </Panel>
         </Group>
       )}

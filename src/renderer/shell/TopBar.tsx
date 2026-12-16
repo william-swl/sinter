@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { formatShortcut, isMacPlatform, modLabel } from '../../shared/shortcuts'
 import { useOverlayRequest } from '../store/overlay'
 import { useSettingsDialog } from '../store/settings'
@@ -23,10 +24,18 @@ interface TopBarProps {
 
 export function TopBar({ compiler, theme, onToggleTheme, showLeftToggle, showRightToggle, onToggleLeft, onToggleRight, leftCollapsed = false, rightCollapsed = false }: TopBarProps) {
   const { t } = useTranslation()
+  const [fullscreen, setFullscreen] = useState(false)
+  const language = currentLanguage()
+  useEffect(() => {
+    let initial = true
+    const off = window.sinter.on('desktop:fullscreen', value => { initial = false; setFullscreen(value) })
+    void window.sinter.desktopState(language).then(value => { if (initial) setFullscreen(value) })
+    return () => { initial = false; off() }
+  }, [language])
   const ThemeIcon = theme === 'dark' ? Sun : Moon
 
   return (
-    <header className={`app-drag h-10 shrink-0 flex items-center justify-between pr-3 ${isMacPlatform() ? 'pl-[76px]' : 'pl-3'} border-b border-line-subtle bg-app`}>
+    <header className={`app-drag h-10 shrink-0 flex items-center justify-between pr-3 ${isMacPlatform() && !fullscreen ? 'pl-[76px]' : 'pl-3'} border-b border-line-subtle bg-app`}>
       <div className="flex items-center gap-2.5 min-w-0">
         {showLeftToggle && (
           <button type="button" className="l-btn aria-pressed:bg-[var(--bg-selected)]" aria-pressed={!leftCollapsed} title={t('topbar.toggleLeft', { key: modLabel('B') })} aria-label={t('topbar.toggleLeft', { key: modLabel('B') })} onClick={onToggleLeft}>

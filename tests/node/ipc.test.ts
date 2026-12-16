@@ -85,7 +85,7 @@ function setup(systemDark = true) {
   }
   const setWindowBackground = vi.fn()
   const services = fakeServices()
-  const handlers = createIpcHandlers({ version: '1.2.3', platform: 'darwin', nativeTheme, setWindowBackground, services })
+  const handlers = createIpcHandlers({ version: '1.2.3', platform: 'darwin', nativeTheme, setWindowBackground, desktopState: () => false, services })
   return { handlers, nativeTheme, setWindowBackground, services }
 }
 
