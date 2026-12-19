@@ -95,7 +95,7 @@ function NewQuestion() {
 }
 
 /** The card's less common actions behind one ⋯ button; it closes on a click elsewhere, on Escape, and after a choice. */
-function CardMenu({ label, children }: { label: string; children: (close: () => void) => React.ReactNode }) {
+function CardMenu({ label, disabled, children }: { label: string; disabled?: boolean; children: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLSpanElement>(null)
   const [up, setUp] = useState(false)
@@ -117,7 +117,7 @@ function CardMenu({ label, children }: { label: string; children: (close: () => 
   }, [open])
   return (
     <span ref={box} className="relative">
-      <button type="button" className="l-btn" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="l-btn" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} disabled={disabled} onClick={() => setOpen((o) => !o)}>
         <MoreHorizontal size={13} />
       </button>
       {open && (
@@ -324,12 +324,12 @@ export function QueueView() {
                   <button
                     className={`l-btn ${q.pinned ? '' : 'reveal'}`}
                     aria-label={t(q.pinned ? 'queue.unpin' : 'queue.pin')}
-                    disabled={working.has(q.id)}
+                    disabled={working.has(q.id) || editing?.id === q.id}
                     onClick={() => void act(q.id, () => api.setFlags(q.id, { pinned: !q.pinned }))}
                   >
                     <PinIcon size={13} />
                   </button>
-                  <CardMenu label={t('queue.more')}>
+                  <CardMenu label={t('queue.more')} disabled={editing?.id === q.id}>
                     {(close) => (
                       <>
                         {q.source === 'manual' && q.status === 'open' && editing?.id !== q.id && (
@@ -352,7 +352,8 @@ export function QueueView() {
                               disabled={editing?.id === q.id}
                               onChange={(e) => {
                                 close()
-                                void api.setConcept(q.id, e.target.value || null).catch((err: Error) => toast({ tone: 'warn', title: err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }))
+                                // One change at a time like the other card actions; the reason for a refusal is still shown.
+                                void act(q.id, () => api.setConcept(q.id, e.target.value || null).catch((err: Error) => toast({ tone: 'warn', title: err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') })))
                               }}
                             >
                               <option value="">{t('queue.general')}</option>
@@ -393,7 +394,8 @@ export function QueueView() {
                         // The box keeps its keys: Escape cancels only this edit, and ⌘Enter does not reach the card around it.
                         if (e.key === 'Escape') {
                           e.stopPropagation()
-                          setEditing(null)
+                          // A save on its way is not taken back by the key.
+                          if (!saving) setEditing(null)
                         }
                         if (e.key === 'Enter' && isMod(e)) e.stopPropagation()
                         if (e.key === 'Enter' && !e.nativeEvent.isComposing && editing.text.trim()) void saveEdit(q.id, editing.text)

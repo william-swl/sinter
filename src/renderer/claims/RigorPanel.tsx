@@ -50,6 +50,7 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
       setBlock(r.outcome === 'blocked' ? (r.block ?? 'no_route') : null)
       setWarn(r.outcome === 'evidence_warning')
       if (r.outcome === 'done') setExpanded(true)
+      if (r.outcome === 'done' && r.added === 0) toast({ tone: 'accent', title: t('claims.rigor.noneAdded') })
       if (r.outcome === 'failed' || r.outcome === 'discarded') toast({ tone: 'warn', title: t(`claims.rigor.outcome.${r.outcome}`), ...(r.problem ? { detail: taskProblemText(t, r.problem) } : {}) })
       await reload()
     } catch {
@@ -76,6 +77,11 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
   const act = (challenge_id: string, action: 'question' | 'archive' | 'ignore', note?: string): Promise<boolean> =>
     guarded(async () => {
       const outcome = await window.sinter.claims.handleChallenge({ id: doc.id, hash: doc.hash, challenge_id, action, ...(note ? { note } : {}) })
+      if (outcome === 'ok' && archiving === challenge_id) {
+        // Decided another way while its rebuttal was being typed: that draft has no card left to belong to.
+        setArchiving(null)
+        dropRebuttal(challenge_id)
+      }
       if (outcome !== 'ok') toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
       else if (action === 'question')
         toast({ tone: 'success', title: t('claims.rigor.queued'), action: { label: t('claims.rigor.viewQueue'), run: () => window.dispatchEvent(new Event('sinter:openQueue')) } })
@@ -186,10 +192,14 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
               </div>
             )}
             {(c.state === 'archived' || c.state === 'ignored') && (reopening === c.id ? (
-              <div role="alert" className="flex flex-wrap items-center gap-2 text-meta" data-testid="reopen-confirm">
+              <div role="alert" className="flex flex-wrap items-center gap-2 text-meta" data-testid="reopen-confirm" onKeyDown={(e) => {
+                if (e.key !== 'Escape') return
+                e.stopPropagation()
+                setReopening(null)
+              }}>
                 <span className="text-fg-2">{t('claims.rigor.reopenVerified')}</span>
                 <button className="l-btn l-btn-sm" disabled={acting} onClick={() => (setReopening(null), void undo(c.id))}>{t('reopenChallenge')}</button>
-                <button className="l-btn l-btn-subtle l-btn-sm" onClick={() => setReopening(null)}>{t('settings.cancel')}</button>
+                <button className="l-btn l-btn-subtle l-btn-sm" autoFocus onClick={() => setReopening(null)}>{t('settings.cancel')}</button>
               </div>
             ) : (
               <button className="l-btn l-btn-sm" disabled={acting} onClick={() => (doc.rigor_light === 'verified' ? setReopening(c.id) : void undo(c.id))}>{t('reopenChallenge')}</button>

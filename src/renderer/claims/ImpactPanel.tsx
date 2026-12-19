@@ -19,13 +19,19 @@ export function ImpactPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Prom
   const [acting, setActing] = useState(false)
   // Acknowledging clears the red mark, so it asks first.
   const [asking, setAsking] = useState(false)
+  // 'failed' is not "nothing to show": the alert then has no evidence on display, and it must not be cleared unseen.
+  const [load, setLoad] = useState<'loading' | 'ok' | 'failed'>('loading')
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let live = true
-    void window.sinter.claims.impacts(doc.id).then((r) => live && setRecords(r), () => live && setRecords([]))
+    void window.sinter.claims.impacts(doc.id).then(
+      (r) => live && (setRecords(r), setLoad('ok')),
+      () => live && (setRecords([]), setLoad('failed'))
+    )
     return () => {
       live = false
     }
-  }, [doc.id, doc.hash, view])
+  }, [doc.id, doc.hash, view, attempt])
   const open = records.filter((r) => !r.acknowledged)
   if (!doc.impact_alert && open.length === 0) return null
 
@@ -51,6 +57,14 @@ export function ImpactPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Prom
     <section className="p-3 rounded-lg border-l-[3px] border-danger bg-danger/5 space-y-2" role="alert" data-testid="impact-panel" aria-label={t('claims.impactPanel.title')}>
       <b className="text-ui text-danger">⚠ {t('claims.impactPanel.title')}</b>
       <p className="text-meta text-fg-2">{t('claims.impactPanel.help')}</p>
+      {load === 'failed' && (
+        <p className="m-0 text-meta text-danger" data-testid="impact-load-failed">
+          {t('claims.impactPanel.loadFailed')}{' '}
+          <button type="button" className="underline" onClick={() => (setLoad('loading'), setAttempt((n) => n + 1))}>
+            {t('desk.retry')}
+          </button>
+        </p>
+      )}
       {open.map((r) => (
         <div key={`${r.condition_id}-${r.anchor}`} className="p-2 rounded border border-line-subtle text-dense space-y-1" data-testid="impact-record">
           <div className="text-meta text-fg-3">{t('claims.impactPanel.condition')}</div>
@@ -83,7 +97,7 @@ export function ImpactPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Prom
             </button>
           </>
         ) : (
-          <button className="l-btn h-6 px-3 text-meta" onClick={() => setAsking(true)}>
+          <button className="l-btn h-6 px-3 text-meta" disabled={load !== 'ok'} onClick={() => setAsking(true)}>
             {t('claims.impactPanel.ack')}
           </button>
         )}

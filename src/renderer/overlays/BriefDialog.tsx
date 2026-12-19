@@ -48,21 +48,25 @@ export function BriefDialog() {
   const nothing = concepts.size === 0 && claims.size === 0
   useEffect(() => {
     let live = true
-    void window.sinter.brief.preview({ concepts: [...concepts].sort(), claims: [...claims].sort(), zh }).then(
-      (p) => {
-        if (!live) return
-        setMade({ key, preview: p })
-        if (lastHash.current !== p.hash) setMessage('')
-        lastHash.current = p.hash
-      },
-      () => {
-        if (!live) return
-        setMade({ key, preview: null })
-        setMessage(t('brief.failed'))
-      }
-    )
+    // Ticking through a list asks for a new preview with every click; only the one the hand has settled on is built.
+    const timer = setTimeout(() => {
+      void window.sinter.brief.preview({ concepts: [...concepts].sort(), claims: [...claims].sort(), zh }).then(
+        (p) => {
+          if (!live) return
+          setMade({ key, preview: p })
+          if (lastHash.current !== p.hash) setMessage('')
+          lastHash.current = p.hash
+        },
+        () => {
+          if (!live) return
+          setMade({ key, preview: null })
+          setMessage(t('brief.failed'))
+        }
+      )
+    }, 120)
     return () => {
       live = false
+      clearTimeout(timer)
     }
   }, [concepts, claims, zh, view, t, key])
 
@@ -91,8 +95,17 @@ export function BriefDialog() {
       <div className="space-y-3 min-w-0">
         <p className="m-0 text-meta text-fg-2">{t('brief.help')}</p>
         {empty && <p className="text-fg-2">{t('brief.none')}</p>}
-        {q && <button className="l-btn l-btn-sm" onClick={() => setQuery('')}>{t('filteredOnly')} ×</button>}
-        {!empty && <input className="l-input !mt-0" aria-label={t('brief.search')} placeholder={t('brief.search')} value={query} onKeyDown={e => { if (e.key === 'Escape' && query && !e.nativeEvent.isComposing) { e.stopPropagation(); setQuery('') } }} onChange={(e) => setQuery(e.target.value)} />}
+        {!empty && (
+          // The clear button sits inside the box, so showing it moves nothing below it.
+          <div className="relative">
+            <input className={`l-input !mt-0 ${q ? 'pr-8' : ''}`} aria-label={t('brief.search')} placeholder={t('brief.search')} value={query} onKeyDown={e => { if (e.key === 'Escape' && query && !e.nativeEvent.isComposing) { e.stopPropagation(); setQuery('') } }} onChange={(e) => setQuery(e.target.value)} />
+            {q && (
+              <button type="button" className="absolute right-1.5 top-1/2 -translate-y-1/2 text-fg-3 hover:text-fg" aria-label={t('left.clearFilter')} title={t('left.clearFilter')} onClick={() => setQuery('')}>
+                ×
+              </button>
+            )}
+          </div>
+        )}
         {view.claims.length > 0 && (
           <fieldset className="space-y-1 border-0 p-0 m-0">
             <legend className="flex w-full items-center gap-2 text-meta text-fg-3">

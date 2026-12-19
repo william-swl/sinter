@@ -130,9 +130,11 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
     else next.add(value)
     apply(next)
   }
+  // A condition already in the list (ticked from the draft, or added by hand) is not added twice.
+  const existing = (text: string) => custom.includes(text) || !!draft?.failure_conditions.some((c, i) => ticked.has(i) && c === text)
   const addCondition = () => {
     const text = newCondition.trim()
-    if (!text || custom.includes(text)) return
+    if (!text || existing(text)) return
     setCustom([...custom, text])
     setNewCondition('')
   }
@@ -140,7 +142,7 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
     if (!draft) return
     // A condition still sitting in the box counts: it would otherwise be lost without a word.
     const pendingText = newCondition.trim()
-    const conditions = [...draft.failure_conditions.filter((_, i) => ticked.has(i)), ...custom, ...(pendingText && !custom.includes(pendingText) ? [pendingText] : [])]
+    const conditions = [...draft.failure_conditions.filter((_, i) => ticked.has(i)), ...custom, ...(pendingText && !existing(pendingText) ? [pendingText] : [])]
     setBusy(true)
     try {
       const made = await window.sinter.claims.create({
@@ -257,10 +259,15 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
                     }
                   }}
                 />
-                <button className="l-btn" disabled={!newCondition.trim()} onClick={addCondition}>
+                <button className="l-btn" disabled={!newCondition.trim() || existing(newCondition.trim())} onClick={addCondition}>
                   {t('claims.draft.addConditionButton')}
                 </button>
               </div>
+              {newCondition.trim() && (
+                <p role="status" className="m-0 text-meta text-fg-3" data-testid="condition-note">
+                  {t(existing(newCondition.trim()) ? 'claims.draft.conditionExists' : 'claims.draft.conditionPending')}
+                </p>
+              )}
             </fieldset>
             <div className="text-meta text-fg-2 space-y-1" data-testid="draft-evidence">
               <span className="text-fg-3">{t('claims.draft.evidence')}</span>

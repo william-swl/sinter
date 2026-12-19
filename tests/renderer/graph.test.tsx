@@ -380,3 +380,20 @@ it('[R-GRAPH-05] Enter walks through every match (Shift+Enter back) with a count
   const options = [...screen.getByLabelText('Parent of Chain pairing').querySelectorAll('option')].map((o) => o.textContent?.trim())
   expect(options).toEqual(['Top level', 'Pairing basics', 'Light chains'])
 })
+
+it('[R-GRAPH-05] a search under a status highlight only finds what the highlight keeps lit', () => {
+  useWorkspace.setState({
+    view: sampleView({
+      concepts: [
+        { id: 'c_01', title: 'Pairing basics', status: 'mastered', slug: 'a', file: 'concepts/a.md', depth: 0, parent_id: 'root' },
+        { id: 'c_02', title: 'Chain pairing', status: 'exploring', slug: 'b', file: 'concepts/b.md', depth: 0, parent_id: 'root' }
+      ],
+      claims: []
+    })
+  })
+  render(<GraphView />)
+  fireEvent.change(screen.getByLabelText('Find a concept or claim'), { target: { value: 'pairing' } })
+  expect(screen.getByTestId('search-count').textContent).toBe('2')
+  fireEvent.change(screen.getByLabelText('Highlight status'), { target: { value: 'mastered' } })
+  expect(screen.getByTestId('search-count').textContent).toBe('1')
+})

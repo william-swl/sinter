@@ -142,6 +142,8 @@ export async function handleChallenge(
   const target = challenges.find((c) => c.id === a.challenge_id)
   if (!target) return 'invalid'
   if (a.action === 'reopen' && target.state !== 'ignored' && target.state !== 'archived') return 'invalid'
+  // Only an open challenge can be decided; one already sent to the queue (or settled) is not queued, archived or ignored a second time.
+  if (a.action !== 'reopen' && target.state !== 'open') return 'invalid'
   const state: ChallengeState = a.action === 'question' ? 'queued' : a.action === 'archive' ? 'archived' : a.action === 'reopen' ? 'open' : 'ignored'
   const next = challenges.map((c) => (c.id === target.id ? { ...c, state, note: a.action === 'archive' ? (a.note ?? '').trim() : c.note } : c))
   // The claim is marked first: a lost race then leaves nothing in the queue, instead of a question with no challenge behind it.

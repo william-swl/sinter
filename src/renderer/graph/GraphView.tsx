@@ -48,7 +48,7 @@ export function GraphView() {
   const touched = useRef(false)
   // Whether Enter / the arrows have gone to a match yet: until then the count is the total, not "1 of N".
   const [jumped, setJumped] = useState(false)
-  const hits = needle ? [...view.concepts.map((c) => ({ id: c.id, title: c.title })), ...(showClaims ? view.claims.map((c) => ({ id: c.id, title: c.title })) : [])].filter((x) => x.title.toLowerCase().includes(needle)) : []
+  const hits = needle ? [...view.concepts.filter((c) => focusStatus === 'all' || c.status === focusStatus).map((c) => ({ id: c.id, title: c.title })), ...(showClaims ? view.claims.filter((c) => focusStatus === 'all' || (c.related_concepts ?? []).some((id) => view.concepts.find((n) => n.id === id)?.status === focusStatus)).map((c) => ({ id: c.id, title: c.title })) : [])].filter((x) => x.title.toLowerCase().includes(needle)) : []
   const ancestorsOf = (id: string): string[] => {
     const out: string[] = []
     for (let at = view.concepts.find((n) => n.id === id)?.parent_id; at && at !== 'root' && !out.includes(at); at = view.concepts.find((n) => n.id === at)?.parent_id) out.push(at)
@@ -247,6 +247,8 @@ export function GraphView() {
     // R-GRAPH-03: only a move that was saved is announced; a refused one has already said so.
     if (!(await edit(id, { parent_id: parent }))) return
     const point = graph?.nodes[parent]
+    // Where the moved node sits once the move is done: if it is somewhere else when undo is pressed, it was dragged again since, and stays there.
+    const placed = useWorkspace.getState().view?.graph?.nodes[id]
     if (point?.collapsed) position(parent, point, false)
     // R-GRAPH-03: a move is never final the moment it is made.
     toast({
@@ -260,6 +262,7 @@ export function GraphView() {
             if (!ok || !current) return
             const nodes = { ...current.nodes }
             for (const [key, was] of [[parent, wasParent], [id, wasDragged]] as const) {
+              if (key === id && (current.nodes[id]?.x !== placed?.x || current.nodes[id]?.y !== placed?.y)) continue
               if (was) nodes[key] = was
               else delete nodes[key]
             }
@@ -472,7 +475,7 @@ export function GraphView() {
                 ))}
             </select>
             {(children > 0 || graph?.nodes[c.id]?.collapsed) && (
-              <button className="l-btn" onClick={() => position(c.id, nodes.find((n) => n.id === c.id)!.position, !graph?.nodes[c.id]?.collapsed)}>
+              <button className="l-btn" onClick={() => { const at = nodes.find((n) => n.id === c.id)?.position; if (at) position(c.id, at, !graph?.nodes[c.id]?.collapsed) }}>
                 {t(graph?.nodes[c.id]?.collapsed ? 'desk.expand' : 'desk.collapse')}
               </button>
             )}

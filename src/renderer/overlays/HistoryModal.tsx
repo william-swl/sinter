@@ -161,6 +161,8 @@ export function HistoryModal({ close }: { close: () => void }) {
                 aria-pressed={id === e.snapshot_id}
                 title={e.reason}
                 onClick={() => {
+                  // Choosing the one that failed to load again is a request to try again; the id has not changed, so nothing else would.
+                  if (id === e.snapshot_id && previewError) retryPreview((n) => n + 1)
                   select(e.snapshot_id)
                   ask(false)
                   failPreview(false)

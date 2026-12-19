@@ -166,6 +166,8 @@ it('[R-BRIEF-02] while a new choice is being previewed the old text cannot be co
   await user.click(screen.getByLabelText('Knobs'))
   expect(screen.getByTestId('brief-preview')).toHaveTextContent('Updating the preview…')
   expect(screen.getByRole('button', { name: 'Export Markdown' })).toBeDisabled()
+  // The preview is asked for once the hand has settled (a short pause after the last click).
+  await waitFor(() => expect(fake().brief.preview).toHaveBeenCalledTimes(2))
   await act(async () => release({ title: 't', markdown: '# second', hash: 'h1', flagged: 0 }))
   expect(screen.getByTestId('brief-preview')).toHaveTextContent('second')
   expect(screen.getByRole('button', { name: 'Export Markdown' })).toBeEnabled()

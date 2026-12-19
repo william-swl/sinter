@@ -134,6 +134,10 @@ describe('rigor check', () => {
     const after = parseChallenges(claimSections((await readClaim(dir, claimId)).body)['Pending challenges'])
     expect(after.map((c) => [c.state, c.note])).toEqual([['queued', ''], ['archived', 'Different isotype in the cited study.']])
     expect(await act('ch_00000000', 'ignore')).toBe('invalid')
+    // A challenge already sent to the queue (or archived) cannot be ignored, archived or queued again.
+    expect(await act(first!.id, 'ignore')).toBe('invalid')
+    expect(await act(second!.id, 'question')).toBe('invalid')
+    expect(queue.all()).toHaveLength(1)
     expect(await handleChallenge({ root: dir, writer, queue }, { id: claimId, hash: 'stale', challenge_id: first!.id, action: 'ignore' })).toBe('conflict')
     expect(await handleChallenge({ root: dir, writer, queue }, { id: claimId, hash: 'x', challenge_id: first!.id, action: 'ignore', extra: 1 })).toBe('invalid')
     expect(queue.all()).toHaveLength(1)

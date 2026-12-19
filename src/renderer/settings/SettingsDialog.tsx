@@ -23,6 +23,8 @@ export const guessProtocol = (key: string): Protocol | null => (key.startsWith('
 
 const clean = (e: Error) => e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
+const MODEL_REQUIRED = 'model_required'
+
 function Dialog() {
   const { t } = useTranslation()
   const hide = useSettingsDialog((s) => s.hide)
@@ -32,6 +34,7 @@ function Dialog() {
   const [removing, setRemoving] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [confirmShared, setConfirmShared] = useState(false)
+  const [discard, setDiscard] = useState<{ run: () => void } | null>(null)
   // R-PROV-19: providers and the routing of tasks are two tabs; a failure that names a task opens the second and lights that task's row.
   const focusTask = useSettingsDialog((s) => s.task)
   const [tab, setTab] = useState<'providers' | 'routing' | 'general'>(focusTask ? 'routing' : 'providers')
@@ -39,19 +42,26 @@ function Dialog() {
   const [seenTask, setSeenTask] = useState(focusTask)
   if (focusTask !== seenTask) {
     setSeenTask(focusTask)
-    if (focusTask) setTab('routing')
+    // With a provider form open, going to another tab asks about it first, like a click on the tab does.
+    if (focusTask) {
+      if (editing !== null) setDiscard({ run: () => (setEditing(null), setTab('routing')) })
+      else setTab('routing')
+    }
   }
   const engine = useSearchEngine()
   // R-PROV-17: the routing tables register how to commit what is still being typed, so closing never drops it.
   const flush = useRef<() => Promise<void>>(async () => {})
   const providerDirty = useRef(false)
-  const [discard, setDiscard] = useState<{ run: () => void } | null>(null)
   const confirmProvider = (run: () => void) => {
     if (providerDirty.current) setDiscard({ run })
     else run()
   }
   const close = useCallback(async () => {
-    await flush.current().catch(() => {})
+    try {
+      await flush.current()
+    } catch (e) {
+      if ((e as Error).message === MODEL_REQUIRED) return setTab('routing')
+    }
     hide()
   }, [hide])
 
@@ -545,20 +555,25 @@ function Routing({ view, run, register, focusTask, visible }: { view: SettingsVi
     const route = pending[key] ?? stored(scope, task)
     delete edits.current[key]
     // A provider of another kind was chosen and no model was given yet: say so beside the row instead of leaving it unsaved without a word.
-    if (route && !route.model && !edit?.model.trim()) return setMissing(prev => new Set(prev).add(key))
+    const lacks = () => (setMissing(prev => new Set(prev).add(key)), 'missing' as const)
+    if (route && !route.model && !edit?.model.trim()) return lacks()
     if (!edit || !route) return
     const model = edit.model.trim() || route.model
     const family = edit.family.trim()
-    if (!model) return setMissing(prev => new Set(prev).add(key))
+    if (!model) return lacks()
     if (model === route.model && family === (route.family ?? '')) return
     await set(task, scope, { provider: route.provider, model, ...(family ? { family } : {}) })
   }
   useEffect(() => {
     register(async () => {
-      for (const key of Object.keys(edits.current)) {
+      let blocked = false
+      // A provider picked with no model typed yet has no edit, but is just as unfinished.
+      for (const key of new Set([...Object.keys(edits.current), ...Object.keys(pending)])) {
         const [scope, task] = key.split('|') as ['global' | 'project', TaskType]
-        await commit(scope, task)
+        if ((await commit(scope, task)) === 'missing') blocked = true
       }
+      // A route that still has no model is not saved; the dialog stays open on it instead of closing over a row that was never written.
+      if (blocked) throw new Error(MODEL_REQUIRED)
     })
   })
   const table = (scope: 'global' | 'project') => (

@@ -175,7 +175,7 @@ it('[R-Q-10] while a question is being reworded, its card cannot be archived or 
   const card = screen.getAllByRole('article')[0]!
   await user.click(within(card).getByRole('button', { name: 'More actions' }))
   await user.click(within(card).getByRole('menuitem', { name: 'Edit' }))
-  await user.click(within(card).getByRole('button', { name: 'More actions' }))
-  expect(within(card).getByRole('menuitem', { name: 'Archive' })).toBeDisabled()
-  expect(within(card).getByRole('combobox', { name: 'Move to concept' })).toBeDisabled()
+  // Everything that would change the card is out of reach while its text is being edited: the menu (archive, move) and the pin.
+  expect(within(card).getByRole('button', { name: 'More actions' })).toBeDisabled()
+  expect(within(card).getByRole('button', { name: /^Pin/ })).toBeDisabled()
 })
