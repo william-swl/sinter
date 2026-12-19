@@ -91,8 +91,11 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
       if (e.id !== id) return
       if (e.open) return openWeb(e.open)
       if (e.shortcut) {
+        // As a real key press would be: it bubbles, can be cancelled, and with Shift a letter is the capital one.
+        const shift = e.shortcut.startsWith('shift+')
+        const name = e.shortcut.split('+').at(-1)!
         window.dispatchEvent(
-          new KeyboardEvent('keydown', { key: e.shortcut.split('+').at(-1), [isMacPlatform() ? 'metaKey' : 'ctrlKey']: true, shiftKey: e.shortcut.startsWith('shift+') })
+          new KeyboardEvent('keydown', { key: shift && /^[a-z]$/.test(name) ? name.toUpperCase() : name, bubbles: true, cancelable: true, [isMacPlatform() ? 'metaKey' : 'ctrlKey']: true, shiftKey: shift })
         )
         return
       }
@@ -257,8 +260,27 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
               <MoreHorizontal className="w-3.5 h-3.5" />
             </button>
             {more && (
-              <div role="menu" className="absolute right-0 top-8 z-30 min-w-44 p-1 rounded-lg soft-modal border border-line" onMouseDown={(e) => e.stopPropagation()}>
-                {info.url && enginePicker}
+              <div
+                role="menu"
+                className="absolute right-0 top-8 z-30 min-w-44 p-1 rounded-lg soft-modal border border-line"
+                onMouseDown={(e) => e.stopPropagation()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') return setMore(false)
+                  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+                  const items = [...e.currentTarget.querySelectorAll<HTMLElement>('select, [role=menuitem]:not(:disabled)')]
+                  if (!items.length) return
+                  e.preventDefault()
+                  items[(items.indexOf(document.activeElement as HTMLElement) + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]!.focus()
+                }}
+              >
+                {info.url && (
+                  <label className="flex items-center justify-between gap-2 px-2 py-1 mb-1 border-b border-line-subtle text-meta text-fg-3">
+                    <span>{t('settings.searchEngineShort')}</span>
+                    <select className="l-select !mt-0 !w-auto max-w-28" value={engine} onChange={e => setSearchEngine(e.target.value as SearchEngine)}>
+                      {(Object.keys(SEARCH_ENGINES) as SearchEngine[]).map(k => <option key={k} value={k}>{t(`settings.engine_${k}`)}</option>)}
+                    </select>
+                  </label>
+                )}
                 <button type="button" role="menuitem" className="l-row w-full text-left" disabled={!info.url} onClick={() => (setMore(false), void navigator.clipboard.writeText(info.url ?? '').then(() => toast({ tone: 'success', title: t('desk.linkCopied') })).catch(() => toast({ tone: 'warn', title: t('chat.copyFailed') })))}>
                   {t('desk.copyLink')}
                 </button>
@@ -311,7 +333,7 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
             {(info.url || address) && <p className="m-0 mt-1 font-mono-num text-xs text-fg-3 break-all">{info.url || address}</p>}
             <div className="flex gap-2 justify-center mt-3">
               {/* A blocked address (not http or https) cannot be retried or opened elsewhere; only a failed load can. */}
-              {info.state === 'blocked' && <button className="l-btn px-3" onClick={() => { set({ id, auto: info.auto }); edit(''); addressBox.current?.focus() }}>{t('desk.back')}</button>}
+              {info.state === 'blocked' && <button className="l-btn px-3" onClick={() => { set({ id, auto: info.auto }); requestAnimationFrame(() => addressBox.current?.focus()) }}>{t('desk.editAddress')}</button>}
               {info.state === 'failed' && (
                 <>
                   <button className="l-btn l-btn-primary px-3" onClick={() => void send('go', { url: info.url || lastTarget.current || normalizeAddressInput(address, engine) })}>

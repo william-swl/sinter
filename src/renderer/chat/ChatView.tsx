@@ -2,7 +2,7 @@ import { modLabel } from '../../shared/shortcuts'
 import { usePage } from '../browser/BrowserTab'
 import { useWorkspace } from '../store/workspace'
 import { ArrowUp, Check, CircleAlert, Copy, CornerDownRight, MessageSquareQuote, Pencil, PlusCircle, RotateCw, Scale, Sparkles, Square, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SOURCE_BUDGET_CHARS, type ChatMessage, type Citation, type SessionView } from '../../shared/workspace'
 import { SourcePicker } from './SourcePicker'
@@ -43,6 +43,25 @@ function AssistantMessage({ session, message }: { session: SessionView; message:
   const [copied, setCopied] = useState(false)
   const [confirmRegen, setConfirmRegen] = useState(false)
   const [regenerating, setRegenerating] = useState(false)
+  const regenBox = useRef<HTMLDivElement>(null)
+  // The "regenerate?" question goes away on a click elsewhere or on Escape — and that Escape is the question's, not the stop button's.
+  useEffect(() => {
+    if (!confirmRegen) return
+    const away = (e: MouseEvent) => {
+      if (!regenBox.current?.contains(e.target as Node)) setConfirmRegen(false)
+    }
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing) return
+      e.stopPropagation()
+      setConfirmRegen(false)
+    }
+    document.addEventListener('mousedown', away)
+    document.addEventListener('keydown', esc, true)
+    return () => {
+      document.removeEventListener('mousedown', away)
+      document.removeEventListener('keydown', esc, true)
+    }
+  }, [confirmRegen])
   // R-CTX-06: a suggestion goes to the queue once; while it is on its way a second press is ignored, and a failure is shown.
   const [queuing, setQueuing] = useState<Set<number>>(new Set())
   const queueBubble = (i: number, text: string) => {
@@ -123,9 +142,7 @@ function AssistantMessage({ session, message }: { session: SessionView; message:
             </button>
           )}
           {!message.error && isLast && (
-            <div className="flex flex-wrap items-center gap-1" onKeyDown={e => {
-              if (e.key === 'Escape' && confirmRegen) { e.stopPropagation(); setConfirmRegen(false) }
-            }}>
+            <div ref={regenBox} className="flex flex-wrap items-center gap-1">
             {confirmRegen && <><span role="alert" className="text-danger">{t('confirmRegenerate')}</span>
               <button className="l-btn l-btn-sm" onClick={() => setConfirmRegen(false)}>{t('desk.cancel')}</button></>}
             <button
@@ -234,7 +251,7 @@ function UserMessage({ session, message }: { session: SessionView; message: Chat
   const [confirming, setConfirming] = useState(false)
   const resend = async (confirmed = false) => {
     const next = text.trim()
-    if (!next || busy) return
+    if (!next || busy || session.busy) return
     if (later > 0 && !confirmed) return setConfirming(true)
     setBusy(true)
     // The editor closes as soon as the new reply starts; a failure brings it back with what was typed.
@@ -282,7 +299,7 @@ function UserMessage({ session, message }: { session: SessionView; message: Chat
             <button type="button" className="l-btn l-btn-subtle px-2" onClick={() => (setConfirming(false), setEditing(false))}>
               {t('desk.cancel')}
             </button>
-            <button type="button" className="l-btn l-btn-primary px-2" disabled={!text.trim() || busy} onClick={() => void resend(confirming)}>
+            <button type="button" className="l-btn l-btn-primary px-2" disabled={!text.trim() || busy || session.busy} onClick={() => void resend(confirming)}>
               {confirming ? t('chat.resendConfirm') : t('chat.resend')}
             </button>
           </div>
@@ -341,6 +358,21 @@ function RoutedSources({ session }: { session: SessionView }) {
     }
   }
   const box = useRef<HTMLSpanElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  // The list is nudged back inside the window when the chip sits near an edge.
+  useLayoutEffect(() => {
+    const el = panel.current
+    if (!open || !el) return
+    const place = () => {
+      el.style.marginLeft = ''
+      const r = el.getBoundingClientRect()
+      const dx = r.right > window.innerWidth - 8 ? window.innerWidth - 8 - r.right : r.left < 8 ? 8 - r.left : 0
+      if (dx) el.style.marginLeft = `${dx}px`
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [open, routed.length])
   useEffect(() => {
     // While the picker dialog is open, Escape and clicks belong to it, not to this list behind it.
     if (!open || picking) return
@@ -366,7 +398,7 @@ function RoutedSources({ session }: { session: SessionView }) {
         {routed.length ? t('chat.routed', { count: routed.length }) : t('chat.routedNone')}
       </button>
       {open && (
-        <div role="dialog" aria-label={t('chat.routedTitle')} className="absolute left-0 top-7 z-30 w-[320px] max-w-[80vw] p-2 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]" data-testid="routed-list">
+        <div ref={panel} role="dialog" aria-label={t('chat.routedTitle')} aria-busy={busy} className="absolute left-0 top-7 z-30 w-[320px] max-w-[80vw] p-2 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]" data-testid="routed-list">
           <div className="px-1 pb-1 text-xs text-fg-3">{t('chat.routedTitle')}</div>
           {routed.length === 0 && <p className="px-1.5 py-1 text-fg-3 text-dense">{t('chat.routedNone')}</p>}
           <div className="max-h-[50vh] overflow-y-auto">
@@ -388,7 +420,7 @@ function RoutedSources({ session }: { session: SessionView }) {
             </button>
             {r.manual && (
               <button type="button" disabled={busy} className="px-1.5 py-1 text-fg-3 hover:text-fg" aria-label={`${t('chat.removePassage')} · ${r.title}`} onClick={() => void apply(manual.filter((m) => !(m.source === r.source && m.chunkId === r.chunkId)))}>
-                ✕
+                <X className="w-3 h-3" />
               </button>
             )}
             </div>
@@ -609,7 +641,7 @@ export function ChatView({ session }: { session: SessionView }) {
       </div>
 
       <div className="relative p-3 border-t border-line-subtle shrink-0 bg-sidebar">
-        {!following && (
+        {!following && !slashMatches.length && (
           <button
             type="button"
             className="absolute -top-9 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full border border-line-accent bg-elevated text-meta text-fg shadow-[var(--shadow-soft)] hover:text-accent-soft"

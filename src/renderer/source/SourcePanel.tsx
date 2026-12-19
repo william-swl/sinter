@@ -46,6 +46,16 @@ export function SourcePanel({ file }: { file: string }) {
         .catch(() => (setInfo(null), setFailed(true))),
     [file, apply]
   )
+  // Another file is another form: nothing typed, opened or flashed for the last one carries over.
+  const [shownFile, setShownFile] = useState(file)
+  if (shownFile !== file) {
+    setShownFile(file)
+    setEditing(false)
+    setSaved(false)
+  }
+  useEffect(() => {
+    dirty.current = { domain: false, note: false }
+  }, [file])
   useEffect(() => {
     let live = true
     const reload = () => live && void load()
@@ -68,12 +78,20 @@ export function SourcePanel({ file }: { file: string }) {
     ) : null
   const r = info.resolved
   // A save that fails says so, and the controls go back to what is really stored.
-  const save = (make: JudgementPatchInput | ((current: SourceInfo['resolved']) => JudgementPatchInput | null)) => {
+  const save = (make: JudgementPatchInput | ((current: SourceInfo['resolved']) => JudgementPatchInput | null), clears?: 'domain' | 'note') => {
     chain.current = chain.current.then(() => {
       const patch = typeof make === 'function' ? make(latest.current?.resolved ?? r) : make
       // Nothing to write (Enter and the blur after it both ask): skip.
-      if (!patch) return
-      return window.sinter.sources.setJudgement(file, patch).then((next) => (apply(next), flashSaved()), () => {
+      if (!patch) {
+        if (clears) dirty.current[clears] = false
+        return
+      }
+      // The typed text counts as unsaved until the save is in: a refresh that lands meanwhile must not put the old value back.
+      return window.sinter.sources.setJudgement(file, patch).then((next) => {
+        if (clears) dirty.current[clears] = false
+        apply(next)
+        flashSaved()
+      }, () => {
         toast({ tone: 'warn', title: t('sources.panel.saveFailed') })
         dirty.current = { domain: false, note: false }
         return load()
@@ -82,14 +100,12 @@ export function SourcePanel({ file }: { file: string }) {
   }
   const toggleDoubt = (d: Doubt) => save((cur) => ({ doubts: cur.doubts.includes(d) ? cur.doubts.filter((x) => x !== d) : [...cur.doubts, d] }))
   const commitDomain = () => {
-    dirty.current.domain = false
     const next = domain.trim()
-    save((cur) => (next === (cur.judgement?.domain ?? '') ? null : { domain: next || null }))
+    save((cur) => (next === (cur.judgement?.domain ?? '') ? null : { domain: next || null }), 'domain')
   }
   const commitNote = () => {
-    dirty.current.note = false
     const next = note
-    save((cur) => (next === cur.note ? null : { note: next }))
+    save((cur) => (next === cur.note ? null : { note: next }), 'note')
   }
 
   return (

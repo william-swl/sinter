@@ -91,11 +91,14 @@ export function LedgerView() {
   const nextId = useRef(0)
   const table = useRef<HTMLTableSectionElement>(null)
   const deleting = useRef<number | null>(null)
+  const matchBox = useRef<HTMLInputElement>(null)
+  const searchBox = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     let live = true
     const receive = (next: LedgerState) => {
       const removed = deleting.current
+      deleting.current = null
       const ids = next.entries.map(() => nextId.current++)
       setRowIds(old => {
         const previous = old.length === ids.length + 1 && removed !== null ? old.filter(id => id !== removed) : old
@@ -141,7 +144,7 @@ export function LedgerView() {
     const neighbor = rows[at + 1] ?? rows[at - 1]
     deleting.current = rowIds[index]!
     if (!(await persist(state.entries.filter((_, k) => k !== index)))) deleting.current = null
-    else neighbor?.querySelector('input')?.focus()
+    else (neighbor?.querySelector('input') ?? matchBox.current ?? searchBox.current)?.focus()
   }
   const seen = new Map<string, number>()
   for (const e of state.entries) seen.set(e.match, (seen.get(e.match) ?? 0) + 1)
@@ -168,7 +171,7 @@ export function LedgerView() {
         </div>
       )}
       {state.entries.length > 0 && (
-        <input className="l-input !mt-0" aria-label={t('sources.ledger.search')} placeholder={t('sources.ledger.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input ref={searchBox} className="l-input !mt-0" aria-label={t('sources.ledger.search')} placeholder={t('sources.ledger.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
       )}
       <div className="overflow-x-auto">
       <table className="w-full border-collapse text-dense">
@@ -201,14 +204,14 @@ export function LedgerView() {
           void persist([...state.entries, { match: match.trim(), tier, domains: split(domains) }])
             .then((saved) => {
               if (!saved) return
-              if (q && !`${match} ${domains}`.toLowerCase().includes(q)) toast({ tone: 'accent', title: t('ledgerHidden'), action: { label: t('left.clearFilter'), run: () => setQuery('') } })
+              if (q && !`${match} ${split(domains).join(' ')}`.toLowerCase().includes(q)) toast({ tone: 'accent', title: t('ledgerHidden'), action: { label: t('left.clearFilter'), run: () => setQuery('') } })
               setMatch('')
               setDomains('')
             })
             .finally(() => setAdding(false))
         }}
       >
-        <input aria-label={t('sources.ledger.col.match')} placeholder="example.org" className="l-input !mt-0 flex-1 min-w-32" value={match} onChange={(e) => setMatch(e.target.value)} />
+        <input ref={matchBox} aria-label={t('sources.ledger.col.match')} placeholder="example.org" className="l-input !mt-0 flex-1 min-w-32" value={match} onChange={(e) => setMatch(e.target.value)} />
         <select aria-label={t('sources.ledger.col.tier')} className="l-select !mt-0 !w-auto" value={tier} onChange={(e) => setTier(e.target.value as Tier)}>
           {TIERS.map((x) => (
             <option key={x} value={x}>

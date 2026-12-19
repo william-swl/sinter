@@ -37,7 +37,7 @@ function Session({ id, onClose }: { id: string; onClose: () => void }) {
       live = false
     }
   }, [id, session, attempt])
-  if (session) return <ChatView session={session} />
+  if (session) return <ChatView key={session.id} session={session} />
   if (!failed)
     return (
       <div className="h-full grid place-items-center text-fg-3 text-meta" role="status">

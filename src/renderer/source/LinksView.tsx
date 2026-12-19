@@ -137,13 +137,13 @@ export function LinksView({ file }: { file: string }) {
       {links.length > 0 && (
         <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('sources.links.filter')}>
           {(['all', 'web', 'pdf'] as const).map((k) => (
-            <FilterPill key={k} pressed={kindFilter === k} onClick={() => setKindFilter(k)}>
+            <FilterPill key={k} pressed={kindFilter === k} onClick={() => (anchor.current = null, setKindFilter(k))}>
               {t(k === 'all' ? 'sources.links.filter_allKinds' : `sources.links.kind.${k}`)}
             </FilterPill>
           ))}
           <span className="w-px bg-line mx-1" aria-hidden />
           {(['all', 'todo', 'done', 'attention'] as const).map((k) => (
-            <FilterPill key={k} pressed={stateFilter === k} onClick={() => setStateFilter(k)}>
+            <FilterPill key={k} pressed={stateFilter === k} onClick={() => (anchor.current = null, setStateFilter(k))}>
               {t(`sources.links.filter_${k}`)}
             </FilterPill>
           ))}
@@ -152,7 +152,7 @@ export function LinksView({ file }: { file: string }) {
       {links.length > 0 && !links.some(matches) && (
         <div className="p-3 text-meta text-fg-2 flex items-center gap-2" data-testid="links-no-match">
           {t('sources.links.noMatch')}
-          <button type="button" className="l-btn l-btn-sm" onClick={() => (setKindFilter('all'), setStateFilter('all'))}>
+          <button type="button" className="l-btn l-btn-sm" onClick={() => (anchor.current = null, setKindFilter('all'), setStateFilter('all'))}>
             {t('sources.links.resetFilter')}
           </button>
         </div>
@@ -162,7 +162,7 @@ export function LinksView({ file }: { file: string }) {
           const r = results.get(l.url)
           return (
             <li key={l.url} className="p-2.5 rounded-lg border border-line-subtle" data-testid="link-row">
-              <label className="flex items-start gap-2">
+              <label className="flex items-start gap-2" onMouseDown={(e) => e.shiftKey && e.preventDefault()}>
                 <input type="checkbox" className="l-check mt-1" checked={selected.has(l.url)} disabled={running || (!selected.has(l.url) && selected.size >= MAX_LINKS_PER_FETCH)} onChange={e => toggle(l.url, (e.nativeEvent as MouseEvent).shiftKey)} aria-label={l.url} />
                 <span className="font-mono-num text-dense break-all flex-1">{l.url}</span>
                 <span className="flex shrink-0 gap-0.5">

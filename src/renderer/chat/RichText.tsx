@@ -85,6 +85,7 @@ function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: C
   const [excerpt, setExcerpt] = useState('')
   const [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle')
   const [offset, setOffset] = useState(0)
+  const [width, setWidth] = useState(256)
   const [flip, setFlip] = useState(false)
   const wrap = useRef<HTMLSpanElement>(null)
   const key = `${citation.source}#${citation.chunkId}`
@@ -108,12 +109,20 @@ function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: C
       const pane = wrap.current?.closest('[class*="overflow-y-auto"]')?.getBoundingClientRect()
       const left = Math.max(8, (pane?.left ?? 0) + 8)
       const right = Math.min(window.innerWidth, pane?.right ?? window.innerWidth) - 8
-      setOffset(Math.max(left, Math.min(r.left, right - 256)) - r.left)
+      // In a narrow pane the tooltip is as wide as the pane allows, never wider than its usual 256px.
+      const width = Math.max(120, Math.min(256, right - left))
+      setWidth(width)
+      setOffset(Math.max(left, Math.min(r.left, right - width)) - r.left)
+    }
+    // What was read before is shown at once, and a failure from an earlier try is forgotten.
+    const known = excerpts.get(key)
+    if (known !== undefined) {
+      setExcerpt(known)
+      setState('idle')
+      return
     }
     setExcerpt('')
-    if (!excerpts.has(key) && !stale) setState('loading')
-    const known = excerpts.get(key)
-    if (known !== undefined) return setExcerpt(known)
+    if (!stale) setState('loading')
     if (stale) return
     void Promise.resolve(window.sinter.source.read(citation.source, citation.chunkId)).then(
       (p) => {
@@ -126,7 +135,7 @@ function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: C
           setState('idle')
         }
       },
-      () => live.current && setState('failed')
+      () => live.current && excerpts === citationExcerpts && setState('failed')
     )
   }
   return (
@@ -141,7 +150,7 @@ function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: C
         <span className="truncate">{label}</span>
       </button>
       {tip && (
-        <span role="tooltip" style={{ left: offset }} className={`absolute z-30 w-64 max-w-[calc(100vw-16px)] ${flip ? 'bottom-full mb-1' : 'top-full mt-1'} p-2 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] text-xs leading-snug text-fg-2 whitespace-normal`}>
+        <span role="tooltip" style={{ left: offset, width }} className={`absolute z-30 max-w-[calc(100vw-16px)] ${flip ? 'bottom-full mb-1' : 'top-full mt-1'} p-2 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] text-xs leading-snug text-fg-2 whitespace-normal`}>
           <span className={`block font-medium ${stale ? 'text-review' : 'text-mastered'}`}>{stale ? t(`source.status.${citation.status}.title`) : t('source.verified')}</span>
           {excerpt ? <span className="block mt-1">{excerpt}</span> : state === 'loading' ? <span className="block mt-1 text-fg-3">{t('desk.loading')}</span> : state === 'failed' ? <span className="block mt-1 text-fg-3">{t('source.loadFailed')}</span> : null}
         </span>

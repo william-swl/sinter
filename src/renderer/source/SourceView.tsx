@@ -132,12 +132,20 @@ export function Stepper({ outline, chunkId, go }: { outline: SourceOutline; chun
   const box = useRef<HTMLSpanElement>(null)
   const [filter, setFilter] = useState('')
   const trigger = useRef<HTMLButtonElement>(null)
-  const closeList = () => { setOpen(false); setFilter(''); trigger.current?.focus() }
+  const search = useRef<HTMLInputElement>(null)
+  // Escape or choosing an entry hands the focus back to the button; a click elsewhere leaves it where that click put it.
+  const closeList = (restoreFocus = true) => { setOpen(false); setFilter(''); if (restoreFocus) trigger.current?.focus() }
   const index = outline.chunks.findIndex((c) => c.id === chunkId)
   const current = outline.chunks[index]
+  const needle = filter.toLowerCase()
+  const matches = outline.chunks
+    .map((c, i) => ({ c, i }))
+    .filter(({ c, i }) => !needle || [i + 1, c.page, c.id, outline.sections.find(s => s.id === c.sectionId)?.title].join(' ').toLowerCase().includes(needle))
   // The contents list opens on the fragment being read.
   useEffect(() => {
     if (!open) return
+    // A long list opens on its filter box, a short one on the fragment being read.
+    if (search.current) return search.current.focus()
     const selected = box.current?.querySelector<HTMLElement>('[aria-selected=true]') ?? box.current?.querySelector<HTMLElement>('[role=option]')
     selected?.scrollIntoView?.({ block: 'center' })
     selected?.focus()
@@ -145,7 +153,7 @@ export function Stepper({ outline, chunkId, go }: { outline: SourceOutline; chun
   useEffect(() => {
     if (!open) return
     const away = (e: MouseEvent | KeyboardEvent) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) closeList()
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) closeList(e instanceof KeyboardEvent)
     }
     document.addEventListener('mousedown', away)
     document.addEventListener('keydown', away)
@@ -179,8 +187,23 @@ export function Stepper({ outline, chunkId, go }: { outline: SourceOutline; chun
             items[e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))]?.focus()
           }}
           className="absolute left-0 top-8 z-30 w-72 max-h-[50vh] overflow-y-auto p-1 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]">
-          {outline.chunks.length > 15 && <input className="l-input" value={filter} aria-label={t('left.filter')} onChange={e => setFilter(e.target.value)} />}
-          {outline.chunks.map((c, i) => (!filter || [i + 1, c.page, c.id, outline.sections.find(s => s.id === c.sectionId)?.title].join(' ').toLowerCase().includes(filter.toLowerCase())) && (
+          {outline.chunks.length > 15 && (
+            <input
+              ref={search}
+              className="l-input"
+              value={filter}
+              aria-label={t('left.filter')}
+              onChange={e => setFilter(e.target.value)}
+              onKeyDown={e => {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing || !matches.length) return
+                e.preventDefault()
+                closeList()
+                go(matches[0]!.c.id)
+              }}
+            />
+          )}
+          {!matches.length && <p className="m-0 px-2 py-1.5 text-meta text-fg-3" data-testid="source-nomatch">{t('left.noMatch', { query: filter })}</p>}
+          {matches.map(({ c, i }) => (
             <button
               key={c.id}
               type="button"

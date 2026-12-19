@@ -42,17 +42,32 @@ export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
   // Enter that only confirms a word in an input method does not send the question.
   const composing = useRef(false)
   const created = useRef<{ text: string; id: string } | null>(null)
+  // The box grows with its text, up to its maximum height (a fallback where `field-sizing` is not supported).
+  const box = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    el.style.height = 'auto'
+    if (el.scrollHeight > 0) el.style.height = `${el.scrollHeight}px`
+  }, [question, configured])
   const ask = async () => {
     const text = question.trim()
     if (!text || asking) return
     setAsking(true)
     try {
-      if (created.current?.text !== text) created.current = { text, id: (await window.sinter.queue.add(text)).id }
+      // A question that was queued but did not open is reworded, not queued a second time, when the text is edited before trying again.
+      if (!created.current) created.current = { text, id: (await window.sinter.queue.add(text)).id }
+      else if (created.current.text !== text) created.current = { text, id: (await window.sinter.queue.reword(created.current.id, text)).id }
       await useLearning.getState().explore(created.current.id)
       created.current = null
       setQuestion('')
     } catch {
-      toast({ tone: 'warn', title: t('chat.askFailed'), detail: text.slice(0, 80) })
+      toast({
+        tone: 'warn',
+        title: t('chat.askFailed'),
+        detail: created.current ? t('chat.askQueued', { text: text.slice(0, 80) }) : text.slice(0, 80),
+        ...(created.current ? { action: { label: t('chat.openQueue'), run: onOpenQueue } } : {})
+      })
     } finally {
       setAsking(false)
     }
@@ -94,14 +109,14 @@ export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
         )}
         {configured === true && (
           <form
-            className="mt-4 flex items-center gap-2 rounded-[13px] border border-line bg-canvas p-2 shadow-[var(--shadow-soft)] focus-within:border-line-accent"
+            className="mt-4 flex items-end gap-2 rounded-[13px] border border-line bg-canvas p-2 shadow-[var(--shadow-soft)] focus-within:border-line-accent"
             onSubmit={(e) => {
               e.preventDefault()
               if (composing.current) return
               void ask()
             }}
           >
-            <textarea rows={1} disabled={asking} onCompositionStart={() => (composing.current = true)} onCompositionEnd={() => setTimeout(() => (composing.current = false), 0)} onKeyDown={e => {
+            <textarea ref={box} rows={1} disabled={asking} onCompositionStart={() => (composing.current = true)} onCompositionEnd={() => setTimeout(() => (composing.current = false), 0)} onKeyDown={e => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !composing.current) {
                 e.preventDefault()
                 void ask()

@@ -420,3 +420,14 @@ it('[R-SRC-01] a deletion preserves the neighboring row and its draft', async ()
   await waitFor(() => expect(screen.getByTestId('ledger-row')).toBe(second))
   expect(input).toHaveValue('draft')
 })
+
+it('[R-SRC-05] Shift+click on a link row ticks a range without dragging a text selection along', async () => {
+  vi.mocked(fake().sources.info).mockRejectedValue(new Error('x'))
+  const urls = ['https://a.example/1', 'https://a.example/2', 'https://a.example/3']
+  vi.mocked(fake().sources.links).mockResolvedValue(urls.map((url) => ({ url, kind: 'web' as const, places: [] })))
+  render(<LinksView file="raw/report.md" />)
+  await screen.findAllByTestId('link-row')
+  const label = screen.getByLabelText(urls[0]!).closest('label')!
+  expect(fireEvent.mouseDown(label, { shiftKey: true })).toBe(false)
+  expect(fireEvent.mouseDown(label)).toBe(true)
+})

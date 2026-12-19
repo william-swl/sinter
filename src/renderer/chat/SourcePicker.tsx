@@ -187,8 +187,10 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
               hits.map((h) => {
                 const pick = { source: h.source, chunkId: h.chunkId }
                 const key = keyOf(pick)
+                // Two hits in one passage open their previews separately.
+                const hitKey = `${key}@${h.at}`
                 return (
-                  <div key={`${key}@${h.at}`} data-testid="picker-hit">
+                  <div key={hitKey} data-testid="picker-hit">
                   <label className="flex items-start gap-2 rounded px-2 py-1.5 hover:bg-hover">
                     <input type="checkbox" className="l-check mt-1" checked={chosen.has(key)} disabled={full && !chosen.has(key)} onChange={() => toggle(pick)} aria-label={`${nameOf(h.source)} ${h.chunkId}`} />
                     <span className="min-w-0 flex-1">
@@ -203,8 +205,12 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
                       </span>
                     </span>
                   </label>
-                  <button type="button" className="l-btn l-btn-sm" aria-expanded={open === key} onClick={() => setOpen(open === key ? null : key)}>{t(open === key ? 'chat.hidePreview' : 'chat.preview')}</button>
-                  {open === key && <Preview pick={pick} />}
+                  <div className="flex justify-end px-2">
+                    <button type="button" className="l-btn l-btn-subtle l-btn-sm" aria-expanded={open === hitKey} aria-label={`${t(open === hitKey ? 'chat.hidePreview' : 'chat.preview')} · ${nameOf(h.source)}`} onClick={() => setOpen(open === hitKey ? null : hitKey)}>
+                      {t(open === hitKey ? 'chat.hidePreview' : 'chat.preview')}
+                    </button>
+                  </div>
+                  {open === hitKey && <Preview pick={pick} />}
                   </div>
                 )
               })}
