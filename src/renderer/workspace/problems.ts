@@ -76,7 +76,7 @@ export function taskName(t: TFunction, task: string): string {
  * circuit; a file that cannot be read or a task the learner cancelled gets none, since trying again changes nothing.
  */
 export function problemAction(t: TFunction, p: TaskProblem, retry: () => void, task?: string): { label: string; run: () => void } | undefined {
-  if (p.kind === 'unsupported' || p.kind === 'cancelled') return undefined
+  if (p.kind === 'unsupported' || p.kind === 'cancelled' || p.kind === 'unreadable') return undefined
   const settings = p.kind === 'no_route' || p.kind === 'circuit_open' || (p.kind === 'provider' && p.health?.kind === 'key_missing')
   return settings ? { label: t('providers.openSettings'), run: () => useSettingsDialog.getState().show(p.kind === 'no_route' ? p.task : task) } : { label: t('chat.retry'), run: retry }
 }

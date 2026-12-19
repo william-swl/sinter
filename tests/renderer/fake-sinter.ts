@@ -38,6 +38,7 @@ export function createFakeSinter(): FakeSinter {
     browser: vi.fn(async () => ''),
     workspace: {
       current: vi.fn(async () => state.view),
+      startupFailure: vi.fn(async () => null),
       recent: vi.fn(async () => state.recent),
       openDialog: vi.fn(async () => ({ status: 'canceled' as const })),
       createDialog: vi.fn(async () => ({ status: 'canceled' as const })),
@@ -48,7 +49,7 @@ export function createFakeSinter(): FakeSinter {
       })
     },
     providers: { status: vi.fn(async () => state.providers), resume: vi.fn(async () => undefined), recheck: vi.fn(async () => undefined) },
-    ingest: { pick: vi.fn(async () => [] as string[]), importFiles: vi.fn(async () => [] as string[]), file: vi.fn(async () => {}), reingest: vi.fn(async () => {}), cancel: vi.fn(async () => {}), delete: vi.fn(async () => {}), status: vi.fn(async () => []) },
+    ingest: { pick: vi.fn(async () => ({ added: [] as string[], failed: [] as { path: string; reason: string }[] })), importFiles: vi.fn(async () => ({ added: [] as string[], failed: [] as { path: string; reason: string }[] })), file: vi.fn(async () => {}), reingest: vi.fn(async () => {}), cancel: vi.fn(async () => {}), delete: vi.fn(async () => {}), status: vi.fn(async () => []) },
     source: { read: vi.fn(), outline: vi.fn(async () => null), citations: vi.fn(async () => []) },
     brief: { preview: vi.fn(), export: vi.fn() },
     audit: { status: vi.fn(async () => ({ audit: null, current: false, configured: false })), run: vi.fn(async () => 'unavailable' as const) },

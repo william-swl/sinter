@@ -8,6 +8,7 @@ import i18n from '../i18n'
 import { openInEdit } from '../claims/new'
 import { ConfirmDelete } from '../ui/ConfirmDelete'
 import { baseName } from '../ui/path'
+import { reportImport } from './imports'
 import { BookMarked, BookOpen, ChevronDown, ChevronRight, File, Pencil, Plus, Trash2, FileCode, FileSpreadsheet, FileText, Globe, MessageSquare, Presentation, Scale, TriangleAlert, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -195,11 +196,32 @@ export function LeftPane() {
   // What the filter lets through, so each section can say "3/12" and the whole list can say "nothing".
   const concepts = (view?.concepts ?? []).filter((c) => hit(c.title, c.slug, c.id))
   const invalid = (view?.invalid ?? []).filter((f) => hit(f.file))
+  // A broken file is listed with its own kind: concepts with concepts, claims with claims.
+  const isClaimFile = (f: { file: string }) => f.file.startsWith('claims/')
+  const invalidConcepts = invalid.filter((f) => !isClaimFile(f))
+  const invalidClaims = invalid.filter(isClaimFile)
+  const allInvalid = view?.invalid ?? []
   const raws = (view?.raw ?? []).filter((f) => hit(f.name, f.file))
   // A filter whose claims are all gone (checked, resolved) stops applying by itself instead of leaving an empty list that cannot be undone.
   const activeAttention = attention && (view?.claims ?? []).some(ATTENTION[attention]) ? attention : null
   const claims = (view?.claims ?? []).filter((c) => hit(c.title, c.id) && (!activeAttention || ATTENTION[activeAttention](c)))
   const sessions = (view?.sessions ?? []).filter((s) => hit(s.title, s.id))
+  const invalidRow = (f: (typeof invalid)[number]) => (
+    <button
+      key={f.file}
+      type="button"
+      data-nav
+      className="l-row w-full text-left"
+      style={{ paddingLeft: 8 }}
+      title={fileProblemText(t, f.problem)}
+      data-testid="invalid-file"
+      onClick={() => toast({ tone: 'error', title: t('left.invalidTitle', { file: f.file.replace(/^(concepts|claims)\//, '') }), detail: fileProblemText(t, f.problem) })}
+    >
+      <TriangleAlert className="w-3.5 h-3.5 text-danger shrink-0" />
+      <span className="truncate flex-1 text-ui text-fg-2">{f.file.replace(/^(concepts|claims)\//, '')}</span>
+      <span className="text-meta px-1 rounded bg-danger/10 text-danger shrink-0">{t('left.invalid')}</span>
+    </button>
+  )
   const none = !!q && !concepts.length && !invalid.length && !raws.length && !claims.length && !sessions.length
   const shown = (hits: number, total: number) => (q ? `${hits}/${total}` : total)
   // A drop anywhere in the window lands here: show where the files went, even when Sources is folded or the filter hides them.
@@ -229,7 +251,7 @@ export function LeftPane() {
           {t('left.title')}
         </span>
         {view && (
-          <button className="l-btn ml-auto px-2 text-ui text-accent-soft" onClick={() => void window.sinter.ingest.pick().catch(importFailed)}>
+          <button className="l-btn ml-auto px-2 text-ui text-accent-soft" onClick={() => void window.sinter.ingest.pick().then(reportImport).catch(importFailed)}>
             + {t('left.ingest')}
           </button>
         )}
@@ -302,12 +324,12 @@ export function LeftPane() {
                   <button className="text-fg-3 hover:text-fg" title={t('desk.newConcept')} aria-label={t('desk.newConcept')} onClick={() => useNewConcept.getState().show()}>
                     <Plus className="w-3 h-3" />
                   </button>
-                  {view.invalid.length > 0 && (
+                  {allInvalid.filter((f) => !isClaimFile(f)).length > 0 && (
                     <>
                       {' · '}
-                      <span className="text-danger inline-flex items-center gap-0.5" title={t('left.invalidCount', { count: view.invalid.length })}>
+                      <span className="text-danger inline-flex items-center gap-0.5" title={t('left.invalidCount', { count: allInvalid.filter((f) => !isClaimFile(f)).length })}>
                         <TriangleAlert className="w-3 h-3" />
-                        {view.invalid.length}
+                        {allInvalid.filter((f) => !isClaimFile(f)).length}
                       </span>
                     </>
                   )}
@@ -315,7 +337,7 @@ export function LeftPane() {
               }
             />
             <div className="space-y-0.5" id="left-concepts" hidden={isFolded('concepts')}>
-              {!view.concepts.length && !invalid.length && !q && (
+              {!view.concepts.length && !invalidConcepts.length && !q && (
                 <button type="button" className="w-full rounded-md border border-dashed border-line p-2 text-meta text-fg-3 hover:text-fg text-left" onClick={() => useNewConcept.getState().show()}>
                   {t('left.emptyConcepts')}
                 </button>
@@ -334,22 +356,7 @@ export function LeftPane() {
                   <span className="font-mono-num text-2xs text-fg-3">{c.id}</span>
                 </button>
               ))}
-              {invalid.map((f) => (
-                <button
-                  key={f.file}
-                  type="button"
-                  data-nav
-                  className="l-row w-full text-left"
-                  style={{ paddingLeft: 8 }}
-                  title={fileProblemText(t, f.problem)}
-                  data-testid="invalid-file"
-                  onClick={() => toast({ tone: 'error', title: t('left.invalidTitle', { file: f.file.replace(/^concepts\//, '') }), detail: fileProblemText(t, f.problem) })}
-                >
-                  <TriangleAlert className="w-3.5 h-3.5 text-danger shrink-0" />
-                  <span className="truncate flex-1 text-ui text-fg-2">{f.file.replace(/^concepts\//, '')}</span>
-                  <span className="text-meta px-1 rounded bg-danger/10 text-danger shrink-0">{t('left.invalid')}</span>
-                </button>
-              ))}
+              {invalidConcepts.map(invalidRow)}
             </div>
           </div>
 
@@ -380,7 +387,7 @@ export function LeftPane() {
             />
             <div className="space-y-0.5" id="left-raw" hidden={isFolded('raw')}>
               {!view.raw.length && !q && (
-                <button type="button" className="w-full rounded-md border border-dashed border-line p-2 text-meta text-fg-3 hover:text-fg text-left" onClick={() => void window.sinter.ingest.pick().catch(importFailed)}>
+                <button type="button" className="w-full rounded-md border border-dashed border-line p-2 text-meta text-fg-3 hover:text-fg text-left" onClick={() => void window.sinter.ingest.pick().then(reportImport).catch(importFailed)}>
                   {t('left.emptyRaw')}
                 </button>
               )}
@@ -399,13 +406,25 @@ export function LeftPane() {
                 folded={isFolded('claims')}
                 onToggle={() => fold('claims')}
                 extra={
-                  <button className="text-fg-3 hover:text-fg" title={t('desk.newClaim')} aria-label={t('desk.newClaim')} onClick={() => void newClaim()}>
-                    <Plus className="w-3 h-3" />
-                  </button>
+                  <>
+                    <button className="text-fg-3 hover:text-fg" title={t('desk.newClaim')} aria-label={t('desk.newClaim')} onClick={() => void newClaim()}>
+                      <Plus className="w-3 h-3" />
+                    </button>
+                    {allInvalid.some(isClaimFile) && (
+                      <>
+                        {' · '}
+                        <span className="text-danger inline-flex items-center gap-0.5" title={t('left.invalidCount', { count: allInvalid.filter(isClaimFile).length })}>
+                          <TriangleAlert className="w-3 h-3" />
+                          {allInvalid.filter(isClaimFile).length}
+                        </span>
+                      </>
+                    )}
+                  </>
                 }
               />
               <div className="space-y-0.5" id="left-claims" hidden={isFolded('claims')}>
                 <ClaimSummary claims={view.claims} value={activeAttention} onChange={setAttention} />
+                {invalidClaims.map(invalidRow)}
                 {claims.map((c) => (
                   <button
                     key={c.id}

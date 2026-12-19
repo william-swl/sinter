@@ -43,6 +43,7 @@ export const IpcChannel = {
   config: 'desktop:config',
   browser: 'desktop:browser',
   workspaceCurrent: 'workspace:current',
+  workspaceStartupFailure: 'workspace:startupFailure',
   workspaceRecent: 'workspace:recent',
   workspaceOpenDialog: 'workspace:openDialog',
   workspaceCreateDialog: 'workspace:createDialog',
@@ -180,6 +181,8 @@ export interface SinterApi {
   browser(input: import('./browser').Action): Promise<string>
   workspace: {
     current(): Promise<WorkspaceView | null>
+    /** Why the workspace of the last session was not reopened at start, if it could not be. */
+    startupFailure(): Promise<{ reason: OpenFailure; message: string } | null>
     recent(): Promise<RecentWorkspace[]>
     openDialog(): Promise<OpenResult>
     createDialog(): Promise<OpenResult>
@@ -202,9 +205,9 @@ export interface SinterApi {
   logUiAction(action: string, detail?: Record<string, string | number | boolean>): Promise<void>
   ingest: {
     /** Native file picker → copy into raw/ (R-ING-10). Returns the new raw/ paths. */
-    pick(): Promise<string[]>
+    pick(): Promise<import('./workspace').ImportResult>
     /** Files dropped onto the vault. */
-    importFiles(files: File[]): Promise<string[]>
+    importFiles(files: File[]): Promise<import('./workspace').ImportResult>
     /** Ingest (or retry) a file already in raw/. */
     file(path: string): Promise<void>
     /** Explicitly rebuild the cache for an already indexed file (R-ING-13). */

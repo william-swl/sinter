@@ -26,6 +26,7 @@ const api: SinterApi = {
   browser: (input) => invoke(IpcChannel.browser, input),
   workspace: {
     current: () => invoke(IpcChannel.workspaceCurrent),
+    startupFailure: () => invoke(IpcChannel.workspaceStartupFailure),
     recent: () => invoke(IpcChannel.workspaceRecent),
     openDialog: () => invoke(IpcChannel.workspaceOpenDialog),
     createDialog: () => invoke(IpcChannel.workspaceCreateDialog),

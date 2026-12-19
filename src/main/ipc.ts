@@ -22,6 +22,7 @@ export interface IpcDeps {
     | 'config'
     | 'browser'
     | 'current'
+    | 'startupFailure'
     | 'recent'
     | 'openDialog'
     | 'openRecent'
@@ -147,6 +148,7 @@ export function createIpcHandlers(deps: IpcDeps) {
     [IpcChannel.config]: () => s.config(),
     [IpcChannel.browser]: (input: unknown) => s.browser(input),
     [IpcChannel.workspaceCurrent]: () => s.current(),
+    [IpcChannel.workspaceStartupFailure]: () => s.startupFailure(),
     [IpcChannel.workspaceRecent]: () => s.recent(),
     [IpcChannel.workspaceOpenDialog]: () => s.openDialog('open'),
     [IpcChannel.workspaceCreateDialog]: () => s.openDialog('create'),

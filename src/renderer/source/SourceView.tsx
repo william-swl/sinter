@@ -10,6 +10,7 @@ import { toast } from '../store/toasts'
 import { useFindHighlight } from '../ui/highlight'
 import { SourcePanel } from './SourcePanel'
 import { parseSourceTabId, sourceTabTitle } from './tab'
+import { reportImport } from '../shell/imports'
 
 function RiskList({ risk }: { risk: string[] }) {
   const { t } = useTranslation()
@@ -99,7 +100,7 @@ function RenderBanner({ passage }: { passage: SourcePassage }) {
         <span className="text-fg-2">{t('render.unavailableBody')}</span>
       </div>
       <div className="mt-2 flex gap-2">
-        <button type="button" className="l-btn h-6 px-2 text-meta" disabled={busy} onClick={() => void run(() => window.sinter.ingest.pick(), t('source.importFailed'))}>
+        <button type="button" className="l-btn h-6 px-2 text-meta" disabled={busy} onClick={() => void run(() => window.sinter.ingest.pick().then(reportImport), t('source.importFailed'))}>
           {t('render.addPdf')}
         </button>
         {(problem.cause === 'timeout' || problem.cause === 'failed') && (

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '../store/toasts'
+import { reportImport } from './imports'
 
 /** Raised after a drop was imported, so the file list can show them (unfold Sources, say what was left out by the filter). */
 export const IMPORTED_EVENT = 'sinter:imported'
@@ -46,7 +47,8 @@ export function GlobalDrop() {
       if (!files.length || modalOpen()) return
       window.sinter.ingest
         .importFiles(files)
-        .then((done) => window.dispatchEvent(new CustomEvent<ImportedDetail>(IMPORTED_EVENT, { detail: { files: done, total: files.length } })))
+        .then(reportImport)
+        .then((done) => window.dispatchEvent(new CustomEvent<ImportedDetail>(IMPORTED_EVENT, { detail: { files: done.added, total: files.length } })))
         .catch(() => toast({ tone: 'warn', title: t('left.importFailed') }))
     }
     window.addEventListener('dragenter', enter)

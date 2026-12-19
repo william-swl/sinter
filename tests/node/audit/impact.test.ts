@@ -79,6 +79,13 @@ describe('impact scan', () => {
     expect(prompts[0]!.indexOf('PASSAGES:')).toBeLessThan(prompts[0]!.indexOf('CONDITION:'))
   })
 
+  it('[R-AUD-07] a record file that cannot be parsed is an error, not an empty list; only a missing file means no records', async () => {
+    expect(await readImpacts(dir, claimId)).toEqual([])
+    await writeFiles(dir, { [`.workbench/impacts/${claimId}.json`]: '{ not json' })
+    await expect(readImpacts(dir, claimId)).rejects.toThrow()
+    await expect(acknowledgeImpact({ root: dir, writer }, { id: claimId, hash: (await readClaim(dir, claimId)).hash })).rejects.toThrow()
+  })
+
   it('[R-AUD-07] a status the person set stays; the alert never rules on the claim', async () => {
     await scanImpacts(deps())
     const doc = await readClaim(dir, claimId)

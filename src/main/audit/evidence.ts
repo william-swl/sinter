@@ -64,8 +64,11 @@ export async function readAudit(root: string, id: string): Promise<EvidenceAudit
   }
 }
 
+/** The stored audit as a file change, so it can be committed together with the light it decides. */
+export const auditChange = (audit: EvidenceAudit) => ({ path: auditPath(audit.target_id), content: `${JSON.stringify(audit, null, 2)}\n` })
+
 export async function writeAudit(writer: Writer, audit: EvidenceAudit): Promise<void> {
-  await writer.commit([{ path: auditPath(audit.target_id), content: `${JSON.stringify(audit, null, 2)}\n` }], { actor: 'system', reason: `evidence audit ${audit.target_id}` })
+  await writer.commit([auditChange(audit)], { actor: 'system', reason: `evidence audit ${audit.target_id}` })
 }
 
 interface Prepared {

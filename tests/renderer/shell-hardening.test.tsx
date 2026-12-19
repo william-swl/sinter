@@ -46,7 +46,7 @@ it('[R-DESK-10] only files dragged over the window light it up, a drop is report
   expect(screen.queryByTestId('drop-overlay')).toBeNull()
   fireEvent.dragEnter(document.body, { dataTransfer: { types: ['Files'] } })
   expect(screen.getByTestId('drop-overlay')).toBeInTheDocument()
-  vi.mocked(fake().ingest.importFiles).mockResolvedValueOnce(['raw/a.pdf'])
+  vi.mocked(fake().ingest.importFiles).mockResolvedValueOnce({ added: ['raw/a.pdf'], failed: [] })
   fireEvent.drop(document.body, { dataTransfer: { types: ['Files'], files: [new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')] } })
   expect(screen.queryByTestId('drop-overlay')).toBeNull()
   await waitFor(() => expect(useToasts.getState().toasts.at(-1)?.title).toBe('Imported 1 of 2 files'))

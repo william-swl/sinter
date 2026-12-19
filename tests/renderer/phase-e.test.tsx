@@ -97,7 +97,8 @@ it('[R-DESK-12] a failure that retrying cannot fix offers no retry; an open circ
   expect(problemAction(t, { kind: 'unsupported', ext: '.xyz' }, () => {})).toBeUndefined()
   expect(problemAction(t, { kind: 'cancelled' }, () => {})).toBeUndefined()
   expect(problemAction(t, { kind: 'circuit_open' }, () => {})?.label).toBe('providers.openSettings')
-  expect(problemAction(t, { kind: 'unreadable', message: 'x' }, () => {})?.label).toBe('chat.retry')
+  expect(problemAction(t, { kind: 'unreadable', message: 'x' }, () => {})).toBeUndefined()
+  expect(problemAction(t, { kind: 'invalid_output', message: 'x' }, () => {})?.label).toBe('chat.retry')
 })
 
 it('[R-DESK-12] Windows paths are shortened and named by their own separator', () => {

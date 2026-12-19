@@ -154,6 +154,8 @@ export async function handleChallenge(
       question: target.text,
       source: 'claim_challenge',
       source_ref: { type: 'claim', id_or_url: claim.id, excerpt: '' },
+      // Filed under the concept the claim is about, so the question lands where the claim lives.
+      ...(claim.related_concepts?.[0] ? { parent_concept_id: claim.related_concepts[0] } : {}),
       challenge_id: target.id,
       impact: target.kind === 'critical_value' || target.kind === 'counterexample' ? 'high' : 'medium',
       conflict_flag: false

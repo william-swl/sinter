@@ -61,11 +61,15 @@ export function topPassages<T extends { text: string }>(condition: string, passa
 
 const recordPath = (id: string) => `${IMPACT_DIR}/${id}.json`
 export async function readImpacts(root: string, claimId: string): Promise<ImpactRecord[]> {
+  let text: string
   try {
-    return z.array(RecordSchema).parse(JSON.parse(await readFile(join(root, recordPath(claimId)), 'utf-8')))
-  } catch {
-    return []
+    text = await readFile(join(root, recordPath(claimId)), 'utf-8')
+  } catch (e) {
+    // Only "there is no file" means "no records". A file that cannot be read or parsed is not an empty list: the alert would be cleared unseen.
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw e
   }
+  return z.array(RecordSchema).parse(JSON.parse(text))
 }
 async function readState(root: string): Promise<z.infer<typeof StateSchema> | null> {
   try {
@@ -164,7 +168,8 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
     if (!relevant.length) continue
     const candidates = await item.candidates()
     for (const claim of relevant) {
-      const records = await readImpacts(root, claim.id)
+      // A damaged record file is started over by the scan rather than stopping it.
+      const records: ImpactRecord[] = await readImpacts(root, claim.id).catch(() => [])
       let raised = false
       for (const condition of failureConditions(claim.body)) {
         const picks = topPassages(condition, candidates)

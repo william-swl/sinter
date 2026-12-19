@@ -2,7 +2,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { z } from 'zod'
 import type { RawCacheMeta, RenderProblem } from '../../shared/schema'
-import type { IngestStatus } from '../../shared/workspace'
+import type { ImportResult, IngestStatus } from '../../shared/workspace'
 import type { FileChange, Writer } from '../fs/writer'
 import { sha256 } from '../fs/internal-writes'
 import { extractShortDoc, SHORT_DOC_CHARS, type KickoffOutput } from '../learning/kickoff'
@@ -137,16 +137,22 @@ export class IngestPipeline {
   }
 
   /** Copy files from outside into raw/ (unique names) and queue them. Returns the new raw/ paths. */
-  async importFiles(paths: string[]): Promise<string[]> {
+  async importFiles(paths: string[]): Promise<ImportResult> {
     const added: string[] = []
+    const failed: ImportResult['failed'] = []
     for (const abs of paths) {
-      const rel = await uniqueRawName(this.deps.root, basename(abs))
-      const content = await readFile(abs)
-      await this.deps.writer.commit([{ path: rel, content }], { actor: 'user', reason: `import ${basename(abs)}` })
-      added.push(rel)
-      this.enqueue(rel)
+      // One file that cannot be read or written does not stop the ones after it.
+      try {
+        const rel = await uniqueRawName(this.deps.root, basename(abs))
+        const content = await readFile(abs)
+        await this.deps.writer.commit([{ path: rel, content }], { actor: 'user', reason: `import ${basename(abs)}` })
+        added.push(rel)
+        this.enqueue(rel)
+      } catch (e) {
+        failed.push({ path: abs, reason: (e as Error).message })
+      }
     }
-    return added
+    return { added, failed }
   }
 
   /** R-ING-25: take a file out of the queue, or stop it if it is the one running. */
@@ -383,11 +389,13 @@ export class IngestPipeline {
     const native = await pptxToIndex(bytes)
     const risky = native.slides.filter((s) => s.risks.length && !s.hidden).map((s) => s.number)
     if (!risky.length) return { ...native, visionPages: [], renderProblem: null }
+    let pdf: Buffer
+    let pdfPageOf: Map<number, number>
     try {
       this.set(file, { state: 'rendering' })
       const env = (await this.deps.office?.env?.()) ?? process.env
       const soffice = this.deps.office && 'soffice' in this.deps.office ? (this.deps.office.soffice ?? null) : await findSoffice(env)
-      const pdf = await renderPptxToPdf(bytes, {
+      pdf = await renderPptxToPdf(bytes, {
         soffice,
         env,
         ...(this.job ? { signal: this.job.controller.signal } : {}),
@@ -405,10 +413,7 @@ export class IngestPipeline {
         const problem: RenderProblem = { cause: 'mapping', pages: risky, pdf_pages: pdfPages, slides: visible.length }
         throw Object.assign(new RenderError('mapping', `Rendered ${pdfPages} pages for ${visible.length} visible slides`), { problem })
       }
-      const pdfPageOf = new Map(visible.map((s, i) => [s.number, i + 1]))
-      const transcripts = await this.vision(file, pdf, id, risky.map((n) => pdfPageOf.get(n)!))
-      const visual = new Map(risky.map((n) => [n, transcripts.get(pdfPageOf.get(n)!)!]))
-      return { ...(await pptxToIndex(bytes, { visual })), visionPages: risky, renderProblem: null }
+      pdfPageOf = new Map(visible.map((s, i) => [s.number, i + 1]))
     } catch (e) {
       if (this.job?.controller.signal.aborted) throw e
       const known = (e as { problem?: RenderProblem }).problem
@@ -416,6 +421,10 @@ export class IngestPipeline {
       this.deps.logger?.log('ingest.degraded', { file, cause: problem.cause, pages: problem.pages, detail: problem.detail ?? null })
       return { ...(await pptxToIndex(bytes, { notRendered: risky })), visionPages: [], renderProblem: problem }
     }
+    // Reading the rendered slides is the model's job, not LibreOffice's: a missing route, key or a rate limit is that task's own problem and is raised as such, not filed as a rendering failure.
+    const transcripts = await this.vision(file, pdf, id, risky.map((n) => pdfPageOf.get(n)!))
+    const visual = new Map(risky.map((n) => [n, transcripts.get(pdfPageOf.get(n)!)!]))
+    return { ...(await pptxToIndex(bytes, { visual })), visionPages: risky, renderProblem: null }
   }
 
   /** R-ING-07: render (or reuse) page images, transcribe in batches of four. */

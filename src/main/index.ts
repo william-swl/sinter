@@ -9,6 +9,7 @@ import { createIpcHandlers, registerIpcHandlers } from './ipc'
 import { CLOSE_TAB_EVENT, menuTemplate } from './menu'
 import { isAppNavigation, rendererFileUrl } from './navigation'
 import { AppServices } from './services'
+import { CODE_EXT } from './ingest/detect'
 
 // Tests and e2e runs point userData at a throwaway folder so they never touch the real recent list.
 const userDataOverride = process.env['SINTER_USER_DATA_DIR']
@@ -149,7 +150,7 @@ const services = new AppServices({
       filters: [
         {
           name: 'Documents',
-          extensions: ['pdf', 'docx', 'xlsx', 'pptx', 'html', 'htm', 'md', 'txt', 'py', 'ts', 'js', 'go', 'rs', 'java', 'c', 'cpp', 'sql', 'json', 'yaml', 'yml']
+          extensions: ['pdf', 'docx', 'xlsx', 'pptx', 'html', 'htm', 'md', 'txt', ...[...CODE_EXT].map((e) => e.slice(1))]
         }
       ]
     }

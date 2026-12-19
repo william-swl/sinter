@@ -375,7 +375,7 @@ describe('ingest pipeline', () => {
       'c.pptx': await makePptx([{ objects: [{ type: 'text', text: 'x' }] }])
     })
     const { p } = pipeline({ raw_router: summaries })
-    const added = await p.importFiles(['a.docx', 'b.xlsx', 'c.pptx'].map((f) => join(outside, f)))
+    const { added } = await p.importFiles(['a.docx', 'b.xlsx', 'c.pptx'].map((f) => join(outside, f)))
     await p.whenIdle()
     expect(added).toEqual(['raw/a.docx', 'raw/b.xlsx', 'raw/c.pptx'])
     expect((await listMetas(dir)).map((m) => m.kind).sort()).toEqual(['docx', 'pptx', 'xlsx'])
@@ -458,12 +458,15 @@ describe('ingest pipeline', () => {
       await rm(join(dir, RAW_CACHE_DIR), { recursive: true })
       const hung = await fakeSoffice({ hang: true })
       expect((await ingest({ office: { soffice: hung.path, timeoutMs: 300 } })).meta.render_problem).toMatchObject({ cause: 'timeout' })
-      await rm(join(dir, 'raw'), { recursive: true })
-      await rm(join(dir, RAW_CACHE_DIR), { recursive: true })
+    })
+
+    it('[R-ING-21] a failed transcription is the model task failing, not LibreOffice: the ingest fails with that problem instead of passing as a rendering degrade', async () => {
       const ok = await fakeSoffice({ copy: await pdfFile(3) })
-      const down = await ingest({ office: { soffice: ok.path } }, { pdf_vision: () => { throw new Error('vision down') } })
-      expect(down.meta.render_problem).toMatchObject({ cause: 'failed', pages: [1, 4] })
-      expect(down.meta.sections.length).toBe(4)
+      await writeFiles(dir, { 'raw/deck.pptx': await slides() })
+      const { p } = pipeline({ raw_router: summaries, pdf_vision: () => { throw new Error('vision down') } }, { office: { soffice: ok.path } })
+      p.enqueue('raw/deck.pptx')
+      await p.whenIdle()
+      expect(p.list()[0]).toMatchObject({ file: 'raw/deck.pptx', state: 'failed', problem: { kind: 'unreadable', message: 'vision down' } })
     })
 
     it('[R-ING-21] a deck without visual risk never starts LibreOffice', async () => {
@@ -634,10 +637,19 @@ describe('ingest pipeline', () => {
         return summaries(req)
       }
     })
-    const added = await p.importFiles([join(dir, 'outside/paper.md'), join(dir, 'outside/other.md')])
+    const { added } = await p.importFiles([join(dir, 'outside/paper.md'), join(dir, 'outside/other.md')])
     expect(added).toEqual(['raw/paper (2).md', 'raw/other.md'])
     await p.whenIdle()
     expect(order).toEqual(['Document: paper (2).md', 'Document: other.md'])
     expect(await readFile(join(dir, 'raw/paper (2).md'), 'utf-8')).toBe('# A\nx')
+  })
+
+  it('[R-ING-10] one file that cannot be imported does not stop the ones after it, and is reported with why', async () => {
+    await writeFiles(dir, { 'outside/ok.md': '# ok\nx' })
+    const { p } = pipeline({ raw_router: summaries })
+    const result = await p.importFiles([join(dir, 'outside/missing.md'), join(dir, 'outside/ok.md')])
+    expect(result.added).toEqual(['raw/ok.md'])
+    expect(result.failed).toEqual([{ path: join(dir, 'outside/missing.md'), reason: expect.stringContaining('ENOENT') }])
+    await p.whenIdle()
   })
 })

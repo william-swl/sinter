@@ -133,6 +133,9 @@ export const useLearning = create<LearningState>((set, get) => ({
           ingest: s.ingest === initial.ingest ? ingest : s.ingest,
           compiler: s.compiler === initial.compiler ? compiler : s.compiler
         }))
+    }, () => {
+      // The panels stay as they are (empty); a first read that failed is said, not left as a silent blank.
+      if (active) toast({ tone: 'warn', title: i18n.t('left.initFailed') })
     })
     return () => {
       active = false

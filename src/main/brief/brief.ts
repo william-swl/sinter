@@ -194,7 +194,7 @@ export async function buildBrief(deps: { root: string; ledger: readonly LedgerEn
     }
     const open = parseChallenges(s['Pending challenges']).filter((x) => x.state === 'open')
     if (open.length) disputes.push(`- **${c.title}**: ${l.openChallenges}\n${open.map((x) => `  - ${x.text}`).join('\n')}`)
-    const impacts = (await readImpacts(deps.root, c.id)).filter((r) => !r.acknowledged)
+    const impacts = (await readImpacts(deps.root, c.id).catch(() => [])).filter((r) => !r.acknowledged)
     if (impacts.length) {
       flagged += impacts.length
       disputes.push(`- **${c.title}**: ${l.impact}\n${impacts.map((r) => `  - ${r.condition} → ${r.anchor}`).join('\n')}`)

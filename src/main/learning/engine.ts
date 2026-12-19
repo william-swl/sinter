@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ulid } from 'ulid'
 import type { Config, QueueItem, RawCacheMeta } from '../../shared/schema'
-import type { CacheStats, ChatMessage, CompilerState, ContextInfo, IngestStatus, SessionView, TaskProblem } from '../../shared/workspace'
+import type { CacheStats, ChatMessage, CompilerState, ContextInfo, ImportResult, IngestStatus, SessionView, TaskProblem } from '../../shared/workspace'
 import { readConceptFiles } from '../fs/concepts'
 import type { Writer } from '../fs/writer'
 import { resolveCitations } from '../ingest/citations'
@@ -173,7 +173,7 @@ export class LearningEngine {
     }
   }
 
-  importFiles(paths: string[]): Promise<string[]> {
+  importFiles(paths: string[]): Promise<ImportResult> {
     return this.pipeline.importFiles(paths)
   }
 

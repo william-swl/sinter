@@ -105,6 +105,12 @@ export type TaskProblem =
 export type IngestState = 'queued' | 'parsing' | 'rendering' | 'vision' | 'summarizing' | 'kickoff' | 'canceling' | 'failed'
 
 /** Live state of a raw/ file that is being (or failed to be) ingested. Done files have no status. */
+/** What a batch import did: the new raw/ paths, and the files that could not be copied (each with why). */
+export interface ImportResult {
+  added: string[]
+  failed: { path: string; reason: string }[]
+}
+
 export interface IngestStatus {
   file: string
   state: IngestState

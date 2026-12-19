@@ -58,6 +58,17 @@ describe('audit service', () => {
     expect(claimAuditText((await readClaim(dir, claimId)).body)).toContain(anchor)
   })
 
+  it('[R-AUD-05] the stored result and the light it sets go into one commit', async () => {
+    const commits: string[][] = []
+    const real = writer.commit.bind(writer)
+    writer.commit = (async (changes: { path: string }[], meta: never) => {
+      commits.push(changes.map((c) => c.path))
+      return real(changes as never, meta)
+    }) as typeof writer.commit
+    expect(await service.audit(claimId)).toBe('done')
+    expect(commits.filter((c) => c.some((p) => p.includes('audit')))).toEqual([expect.arrayContaining([expect.stringContaining('audit'), expect.stringMatching(/claims\//)])])
+  })
+
   it('[R-AUD-05] an unchanged claim is not audited again, and writing the light does not start another audit', async () => {
     await service.audit(claimId)
     expect(await service.audit(claimId)).toBe('unchanged')

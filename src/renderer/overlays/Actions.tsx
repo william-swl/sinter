@@ -20,6 +20,7 @@ import { parseSourceTabId, sourceTabId, sourceTabTitle } from '../source/tab'
 import type { SearchHit } from '../../shared/workspace'
 import { searchable } from '../../shared/search-query'
 import { useFind } from '../ui/highlight'
+import { reportImport } from '../shell/imports'
 
 const commands = ['newConcept', 'newQuestion', 'importSource', 'history', 'pin', 'brief', 'browse', 'compile', 'open', 'settings']
 /** R-DESK-27: for the developer, not the learner: listed last, in a group of their own. */
@@ -124,7 +125,7 @@ export function Actions() {
     else if (cmd === 'newQuestion') {
       useNewQuestion.getState().setOpen(true)
       window.dispatchEvent(new CustomEvent('sinter:openQueue'))
-    } else if (cmd === 'importSource') void window.sinter.ingest.pick()
+    } else if (cmd === 'importSource') void window.sinter.ingest.pick().then(reportImport)
     else if (cmd === 'settings') useSettingsDialog.getState().show()
     else if (cmd === 'config') void window.sinter.config()
     else if (cmd === 'browse') openWeb()

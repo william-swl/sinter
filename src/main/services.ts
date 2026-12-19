@@ -12,7 +12,7 @@ import { readLogs } from './observability/logger'
 import { saveState } from './workspace/state'
 import type { QueueItem, TimelineEntry } from '../shared/schema'
 import type { IpcEventName, IpcEventPayloads, OpenFailure, OpenResult } from '../shared/ipc'
-import type { CompilerState, IngestStatus, ProviderHealth, ProviderStatus, RecentWorkspace, SessionView, WorkspaceView } from '../shared/workspace'
+import type { CompilerState, ImportResult, IngestStatus, ProviderHealth, ProviderStatus, RecentWorkspace, SessionView, WorkspaceView } from '../shared/workspace'
 import { LearningEngine } from './learning/engine'
 import { createClaim, draftClaim, readClaim, setClaimStatus, updateClaim } from './learning/claims'
 import { handleChallenge, markRigorVerified, runRigor } from './audit/rigor'
@@ -76,6 +76,13 @@ const NO_CIPHER: Cipher = {
 const EMPTY_STATUS: ProviderStatus = { providers: [], circuit: { open: false }, configErrors: [], models: {} }
 
 /** Everything the IPC layer can ask of the app; one workspace and its router at a time. */
+function openFailure(e: unknown): { reason: OpenFailure; message: string } {
+  const code = (e as NodeJS.ErrnoException).code
+  const reason: OpenFailure =
+    e instanceof WorkspaceLockedError ? 'locked' : e instanceof FolderNotEmptyError ? 'not_empty' : code === 'ENOENT' ? 'missing' : code === 'EACCES' || code === 'EPERM' ? 'denied' : 'other'
+  return { reason, message: (e as Error).message }
+}
+
 export class AppServices {
   readonly manager: WorkspaceManager
   private router: ProviderRouter | null = null
@@ -118,15 +125,14 @@ export class AppServices {
         await this.attachEngine(ws)
         await hooks.guestOpen?.(ws)
       },
-      onClosing: async () => {
+      onClosing: async (ws) => {
         hooks.guestClose?.()
         this.sourcesService?.dispose()
         this.sourcesService = null
         this.auditService?.dispose()
         this.auditService = null
         await this.engine?.dispose()
-        const closing = this.manager.current?.root
-        if (closing) clearSearchCache(closing)
+        clearSearchCache(ws.root)
         this.previewText = null
         this.engine = null
         this.detachRouter()
@@ -277,9 +283,9 @@ export class AppServices {
     return this.engine
   }
 
-  async pickAndImport(): Promise<string[]> {
+  async pickAndImport(): Promise<ImportResult> {
     const paths = (await this.hooks.pickFiles?.()) ?? []
-    return paths.length ? this.learning().importFiles(paths) : []
+    return paths.length ? this.learning().importFiles(paths) : { added: [], failed: [] }
   }
 
   ingestStatus(): IngestStatus[] {
@@ -427,11 +433,13 @@ export class AppServices {
     try {
       return { status: 'opened', view: await this.manager.open(root, { create }) }
     } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code
-      const reason: OpenFailure =
-        e instanceof WorkspaceLockedError ? 'locked' : e instanceof FolderNotEmptyError ? 'not_empty' : code === 'ENOENT' ? 'missing' : code === 'EACCES' || code === 'EPERM' ? 'denied' : 'other'
-      return { status: 'error', reason, message: (e as Error).message }
+      return { status: 'error', ...openFailure(e) }
     }
+  }
+
+  /** Why the workspace that was open last time did not open at start (locked by another window, say); null when nothing went wrong. */
+  startupFailure(): { reason: OpenFailure; message: string } | null {
+    return this.manager.reopenError ? openFailure(this.manager.reopenError) : null
   }
 
   async openDialog(kind: 'open' | 'create'): Promise<OpenResult> {

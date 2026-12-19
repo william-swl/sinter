@@ -129,10 +129,24 @@ describe('WorkspaceManager', () => {
     await manager.open(b, { create: true })
     expect(manager.current?.root).toBe(b)
     await expect(readFile(join(a, '.workbench/lock'))).rejects.toThrow()
-    expect(changes.filter((c) => c === null)).toHaveLength(1)
+    // Going straight from one workspace to the next never announces "none" in between (that was the empty-window flash).
+    expect(changes.filter((c) => c === null)).toHaveLength(0)
     const recent = await manager.recent()
     expect(recent.map((r) => r.root)).toEqual([b, a])
     expect(recent[0]).toMatchObject({ exists: true, conceptCount: 0 })
+  })
+
+  it('[R-FS-03] a workspace whose services fail to start is not left half open or remembered, and the reason of a failed reopen is kept', async () => {
+    await manager.open(a, { create: true })
+    await manager.close()
+    const failing = new WorkspaceManager({ userDataDir: data, onChange: (v) => changes.push(v?.root ?? null), onOpened: async () => { throw new Error('services down') } })
+    await expect(failing.open(b, { create: true })).rejects.toThrow('services down')
+    expect(failing.current).toBeNull()
+    expect((await failing.recent()).map((r) => r.root)).not.toContain(b)
+    await expect(readFile(join(b, '.workbench/lock'))).rejects.toThrow()
+    // Reopening the last one (a) with the same failing hook records why nothing opened.
+    expect(await failing.reopenLast()).toBeNull()
+    expect((failing.reopenError as Error).message).toBe('services down')
   })
 
   it('[R-FS-12] a failed switch keeps the current workspace open; opening the current folder again just returns it', async () => {

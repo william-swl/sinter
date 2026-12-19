@@ -51,8 +51,17 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
         api.on('providers:changed', (providers) => set({ providers })),
         api.on('trace:changed', (traceId) => set({ traceId }))
       ]
-      void Promise.all([api.workspace.current(), api.workspace.recent(), api.providers.status()]).then(([view, recent, providers]) =>
-        set({ ready: true, view: get().view ?? view, recent, providers })
+      void Promise.all([api.workspace.current(), api.workspace.recent(), api.providers.status(), api.workspace.startupFailure()]).then(
+        ([view, recent, providers, failure]) => {
+          set({ ready: true, view: get().view ?? view, recent, providers })
+          // The workspace of last time did not open (locked by another window, say): the welcome page is not left unexplained.
+          if (failure && !get().view) toast({ tone: 'warn', title: i18n.t(`left.openFailed.${failure.reason}`), detail: failure.reason === 'other' ? failure.message : i18n.t(`left.openFailed.${failure.reason}Hint`) })
+        },
+        // A failed first read must not leave the window on its skeleton for good: it opens empty, and says why.
+        () => {
+          set({ ready: true })
+          toast({ tone: 'error', title: i18n.t('left.initFailed') })
+        }
       )
       return () => offs.forEach((off) => off())
     },

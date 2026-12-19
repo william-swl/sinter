@@ -11,7 +11,7 @@ import { VersionConflict, type Writer } from '../fs/writer'
 import type { Logger } from '../observability/logger'
 import type { ProviderRouter } from '../providers/router'
 import { scanImpacts } from './impact'
-import { auditKey, readAudit, reuseEvidenceAudit, runEvidenceAudit, writeAudit, type AuditTarget } from './evidence'
+import { auditChange, auditKey, readAudit, reuseEvidenceAudit, runEvidenceAudit, writeAudit, type AuditTarget } from './evidence'
 
 export interface AuditServiceDeps {
   root: string
@@ -117,8 +117,21 @@ export class AuditService {
     // The file or what it cites may have moved while the model worked; such a result is out of date on arrival.
     const now = (await this.targets()).find((t) => t.target.id === target.id)
     if (this.disposed || !now || (await auditKey(deps, now.target)) !== result.key || sha256(await readFile(join(this.deps.root, file), 'utf-8')) !== startHash) return 'discarded'
-    await writeAudit(this.deps.writer, result)
-    if (target.kind === 'claim' && !(await this.setClaimLight(file, result.light, startHash))) return 'discarded'
+    if (target.kind !== 'claim') {
+      await writeAudit(this.deps.writer, result)
+      return 'done'
+    }
+    // The result and the light that comes from it are one commit: a failure or a race cannot leave a detail without its light, or a light without its detail.
+    const current = await readFile(join(this.deps.root, file), 'utf-8')
+    if (sha256(current) !== startHash) return 'discarded'
+    const parsed = parseClaimFile(current)
+    const changes = [auditChange(result), ...(parsed.ok && parsed.frontmatter.evidence_light === result.light ? [] : [{ path: file, content: updateFrontmatter(current, { evidence_light: result.light }), expected: startHash }])]
+    try {
+      await this.deps.writer.commit(changes, { actor: 'system', reason: `evidence audit ${target.id} ${result.light}` })
+    } catch (e) {
+      if (e instanceof VersionConflict) return 'discarded'
+      throw e
+    }
     return 'done'
   }
 

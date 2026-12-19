@@ -31,6 +31,9 @@ export class WorkspaceManager {
 
   constructor(private readonly opts: ManagerOptions) {}
 
+  /** Why the last `reopenLast` opened nothing (a locked or unreadable folder), until the next try. */
+  reopenError: unknown = null
+
   get current(): Workspace | null {
     return this.ws
   }
@@ -87,11 +90,21 @@ export class WorkspaceManager {
         ...(this.opts.now ? { now: this.opts.now } : {})
       })
       opened = ws
-      await this.closeCurrent()
+      // Switching straight from one workspace to the next does not announce "none" in between: that would flash the empty window.
+      await this.closeCurrent(false)
       this.ws = ws
+      try {
+        await this.opts.onOpened?.(ws)
+      } catch (e) {
+        // A workspace whose services did not come up is not left half open (and is not remembered as recent).
+        this.ws = null
+        await Promise.resolve(this.opts.onClosing?.(ws)).catch(() => undefined)
+        await ws.close().catch(() => undefined)
+        this.opts.onChange(null)
+        throw e
+      }
       const now = (this.opts.now?.() ?? new Date()).toISOString()
       await this.writeRecent([{ root, lastOpenedAt: now }, ...(await this.readRecent()).filter((r) => r.root !== root)])
-      await this.opts.onOpened?.(ws)
       this.opts.onChange(ws.view())
       return ws.view()
     }
@@ -105,8 +118,11 @@ export class WorkspaceManager {
     const last = (await this.recent()).find((r) => r.exists)
     if (!last) return null
     try {
+      this.reopenError = null
       return await this.open(last.root)
-    } catch {
+    } catch (e) {
+      // Kept, not swallowed: the window asks why nothing was opened.
+      this.reopenError = e
       return null
     }
   }

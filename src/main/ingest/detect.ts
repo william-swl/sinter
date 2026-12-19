@@ -2,7 +2,8 @@ import { extname } from 'node:path'
 import JSZip from 'jszip'
 import type { RawKind } from '../../shared/workspace'
 
-const CODE_EXT = new Set(['.py', '.ts', '.tsx', '.js', '.mjs', '.jsx', '.go', '.rs', '.java', '.kt', '.c', '.h', '.cpp', '.rb', '.swift', '.sh', '.r', '.sql', '.json', '.yaml', '.yml'])
+/** The one list of source-code extensions: what the file picker offers is what ingest accepts. */
+export const CODE_EXT = new Set(['.py', '.ts', '.tsx', '.js', '.mjs', '.jsx', '.go', '.rs', '.java', '.kt', '.c', '.h', '.cpp', '.rb', '.swift', '.sh', '.r', '.sql', '.json', '.yaml', '.yml'])
 
 /** R-ING-01 */
 export function rawKind(file: string): RawKind {
