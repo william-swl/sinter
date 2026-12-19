@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isRestorable, type TimelineEntry } from '../../shared/schema'
 import { guard } from '../editor/drafts'
@@ -54,11 +54,13 @@ function FileChange({ file, before, after }: { file: string; before: string; aft
   const { t } = useTranslation()
   const [full, setFull] = useState(false)
   const diff = useMemo(() => fileDiff(before, after, full ? Infinity : 3), [before, after, full])
-  const rows = useMemo(() => withWords(diff.rows), [diff])
   // A big change starts folded: the summary line (file and how many lines) is enough to scan the list.
   const big = diff.added + diff.removed > 60
+  // The changed words are worked out only for a file that is open; a folded big one costs nothing.
+  const [opened, setOpened] = useState(!big)
+  const rows = useMemo(() => (opened ? withWords(diff.rows) : (diff.rows as WordRow[])), [diff, opened])
   return (
-    <details open={!big} data-testid="history-file">
+    <details open={!big} onToggle={(e) => setOpened(e.currentTarget.open)} data-testid="history-file">
       <summary>
         {file} <span className="font-mono-num text-meta text-mastered">+{diff.added}</span> <span className="font-mono-num text-meta text-danger">−{diff.removed}</span>
       </summary>
@@ -101,6 +103,18 @@ export function HistoryModal({ close }: { close: () => void }) {
   const [entries, set] = useState<TimelineEntry[] | null>(null)
   const [restoring, setRestoring] = useState(false)
   const [id, select] = useState('')
+  // What the restore question was asked for, and whether the dialog is still there when an answer comes back.
+  const idRef = useRef(id)
+  const live = useRef(true)
+  useEffect(() => {
+    idRef.current = id
+  }, [id])
+  useEffect(() => {
+    live.current = true
+    return () => {
+      live.current = false
+    }
+  }, [])
   const [loaded, show] = useState<{ id: string; files: Awaited<ReturnType<typeof window.sinter.preview>> }>({ id: '', files: [] })
   const files = loaded.id === id ? loaded.files : []
   const [confirm, ask] = useState(false)
@@ -216,7 +230,10 @@ export function HistoryModal({ close }: { close: () => void }) {
                   aria-busy={restoring}
                   onClick={async () => {
                     if (restoring) return
+                    const chosen = id
                     if (!(await guard())) return
+                    // The person may have picked another entry, or closed the dialog, while the question was open.
+                    if (!live.current || chosen !== idRef.current) return
                     setRestoring(true)
                     failRestore(false)
                     try {

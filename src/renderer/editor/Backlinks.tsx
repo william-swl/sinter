@@ -72,8 +72,15 @@ export function Backlinks({ conceptId }: { conceptId: string }) {
       </div>
     )
   return (
-    <details open={userOpen ?? total > 0} onToggle={(e) => setUserOpen(e.currentTarget.open)} className="rounded-lg border border-line-subtle p-2.5" data-testid="backlinks">
-      <summary className="cursor-pointer select-none text-ui font-medium">
+    <details open={userOpen ?? total > 0} className="rounded-lg border border-line-subtle p-2.5" data-testid="backlinks">
+      <summary
+        className="cursor-pointer select-none text-ui font-medium"
+        // Only a click is the person's choice; the list opening by itself when something appears must not count as one.
+        onClick={(e) => {
+          e.preventDefault()
+          setUserOpen(!(userOpen ?? total > 0))
+        }}
+      >
         {t('desk.backlinks')} <span className="font-mono-num text-meta text-fg-3">{total}</span>
       </summary>
       {total === 0 && <p className="mt-1 text-fg-3 text-dense">{t('desk.backlinksNone')}</p>}

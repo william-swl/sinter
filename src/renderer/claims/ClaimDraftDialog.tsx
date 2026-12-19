@@ -133,9 +133,17 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
   }
   // A condition already in the list (ticked from the draft, or added by hand) is not added twice.
   const existing = (text: string) => custom.includes(text) || !!draft?.failure_conditions.some((c, i) => ticked.has(i) && c === text)
+  const draftAt = (text: string) => draft?.failure_conditions.indexOf(text) ?? -1
   const addCondition = () => {
     const text = newCondition.trim()
     if (!text || existing(text)) return
+    // Typing a condition the draft already suggested ticks that suggestion instead of adding a second copy.
+    const at = draftAt(text)
+    if (at >= 0) {
+      setTicked(new Set([...ticked, at]))
+      setNewCondition('')
+      return
+    }
     setCustom([...custom, text])
     setNewCondition('')
   }
@@ -143,7 +151,8 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
     if (!draft) return
     // A condition still sitting in the box counts: it would otherwise be lost without a word.
     const pendingText = newCondition.trim()
-    const conditions = [...draft.failure_conditions.filter((_, i) => ticked.has(i)), ...custom, ...(pendingText && !existing(pendingText) ? [pendingText] : [])]
+    const pendingAt = draftAt(pendingText)
+    const conditions = [...draft.failure_conditions.filter((_, i) => ticked.has(i) || i === pendingAt), ...custom, ...(pendingText && !existing(pendingText) && pendingAt < 0 ? [pendingText] : [])]
     // The claim belongs to the workspace this was started in; if the person switched meanwhile, nothing follows them there.
     const startRoot = useWorkspace.getState().view?.root
     setBusy(true)

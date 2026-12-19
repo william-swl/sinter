@@ -18,8 +18,8 @@ const readPreview = () => {
   }
 }
 
-/** The `[^` the caret is inside of, and what has been typed after it. */
-const OPEN_CITE = /\[\^([^\]\s]*)$/
+/** The `[^` the caret is inside of, and what has been typed after it (a file name may contain spaces). */
+const OPEN_CITE = /\[\^([^\][\r\n]*)$/
 
 interface Suggestion {
   key: string

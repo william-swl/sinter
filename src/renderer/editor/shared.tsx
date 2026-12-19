@@ -22,15 +22,16 @@ export function useTitleFocus(id: string, setMode: (mode: 'edit') => void, field
 
 /** The `[^source#chunk]` anchors of a text, checked against the current cache, while `active`. */
 export function useCitations(text: string, active: boolean): Citation[] {
-  const [citations, setCitations] = useState<Citation[]>([])
+  // What was found is kept with the text it was found for: after an edit, badges of the old text are not shown until the new check is in.
+  const [found, setFound] = useState<{ text: string; items: Citation[] }>({ text: '', items: NO_CITATIONS })
   useEffect(() => {
     if (!active) return
     let live = true
     // Typing asks for the check once the text has been still for a moment, not on every key.
     const timer = setTimeout(() => {
       void window.sinter.source.citations(text).then(
-        (c) => live && setCitations(c),
-        () => live && setCitations([])
+        (c) => live && setFound({ text, items: c }),
+        () => live && setFound({ text, items: NO_CITATIONS })
       )
     }, CITATION_DELAY_MS)
     return () => {
@@ -39,7 +40,7 @@ export function useCitations(text: string, active: boolean): Citation[] {
     }
   }, [active, text])
   // With the preview closed nothing is shown, and nothing from an earlier text lingers when it opens again.
-  return active ? citations : NO_CITATIONS
+  return active && found.text === text ? found.items : NO_CITATIONS
 }
 const CITATION_DELAY_MS = 150
 const NO_CITATIONS: Citation[] = []

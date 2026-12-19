@@ -39,16 +39,6 @@ function Dialog() {
   // R-PROV-19: providers and the routing of tasks are two tabs; a failure that names a task opens the second and lights that task's row.
   const focusTask = useSettingsDialog((s) => s.task)
   const [tab, setTab] = useState<'providers' | 'routing' | 'general'>(focusTask ? 'routing' : 'providers')
-  // A task named while the dialog is already open (a second failure's "Open settings") switches the tab too.
-  const [seenTask, setSeenTask] = useState(focusTask)
-  if (focusTask !== seenTask) {
-    setSeenTask(focusTask)
-    // With a provider form open, going to another tab asks about it first, like a click on the tab does.
-    if (focusTask) {
-      if (editing !== null) setDiscard({ run: () => (setEditing(null), setTab('routing')) })
-      else setTab('routing')
-    }
-  }
   const engine = useSearchEngine()
   // R-PROV-17: the routing tables register how to commit what is still being typed, so closing never drops it.
   const flush = useRef<() => Promise<void>>(async () => {})
@@ -57,6 +47,14 @@ function Dialog() {
     if (providerDirty.current) setDiscard({ run })
     else run()
   }
+  // A task named while the dialog is already open (a second failure's "Open settings") switches the tab too:
+  // asking first only when the provider form holds changes, like a click on the tab does.
+  const seenTask = useRef(focusTask)
+  useEffect(() => {
+    if (focusTask === seenTask.current) return
+    seenTask.current = focusTask
+    if (focusTask) confirmProvider(() => (setEditing(null), setTab('routing')))
+  })
   const close = useCallback(async () => {
     try {
       await flush.current()

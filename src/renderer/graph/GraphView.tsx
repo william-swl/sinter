@@ -35,6 +35,7 @@ export function GraphView() {
   const [deleting, setDeleting] = useState(false)
   const [removing, remove] = useState(false)
   const [updating, setUpdating] = useState(false)
+  const dragTarget = useRef<string | null>(null)
   const [minimap, setMinimap] = useState(false)
   // R-GRAPH-04: a compact "new concept" button instead of a permanent input, a search over the nodes and two layers to thin the map.
   const [creating, setCreating] = useState(false)
@@ -295,6 +296,8 @@ export function GraphView() {
             const nodes = { ...current.nodes }
             for (const [key, was] of [[parent, wasParent], [id, wasDragged]] as const) {
               if (key === id && (current.nodes[id]?.x !== placed?.x || current.nodes[id]?.y !== placed?.y)) continue
+              // The move opened a folded parent; if it was folded or opened by hand since, that choice stays.
+              if (key === parent && current.nodes[parent]?.collapsed !== (wasParent?.collapsed ? false : wasParent?.collapsed)) continue
               if (was) nodes[key] = was
               else delete nodes[key]
             }
@@ -452,10 +455,14 @@ export function GraphView() {
           onNodeDrag={(_, node) => {
             if (node.id.startsWith('cl_')) return
             const target = dropTarget(nodes, node, skipFor(node.id))
+            // The highlight changes only when the node under the dragged one changes, not on every frame of the drag.
+            if ((target?.id ?? null) === dragTarget.current) return
+            dragTarget.current = target?.id ?? null
             setHint(target ? { node: node.id, target: target.id } : null)
             setNodes((prev) => prev.map((n) => ({ ...n, className: n.id === target?.id ? 'ring-2 ring-accent' : '' })))
           }}
           onNodeDragStop={async (_, node) => {
+            dragTarget.current = null
             setHint(null)
             if (node.id.startsWith('cl_')) return position(node.id, node.position)
             const target = dropTarget(nodes, node, skipFor(node.id))
