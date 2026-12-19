@@ -1,5 +1,5 @@
 import { ChevronDown, CircleAlert, Copy, CornerDownRight, FilePlus, FileSearch, MessageSquarePlus, RotateCw, Scale, ShieldCheck } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MAX_MANUAL_SOURCES, type SourceOutline, type SourcePassage } from '../../shared/workspace'
 import { useClaimDraft } from '../claims/draft'
@@ -36,10 +36,11 @@ export function parseSheetRows(text: string): string[][] {
 }
 
 function SheetGrid({ text }: { text: string }) {
+  const { t } = useTranslation()
   const rows = parseSheetRows(text)
   const [head, body] = rows[0]?.[0] === '#' ? [rows[0], rows.slice(1)] : [null, rows]
   return (
-    <div className="mt-6 overflow-x-auto" data-testid="source-grid" data-hscroll tabIndex={0}>
+    <div className="mt-6 overflow-x-auto" data-testid="source-grid" data-hscroll tabIndex={0} role="region" aria-label={t('source.sheetGrid')}>
       <table className="w-full border-collapse text-dense font-mono-num">
         {head && (
           <thead>
@@ -139,9 +140,10 @@ export function Stepper({ outline, chunkId, go }: { outline: SourceOutline; chun
   const index = outline.chunks.findIndex((c) => c.id === chunkId)
   const current = outline.chunks[index]
   const needle = filter.toLowerCase()
+  const sectionTitle = useMemo(() => new Map(outline.sections.map((s) => [s.id, s.title])), [outline])
   const matches = outline.chunks
     .map((c, i) => ({ c, i }))
-    .filter(({ c, i }) => !needle || [i + 1, c.page, c.id, outline.sections.find(s => s.id === c.sectionId)?.title].join(' ').toLowerCase().includes(needle))
+    .filter(({ c, i }) => !needle || [i + 1, c.page, c.id, sectionTitle.get(c.sectionId)].join(' ').toLowerCase().includes(needle))
   // The contents list opens on the fragment being read.
   useEffect(() => {
     if (!open) return
@@ -196,6 +198,7 @@ export function Stepper({ outline, chunkId, go }: { outline: SourceOutline; chun
               className="l-input"
               value={filter}
               aria-label={t('left.filter')}
+              placeholder={t('left.filter')}
               onChange={e => setFilter(e.target.value)}
               onKeyDown={e => {
                 if (e.key !== 'Enter' || e.nativeEvent.isComposing || !matches.length) return
@@ -223,7 +226,7 @@ export function Stepper({ outline, chunkId, go }: { outline: SourceOutline; chun
               onClick={() => (closeList(), go(c.id))}
             >
               <span className="font-mono-num text-xs text-fg-3 w-6 shrink-0">{i + 1}</span>
-              <span className="truncate flex-1">{outline.sections.find((s) => s.id === c.sectionId)?.title || t('source.untitledSection')}</span>
+              <span className="truncate flex-1">{sectionTitle.get(c.sectionId) || t('source.untitledSection')}</span>
               {c.page ? <span className="text-xs text-fg-3 shrink-0">{t('chat.pageN', { n: c.page })}</span> : null}
             </button>
           ))}
@@ -248,7 +251,7 @@ function VerifyBadge({ passage, stale }: { passage: SourcePassage; stale: boolea
     const r = el.getBoundingClientRect()
     const dx = r.left < 8 ? 8 - r.left : r.right > window.innerWidth - 8 ? window.innerWidth - 8 - r.right : 0
     if (dx) el.style.marginLeft = `${dx}px`
-  })
+  }, [open])
   useEffect(() => {
     if (!open) return
     const away = (e: MouseEvent | KeyboardEvent) => {
@@ -312,6 +315,12 @@ export function SourceView({ id }: { id: string }) {
   const [busy, setBusy] = useState(false)
   // Stepping through the source keeps the tab; the tab id only says where reading started.
   const [chunkId, setChunkId] = useState(parsed?.chunkId ?? '')
+  // The same view reused for another tab id starts at that tab's fragment.
+  const [seenId, setSeenId] = useState(id)
+  if (seenId !== id) {
+    setSeenId(id)
+    setChunkId(parsed?.chunkId ?? '')
+  }
   const [outline, setOutline] = useState<SourceOutline | null>(null)
   const [outlineFailed, setOutlineFailed] = useState(false)
   const [outlineTry, setOutlineTry] = useState(0)
@@ -404,6 +413,8 @@ export function SourceView({ id }: { id: string }) {
     )
   }
 
+  // The old text stays, dimmed, while another fragment or another source is being read.
+  const loadingOther = passage.source !== source || passage.chunkId !== chunkId
   const stale = passage.status !== 'valid'
   const displayName = (outline?.title || passage.source.split('/').pop() || passage.source).trim()
   const barActions: BarAction[] = [
@@ -547,7 +558,7 @@ export function SourceView({ id }: { id: string }) {
       </div>
 
       {/* Stepping to another fragment keeps the page and dims the old text until the new one is there, instead of passing it off as the new one. */}
-      <div ref={reader} aria-busy={passage.chunkId !== chunkId || undefined} className={`flex-1 overflow-y-auto px-4 sm:px-8 py-6 ${passage.chunkId !== chunkId ? 'opacity-50' : ''}`}>
+      <div ref={reader} aria-busy={loadingOther || undefined} className={`flex-1 overflow-y-auto px-4 sm:px-8 py-6 ${loadingOther ? 'opacity-50' : ''}`}>
         <div className="max-w-3xl mx-auto">
           <div className="text-meta text-fg-2">{passage.sectionTitle || t('source.untitledSection')}</div>
           <h1 className="mt-1 text-display leading-tight font-semibold text-fg">{passage.title}</h1>
@@ -571,7 +582,7 @@ export function SourceView({ id }: { id: string }) {
           )}
 
           <SourcePanel file={passage.source} />
-          <RenderBanner passage={passage} />
+          <RenderBanner key={`${passage.source}#${passage.chunkId}`} passage={passage} />
           {passage.extraction === 'xlsx' && passage.text ? (
             <SheetGrid text={passage.text} />
           ) : (

@@ -7,6 +7,7 @@ import { parseAnchor } from './ClaimDraftDialog'
 import { anchorLabel } from './anchor'
 import { useWorkspace } from '../store/workspace'
 import { toast } from '../store/toasts'
+import { onEscape } from '../ui/menu'
 
 type Impact = Awaited<ReturnType<typeof window.sinter.claims.impacts>>[number]
 
@@ -96,17 +97,17 @@ export function ImpactPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Prom
       ))}
       <div className="flex flex-wrap items-center justify-end gap-2">
         {asking ? (
-          <>
+          <span className="contents" onKeyDown={onEscape(() => setAsking(false))}>
             <span className="text-meta text-fg-2" data-testid="impact-ask">
               {t('claims.impactPanel.ackAsk')}
             </span>
-            <button className="l-btn l-btn-subtle h-6 px-2 text-meta" disabled={acting} onClick={() => setAsking(false)}>
+            <button className="l-btn l-btn-subtle h-6 px-2 text-meta" disabled={acting} autoFocus onClick={() => setAsking(false)}>
               {t('desk.cancel')}
             </button>
-            <button className="l-btn h-6 px-3 text-meta" disabled={acting || load !== 'ok'} aria-busy={acting} autoFocus onClick={() => void acknowledge()}>
+            <button className="l-btn h-6 px-3 text-meta" disabled={acting || load !== 'ok'} aria-busy={acting} onClick={() => void acknowledge()}>
               {t('claims.impactPanel.ackConfirm')}
             </button>
-          </>
+          </span>
         ) : (
           <button className="l-btn h-6 px-3 text-meta" disabled={load !== 'ok'} onClick={() => setAsking(true)}>
             {t('claims.impactPanel.ack')}

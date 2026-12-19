@@ -25,6 +25,12 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
   })
   const [block, setBlock] = useState<Block | null>(null)
   const [warn, setWarn] = useState(false)
+  // The warning is about a light that was not green; when the light turns green it no longer applies.
+  const [light, setLight] = useState(doc.evidence_light)
+  if (light !== doc.evidence_light) {
+    setLight(doc.evidence_light)
+    if (doc.evidence_light === 'green') setWarn(false)
+  }
   const [busy, setBusy] = useState(false)
   // The challenge being archived, and the rebuttal typed so far (R-AUD-06: archiving needs one).
   const [archiving, setArchiving] = useState<string | null>(null)
@@ -45,6 +51,7 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
   const handled = challenges.filter((c) => c.state !== 'open')
 
   const run = async (confirm = false) => {
+    if (busy) return
     setBusy(true)
     try {
       const r = await window.sinter.claims.runRigor(doc.id, confirm)

@@ -17,6 +17,7 @@ import { ImpactPanel } from './ImpactPanel'
 import { Lamp } from './Lamp'
 import { RigorPanel } from './RigorPanel'
 import { ConfirmDelete } from '../ui/ConfirmDelete'
+import { menuProps } from '../ui/menu'
 import { useFindHighlight } from '../ui/highlight'
 import { ReadRelated } from '../editor/Backlinks'
 import { Autosave } from '../editor/Autosave'
@@ -67,17 +68,29 @@ export function ClaimEditor({ id }: { id: string }) {
       ),
     [id]
   )
+  // A reload that failed while a claim is on screen leaves what is shown as it was, and says it may be out of date.
+  const [refreshFailed, setRefreshFailed] = useState(false)
   const refresh = useCallback(async () => {
     const doc = await load()
-    if (doc) setDisk(doc)
-    else setDisk((d) => (d === undefined ? null : d))
+    if (doc) {
+      setDisk(doc)
+      setRefreshFailed(false)
+    } else {
+      setDisk((d) => (d === undefined ? null : d))
+      setRefreshFailed(true)
+    }
   }, [load])
   useEffect(() => {
     let live = true
     void load().then((doc) => {
       if (!live) return
-      if (doc) setDisk(doc)
-      else setDisk((d) => (d === undefined ? null : d))
+      if (doc) {
+        setDisk(doc)
+        setRefreshFailed(false)
+      } else {
+        setDisk((d) => (d === undefined ? null : d))
+        setRefreshFailed(true)
+      }
     })
     return () => {
       live = false
@@ -249,7 +262,7 @@ export function ClaimEditor({ id }: { id: string }) {
             <MoreHorizontal className="w-3.5 h-3.5" />
           </button>
           {menu && (
-            <div role="menu" className="absolute right-0 top-8 z-30 min-w-40 p-1 rounded-lg soft-modal border border-line">
+            <div {...menuProps(() => setMenu(false))} role="menu" className="absolute right-0 top-8 z-30 min-w-40 p-1 rounded-lg soft-modal border border-line">
               <button type="button" role="menuitem" className="l-row w-full text-left text-danger" onClick={() => (setMenu(false), setDeleting(true))}>
                 {t('desk.delete')}
               </button>
@@ -261,6 +274,14 @@ export function ClaimEditor({ id }: { id: string }) {
         <ConfirmDelete title={t('desk.deleteClaimTitle', { name: shown.title })} onConfirm={remove} onClose={() => setDeleting(false)}>
           <p>{t('desk.deleteClaimBody')}</p>
         </ConfirmDelete>
+      )}
+      {refreshFailed && (
+        <div role="alert" className="p-2 rounded border-l-[3px] border-review bg-review/5 text-dense flex flex-wrap items-center gap-2" data-testid="claim-refresh-failed">
+          <span className="flex-1">{t('desk.refreshFailed')}</span>
+          <button type="button" className="l-btn l-btn-sm" onClick={() => void refresh()}>
+            {t('desk.retry')}
+          </button>
+        </div>
       )}
       <ImpactPanel doc={disk} reload={refresh} />
       {conflict && <ConflictBar testId="claim-conflict" disk={disk.body} mine={shown.body} facts={[{ label: t('desk.fieldTitle'), disk: disk.title, mine: shown.title }, { label: t('desk.fieldConcepts'), disk: disk.related_concepts.join(', '), mine: shown.related_concepts.join(', ') }, { label: t('desk.fieldRelated'), disk: disk.related_raw.join(', '), mine: shown.related_raw.join(', ') }]} onOverwrite={() => void overwrite()} onDiscard={() => discard([id])} />}

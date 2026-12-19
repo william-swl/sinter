@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '../store/toasts'
 import { useLearning } from '../store/learning'
@@ -22,6 +22,9 @@ export function SourcePanel({ file }: { file: string }) {
   useEffect(() => () => void (savedTimer.current && clearTimeout(savedTimer.current)), [])
   // Text being typed is not replaced by a refresh that arrives meanwhile (ledger edits elsewhere, a save finishing).
   const dirty = useRef({ domain: false, note: false })
+  // Escape on a field cancels the save already waiting for it, which would otherwise write the text that was just thrown away.
+  const escaped = useRef({ domain: 0, note: 0 })
+  const noteCount = useId()
   // Saves go one after another, each built from the latest state, so two quick clicks can never overwrite each other.
   const chain = useRef<Promise<unknown>>(Promise.resolve())
   const latest = useRef<SourceInfo | null>(null)
@@ -93,8 +96,10 @@ export function SourcePanel({ file }: { file: string }) {
   // A save that fails says so, and the controls go back to what is really stored.
   const save = (make: JudgementPatchInput | ((current: SourceInfo['resolved']) => JudgementPatchInput | null), clears?: 'domain' | 'note') => {
     const target = file
+    const asked = clears ? escaped.current[clears] : 0
     chain.current = chain.current.then(() => {
       if (fileNow.current !== target) return
+      if (clears && escaped.current[clears] !== asked) return
       const patch = typeof make === 'function' ? make(latest.current?.resolved ?? r) : make
       // Nothing to write (Enter and the blur after it both ask): skip.
       if (!patch) {
@@ -195,6 +200,7 @@ export function SourcePanel({ file }: { file: string }) {
                 if (e.key === 'Escape') {
                   // Escape puts the saved text back and does not close the dialog or tab around it.
                   dirty.current.domain = false
+                  escaped.current.domain++
                   setDomain(r.judgement?.domain ?? '')
                   e.stopPropagation()
                 }
@@ -216,7 +222,7 @@ export function SourcePanel({ file }: { file: string }) {
             aria-label={t('sources.panel.note')}
             placeholder={t('sources.panel.note')}
             maxLength={500}
-            aria-describedby="source-note-count"
+            aria-describedby={noteCount}
             value={note}
             onChange={(e) => ((dirty.current.note = true), setNote(e.target.value))}
             onBlur={commitNote}
@@ -224,12 +230,13 @@ export function SourcePanel({ file }: { file: string }) {
               if (e.key === 'Enter' && !e.nativeEvent.isComposing) commitNote()
               if (e.key === 'Escape') {
                 dirty.current.note = false
+                escaped.current.note++
                 setNote(r.note)
                 e.stopPropagation()
               }
             }}
           />
-          <span id="source-note-count" className="block text-right text-2xs text-fg-3">
+          <span id={noteCount} className="block text-right text-2xs text-fg-3">
             {note.length}/500
           </span>
         </>

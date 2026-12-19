@@ -116,7 +116,9 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
     const { selectionStart: a, selectionEnd: b } = el
     const selected = value.slice(a, b)
     // The markers are right outside the selection, or are the selection's own first and last characters: either way a second press takes them off.
-    if (value.slice(0, a).endsWith(before) && value.slice(b).startsWith(after)) {
+    // A single `*` next to another is half of a bold marker (`**x**`): italics go around it, they are not taken off it.
+    const insideBold = before.length === 1 && (value[a - 2] === before || value[b + 1] === after)
+    if (!insideBold && value.slice(0, a).endsWith(before) && value.slice(b).startsWith(after)) {
       return edit(a - before.length, b + after.length, selected, a - before.length, b - before.length)
     }
     if (selected.length >= before.length + after.length && selected.startsWith(before) && selected.endsWith(after) && !(before.length === 1 && selected[1] === before)) {
@@ -226,6 +228,9 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
           <textarea
             ref={box}
             aria-label={t('desk.ed_markdown')}
+            role="combobox"
+            aria-expanded={listShown}
+            aria-autocomplete="list"
             aria-controls={listShown ? listId : undefined}
             aria-activedescendant={listShown && suggestions.length ? `${listId}-${Math.min(pick, suggestions.length - 1)}` : undefined}
             className={`l-input !mt-0 flex-1 ${minHeight} p-3 font-mono-num text-fg-body select-text`}
@@ -240,7 +245,8 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
             }}
             onSelect={(e) => {
               if (OPEN_CITE.test(e.currentTarget.value.slice(0, e.currentTarget.selectionStart))) locate(e.currentTarget)
-              setCaret(e.currentTarget.selectionStart)
+              // A plain caret move outside a citation changes nothing the list shows, so it does not re-render the editor.
+              if (OPEN_CITE.test(e.currentTarget.value.slice(0, e.currentTarget.selectionStart)) || OPEN_CITE.test(value.slice(0, caret))) setCaret(e.currentTarget.selectionStart)
               if (dismissed !== null && OPEN_CITE.exec(e.currentTarget.value.slice(0, e.currentTarget.selectionStart))?.index !== dismissed) setDismissed(null)
             }}
             onScroll={(e) => {
@@ -301,11 +307,10 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
               )}
               {!suggestions.length && !outlineFailed && <li role="status" className="p-2">{t(file && !(slot in outlines) ? 'loadingSections' : 'noSections')}</li>}
               {suggestions.map((s, i) => (
-                <li key={s.key} id={`${listId}-${i}`} role="option" aria-selected={i === Math.min(pick, suggestions.length - 1)}>
-                  <button type="button" className="l-row w-full text-left aria-selected:bg-[var(--bg-selected)]" aria-selected={i === Math.min(pick, suggestions.length - 1)} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(s)}>
-                    <span className="truncate flex-1">{s.label}</span>
-                    <span className="font-mono-num text-xs text-fg-3 truncate max-w-[40%]">{s.detail}</span>
-                  </button>
+                // The row itself is the option: a button inside it would be a second, nested control.
+                <li key={s.key} id={`${listId}-${i}`} role="option" className="l-row w-full text-left cursor-pointer aria-selected:bg-[var(--bg-selected)]" aria-selected={i === Math.min(pick, suggestions.length - 1)} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(s)}>
+                  <span className="truncate flex-1">{s.label}</span>
+                  <span className="font-mono-num text-xs text-fg-3 truncate max-w-[40%]">{s.detail}</span>
                 </li>
               ))}
             </ul>

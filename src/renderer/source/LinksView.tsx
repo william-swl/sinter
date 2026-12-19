@@ -42,6 +42,7 @@ export function LinksView({ file }: { file: string }) {
   const [stateFilter, setStateFilter] = useState<'all' | 'todo' | 'done' | 'attention'>('all')
 
   const anchor = useRef<string | null>(null)
+  const candidates = useRef(new Set<string>())
   // The listeners below read the current wording through this, so a language switch does not fetch the links again.
   const say = useRef(t)
   useEffect(() => {
@@ -56,6 +57,7 @@ export function LinksView({ file }: { file: string }) {
   const reload = () => window.sinter.sources.links(file).then(setLinks).catch(() => toast({ tone: 'warn', title: t('sources.links.refreshFailed') }))
   useEffect(() => {
     let live = true
+    candidates.current = new Set()
     void window.sinter.sources.links(file).then(
       (l) => live && (setLinks(l), setFailed(false)),
       () => live && setFailed(true)
@@ -63,7 +65,10 @@ export function LinksView({ file }: { file: string }) {
     const off = window.sinter.on('sources:linksProgress', (p) => {
       if (p.file !== file) return
       setResults(new Map(p.results.map((r) => [r.url, r])))
-      if (p.results.some((r) => r.state === 'cross_site')) void window.sinter.sources.links(file).then((l) => live && setLinks(l), () => live && toast({ tone: 'warn', title: say.current('sources.links.refreshFailed') }))
+      // The list is read again only when a redirect names an address not seen before, not on every progress report.
+      const fresh = p.results.filter((r) => r.state === 'cross_site' && r.candidate && !candidates.current.has(r.candidate))
+      for (const r of fresh) candidates.current.add(r.candidate!)
+      if (fresh.length) void window.sinter.sources.links(file).then((l) => live && setLinks(l), () => live && toast({ tone: 'warn', title: say.current('sources.links.refreshFailed') }))
     })
     return () => {
       live = false
@@ -168,9 +173,11 @@ export function LinksView({ file }: { file: string }) {
           const r = results.get(l.url)
           return (
             <li key={l.url} className="p-2.5 rounded-lg border border-line-subtle" data-testid="link-row">
-              <label className="flex items-start gap-2 select-none">
+              <div className="flex items-start gap-2">
+              <label className="flex min-w-0 flex-1 items-start gap-2 select-none">
                 <input type="checkbox" className="l-check mt-1" checked={selected.has(l.url)} disabled={busy || running || (!selected.has(l.url) && selected.size >= MAX_LINKS_PER_FETCH)} onChange={e => toggle(l.url, (e.nativeEvent as MouseEvent).shiftKey)} aria-label={l.url} />
                 <span className="font-mono-num text-dense break-all flex-1">{l.url}</span>
+              </label>
                 <span className="flex shrink-0 gap-0.5">
                   <button type="button" className="l-btn !px-1.5" title={t('sources.links.openBrowser')} aria-label={`${t('sources.links.openBrowser')} ${l.url}`} onClick={(e) => (e.preventDefault(), openWeb(l.url))}>
                     <ExternalLink className="w-3 h-3" />
@@ -191,7 +198,7 @@ export function LinksView({ file }: { file: string }) {
                     <Copy className="w-3 h-3" />
                   </button>
                 </span>
-              </label>
+              </div>
               <div className="ml-6 mt-1 text-meta text-fg-2">
                 {t(`sources.links.kind.${l.kind}`)}
                 {l.places.length > 0 && ` · ${t('sources.links.appearsAt')} ${l.places.map((p) => t(`sources.links.place.${p.type}`, { index: p.index })).join(' · ')}`}

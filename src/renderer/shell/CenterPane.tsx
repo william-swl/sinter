@@ -1,4 +1,4 @@
-import { BrowserTab } from '../browser/BrowserTab'
+import { BrowserTab, forgetPending } from '../browser/BrowserTab'
 import { ConceptEditor } from '../editor/ConceptEditor'
 import { discard, guard, useDrafts } from '../editor/drafts'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { ChatView } from '../chat/ChatView'
 import { RichText } from '../chat/RichText'
 import { Modal } from '../ui/Modal'
+import { moveInMenu } from '../ui/menu'
 import { NoSession } from '../chat/NoSession'
 import { ClaimEditor } from '../claims/ClaimEditor'
 import { LedgerView } from '../source/LedgerView'
@@ -270,6 +271,8 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
   function closeTab(id: string) {
     // A conversation that is closed is no longer where "add to chat" goes.
     if (useLearning.getState().lastChat === id) useLearning.setState({ lastChat: null })
+    // A web tab that was closed before it ever opened leaves no address waiting.
+    forgetPending(id)
     approved.current = id
     ref.current?.closeTab(id)
     approved.current = null
@@ -392,11 +395,13 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
           ref={menuEl}
           role="menu"
           onKeyDown={(e) => {
-            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-            const items = [...(menuEl.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])]
-            if (!items.length) return
-            e.preventDefault()
-            items[(items.indexOf(document.activeElement as HTMLElement) + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]!.focus()
+            // Tab would walk out of a menu drawn over the tabs, behind it: the menu closes and the focus returns to where it came from.
+            if (e.key === 'Tab') {
+              e.preventDefault()
+              menuFrom.current?.focus()
+              return setMenu(null)
+            }
+            moveInMenu(e, menuEl.current)
           }}
           className="fixed z-50 min-w-40 p-1 rounded-lg soft-modal border border-line" style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
           {[

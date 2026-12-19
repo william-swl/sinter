@@ -9,6 +9,7 @@ import { useLearning } from '../store/learning'
 import { useWorkspace } from '../store/workspace'
 import { toast } from '../store/toasts'
 import { useNewQuestion } from '../store/newQuestion'
+import { menuProps } from '../ui/menu'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
 /** R-Q-09: type a question straight into the queue. */
@@ -121,7 +122,7 @@ function CardMenu({ label, disabled, children }: { label: string; disabled?: boo
         <MoreHorizontal size={13} />
       </button>
       {open && (
-        <div role="menu" className={`absolute right-0 z-30 min-w-40 p-1 rounded-lg soft-modal border border-line ${up ? 'bottom-7' : 'top-7'}`}>
+        <div {...menuProps(() => setOpen(false))} role="menu" className={`absolute right-0 z-30 min-w-40 p-1 rounded-lg soft-modal border border-line ${up ? 'bottom-7' : 'top-7'}`}>
           {children(() => setOpen(false))}
         </div>
       )}

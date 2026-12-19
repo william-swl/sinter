@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Citation } from '../../shared/workspace'
 import { Combobox } from '../ui/Combobox'
+import { onEscape } from '../ui/menu'
 import { useDrafts } from './drafts'
 
 /** Opens `id`'s editor in edit mode with the cursor in its title when the draft prompt asks for it (now, or as soon as the tab is there). */
@@ -25,16 +26,23 @@ export function useCitations(text: string, active: boolean): Citation[] {
   useEffect(() => {
     if (!active) return
     let live = true
-    void window.sinter.source.citations(text).then(
-      (c) => live && setCitations(c),
-      () => live && setCitations([])
-    )
+    // Typing asks for the check once the text has been still for a moment, not on every key.
+    const timer = setTimeout(() => {
+      void window.sinter.source.citations(text).then(
+        (c) => live && setCitations(c),
+        () => live && setCitations([])
+      )
+    }, CITATION_DELAY_MS)
     return () => {
       live = false
+      clearTimeout(timer)
     }
   }, [active, text])
-  return citations
+  // With the preview closed nothing is shown, and nothing from an earlier text lingers when it opens again.
+  return active ? citations : NO_CITATIONS
 }
+const CITATION_DELAY_MS = 150
+const NO_CITATIONS: Citation[] = []
 
 /** R-DESK-06: choose the sources something relates to, by file name; a file that no longer exists stays listed (struck through, flagged) so it can be removed. */
 export function RelatedRaw({ value, files, onChange }: { value: string[]; files: string[]; onChange: (next: string[]) => void }) {
@@ -123,7 +131,7 @@ export function ConflictBar({
         </span>
       </div>
       {asking && (
-        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-danger" role="alert" data-testid="discard-ask">
+        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-danger" role="alert" data-testid="discard-ask" onKeyDown={onEscape(() => setAsking(false))}>
           <span>{t('desk.discardAsk')}</span>
           <button className="l-btn l-btn-sm" autoFocus onClick={() => setAsking(false)}>
             {t('desk.cancel')}

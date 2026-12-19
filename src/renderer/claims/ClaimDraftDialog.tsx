@@ -8,6 +8,7 @@ import { useLearning } from '../store/learning'
 import { toast } from '../store/toasts'
 import { useWorkspace } from '../store/workspace'
 import { Combobox } from '../ui/Combobox'
+import { onEscape } from '../ui/menu'
 import { useClaimDraft } from './draft'
 
 const NO_CONCEPTS: never[] = []
@@ -143,6 +144,8 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
     // A condition still sitting in the box counts: it would otherwise be lost without a word.
     const pendingText = newCondition.trim()
     const conditions = [...draft.failure_conditions.filter((_, i) => ticked.has(i)), ...custom, ...(pendingText && !existing(pendingText) ? [pendingText] : [])]
+    // The claim belongs to the workspace this was started in; if the person switched meanwhile, nothing follows them there.
+    const startRoot = useWorkspace.getState().view?.root
     setBusy(true)
     try {
       const made = await window.sinter.claims.create({
@@ -155,6 +158,7 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
         related_raw: draft.related_raw
       })
       if (made === 'invalid') return void toast({ tone: 'warn', title: t('claims.draft.invalid') })
+      if (useWorkspace.getState().view?.root !== startRoot) return void close()
       close()
       toast({ tone: 'success', title: t('claims.draft.created') })
       useLearning.getState().show({ id: made.id, title, data: 'claim' })
@@ -296,7 +300,7 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
           </>
         )}
         {asking && (
-          <div role="alert" className="flex flex-wrap items-center gap-2 text-danger" data-testid="draft-discard">
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-danger" data-testid="draft-discard" onKeyDown={onEscape(() => setAsking(false))}>
             <span>{t('claims.draft.discardAsk')}</span>
             <button className="l-btn l-btn-sm" autoFocus onClick={() => setAsking(false)}>
               {t('claims.draft.keepEditing')}
@@ -307,10 +311,10 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
           </div>
         )}
         <div className="flex gap-3 justify-end pt-1">
-          <button className="l-btn l-btn-subtle px-3" onClick={requestClose}>
+          <button className="l-btn l-btn-subtle px-3" disabled={busy} onClick={requestClose}>
             {t('desk.cancel')}
           </button>
-          <button className="l-btn l-btn-primary px-3" disabled={!draft || busy || !title.trim() || !claim.trim()} onClick={() => void create()}>
+          <button className="l-btn l-btn-primary px-3" disabled={!draft || busy || !title.trim() || !claim.trim()} aria-busy={busy} onClick={() => void create()}>
             {t('claims.draft.create')}
           </button>
         </div>

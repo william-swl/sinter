@@ -3,6 +3,7 @@ import { ChevronsUpDown, FolderOpen, FolderPlus, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useWorkspace } from '../store/workspace'
+import { moveInMenu } from '../ui/menu'
 
 /** Top-bar workspace switcher (prototype `workspace-menu`). */
 export function WorkspaceMenu() {
@@ -67,15 +68,8 @@ export function WorkspaceMenu() {
         <div
           role="menu"
           className="absolute left-0 top-9 w-64 rounded-xl p-1.5 z-50 animate-modal soft-modal border border-line"
-          onKeyDown={(e) => {
-            // ↑ / ↓ move through the entries; Enter opens the one in focus (every entry is a button).
-            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-            const items = [...(ref.current?.querySelectorAll<HTMLElement>('[role=menuitem]') ?? [])]
-            if (!items.length) return
-            e.preventDefault()
-            const at = items.indexOf(document.activeElement as HTMLElement)
-            items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]!.focus()
-          }}
+          // ↑ / ↓ / Home / End move through the entries; Enter opens the one in focus (every entry is a button).
+          onKeyDown={(e) => void moveInMenu(e, ref.current)}
         >
           {recent.length > 0 && <div className="px-2 py-1 text-2xs font-medium tracking-wider text-fg-3">{t('workspace.menuTitle')}</div>}
           <div className="space-y-0.5 mt-0.5 max-h-72 overflow-y-auto">

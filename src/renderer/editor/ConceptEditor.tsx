@@ -8,6 +8,7 @@ import { EvidencePanel } from '../claims/EvidencePanel'
 import { RichText } from '../chat/RichText'
 import { sourceTabId, sourceTabTitle } from '../source/tab'
 import { ConfirmDelete } from '../ui/ConfirmDelete'
+import { menuProps } from '../ui/menu'
 import { Modal } from '../ui/Modal'
 import { Autosave } from './Autosave'
 import { MarkdownEditor } from './MarkdownEditor'
@@ -170,6 +171,8 @@ export function ConceptEditor({ id }: { id: string }) {
     if (savingRef.current || !note.title.trim()) return
     savingRef.current = true
     setSaving(true)
+    // The version this write starts from: an editor opened meanwhile (while only a status was being changed) began from the same one.
+    const baseHash = note.hash
     try {
       if (await commit(view.root, { kind: 'edit', note })) {
         const doc = await window.sinter.note(view.root, id).catch(() => null)
@@ -179,7 +182,7 @@ export function ConceptEditor({ id }: { id: string }) {
         setDisk(doc)
         const current = useDrafts.getState().notes[id]
         if (draft === current) discard([id])
-        else if (current && current.hash === draft?.hash && doc.title === note.title && doc.body === note.body &&
+        else if (current && current.hash === baseHash && doc.title === note.title && doc.body === note.body &&
           doc.parent_id === note.parent_id && doc.status === note.status && doc.related_raw.join('\n') === note.related_raw.join('\n')) {
           useDrafts.setState(s => ({ notes: { ...s.notes, [id]: { ...current, hash: doc.hash } } }))
         }
@@ -295,7 +298,7 @@ export function ConceptEditor({ id }: { id: string }) {
             <MoreHorizontal className="w-3.5 h-3.5" />
           </button>
           {menu && (
-            <div role="menu" className="absolute right-0 top-8 z-30 min-w-40 p-1 rounded-lg soft-modal border border-line">
+            <div {...menuProps(() => setMenu(false))} role="menu" className="absolute right-0 top-8 z-30 min-w-40 p-1 rounded-lg soft-modal border border-line">
               <button type="button" role="menuitem" className="l-row w-full text-left text-danger" onClick={() => (setMenu(false), setDeleting(true))}>
                 {t('desk.deleteConcept')}
               </button>

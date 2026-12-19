@@ -64,7 +64,7 @@ it('[R-DESK-26] completing a citation at a `]` that is already there does not do
   box.setSelectionRange(12, 12)
   await user.keyboard('x{Backspace}')
   const opt = await screen.findByRole('option', { name: /Methods/ })
-  await user.click(within(opt).getByRole('button'))
+  await user.click(opt)
   await waitFor(() => expect(box.value).toContain('p1_chunk1]'))
   expect(box.value).toBe('[^raw/a.pdf#p1_chunk1]')
 })

@@ -1,8 +1,9 @@
 import { CircleAlert, Info } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TIERS, type LedgerEntry, type LedgerState, type Tier } from '../../shared/sources'
 import { toast } from '../store/toasts'
+import { onEscape } from '../ui/menu'
 import { TagInput } from '../ui/TagInput'
 
 /**
@@ -14,11 +15,25 @@ function LedgerRow({ rowId, entry, duplicate, onChange, onDelete }: { rowId: num
   const [asking, setAsking] = useState(false)
   // The match is edited in place; Enter or leaving the box saves it, Escape puts the saved text back.
   const [match, setMatch] = useState<string | null>(null)
+  const duplicateId = useId()
+  const deleteButton = useRef<HTMLButtonElement>(null)
+  // Backing out of the delete question puts the focus back on the button that asked it.
+  const closeAsk = () => {
+    setAsking(false)
+    requestAnimationFrame(() => deleteButton.current?.focus())
+  }
+  // Enter and the blur that follows it both ask to save; while one save is on its way the other is ignored.
+  const committing = useRef(false)
   const commitMatch = async () => {
-    if (match === null) return
+    if (match === null || committing.current) return
     const next = match.trim()
     if (!next || next === entry.match) return setMatch(null)
-    if (await onChange({ match: next })) setMatch(null)
+    committing.current = true
+    try {
+      if (await onChange({ match: next })) setMatch(null)
+    } finally {
+      committing.current = false
+    }
   }
   return (
     <tr data-row-id={rowId} data-testid="ledger-row" className="border-t border-line-subtle align-top">
@@ -27,6 +42,7 @@ function LedgerRow({ rowId, entry, duplicate, onChange, onDelete }: { rowId: num
           aria-label={`${t('sources.ledger.col.match')} · ${entry.match}`}
           className="l-input !mt-0 font-mono-num"
           value={match ?? entry.match}
+          aria-describedby={duplicate ? duplicateId : undefined}
           onChange={(ev) => setMatch(ev.target.value)}
           onBlur={() => void commitMatch()}
           onKeyDown={(ev) => {
@@ -38,7 +54,7 @@ function LedgerRow({ rowId, entry, duplicate, onChange, onDelete }: { rowId: num
           }}
         />
         {duplicate && (
-          <span className="block mt-0.5 text-2xs text-review" data-testid="ledger-duplicate">
+          <span id={duplicateId} className="block mt-0.5 text-2xs text-review" data-testid="ledger-duplicate">
             {t('sources.ledger.duplicate')}
           </span>
         )}
@@ -57,17 +73,17 @@ function LedgerRow({ rowId, entry, duplicate, onChange, onDelete }: { rowId: num
       </td>
       <td className="px-2 py-1 whitespace-nowrap">
         {asking ? (
-          <span className="inline-flex items-center gap-1.5" role="alert">
+          <span className="inline-flex items-center gap-1.5" role="alert" onKeyDown={(e) => onEscape(closeAsk)(e)}>
             <span className="text-meta text-danger">{t('sources.ledger.deleteAsk')}</span>
             <button className="l-btn l-btn-danger l-btn-sm" onClick={onDelete}>
               {t('sources.ledger.delete')}
             </button>
-            <button className="l-btn l-btn-subtle l-btn-sm" onClick={() => setAsking(false)}>
+            <button className="l-btn l-btn-subtle l-btn-sm" autoFocus onClick={closeAsk}>
               {t('settings.cancel')}
             </button>
           </span>
         ) : (
-          <button className="l-btn l-btn-subtle l-btn-sm" onClick={() => setAsking(true)}>
+          <button ref={deleteButton} className="l-btn l-btn-subtle l-btn-sm" onClick={() => setAsking(true)}>
             {t('sources.ledger.delete')}
           </button>
         )}

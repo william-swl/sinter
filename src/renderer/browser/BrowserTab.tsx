@@ -20,6 +20,7 @@ const OVERLAY = '[role=dialog],[role=menu],[data-drop-indicator],[data-drag-prev
 
 export const usePage = create<{ id: string; url: string; state?: string }>(() => ({ id: '', url: '' }))
 const pending = new Map<string, string>()
+export const forgetPending = (id: string) => void pending.delete(id)
 export function openWeb(url = '') {
   const id = 'web_' + crypto.randomUUID()
   if (url) pending.set(id, url)
@@ -34,6 +35,8 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
   const [autoBusy, setAutoBusy] = useState(false)
   // What the person typed in the address box stays until they send it or press Escape; a page that navigates in the background never overwrites it.
   const typed = useRef(false)
+  // The address box was submitted; it is the page starting to load, not the sending, that hands the box back to the page's own address.
+  const submitted = useRef(false)
   // The address last sent (after the box's text was turned into one), kept for a retry or the system browser when the page never loaded.
   const lastTarget = useRef('')
   const engine = useSearchEngine()
@@ -117,9 +120,14 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
         )
         return
       }
+      if (e.state === 'loading' && submitted.current) {
+        submitted.current = false
+        typed.current = false
+      }
+      if (e.notice === 'blocked') submitted.current = false
       if (e.notice) {
         // Only an answer to the capture (a saved document, or "cannot read") ends the wait; a queued selection or a download is someone else's news.
-        if (e.notice === 'download' || e.notice === 'unreadable' || e.notice === 'downloadFailed') finishIngest()
+        if (e.notice === 'download' || e.notice === 'unreadable' || e.notice === 'downloadFailed' || e.notice === 'blocked') finishIngest()
         const file = e.file
         toast({
           tone: ['download', 'queued'].includes(e.notice) ? 'success' : e.notice === 'downloadFailed' ? 'error' : 'warn',
@@ -142,7 +150,9 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
       if (e.title) updateTitle.current(e.title)
       if (e.url) {
         if (!typed.current) edit(e.url)
-        if (slot.current?.clientWidth || !usePage.getState().id) usePage.setState({ id, url: e.url })
+        // Only the tab the person is in (or the one already named) speaks for "the page": in a split view the other browser stays quiet.
+        const page = usePage.getState()
+        if ((slot.current?.clientWidth && (useLearning.getState().active?.id === id || page.id === id)) || !page.id) usePage.setState({ id, url: e.url })
       }
       set((s) => ({ ...s, ...e }))
     })
@@ -195,7 +205,7 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
       const touches = (n: Node) => n instanceof Element && (n.matches(OVERLAY) || !!n.querySelector(OVERLAY))
       if (records.some((r) => (r.target instanceof Element && (r.target.closest(OVERLAY) || r.target.matches('[aria-haspopup=menu]'))) || [...r.addedNodes, ...r.removedNodes].some(touches))) frame.run()
     })
-    mutations.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'aria-expanded', 'hidden'] })
+    mutations.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'aria-expanded', 'hidden'] })
     sync()
     return () => {
       frame.cancel()
@@ -211,9 +221,11 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
         onSubmit={(e) => {
           e.preventDefault()
           if (!address.trim()) return
-          typed.current = false
+          submitted.current = true
           lastTarget.current = normalizeAddressInput(address, engine)
-          void send('go', { url: lastTarget.current })
+          void send('go', { url: lastTarget.current }).then((ok) => {
+            if (!ok) submitted.current = false
+          })
         }}
       >
         {(['back', 'forward'] as const).map((op) => {
@@ -316,10 +328,10 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
                     </select>
                   </label>
                 )}
-                <button type="button" role="menuitem" className="l-row w-full text-left" disabled={!(failedTarget || info.url)} onClick={() => (setMore(false), void navigator.clipboard.writeText(failedTarget ?? '').then(() => toast({ tone: 'success', title: t('desk.linkCopied') })).catch(() => toast({ tone: 'warn', title: t('chat.copyFailed') })))}>
+                <button type="button" role="menuitem" className="l-row w-full text-left" disabled={!(failedTarget || info.url)} onClick={() => (setMore(false), moreButton.current?.focus(), void navigator.clipboard.writeText(failedTarget ?? '').then(() => toast({ tone: 'success', title: t('desk.linkCopied') })).catch(() => toast({ tone: 'warn', title: t('chat.copyFailed') })))}>
                   {t('desk.copyLink')}
                 </button>
-                <button type="button" role="menuitem" className="l-row w-full text-left" disabled={!(failedTarget || info.url)} onClick={() => (setMore(false), void send('external', failedTarget ? { url: failedTarget } : {}))}>
+                <button type="button" role="menuitem" className="l-row w-full text-left" disabled={!(failedTarget || info.url)} onClick={() => (setMore(false), moreButton.current?.focus(), void send('external', failedTarget ? { url: failedTarget } : {}))}>
                   {t('desk.openExternal')}
                 </button>
               </div>
