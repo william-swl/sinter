@@ -257,9 +257,22 @@ it('[R-DESK-26] Markdown shortcuts toggle formatting and indent selected lines',
   await waitFor(() => expect(box.selectionStart).toBe(2))
   fireEvent.keyDown(box, { key: 'b', metaKey: true })
   expect(box).toHaveValue('abc')
-  box.setSelectionRange(0, 3)
+})
+
+it('[R-DESK-26] Tab indents several lines or a list item, and anywhere else it leaves the box', () => {
+  render(<Harness initial={'- abc\nplain'} />)
+  const box = screen.getByLabelText('Markdown') as HTMLTextAreaElement
+  box.setSelectionRange(2, 2)
+  expect(fireEvent.keyDown(box, { key: 'Tab' })).toBe(false)
+  expect(box).toHaveValue('  - abc\nplain')
+  box.setSelectionRange(4, 4)
+  expect(fireEvent.keyDown(box, { key: 'Tab', shiftKey: true })).toBe(false)
+  expect(box).toHaveValue('- abc\nplain')
+  box.setSelectionRange(0, box.value.length)
   fireEvent.keyDown(box, { key: 'Tab' })
-  expect(box).toHaveValue('  abc')
-  fireEvent.keyDown(box, { key: 'Tab', shiftKey: true })
-  expect(box).toHaveValue('abc')
+  expect(box).toHaveValue('  - abc\n  plain')
+  box.setSelectionRange(8, 8)
+  // A plain line: the key is left alone, so the focus moves on.
+  expect(fireEvent.keyDown(box, { key: 'Tab' })).toBe(true)
+  expect(box).toHaveValue('  - abc\n  plain')
 })

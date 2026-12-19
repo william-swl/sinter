@@ -200,9 +200,9 @@ export function QueueView() {
     }
   }
   const removeQuestion = async (id: string) => {
-    setDeleting(null)
     try {
       await window.sinter.queue.delete(id)
+      setDeleting(null)
     } catch (e) {
       toast({ tone: 'warn', title: (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') })
     }

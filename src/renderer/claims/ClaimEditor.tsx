@@ -89,7 +89,15 @@ export function ClaimEditor({ id }: { id: string }) {
   const readRef = useRef<HTMLElement>(null)
   useFindHighlight(readRef, mode === 'read' && !!disk, [text], id)
   if (disk === undefined) return <p className="p-4">{t('desk.loading')}</p>
-  if (disk === null) return <p className="p-4">{t('desk.fail')}</p>
+  if (disk === null)
+    return (
+      <p className="p-4" role="alert">
+        {t('desk.fail')}{' '}
+        <button type="button" className="l-btn l-btn-sm" onClick={() => void refresh()}>
+          {t('desk.retry')}
+        </button>
+      </p>
+    )
   const shown: Pick<ClaimEdit, 'title' | 'body' | 'related_concepts' | 'related_raw'> = draft ?? disk
   const conflict = !saving && !!draft && draft.hash !== disk.hash
   // The first edit starts a draft from what is on disk; every later edit changes it.
@@ -165,10 +173,9 @@ export function ClaimEditor({ id }: { id: string }) {
       // R-DESK-15: a claim that is gone leaves no draft behind to be asked about when closing or switching.
       discard([id])
       useLearning.getState().dropTabs({ id })
+      setDeleting(false)
     } catch {
       toast({ tone: 'warn', title: t('desk.deleteFailed') })
-    } finally {
-      setDeleting(false)
     }
   }
   const openCitation = (c: Citation) => useLearning.getState().show({ id: sourceTabId(c.source, c.chunkId), title: sourceTabTitle(c.source, c.page), data: 'source' })
@@ -190,7 +197,7 @@ export function ClaimEditor({ id }: { id: string }) {
           className="l-select !mt-0 !w-auto !py-0.5 !rounded-full text-meta"
           aria-label={t('claims.status.label')}
           title={t('claims.status.onlyYou')}
-          disabled={statusBusy}
+          disabled={statusBusy || saving || conflict}
           value={disk.status}
           onChange={(e) => void setStatus(e.target.value as ClaimStatus)}
         >

@@ -51,7 +51,8 @@ function AssistantMessage({ session, message }: { session: SessionView; message:
       if (!regenBox.current?.contains(e.target as Node)) setConfirmRegen(false)
     }
     const esc = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing) return
+      // A dialog or menu opened over the chat owns this Escape; only when nothing is above does it belong to the question.
+      if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented || document.querySelector('[role="dialog"][aria-modal="true"],[role="menu"]')) return
       e.stopPropagation()
       setConfirmRegen(false)
     }
@@ -144,7 +145,7 @@ function AssistantMessage({ session, message }: { session: SessionView; message:
           {!message.error && isLast && (
             <div ref={regenBox} className="flex flex-wrap items-center gap-1">
             {confirmRegen && <><span role="alert" className="text-danger">{t('confirmRegenerate')}</span>
-              <button className="l-btn l-btn-sm" onClick={() => setConfirmRegen(false)}>{t('desk.cancel')}</button></>}
+              <button type="button" className="l-btn l-btn-sm" onClick={() => setConfirmRegen(false)}>{t('desk.cancel')}</button></>}
             <button
               type="button"
               className="l-btn l-btn-subtle h-6 px-2 text-meta"
@@ -161,7 +162,7 @@ function AssistantMessage({ session, message }: { session: SessionView; message:
               }}
             >
               <RotateCw className="w-3 h-3" />
-              {t('chat.regenerate')}
+              {t(confirmRegen ? 'chat.regenerateConfirm' : 'chat.regenerate')}
             </button></div>
           )}
         </div>
@@ -249,6 +250,13 @@ function UserMessage({ session, message }: { session: SessionView; message: Chat
   // Messages after this one are dropped by a resend: with any, the person confirms first.
   const later = session.messages.length - session.messages.findIndex((m) => m.id === message.id) - 1
   const [confirming, setConfirming] = useState(false)
+  const editButton = useRef<HTMLButtonElement>(null)
+  const closeEdit = () => {
+    setConfirming(false)
+    setEditing(false)
+    // The editor was where the focus was; the button that opened it takes it back.
+    requestAnimationFrame(() => editButton.current?.focus())
+  }
   const resend = async (confirmed = false) => {
     const next = text.trim()
     if (!next || busy || session.busy) return
@@ -280,8 +288,7 @@ function UserMessage({ session, message }: { session: SessionView; message: Chat
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 e.stopPropagation()
-                setConfirming(false)
-                setEditing(false)
+                closeEdit()
               } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault()
                 void resend(confirming)
@@ -296,7 +303,7 @@ function UserMessage({ session, message }: { session: SessionView; message: Chat
             <p className="m-0 text-xs text-fg-3">{t('chat.editHint')}</p>
           )}
           <div className="flex justify-end gap-1.5">
-            <button type="button" className="l-btn l-btn-subtle px-2" onClick={() => (setConfirming(false), setEditing(false))}>
+            <button type="button" className="l-btn l-btn-subtle px-2" onClick={closeEdit}>
               {t('desk.cancel')}
             </button>
             <button type="button" className="l-btn l-btn-primary px-2" disabled={!text.trim() || busy || session.busy} onClick={() => void resend(confirming)}>
@@ -328,7 +335,7 @@ function UserMessage({ session, message }: { session: SessionView; message: Chat
           {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
           {copied ? t('chat.copied') : t('chat.copy')}
         </button>
-        <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" disabled={session.busy} onClick={() => (setConfirming(false), setText(message.text), setEditing(true))}>
+        <button ref={editButton} type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" disabled={session.busy} onClick={() => (setConfirming(false), setText(message.text), setEditing(true))}>
           <Pencil className="w-3 h-3" />
           {t('chat.editResend')}
         </button>
@@ -371,7 +378,14 @@ function RoutedSources({ session }: { session: SessionView }) {
     }
     place()
     window.addEventListener('resize', place)
-    return () => window.removeEventListener('resize', place)
+    // Dragging the pane edge moves the chip without a window resize.
+    const parent = box.current?.parentElement
+    const watch = parent && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(place) : undefined
+    if (parent) watch?.observe(parent)
+    return () => {
+      window.removeEventListener('resize', place)
+      watch?.disconnect()
+    }
   }, [open, routed.length])
   useEffect(() => {
     // While the picker dialog is open, Escape and clicks belong to it, not to this list behind it.
@@ -533,7 +547,10 @@ export function ChatView({ session }: { session: SessionView }) {
       icon: MessageSquareQuote,
       run: (text) => {
         const quote = text.split('\n').map((l) => `> ${l}`).join('\n')
-        setInput(`${input ? input + '\n\n' : ''}${quote.slice(0, 1200)}\n\n`)
+        const current = useLearning.getState().drafts[session.id] ?? ''
+        const cut = quote.length > 1200
+        if (cut) toast({ tone: 'accent', title: t('chat.quoteTruncated') })
+        setInput(`${current ? current + '\n\n' : ''}${quote.slice(0, 1200)}${cut ? '…' : ''}\n\n`)
         composer.current?.focus()
       }
     },

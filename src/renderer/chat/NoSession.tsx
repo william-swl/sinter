@@ -48,7 +48,9 @@ export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
     const el = box.current
     if (!el) return
     el.style.height = 'auto'
-    if (el.scrollHeight > 0) el.style.height = `${el.scrollHeight}px`
+    // One mechanism sizes the box; with no text it goes back to its natural one-row height.
+    if (question && el.scrollHeight > 0) el.style.height = `${el.scrollHeight}px`
+    else el.style.height = ''
   }, [question, configured])
   const ask = async () => {
     const text = question.trim()
@@ -57,7 +59,11 @@ export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
     try {
       // A question that was queued but did not open is reworded, not queued a second time, when the text is edited before trying again.
       if (!created.current) created.current = { text, id: (await window.sinter.queue.add(text)).id }
-      else if (created.current.text !== text) created.current = { text, id: (await window.sinter.queue.reword(created.current.id, text)).id }
+      else if (created.current.text !== text) {
+        const old = created.current.id
+        // The queued question may have been deleted or opened elsewhere since: then this is a new question, not a reword of that one.
+        created.current = { text, id: (await window.sinter.queue.reword(old, text).catch((e: Error) => (/Unknown question|Only a question you typed/.test(e.message) ? window.sinter.queue.add(text) : Promise.reject(e)))).id }
+      }
       await useLearning.getState().explore(created.current.id)
       created.current = null
       setQuestion('')
@@ -116,12 +122,12 @@ export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
               void ask()
             }}
           >
-            <textarea ref={box} rows={1} disabled={asking} onCompositionStart={() => (composing.current = true)} onCompositionEnd={() => setTimeout(() => (composing.current = false), 0)} onKeyDown={e => {
+            <textarea ref={box} rows={1} readOnly={asking} onCompositionStart={() => (composing.current = true)} onCompositionEnd={() => setTimeout(() => (composing.current = false), 0)} onKeyDown={e => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !composing.current) {
                 e.preventDefault()
                 void ask()
               }
-            }} className="resize-none max-h-[200px] [field-sizing:content] min-w-0 flex-1 bg-transparent outline-none text-body text-fg placeholder:text-fg-2" aria-label={t('chat.askFirst')} placeholder={t('chat.askFirst')} value={question} onChange={(e) => setQuestion(e.target.value)} />
+            }} className="resize-none max-h-[200px] min-w-0 flex-1 bg-transparent outline-none text-body text-fg placeholder:text-fg-2" aria-label={t('chat.askFirst')} placeholder={t('chat.askFirst')} value={question} onChange={(e) => setQuestion(e.target.value)} />
             <button type="submit" className="l-btn l-btn-primary h-7 px-2.5" aria-label={t('chat.send')} disabled={!question.trim() || asking}>
               {asking ? t('desk.loading') : <ArrowUp className="w-3.5 h-3.5" />}
             </button>

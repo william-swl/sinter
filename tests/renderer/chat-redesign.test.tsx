@@ -43,7 +43,7 @@ it('[R-CTX-13] the last reply can be regenerated, an earlier one cannot, and not
   expect(buttons).toHaveLength(1)
   await user.click(buttons[0]!)
   expect(fake().session.rewind).not.toHaveBeenCalled()
-  await user.click(screen.getByRole("button", { name: "Regenerate" }))
+  await user.click(screen.getByRole('button', { name: 'Confirm regenerate' }))
   expect(fake().session.rewind).toHaveBeenCalledWith('sess_1', 'm_a2')
   rerender(<ChatView session={{ ...many, busy: true }} />)
   expect(screen.getByRole('button', { name: 'Regenerate' })).toBeDisabled()

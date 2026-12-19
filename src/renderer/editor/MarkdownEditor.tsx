@@ -78,6 +78,7 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
           .filter((c) => `${c.id} ${outline!.sections.find((x) => x.id === c.sectionId)?.title ?? ''} ${c.page ? `p${c.page} page ${c.page}` : ''}`.toLowerCase().includes(typed.slice(hash + 1).toLowerCase()))
           .slice(0, 8)
           .map((c) => ({ key: c.id, label: `${c.page ? t('chat.pageN', { n: c.page }) + ' · ' : ''}${outline!.sections.find((s) => s.id === c.sectionId)?.title ?? c.id}`, detail: c.id, insert: `${file}#${c.id}]` }))
+  const listShown = suggestions.length > 0 || (!!open && hash >= 0)
   /**
    * Replaces `[from, to)` with `text` and selects `[selFrom, selTo)` afterwards. The browser's own text insertion is used when it can, so ⌘Z
    * takes the formatting back like any typing; otherwise the controlled value is set and the selection put back by hand.
@@ -89,7 +90,10 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
     el.setSelectionRange(from, to)
     const native = typeof document.execCommand === 'function' && document.execCommand('insertText', false, text)
     if (!native) onChange(value.slice(0, from) + text + value.slice(to))
+    const next = value.slice(0, from) + text + value.slice(to)
     requestAnimationFrame(() => {
+      // Typing on in the meantime has moved the caret on; putting it back here would pull it to the old spot.
+      if (document.activeElement !== el || el.value !== next) return
       el.setSelectionRange(selFrom, selTo)
       setCaret(selTo)
     })
@@ -112,7 +116,10 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
     }
     if (selected.length >= before.length + after.length && selected.startsWith(before) && selected.endsWith(after) && !(before.length === 1 && selected[1] === before)) {
       const inner = selected.slice(before.length, selected.length - after.length)
-      return edit(a, b, inner, a, a + inner.length)
+      // `**one** and **two**` starts and ends with markers but is two spans: taking those off would merge them into one wrong span.
+      const closed = inner.indexOf(after)
+      const crossed = (before.length > 1 || before === '`') && closed >= 0 && inner.indexOf(before, closed + after.length) >= 0
+      if (!crossed) return edit(a, b, inner, a, a + inner.length)
     }
     edit(a, b, before + value.slice(a, b) + after, a + before.length, b + before.length)
   }
@@ -133,13 +140,15 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
     edit(from, to, text, start, Math.max(start, b + text.length - (to - from)))
   }
   const [popup, place] = useState<React.CSSProperties>({})
+  const scrolling = useRef(0)
+  useEffect(() => () => cancelAnimationFrame(scrolling.current), [])
   /** Puts the completion list at the caret, measured on a hidden copy of the text (so soft-wrapped lines count), and flips it when the caret is near the right or bottom edge. */
   const locate = (el: HTMLTextAreaElement) => {
     const style = getComputedStyle(el)
     const height = parseFloat(style.lineHeight) || 20
     const mirror = document.createElement('div')
     for (const p of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight', 'textTransform', 'wordSpacing', 'textIndent', 'tabSize', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'boxSizing'] as const) mirror.style[p] = style[p]
-    Object.assign(mirror.style, { position: 'absolute', visibility: 'hidden', top: '0', left: '-9999px', width: `${el.offsetWidth}px`, whiteSpace: 'pre-wrap', overflowWrap: 'break-word' })
+    Object.assign(mirror.style, { position: 'absolute', visibility: 'hidden', top: '0', left: '-9999px', width: `${(el.clientWidth ? el.clientWidth + parseFloat(style.borderLeftWidth || '0') + parseFloat(style.borderRightWidth || '0') : el.offsetWidth)}px`, whiteSpace: 'pre-wrap', overflowWrap: 'break-word' })
     mirror.textContent = el.value.slice(0, el.selectionStart)
     const marker = document.createElement('span')
     marker.textContent = '\u200b'
@@ -151,6 +160,14 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
     const left = Math.max(0, Math.min(x, el.clientWidth - POPUP_WIDTH))
     place({ left, ...(y > el.clientHeight / 2 ? { bottom: Math.max(0, el.clientHeight - y) } : { top: Math.max(0, y + height) }) })
   }
+  // The box changes width when the preview opens or the pane is dragged; an open list is measured again then.
+  useEffect(() => {
+    const el = box.current
+    if (!listShown || !el || typeof ResizeObserver === 'undefined') return
+    const watch = new ResizeObserver(() => locate(el))
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [listShown, preview])
   const TOOLS = [
     { key: 'heading', icon: Heading2 },
     { key: 'bold', icon: Bold },
@@ -198,7 +215,7 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
         <div className="relative flex-1 basis-[300px] flex flex-col min-h-0">
           <textarea
             ref={box}
-            aria-label="Markdown"
+            aria-label={t('desk.ed_markdown')}
             className={`l-input !mt-0 flex-1 ${minHeight} p-3 font-mono-num text-fg-body select-text`}
             value={value}
             onChange={(e) => {
@@ -214,9 +231,15 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
               if (dismissed !== null && OPEN_CITE.exec(e.currentTarget.value.slice(0, e.currentTarget.selectionStart))?.index !== dismissed) setDismissed(null)
             }}
             onScroll={(e) => {
-              locate(e.currentTarget)
-              // The preview follows the text by proportion.
               const el = e.currentTarget
+              // The list only needs to follow the caret while it is showing; measuring on every scroll tick of a long text is what made it stutter.
+              if (listShown && !scrolling.current) {
+                scrolling.current = requestAnimationFrame(() => {
+                  scrolling.current = 0
+                  if (box.current) locate(box.current)
+                })
+              }
+              // The preview follows the text by proportion.
               const pv = previewBox.current
               if (pv && el.scrollHeight > el.clientHeight) pv.scrollTop = (el.scrollTop / (el.scrollHeight - el.clientHeight)) * (pv.scrollHeight - pv.clientHeight)
             }}
@@ -232,9 +255,14 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
                 return wrap(key === 'b' ? '**' : key === 'i' ? '*' : '`')
               }
               if (!suggestions.length) {
+                // Tab indents only where indenting means something (several lines, or a list item); anywhere else it leaves the box, so the keyboard is not trapped.
                 if (e.key === 'Tab' && !open) {
-                  e.preventDefault()
-                  prefix(e.shiftKey ? '' : '  ')
+                  const { selectionStart: a, selectionEnd: b } = e.currentTarget
+                  const line = value.slice(value.slice(0, a).lastIndexOf('\n') + 1).split('\n')[0]!
+                  if (value.slice(a, b).includes('\n') || /^\s*([-*+]|\d+\.)\s/.test(line)) {
+                    e.preventDefault()
+                    prefix(e.shiftKey ? '' : '  ')
+                  }
                 }
                 return
               }
@@ -248,7 +276,7 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
               }
             }}
           />
-          {(suggestions.length > 0 || (open && hash >= 0)) && (
+          {listShown && (
             <ul role="listbox" aria-label={t('desk.ed_cite')} style={popup} className={`absolute max-w-full z-20 m-0 p-1 list-none w-72 max-h-48 overflow-y-auto rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]`}>
               {!suggestions.length && outlineFailed && (
                 <li role="alert" className="p-2 text-danger">

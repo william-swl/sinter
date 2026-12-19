@@ -25,6 +25,7 @@ export function DraftPrompt() {
   const prompt = useDrafts((s) => s.confirm)
   const root = useWorkspace((s) => s.view?.root)
   const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(0)
   const [failure, setFailure] = useState<{ prompt: typeof prompt; id: string; reason: 'title' | 'write' }>()
   // What is still unsaved: an item that was saved before a later one failed is no longer listed.
   const notes = useDrafts((s) => s.notes)
@@ -35,6 +36,8 @@ export function DraftPrompt() {
   const save = async () => {
     if (saving) return
     setSaving(true)
+    setSaved(0)
+    let done = 0
     try {
       for (const id of prompt.ids) {
         const { notes, claims } = useDrafts.getState()
@@ -52,6 +55,7 @@ export function DraftPrompt() {
             }
           }
           discard([id])
+          setSaved(++done)
         } catch {
           toast({ tone: 'warn', title: t('desk.saveFailedToast', { name: draftTitle(id) }) })
           return setFailure({ prompt, id, reason: 'write' })
@@ -62,14 +66,17 @@ export function DraftPrompt() {
       setSaving(false)
     }
   }
+  const goto = (id: string) => {
+    prompt.done(false)
+    useLearning.getState().show({ id, title: draftTitle(id), data: useDrafts.getState().claims[id] ? 'claim' : 'concept' })
+    useDrafts.setState({ focus: id })
+  }
   return (
-    <Modal title={t('desk.dirty')} width="w-[440px]" onClose={() => !saving && prompt.done(false)} onConfirm={() => void save()}>
+    // Enter on a missing title takes you to the draft that needs it: saving again would only fail the same way.
+    <Modal title={t('desk.dirty')} width="w-[440px]" onClose={() => !saving && prompt.done(false)} onConfirm={() => (failed && failure?.reason === 'title' ? goto(failed) : void save())}>
       {failed && <div role="alert" className="text-danger">{t(failure?.reason === 'title' ? 'desk.draftNeedsTitle' : 'desk.saveFailedToast', { name: draftTitle(failed) })}
-        <button className="l-btn l-btn-sm" disabled={saving} onClick={() => {
-          prompt.done(false)
-          useLearning.getState().show({ id: failed, title: draftTitle(failed), data: useDrafts.getState().claims[failed] ? 'claim' : 'concept' })
-          useDrafts.setState({ focus: failed })
-        }}>{t('gotoDraft')}</button></div>}
+        {saved > 0 && <span> {t('desk.draftPartial', { done: saved, total: prompt.ids.filter((id) => notes[id] || claims[id]).length + saved })}</span>}
+        <button className="l-btn l-btn-sm" disabled={saving} onClick={() => goto(failed)}>{t('gotoDraft')}</button></div>}
       <p className="m-0 text-fg-body">{unsaved.map((id) => draftTitle(id)).join(', ')}</p>
       <div className="flex gap-2 mt-4 justify-end">
         <button className="l-btn l-btn-subtle px-3" disabled={saving} onClick={() => prompt.done(false)}>
@@ -117,6 +124,7 @@ export function ConceptEditor({ id }: { id: string }) {
     }
   }, [menu])
   const [deleting, setDeleting] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let active = true
     void window.sinter.note(view.root, id).then(
@@ -130,12 +138,22 @@ export function ConceptEditor({ id }: { id: string }) {
     return () => {
       active = false
     }
-  }, [view, id])
+  }, [view, id, attempt])
   const note = draft ?? disk
   const citations = useCitations(note?.body ?? '', mode === 'read')
   const readRef = useRef<HTMLElement>(null)
   useFindHighlight(readRef, mode === 'read' && !!note, [note?.body], id)
-  if (!note) return <p className="p-4">{t(disk === null ? 'desk.fail' : 'desk.loading')}</p>
+  if (!note)
+    return disk === null ? (
+      <p className="p-4" role="alert">
+        {t('desk.fail')}{' '}
+        <button type="button" className="l-btn l-btn-sm" onClick={() => (setDisk(undefined), setAttempt((n) => n + 1))}>
+          {t('desk.retry')}
+        </button>
+      </p>
+    ) : (
+      <p className="p-4">{t('desk.loading')}</p>
+    )
   // The file was removed (or cannot be read) while this text was being written.
   const gone = !!draft && disk === null
   const conflict = !saving && draft && disk !== undefined && disk !== null && draft.hash !== disk.hash
@@ -200,10 +218,10 @@ export function ConceptEditor({ id }: { id: string }) {
       if (outcome !== 'ok') return void toast({ tone: 'warn', title: t(`desk.removeFailed_${outcome}`, { defaultValue: t("desk.deleteFailed") }) })
       discard([id])
       useLearning.getState().dropTabs({ id })
-    } catch {
-      toast({ tone: 'warn', title: t('desk.deleteFailed') })
-    } finally {
       setDeleting(false)
+    } catch {
+      // The confirmation stays open, so another press tries again.
+      toast({ tone: 'warn', title: t('desk.deleteFailed') })
     }
   }
   /** The status capsule changes the concept at once, from reading as well as from editing. */

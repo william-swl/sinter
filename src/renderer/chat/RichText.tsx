@@ -139,7 +139,13 @@ function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: C
     )
   }
   return (
-    <span ref={wrap} className="relative inline-block" onMouseEnter={show} onMouseLeave={() => setTip(false)} onFocus={show} onBlur={() => setTip(false)}>
+    <span ref={wrap} className="relative inline-block" onMouseEnter={show} onMouseLeave={() => setTip(false)} onFocus={show} onBlur={() => setTip(false)} onKeyDown={(e) => {
+      // Escape puts the tooltip away without also closing whatever the chat sits in.
+      if (e.key === 'Escape' && tip) {
+        e.stopPropagation()
+        setTip(false)
+      }
+    }}>
       <button
         type="button"
         className={`inline-flex items-center max-w-[220px] px-1.5 mx-0.5 rounded-full border text-meta align-baseline ${stale ? 'border-review/50 bg-review/10 text-review' : 'border-accent/30 bg-accent/10 text-accent-fg hover:text-accent-soft'}`}
@@ -150,9 +156,12 @@ function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: C
         <span className="truncate">{label}</span>
       </button>
       {tip && (
-        <span role="tooltip" style={{ left: offset, width }} className={`absolute z-30 max-w-[calc(100vw-16px)] ${flip ? 'bottom-full mb-1' : 'top-full mt-1'} p-2 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] text-xs leading-snug text-fg-2 whitespace-normal`}>
+        // The gap between chip and card is padding of the tooltip itself, so the pointer never leaves the chip's hover area on the way over.
+        <span role="tooltip" style={{ left: offset, width }} className={`absolute z-30 max-w-[calc(100vw-16px)] ${flip ? 'bottom-full pb-1' : 'top-full pt-1'} text-xs leading-snug text-fg-2 whitespace-normal`}>
+          <span className="block p-2 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]">
           <span className={`block font-medium ${stale ? 'text-review' : 'text-mastered'}`}>{stale ? t(`source.status.${citation.status}.title`) : t('source.verified')}</span>
           {excerpt ? <span className="block mt-1">{excerpt}</span> : state === 'loading' ? <span className="block mt-1 text-fg-3">{t('desk.loading')}</span> : state === 'failed' ? <span className="block mt-1 text-fg-3">{t('source.loadFailed')}</span> : null}
+          </span>
         </span>
       )}
     </span>
