@@ -326,6 +326,7 @@
   },
   "history": {
     "previewFailed": "没能读取这个版本的改动。",
+    "readOnly": "这条记录涉及的文件无法还原（{{files}}），仅作留存。",
     "restoreFailed": "没有恢复成功，内容没有变动。可以重试，或取消。",
     "kind_queue": "问题队列变动",
     "kind_rollback": "回到了旧版本",

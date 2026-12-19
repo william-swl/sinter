@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { TimelineEntry } from '../../shared/schema'
+import { isRestorable, type TimelineEntry } from '../../shared/schema'
 import { guard } from '../editor/drafts'
 import { diffWords } from 'diff'
 import { fileDiff, whenParts, type DiffRow } from './diff'
@@ -120,9 +120,12 @@ export function HistoryModal({ close }: { close: () => void }) {
       live = false
     }
   }, [attempt])
+  const selectedEntry = entries?.find((e) => e.snapshot_id === id)
+  const readOnly = !!selectedEntry && !isRestorable(selectedEntry)
   useEffect(() => {
     let live = true
-    if (id)
+    // A snapshot of files that cannot be put back has no preview to fetch: it is shown as a record.
+    if (id && !readOnly)
       void window.sinter.preview(id).then(
         (data) => {
           if (live) show({ id, files: data })
@@ -134,7 +137,7 @@ export function HistoryModal({ close }: { close: () => void }) {
     return () => {
       live = false
     }
-  }, [id, previewAttempt])
+  }, [id, previewAttempt, readOnly])
   const who = (actor: string) => t(actor === 'user' ? 'history.you' : 'history.system')
   return (
     <div className="grid gap-4 md:grid-cols-[minmax(0,280px)_minmax(0,1fr)]" data-testid="history-layout">
@@ -180,8 +183,13 @@ export function HistoryModal({ close }: { close: () => void }) {
       </div>
       <div className="min-w-0 space-y-2">
         {!id && !!entries?.length && <p className="text-fg-3">{t('history.pick')}</p>}
-        {id && loaded.id !== id && !previewError && <p role="status" data-testid="history-loading">{t('desk.loading')}</p>}
-        {id && loaded.id === id && !files.length && <p className="text-fg-3" data-testid="history-no-diff">{t('desk.noDiff')}</p>}
+        {id && readOnly && (
+          <p className="text-fg-3" role="note" data-testid="history-readonly">
+            {t('history.readOnly', { files: [...selectedEntry!.affected_files, ...selectedEntry!.absent].join(', ') })}
+          </p>
+        )}
+        {id && !readOnly && loaded.id !== id && !previewError && <p role="status" data-testid="history-loading">{t('desk.loading')}</p>}
+        {id && !readOnly && loaded.id === id && !files.length && <p className="text-fg-3" data-testid="history-no-diff">{t('desk.noDiff')}</p>}
         <div className="max-h-[48vh] overflow-y-auto">
           {files.map((f) => (
             <FileChange key={`${id}:${f.file}`} file={f.file} before={f.before} after={f.after} />

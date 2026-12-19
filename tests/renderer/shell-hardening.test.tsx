@@ -155,13 +155,14 @@ it('[R-SNAP-06] a history list that fails to load says so and can be retried; a 
 it('[R-BRIEF-02] while a new choice is being previewed the old text cannot be copied or exported', async () => {
   const user = userEvent.setup()
   useWorkspace.setState({
-    view: sampleView({ claims: [{ id: 'cl_1', title: 'Knobs', status: 'hypothesis', slug: 'k', file: 'claims/k.md', evidence_light: 'pending', rigor_light: 'untested', impact_alert: false, related_concepts: [] }] })
+    view: sampleView({ claims: [{ id: 'cl_1', title: 'Knobs', status: 'hypothesis', slug: 'k', file: 'claims/k.md', evidence_light: 'pending', rigor_light: 'untested', impact_alert: false, related_concepts: [] }, { id: 'cl_2', title: 'Cavity', status: 'hypothesis', slug: 'c', file: 'claims/c.md', evidence_light: 'pending', rigor_light: 'untested', impact_alert: false, related_concepts: [] }] })
   })
   let release: (p: { title: string; markdown: string; hash: string; flagged: number }) => void = () => {}
   vi.mocked(fake().brief.preview)
     .mockResolvedValueOnce({ title: 't', markdown: '# first', hash: 'h0', flagged: 0 })
     .mockImplementationOnce(() => new Promise((r) => (release = r)))
   render(<BriefDialog />)
+  await user.click(screen.getByLabelText('Cavity'))
   await waitFor(() => expect(screen.getByTestId('brief-preview')).toHaveTextContent('first'))
   await user.click(screen.getByLabelText('Knobs'))
   expect(screen.getByTestId('brief-preview')).toHaveTextContent('Updating the preview…')

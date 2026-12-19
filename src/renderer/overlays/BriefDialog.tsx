@@ -29,7 +29,7 @@ export function BriefDialog() {
   const [claims, setClaims] = useState<Set<string>>(new Set())
   // The preview belongs to the choice it was made for: while another choice is being previewed there is none to copy or export.
   const [made, setMade] = useState<{ key: string; preview: Preview | null }>({ key: '', preview: null })
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState<{ text: string; tone: 'ok' | 'error' | 'info' } | null>(null)
   const [exporting, setExporting] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -37,16 +37,18 @@ export function BriefDialog() {
   // R-BRIEF-03: the right side shows the brief as it reads, or as the Markdown that will be saved.
   const [source, setSource] = useState(false)
   const [query, setQuery] = useState('')
-  const zh = i18n.language === 'zh'
+  const zh = i18n.language.startsWith('zh')
   const request = { concepts: [...concepts].sort(), claims: [...claims].sort(), zh }
   const key = JSON.stringify(request) + view.root
   const preview = made.key === key ? made.preview : null
-  const updating = made.key !== key
+  const nothing = concepts.size === 0 && claims.size === 0
+  // Nothing chosen has no brief to build: no request is made, and nothing is waited for.
+  const updating = made.key !== key && !nothing
 
   // R-BRIEF-02: the preview follows the choice (and the workspace); what was said about the last export stays until the text itself changes.
   const lastHash = useRef('')
-  const nothing = concepts.size === 0 && claims.size === 0
   useEffect(() => {
+    if (nothing) return
     let live = true
     // Ticking through a list asks for a new preview with every click; only the one the hand has settled on is built.
     const timer = setTimeout(() => {
@@ -54,13 +56,13 @@ export function BriefDialog() {
         (p) => {
           if (!live) return
           setMade({ key, preview: p })
-          if (lastHash.current !== p.hash) setMessage('')
+          if (lastHash.current !== p.hash) setMessage(null)
           lastHash.current = p.hash
         },
         () => {
           if (!live) return
           setMade({ key, preview: null })
-          setMessage(t('brief.failed'))
+          setMessage({ text: t('brief.failed'), tone: 'error' })
         }
       )
     }, 120)
@@ -68,7 +70,7 @@ export function BriefDialog() {
       live = false
       clearTimeout(timer)
     }
-  }, [concepts, claims, zh, view, t, key])
+  }, [concepts, claims, zh, view, t, key, nothing])
 
   const toggle = (set: Set<string>, id: string, apply: (next: Set<string>) => void) => {
     const next = new Set(set)
@@ -81,8 +83,8 @@ export function BriefDialog() {
     setExporting(true)
     const out = await window.sinter.brief.export(request, preview.hash).catch(() => null)
     setExporting(false)
-    if (!out) return setMessage(t('brief.failed'))
-    setMessage(out.status === 'saved' ? t('brief.saved', { path: out.path }) : t(`brief.${out.status}`))
+    if (!out) return setMessage({ text: t('brief.failed'), tone: 'error' })
+    setMessage(out.status === 'saved' ? { text: t('brief.saved', { path: out.path }), tone: 'ok' } : { text: t(`brief.${out.status}`), tone: 'info' })
   }
   const empty = view.concepts.length === 0 && view.claims.length === 0
   const q = query.trim().toLowerCase()
@@ -187,8 +189,8 @@ export function BriefDialog() {
           </button>
         </div>
         {message && (
-          <p role="status" className="m-0 select-text break-all">
-            {message}
+          <p role="status" className={`m-0 select-text break-all ${message.tone === 'error' ? 'text-danger' : message.tone === 'ok' ? 'text-mastered' : ''}`}>
+            {message.text}
           </p>
         )}
       </div>

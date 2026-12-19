@@ -95,7 +95,9 @@ function Dialog() {
     if (busy) return
     setBusy(true)
     try {
-      await flush.current().catch(() => {})
+      // A route still missing its model stops the change and shows that row, as closing does.
+      const blocked = await flush.current().then(() => false, (e: Error) => e.message === MODEL_REQUIRED)
+      if (blocked) return setTab('routing')
       await run(job)
     } finally {
       setBusy(false)

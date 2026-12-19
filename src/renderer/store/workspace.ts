@@ -2,6 +2,7 @@ import { guard, hasDrafts } from '../editor/drafts'
 import i18n from '../i18n'
 import { toast } from './toasts'
 import { create } from 'zustand'
+import { useLearning } from './learning'
 import type { OpenResult } from '../../shared/ipc'
 import type { ProviderStatus, RecentWorkspace, WorkspaceView } from '../../shared/workspace'
 
@@ -45,6 +46,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       const api = window.sinter
       const offs = [
         api.on('workspace:changed', (view) => {
+          // Switching straight from one workspace to another no longer passes through "none": what the old one left in the learning store
+          // (a tab waiting to be opened, say) is cleared before the new shell mounts and could pick it up.
+          const before = get().view
+          if (before && view && before.root !== view.root) useLearning.getState().reset()
           set({ view })
           void refreshRecent()
         }),

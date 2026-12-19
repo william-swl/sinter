@@ -1,7 +1,7 @@
 import { appendFile, copyFile, mkdir, readFile, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { ulid } from 'ulid'
-import { TimelineEntrySchema, type TimelineEntry } from '../../shared/schema'
+import { TimelineEntrySchema, isRestorable, type TimelineEntry } from '../../shared/schema'
 
 export const HISTORY_DIR = '.workbench/history'
 export const TIMELINE_FILE = `${HISTORY_DIR}/timeline.jsonl`
@@ -76,7 +76,7 @@ export async function listTimeline(root: string): Promise<TimelineEntry[]> {
 export async function restoreChanges(root: string, entry: TimelineEntry): Promise<{ path: string; content: Buffer | null }[]> {
   if (
     !/^snap_[0-9A-HJKMNP-TV-Z]{26}$/.test(entry.snapshot_id) ||
-    [...entry.affected_files, ...entry.absent].some((p) => !/^(concepts|claims)\/[^/]+\.md$/.test(p) && p !== '.workbench/graph.json' && p !== 'INDEX.md')
+    !isRestorable(entry)
   )
     throw new Error('Invalid snapshot path')
   const restored = await Promise.all(

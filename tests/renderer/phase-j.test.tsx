@@ -7,6 +7,7 @@ import { EvidencePanel } from '../../src/renderer/claims/EvidencePanel'
 import { MarkdownEditor } from '../../src/renderer/editor/MarkdownEditor'
 import { useDrafts } from '../../src/renderer/editor/drafts'
 import { setLanguage } from '../../src/renderer/i18n'
+import { useLearning } from '../../src/renderer/store/learning'
 import { useWorkspace } from '../../src/renderer/store/workspace'
 import { fake, sampleView } from './fake-sinter'
 import { useState } from 'react'
@@ -125,4 +126,15 @@ it('[R-BRW-02] a document is fetched with the browser’s normal cache rules, no
   const guest = { session: { fetch: async (_u: string, init: RequestInit) => (seen.push(init), new Response('<html>hi</html>')) } } as never
   await fetchDocument(guest, 'https://a.example/')
   expect(seen[0]).not.toHaveProperty('cache')
+})
+
+it('[R-FS-03] switching straight to another workspace clears what the old one left in the learning store', () => {
+  let push: (v: unknown) => void = () => {}
+  ;(window.sinter as unknown as { on: unknown }).on = (ch: string, cb: (v: unknown) => void) => (ch === 'workspace:changed' && (push = cb), () => {})
+  useWorkspace.setState({ view: sampleView({ root: '/a' }) })
+  useLearning.setState({ target: { id: 'src|x', title: 'X', data: 'source' } as never })
+  const off = useWorkspace.getState().init()
+  push(sampleView({ root: '/b' }))
+  expect(useLearning.getState().target).toBeNull()
+  off()
 })

@@ -199,12 +199,18 @@ export function QueueView() {
       setSaving(false)
     }
   }
+  // A delete in flight: the buttons wait, so a second press cannot ask again about a question that is already going.
+  const [deletingBusy, setDeletingBusy] = useState(false)
   const removeQuestion = async (id: string) => {
+    if (deletingBusy) return
+    setDeletingBusy(true)
     try {
       await window.sinter.queue.delete(id)
       setDeleting(null)
     } catch (e) {
       toast({ tone: 'warn', title: (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') })
+    } finally {
+      setDeletingBusy(false)
     }
   }
   const groups = new Map<string | null, typeof queue>()
@@ -349,7 +355,7 @@ export function QueueView() {
                               className="l-select !mt-0.5"
                               aria-label={t('queue.rebind')}
                               value={q.parent_concept_id ?? ''}
-                              disabled={editing?.id === q.id}
+                              disabled={working.has(q.id) || editing?.id === q.id}
                               onChange={(e) => {
                                 close()
                                 // One change at a time like the other card actions; the reason for a refusal is still shown.
@@ -417,10 +423,10 @@ export function QueueView() {
                   <div className="flex items-center justify-between gap-2 text-meta text-danger" role="alert" data-testid="question-delete">
                     <span>{t('queue.deleteAsk')}</span>
                     <span className="flex gap-1.5">
-                      <button className="l-btn l-btn-danger l-btn-sm" onClick={() => void removeQuestion(q.id)}>
+                      <button className="l-btn l-btn-danger l-btn-sm" disabled={deletingBusy} aria-busy={deletingBusy} onClick={() => void removeQuestion(q.id)}>
                         {t('queue.delete')}
                       </button>
-                      <button className="l-btn l-btn-subtle l-btn-sm" onClick={() => setDeleting(null)}>
+                      <button className="l-btn l-btn-subtle l-btn-sm" disabled={deletingBusy} onClick={() => setDeleting(null)}>
                         {t('settings.cancel')}
                       </button>
                     </span>

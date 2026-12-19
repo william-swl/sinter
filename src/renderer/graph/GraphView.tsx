@@ -387,14 +387,17 @@ export function GraphView() {
           onInit={setFlow}
           edges={[
             ...view.concepts.filter((n) => n.parent_id && n.parent_id !== 'root').map((n) => ({ id: n.id, source: n.parent_id!, target: n.id, hidden: hiddenIds.has(n.id) || hiddenIds.has(n.parent_id!) })),
-            ...(showClaims ? view.claims : []).flatMap((k) => (k.related_concepts ?? []).filter((id) => view.concepts.some((n) => n.id === id)).map((id) => ({ id: `${k.id}-${id}`, source: id, target: k.id, hidden: hiddenIds.has(id), style: { strokeDasharray: '4 3' } })))
+            // A claim whose concept is folded away hangs from the nearest concept still showing (the fold itself), instead of losing its line.
+            ...(showClaims ? view.claims : []).flatMap((k) => [...new Set((k.related_concepts ?? []).filter((id) => view.concepts.some((n) => n.id === id)).map((id) => (hiddenIds.has(id) ? ancestorsOf(id).find((a) => !hiddenIds.has(a)) ?? id : id)))].map((id) => ({ id: `${k.id}-${id}`, source: id, target: k.id, hidden: hiddenIds.has(id), style: { strokeDasharray: '4 3' } })))
           ]}
           onNodesChange={onNodesChange}
           nodesConnectable={false}
           deleteKeyCode={null}
           defaultViewport={graph?.viewport}
           onMoveEnd={(e, viewport) => {
-            if (graph && e) void commit(view.root, { kind: 'graph', graph: { ...graph, viewport } })
+            // The newest layout, not the one this render saw: a move that landed meanwhile must not be written back over.
+            const latest = useWorkspace.getState().view?.graph
+            if (latest && e) void commit(view.root, { kind: 'graph', graph: { ...latest, viewport } })
           }}
           onPaneClick={() => {
             select('')
@@ -448,7 +451,16 @@ export function GraphView() {
         </div>
       )}
       {c && (
-        <div className="p-3 border-t border-line space-y-2">
+        <div
+          className="p-3 border-t border-line space-y-2"
+          onKeyDown={(e) => {
+            // Esc on the delete question takes it back, and only that.
+            if (e.key !== 'Escape' || !removing || e.defaultPrevented) return
+            e.preventDefault()
+            e.stopPropagation()
+            remove(false)
+          }}
+        >
           <b>{c.title}</b>
           <p className="m-0 text-meta text-fg-2" data-testid="concept-claim-stats">
             {t('desk.claimStats', { count: related.length, alerts: related.filter((k) => k.impact_alert).length })}

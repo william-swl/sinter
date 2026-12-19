@@ -326,6 +326,7 @@
   },
   "history": {
     "previewFailed": "Could not load this version's changes.",
+    "readOnly": "This record covers files that cannot be restored ({{files}}). It is kept for reference only.",
     "restoreFailed": "The version was not restored; nothing was changed. Try again, or cancel.",
     "kind_queue": "Question queue change",
     "kind_rollback": "Restored a version",

@@ -182,7 +182,8 @@ it('[R-BRIEF-02] previews the chosen items, exports the previewed text by hash a
   vi.mocked(fake().brief.preview).mockImplementation(async (r) => ({ title: 't', markdown: `# brief for ${r.claims.join(',') || 'nothing'}\n`, hash: `h-${r.claims.length}`, flagged: r.claims.length }))
   vi.mocked(fake().brief.export).mockResolvedValueOnce({ status: 'changed' }).mockResolvedValueOnce({ status: 'saved', path: '/tmp/b.md' })
   render(<BriefDialog />)
-  await waitFor(() => expect(screen.getByTestId('brief-preview')).toHaveTextContent('brief for nothing'))
+  // Nothing chosen: no preview is asked for.
+  expect(fake().brief.preview).not.toHaveBeenCalled()
   fireEvent.click(screen.getByLabelText('Knobs drive pairing'))
   await waitFor(() => expect(screen.getByTestId('brief-preview')).toHaveTextContent('brief for cl_1'))
   expect(screen.getByText('1 place(s) marked unverified or needing a check')).toBeVisible()
@@ -200,8 +201,8 @@ it('[R-BRIEF-02] with nothing chosen export and copy are off, and a background r
   vi.mocked(fake().brief.preview).mockImplementation(async (r) => ({ title: 't', markdown: `# brief for ${r.claims.join(',') || 'nothing'}\n`, hash: `h-${r.claims.length}`, flagged: 0 }))
   vi.mocked(fake().brief.export).mockResolvedValue({ status: 'saved', path: '/tmp/b.md' })
   render(<BriefDialog />)
-  await waitFor(() => expect(screen.getByTestId('brief-preview')).toHaveTextContent('brief for nothing'))
   expect(screen.getByRole('button', { name: 'Export Markdown' })).toBeDisabled()
+  expect(fake().brief.preview).not.toHaveBeenCalled()
   expect(screen.getByRole('button', { name: /^Copy/ })).toBeDisabled()
   fireEvent.click(screen.getByLabelText('Knobs drive pairing'))
   await waitFor(() => expect(screen.getByRole('button', { name: 'Export Markdown' })).toBeEnabled())
@@ -210,7 +211,7 @@ it('[R-BRIEF-02] with nothing chosen export and copy are off, and a background r
   // The workspace is refreshed in the background (a new view object, same content): the note stays.
   const refreshed = { ...useWorkspace.getState().view! }
   await act(async () => useWorkspace.setState({ view: refreshed }))
-  await waitFor(() => expect(fake().brief.preview).toHaveBeenCalledTimes(3))
+  await waitFor(() => expect(fake().brief.preview).toHaveBeenCalledTimes(2))
   expect(screen.getByText('Saved to /tmp/b.md')).toBeVisible()
 })
 
@@ -237,6 +238,7 @@ it('[R-BRIEF-03] the brief is two columns — a searchable choice and the previe
   useWorkspace.setState({ view: sampleView({ claims: [{ id: 'cl_1', title: 'Knobs drive pairing', status: 'hypothesis', slug: 'k', file: 'claims/k.md', evidence_light: 'pending', rigor_light: 'untested', impact_alert: false, related_concepts: [] }] }) })
   vi.mocked(fake().brief.preview).mockImplementation(async () => ({ title: 'T', markdown: '# Heading\n\n- item **bold**', hash: 'h', flagged: 0 }))
   render(<BriefDialog />)
+  await user.click(screen.getByLabelText('Knobs drive pairing'))
   const preview = await screen.findByTestId('brief-preview')
   await waitFor(() => expect(within(preview).getByRole('heading', { name: 'Heading' })).toBeInTheDocument())
   expect(within(preview).getByText('bold').tagName).toBe('STRONG')

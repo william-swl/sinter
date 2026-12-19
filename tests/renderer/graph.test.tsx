@@ -397,3 +397,29 @@ it('[R-GRAPH-05] a search under a status highlight only finds what the highlight
   fireEvent.change(screen.getByLabelText('Highlight status'), { target: { value: 'mastered' } })
   expect(screen.getByTestId('search-count').textContent).toBe('1')
 })
+
+it('[R-GRAPH-03] the viewport is saved on top of the newest layout, not the one an older render saw', async () => {
+  render(<GraphView />)
+  const stale = flowProps.onMoveEnd as (e: unknown, v: { x: number; y: number; zoom: number }) => void
+  const latest = { nodes: { c_01: { x: 99, y: 0 }, c_02: { x: 40, y: 85 } }, viewport: { x: 0, y: 0, zoom: 1 } }
+  vi.mocked(fake().change).mockClear()
+  useWorkspace.setState({ view: { ...useWorkspace.getState().view!, graph: latest } })
+  stale({}, { x: 5, y: 6, zoom: 2 })
+  const call = vi.mocked(fake().change).mock.calls[0]![1] as { graph: { nodes: Record<string, { x: number }>; viewport: unknown } }
+  expect(call.graph.nodes.c_01!.x).toBe(99)
+  expect(call.graph.viewport).toEqual({ x: 5, y: 6, zoom: 2 })
+})
+
+it('[R-GRAPH-03] a claim of a concept that is folded away hangs from the fold, once, instead of losing its line', () => {
+  const view = useWorkspace.getState().view!
+  useWorkspace.setState({
+    view: {
+      ...view,
+      graph: { ...view.graph!, nodes: { ...view.graph!.nodes, c_01: { x: 0, y: 0, collapsed: true } } },
+      claims: [{ id: 'cl_1', title: 'K', status: 'hypothesis', slug: 'k', file: 'claims/k.md', evidence_light: 'pending', rigor_light: 'untested', impact_alert: false, related_concepts: ['c_02', 'c_01'] }]
+    }
+  })
+  render(<GraphView />)
+  const edges = (flowProps as unknown as { edges: { id: string; source: string; hidden?: boolean }[] }).edges.filter((e) => e.id.startsWith('cl_1-'))
+  expect(edges).toEqual([expect.objectContaining({ id: 'cl_1-c_01', source: 'c_01', hidden: false })])
+})

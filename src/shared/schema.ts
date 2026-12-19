@@ -128,6 +128,9 @@ export const TimelineEntrySchema = z.object({
   trace_id: z.string().optional()
 })
 export type TimelineEntry = z.infer<typeof TimelineEntrySchema>
+/** The files a snapshot may put back (R-SNAP-03). Others (sessions, raw cache, settings) are kept as a record but cannot be restored. */
+export const RESTORABLE_PATH = /^((concepts|claims)\/[^/]+\.md|\.workbench\/graph\.json|INDEX\.md)$/
+export const isRestorable = (entry: Pick<TimelineEntry, 'affected_files' | 'absent'>) => [...entry.affected_files, ...entry.absent].every((p) => RESTORABLE_PATH.test(p))
 
 // ── Logging (R-OBS-01) ──────────────────────────────────────────────────────
 

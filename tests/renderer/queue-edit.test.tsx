@@ -270,3 +270,18 @@ it('[R-Q-10] editing one question leaves another question editable', async () =>
   await user.click(within(cards[1]!).getByRole('button', { name: 'More actions' }))
   expect(within(cards[1]!).getByRole('menuitem', { name: 'Edit' })).toBeVisible()
 })
+
+it('[R-Q-10] while a delete is on its way its buttons wait, so it is asked for once', async () => {
+  const user = userEvent.setup()
+  useLearning.setState({ queue: [item({ id: 'q_m', question: 'How do knobs pair?', source: 'manual' })] })
+  let finish!: () => void
+  vi.mocked(fake().queue.delete).mockImplementation(() => new Promise<void>((r) => (finish = r)) as never)
+  render(<QueueView />)
+  await choose(user, screen.getAllByRole('article')[0]!, 'Delete')
+  const ask = screen.getByTestId('question-delete')
+  await user.click(within(ask).getByRole('button', { name: 'Delete' }))
+  expect(within(ask).getByRole('button', { name: 'Delete' })).toBeDisabled()
+  expect(within(ask).getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  expect(fake().queue.delete).toHaveBeenCalledTimes(1)
+  await act(async () => finish())
+})
