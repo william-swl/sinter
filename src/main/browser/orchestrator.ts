@@ -105,7 +105,9 @@ export class BrowserOrchestrator {
       this.emit(g, { url, title, canGoBack: wc.navigationHistory.canGoBack(), canGoForward: wc.navigationHistory.canGoForward() })
       this.persist(ws)
     }
-    wc.on('did-start-navigation', (_e, _url, _inPlace, main) => {
+    wc.on('did-start-navigation', (_e, _url, inPlace, main) => {
+      // A new document starts from scratch: what the last one was (a PDF) says nothing about this one.
+      if (main && !inPlace) g.pdf = false
       if (main) this.emit(g, { state: 'loading' })
     })
     wc.on('did-navigate', sync)
@@ -118,8 +120,8 @@ export class BrowserOrchestrator {
       sync()
       this.emit(g, { state: 'ready' })
     })
-    wc.on('did-fail-load', (_, code, _message, _url, main) => {
-      if (main && code !== -3) this.emit(g, { state: 'failed' })
+    wc.on('did-fail-load', (_, code, _message, url, main) => {
+      if (main && code !== -3) this.emit(g, { state: 'failed', ...(webUrl(url) ? { failedUrl: url } : {}) })
     })
     wc.on('before-input-event', (e, input) => {
       const shortcut = browserShortcut(input, process.platform === 'darwin')

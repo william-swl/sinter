@@ -7,7 +7,7 @@ import { SEARCH_ENGINES, type SearchEngine } from '../../shared/address'
 import { openRawFile } from '../source/open'
 import { useWorkspace } from '../store/workspace'
 import { perFrame } from './frame'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
 import { useTranslation } from 'react-i18next'
 import type { Action, BrowserUpdate } from '../../shared/browser'
@@ -58,6 +58,9 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
     return () => watch.disconnect()
   }, [])
   const addressBox = useRef<HTMLInputElement>(null)
+  const moreButton = useRef<HTMLButtonElement>(null)
+  // A stable callback ref: the menu takes the focus once, when it opens, not on every render.
+  const focusFirst = useCallback((el: HTMLElement | null) => void el?.querySelector<HTMLElement>('select, [role=menuitem]:not(:disabled)')?.focus(), [])
   const updateTitle = useRef(rename)
   useEffect(() => {
     updateTitle.current = rename
@@ -68,6 +71,8 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
     </select>
   )
   const hidden = info.state === 'failed' || info.state === 'blocked'
+  // What did not load: the address that failed, not the page that was showing before it.
+  const failedTarget = info.state === 'failed' ? info.failedUrl || info.url : info.url
   // R-BRW-04: the half-minute fallback of a waiting Ingest button lives in a ref, so any answer, a new page or closing the tab can cancel it.
   const ingestTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const finishIngest = () => {
@@ -256,17 +261,23 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
         )}
         {narrow && (
           <span ref={menu} className="relative">
-            <button type="button" className="l-btn !px-1.5" aria-haspopup="menu" aria-expanded={more} aria-label={t('queue.more')} onClick={() => setMore((m) => !m)}>
+            <button ref={moreButton} type="button" className="l-btn !px-1.5" aria-haspopup="menu" aria-expanded={more} aria-label={t('queue.more')} onClick={() => setMore((m) => !m)}>
               <MoreHorizontal className="w-3.5 h-3.5" />
             </button>
             {more && (
               <div
                 role="menu"
+                ref={focusFirst}
                 className="absolute right-0 top-8 z-30 min-w-44 p-1 rounded-lg soft-modal border border-line"
                 onMouseDown={(e) => e.stopPropagation()}
                 onKeyDown={(e) => {
-                  if (e.key === 'Escape') return setMore(false)
-                  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+                  if (e.key === 'Escape') {
+                    e.stopPropagation()
+                    setMore(false)
+                    return moreButton.current?.focus()
+                  }
+                  // A search-engine list keeps its own arrow keys.
+                  if (e.target instanceof HTMLSelectElement || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
                   const items = [...e.currentTarget.querySelectorAll<HTMLElement>('select, [role=menuitem]:not(:disabled)')]
                   if (!items.length) return
                   e.preventDefault()
@@ -330,16 +341,16 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
         {hidden && (
           <div className="max-w-sm text-center p-4 rounded-xl border border-line bg-surface select-text" role="alert" data-testid="browser-error">
             <p className="m-0 font-medium text-fg">{t('desk.' + info.state)}</p>
-            {(info.url || address) && <p className="m-0 mt-1 font-mono-num text-xs text-fg-3 break-all">{info.url || address}</p>}
+            {(failedTarget || address) && <p className="m-0 mt-1 font-mono-num text-xs text-fg-3 break-all">{failedTarget || address}</p>}
             <div className="flex gap-2 justify-center mt-3">
               {/* A blocked address (not http or https) cannot be retried or opened elsewhere; only a failed load can. */}
-              {info.state === 'blocked' && <button className="l-btn px-3" onClick={() => { set({ id, auto: info.auto }); requestAnimationFrame(() => addressBox.current?.focus()) }}>{t('desk.editAddress')}</button>}
+              {info.state === 'blocked' && <button className="l-btn px-3" onClick={() => { set((s) => ({ ...s, state: undefined })); requestAnimationFrame(() => addressBox.current?.focus()) }}>{t('desk.editAddress')}</button>}
               {info.state === 'failed' && (
                 <>
-                  <button className="l-btn l-btn-primary px-3" onClick={() => void send('go', { url: info.url || lastTarget.current || normalizeAddressInput(address, engine) })}>
+                  <button className="l-btn l-btn-primary px-3" onClick={() => void send('go', { url: failedTarget || lastTarget.current || normalizeAddressInput(address, engine) })}>
                     {t('desk.retry')}
                   </button>
-                  <button className="l-btn px-3" onClick={() => void send('external', { url: info.url || lastTarget.current || normalizeAddressInput(address, engine) })}>
+                  <button className="l-btn px-3" onClick={() => void send('external', { url: failedTarget || lastTarget.current || normalizeAddressInput(address, engine) })}>
                     {t('desk.openExternal')}
                   </button>
                 </>

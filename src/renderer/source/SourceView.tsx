@@ -184,6 +184,8 @@ export function Stepper({ outline, chunkId, go }: { outline: SourceOutline; chun
             const items = [...(box.current?.querySelectorAll<HTMLElement>('[role=option]') ?? [])]
             e.preventDefault()
             const at = items.indexOf(document.activeElement as HTMLElement)
+            // Up from the first entry goes back to the filter box that sits above them.
+            if (e.key === 'ArrowUp' && at <= 0 && search.current) return search.current.focus()
             items[e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))]?.focus()
           }}
           className="absolute left-0 top-8 z-30 w-72 max-h-[50vh] overflow-y-auto p-1 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]">
@@ -202,7 +204,14 @@ export function Stepper({ outline, chunkId, go }: { outline: SourceOutline; chun
               }}
             />
           )}
-          {!matches.length && <p className="m-0 px-2 py-1.5 text-meta text-fg-3" data-testid="source-nomatch">{t('left.noMatch', { query: filter })}</p>}
+          {!matches.length && (
+            <p role="status" className="m-0 px-2 py-1.5 text-meta text-fg-3" data-testid="source-nomatch">
+              {t('left.noMatch', { query: filter })}{' '}
+              <button type="button" className="underline" onClick={() => (setFilter(''), search.current?.focus())}>
+                {t('left.clearFilter')}
+              </button>
+            </p>
+          )}
           {matches.map(({ c, i }) => (
             <button
               key={c.id}
@@ -229,6 +238,7 @@ function VerifyBadge({ passage, stale }: { passage: SourcePassage; stale: boolea
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLSpanElement>(null)
   const card = useRef<HTMLDivElement>(null)
+  const badge = useRef<HTMLButtonElement>(null)
   // The card is kept inside the window whichever side of it the badge sits.
   useLayoutEffect(() => {
     const el = card.current
@@ -241,7 +251,12 @@ function VerifyBadge({ passage, stale }: { passage: SourcePassage; stale: boolea
   useEffect(() => {
     if (!open) return
     const away = (e: MouseEvent | KeyboardEvent) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) setOpen(false)
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== 'Escape') return
+        e.stopPropagation()
+        setOpen(false)
+        badge.current?.focus()
+      } else if (!box.current?.contains(e.target as Node)) setOpen(false)
     }
     document.addEventListener('mousedown', away)
     document.addEventListener('keydown', away)
@@ -253,6 +268,7 @@ function VerifyBadge({ passage, stale }: { passage: SourcePassage; stale: boolea
   return (
     <span ref={box} className="relative">
       <button
+        ref={badge}
         type="button"
         className={`inline-flex items-center gap-1 px-1.5 h-6 rounded-full border text-meta ${stale ? 'border-review/50 text-review' : 'border-mastered/40 text-mastered'}`}
         aria-expanded={open}
@@ -296,6 +312,8 @@ export function SourceView({ id }: { id: string }) {
   // Stepping through the source keeps the tab; the tab id only says where reading started.
   const [chunkId, setChunkId] = useState(parsed?.chunkId ?? '')
   const [outline, setOutline] = useState<SourceOutline | null>(null)
+  const [outlineFailed, setOutlineFailed] = useState(false)
+  const [outlineTry, setOutlineTry] = useState(0)
   const source = parsed?.source
   const chatTarget = useLearning((s) => (s.lastChat ? s.sessions[s.lastChat] : undefined))
   const root = useRef<HTMLDivElement>(null)
@@ -315,11 +333,14 @@ export function SourceView({ id }: { id: string }) {
   useEffect(() => {
     if (!source) return
     let live = true
-    void window.sinter.source.outline(source).then((o) => live && setOutline(o))
+    void Promise.resolve(window.sinter.source.outline(source)).then(
+      (o) => live && (setOutline(o), setOutlineFailed(false)),
+      () => live && setOutlineFailed(true)
+    )
     return () => {
       live = false
     }
-  }, [source])
+  }, [source, outlineTry])
 
   useEffect(() => {
     if (!source) return
@@ -494,9 +515,18 @@ export function SourceView({ id }: { id: string }) {
             <Stepper outline={outline} chunkId={chunkId} go={setChunkId} />
           </div>
         )}
+        {!outline && outlineFailed && (
+          <p role="alert" className="basis-full m-0 text-danger">
+            {t('chat.outlineFailed')}{' '}
+            <button type="button" className="underline" onClick={() => (setOutlineFailed(false), setOutlineTry((n) => n + 1))}>
+              {t('desk.retry')}
+            </button>
+          </p>
+        )}
       </div>
 
-      <div ref={reader} className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
+      {/* Stepping to another fragment keeps the page and dims the old text until the new one is there, instead of passing it off as the new one. */}
+      <div ref={reader} aria-busy={passage.chunkId !== chunkId || undefined} className={`flex-1 overflow-y-auto px-4 sm:px-8 py-6 ${passage.chunkId !== chunkId ? 'opacity-50' : ''}`}>
         <div className="max-w-3xl mx-auto">
           <div className="text-meta text-fg-2">{passage.sectionTitle || t('source.untitledSection')}</div>
           <h1 className="mt-1 text-display leading-tight font-semibold text-fg">{passage.title}</h1>

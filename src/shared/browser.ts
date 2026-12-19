@@ -15,6 +15,8 @@ export interface BrowserUpdate {
   url?: string
   title?: string
   state?: 'loading' | 'ready' | 'failed' | 'blocked'
+  /** With `failed`: the address that did not load (the page URL still names the one before it). */
+  failedUrl?: string
   notice?: 'blocked' | 'empty' | 'queued' | 'download' | 'downloadFailed' | 'unreadable'
   open?: string
   /** The `raw/` file a `download` notice saved. */

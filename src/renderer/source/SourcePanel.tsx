@@ -38,20 +38,28 @@ export function SourcePanel({ file }: { file: string }) {
     if (!dirty.current.domain) setDomain(next.resolved.judgement?.domain ?? '')
     if (!dirty.current.note) setNote(next.resolved.note)
   }, [])
-  const load = useCallback(
-    () =>
-      window.sinter.sources
-        .info(file)
-        .then(apply)
-        .catch(() => (setInfo(null), setFailed(true))),
-    [file, apply]
-  )
+  // Answers come back in any order; only the newest request's answer is used, so a slow reply for the last file cannot overwrite this one.
+  const request = useRef(0)
+  const load = useCallback(() => {
+    const mine = ++request.current
+    return window.sinter.sources
+      .info(file)
+      .then((next) => mine === request.current && apply(next))
+      .catch(() => {
+        if (mine !== request.current) return
+        setInfo(null)
+        setFailed(true)
+      })
+  }, [file, apply])
   // Another file is another form: nothing typed, opened or flashed for the last one carries over.
   const [shownFile, setShownFile] = useState(file)
   if (shownFile !== file) {
     setShownFile(file)
     setEditing(false)
     setSaved(false)
+    // The last file's facts are not shown for this one while its own are on the way.
+    setInfo(null)
+    setFailed(false)
   }
   useEffect(() => {
     dirty.current = { domain: false, note: false }

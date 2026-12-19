@@ -895,6 +895,7 @@
         "reference": "参考文献 {{index}}"
       },
       "fetchFailed": "没能抓取这些链接，什么都没改动，可以再试一次。",
+      "refreshFailed": "无法刷新链接。",
       "tooLarge": "超过 {{mb}} MiB —— 请在浏览器里保存后导入原始资料",
       "state": {
         "queued": "排队中",

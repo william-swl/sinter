@@ -47,7 +47,8 @@ export function LinksView({ file }: { file: string }) {
     updateLinks(rows)
     setSelected(prev => new Set([...prev].filter(url => urls.has(url))))
   }
-  const reload = () => window.sinter.sources.links(file).then(setLinks)
+  // A refresh that fails says so on its own; the fetch it follows has already been reported as it was.
+  const reload = () => window.sinter.sources.links(file).then(setLinks).catch(() => toast({ tone: 'warn', title: t('sources.links.refreshFailed') }))
   useEffect(() => {
     let live = true
     void window.sinter.sources.links(file).then(
@@ -57,13 +58,13 @@ export function LinksView({ file }: { file: string }) {
     const off = window.sinter.on('sources:linksProgress', (p) => {
       if (p.file !== file) return
       setResults(new Map(p.results.map((r) => [r.url, r])))
-      if (p.results.some((r) => r.state === 'cross_site')) void window.sinter.sources.links(file).then((l) => live && setLinks(l))
+      if (p.results.some((r) => r.state === 'cross_site')) void window.sinter.sources.links(file).then((l) => live && setLinks(l), () => live && toast({ tone: 'warn', title: t('sources.links.refreshFailed') }))
     })
     return () => {
       live = false
       off()
     }
-  }, [file, attempt])
+  }, [file, attempt, t])
 
   const matches = (l: LinkCandidate) => {
     const r = results.get(l.url)
@@ -162,7 +163,7 @@ export function LinksView({ file }: { file: string }) {
           const r = results.get(l.url)
           return (
             <li key={l.url} className="p-2.5 rounded-lg border border-line-subtle" data-testid="link-row">
-              <label className="flex items-start gap-2" onMouseDown={(e) => e.shiftKey && e.preventDefault()}>
+              <label className="flex items-start gap-2 select-none">
                 <input type="checkbox" className="l-check mt-1" checked={selected.has(l.url)} disabled={running || (!selected.has(l.url) && selected.size >= MAX_LINKS_PER_FETCH)} onChange={e => toggle(l.url, (e.nativeEvent as MouseEvent).shiftKey)} aria-label={l.url} />
                 <span className="font-mono-num text-dense break-all flex-1">{l.url}</span>
                 <span className="flex shrink-0 gap-0.5">
@@ -225,8 +226,8 @@ export function LinksView({ file }: { file: string }) {
         {hidden.length > 0 && (
           <span className="text-review" data-testid="links-hidden-selected">
             {t('sources.links.hiddenSelected', { count: hidden.length })}
-            <button className="l-btn l-btn-sm" onClick={() => { setKindFilter('all'); setStateFilter('all') }}>{t('resetFilters')}</button>
-            <button className="l-btn l-btn-sm" onClick={() => setSelected(new Set(visible.filter(url => selected.has(url))))}>{t('clearHidden')}</button>
+            <button className="l-btn l-btn-sm" onClick={() => { anchor.current = null; setKindFilter('all'); setStateFilter('all') }}>{t('resetFilters')}</button>
+            <button className="l-btn l-btn-sm" onClick={() => { anchor.current = null; setSelected(new Set(visible.filter(url => selected.has(url)))) }}>{t('clearHidden')}</button>
           </span>
         )}
         <span className="flex-1" />

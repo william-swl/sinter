@@ -91,17 +91,21 @@ export function LedgerView() {
   const nextId = useRef(0)
   const table = useRef<HTMLTableSectionElement>(null)
   const deleting = useRef<number | null>(null)
+  const count = useRef(0)
   const matchBox = useRef<HTMLInputElement>(null)
   const searchBox = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     let live = true
     const receive = (next: LedgerState) => {
+      // The pending delete is spent only by the change that really took a row out; an unrelated change (another window, an edit on disk) leaves it waiting.
       const removed = deleting.current
-      deleting.current = null
+      const applied = removed !== null && count.current === next.entries.length + 1
+      if (applied) deleting.current = null
+      count.current = next.entries.length
       const ids = next.entries.map(() => nextId.current++)
       setRowIds(old => {
-        const previous = old.length === ids.length + 1 && removed !== null ? old.filter(id => id !== removed) : old
+        const previous = old.length === ids.length + 1 && applied ? old.filter(id => id !== removed) : old
         return ids.map((id, index) => previous[index] ?? id)
       })
       setState(next)
@@ -144,7 +148,8 @@ export function LedgerView() {
     const neighbor = rows[at + 1] ?? rows[at - 1]
     deleting.current = rowIds[index]!
     if (!(await persist(state.entries.filter((_, k) => k !== index)))) deleting.current = null
-    else (neighbor?.querySelector('input') ?? matchBox.current ?? searchBox.current)?.focus()
+    // With a search on, the box that filters the rows is the better place to land when no row is left beside the removed one.
+    else (neighbor?.querySelector('input') ?? (query ? searchBox.current : matchBox.current) ?? searchBox.current)?.focus()
   }
   const seen = new Map<string, number>()
   for (const e of state.entries) seen.set(e.match, (seen.get(e.match) ?? 0) + 1)
@@ -201,12 +206,14 @@ export function LedgerView() {
           ev.preventDefault()
           if (!match.trim() || adding) return
           setAdding(true)
+          const sent = { match, domains }
           void persist([...state.entries, { match: match.trim(), tier, domains: split(domains) }])
             .then((saved) => {
               if (!saved) return
               if (q && !`${match} ${split(domains).join(' ')}`.toLowerCase().includes(q)) toast({ tone: 'accent', title: t('ledgerHidden'), action: { label: t('left.clearFilter'), run: () => setQuery('') } })
-              setMatch('')
-              setDomains('')
+              // Text typed while the save was on its way stays.
+              setMatch((now) => (now === sent.match ? '' : now))
+              setDomains((now) => (now === sent.domains ? '' : now))
             })
             .finally(() => setAdding(false))
         }}

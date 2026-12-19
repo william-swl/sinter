@@ -895,6 +895,7 @@
         "reference": "refs {{index}}"
       },
       "fetchFailed": "Could not fetch the links. Nothing was changed — try again.",
+      "refreshFailed": "Could not refresh the links.",
       "tooLarge": "Larger than {{mb}} MiB — save it from your browser and import it into raw/",
       "state": {
         "queued": "Queued",

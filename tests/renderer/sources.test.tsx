@@ -428,6 +428,7 @@ it('[R-SRC-05] Shift+click on a link row ticks a range without dragging a text s
   render(<LinksView file="raw/report.md" />)
   await screen.findAllByTestId('link-row')
   const label = screen.getByLabelText(urls[0]!).closest('label')!
-  expect(fireEvent.mouseDown(label, { shiftKey: true })).toBe(false)
-  expect(fireEvent.mouseDown(label)).toBe(true)
+  // The row cannot be text-selected at all, so a shift-click has nothing to drag along, and the mouse-down is left alone (the box still takes focus).
+  expect(label).toHaveClass('select-none')
+  expect(fireEvent.mouseDown(label, { shiftKey: true })).toBe(true)
 })
