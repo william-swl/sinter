@@ -113,6 +113,9 @@
     "scopeShared": "All projects",
     "scopeProject": "This project only",
     "command": "Command",
+    "commandRequired": "Enter the command that starts it.",
+    "urlRequired": "Enter the gateway address.",
+    "modelRequired": "Choose a model; without one this change is not saved.",
     "commandHint": "The command name or full path, e.g. claude or codex. It must be installed; its arguments are chosen automatically.",
     "gatewayHint": "The address of a local or hosted gateway, e.g. http://127.0.0.1:8080/v1. No API key is needed.",
     "removeAsk": "Remove “{{id}}”?",
@@ -313,6 +316,8 @@
     "rendering": "Rendering slides"
   },
   "history": {
+    "previewFailed": "Could not load this version's changes.",
+    "restoreFailed": "The version was not restored; nothing was changed. Try again, or cancel.",
     "kind_queue": "Question queue change",
     "kind_rollback": "Restored a version",
     "kind_settings": "Settings changed",
@@ -1092,6 +1097,9 @@
     "view": "View",
     "search": "Search concepts and claims",
     "updating": "Updating the preview…",
+    "selectFiltered": "Select filtered",
+    "clearFiltered": "Clear filtered",
+    "hiddenChosen": "{{count}} selected not in the current search",
     "selectAll": "Select all",
     "clear": "Clear",
     "copy": "Copy Markdown",

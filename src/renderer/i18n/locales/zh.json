@@ -113,6 +113,9 @@
     "scopeShared": "所有项目",
     "scopeProject": "仅当前项目",
     "command": "命令",
+    "commandRequired": "请填写启动它的命令。",
+    "urlRequired": "请填写网关地址。",
+    "modelRequired": "请选择模型，否则这次修改不会保存。",
     "commandHint": "命令名或完整路径，例如 claude、codex。必须已安装；参数会自动选择。",
     "gatewayHint": "本地或托管网关的地址，例如 http://127.0.0.1:8080/v1，不需要 API Key。",
     "removeAsk": "移除「{{id}}」？",
@@ -313,6 +316,8 @@
     "rendering": "渲染幻灯片"
   },
   "history": {
+    "previewFailed": "没能读取这个版本的改动。",
+    "restoreFailed": "没有恢复成功，内容没有变动。可以重试，或取消。",
     "kind_queue": "问题队列变动",
     "kind_rollback": "回到了旧版本",
     "kind_settings": "设置变动",
@@ -1092,6 +1097,9 @@
     "view": "查看方式",
     "search": "搜索概念和论断",
     "updating": "正在更新预览…",
+    "selectFiltered": "全选筛选结果",
+    "clearFiltered": "清空筛选结果",
+    "hiddenChosen": "另有 {{count}} 项已选，不在当前筛选中",
     "selectAll": "全选",
     "clear": "清空",
     "copy": "复制 Markdown",

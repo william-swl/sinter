@@ -46,6 +46,8 @@ export function GraphView() {
   // Which of the matches Enter has brought into view; Enter goes forward, Shift+Enter back, and the count is shown.
   const [hitAt, setHitAt] = useState(0)
   const touched = useRef(false)
+  // Whether Enter / the arrows have gone to a match yet: until then the count is the total, not "1 of N".
+  const [jumped, setJumped] = useState(false)
   const hits = needle ? [...view.concepts.map((c) => ({ id: c.id, title: c.title })), ...(showClaims ? view.claims.map((c) => ({ id: c.id, title: c.title })) : [])].filter((x) => x.title.toLowerCase().includes(needle)) : []
   const ancestorsOf = (id: string): string[] => {
     const out: string[] = []
@@ -228,6 +230,7 @@ export function GraphView() {
     select(target.id)
     remove(false)
     touched.current = true
+    setJumped(true)
     setHitAt(hits.indexOf(target))
     // A match inside a folded branch opens the branch first.
     const folds = Object.entries(graph?.nodes ?? {}).filter(([id, p]) => p.collapsed && ancestorsOf(target.id).includes(id))
@@ -238,6 +241,9 @@ export function GraphView() {
     const dragged = view.concepts.find((n) => n.id === id)
     const into = view.concepts.find((n) => n.id === parent)
     const before = dragged?.parent_id ?? 'root'
+    // What undo must put back besides the parent: the fold state of the new parent (a move opens it) and the dragged node's own place.
+    const wasParent = graph?.nodes[parent]
+    const wasDragged = graph?.nodes[id]
     // R-GRAPH-03: only a move that was saved is announced; a refused one has already said so.
     if (!(await edit(id, { parent_id: parent }))) return
     const point = graph?.nodes[parent]
@@ -246,7 +252,20 @@ export function GraphView() {
     toast({
       tone: 'success',
       title: t('desk.moved', { a: dragged?.title ?? id, b: into?.title ?? parent }),
-      action: { label: t('desk.undoMove'), run: () => void edit(id, { parent_id: before }) }
+      action: {
+        label: t('desk.undoMove'),
+        run: () =>
+          void edit(id, { parent_id: before }).then(async (ok) => {
+            const current = useWorkspace.getState().view?.graph
+            if (!ok || !current) return
+            const nodes = { ...current.nodes }
+            for (const [key, was] of [[parent, wasParent], [id, wasDragged]] as const) {
+              if (was) nodes[key] = was
+              else delete nodes[key]
+            }
+            await commit(view.root, { kind: 'graph', graph: { ...current, nodes } })
+          })
+      }
     })
   }
   return (
@@ -256,10 +275,10 @@ export function GraphView() {
           <Plus className="w-3.5 h-3.5" />
           {t('desk.newConcept')}
         </button>
-        <label className="relative flex-1 min-w-0">
+        <label className="relative flex flex-1 min-w-0 items-center gap-2">
           <Search className="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-fg-3" aria-hidden />
           <input
-            className="l-input !mt-0 !pl-7 !pr-16"
+            className="l-input !mt-0 !pl-7 min-w-0 flex-1"
             aria-label={t('desk.searchNodes')}
             placeholder={t('desk.searchNodes')}
             value={search}
@@ -267,11 +286,14 @@ export function GraphView() {
               setSearch(e.target.value)
               setHitAt(0)
               touched.current = false
+              setJumped(false)
             }}
             onKeyDown={(e) => {
               if (e.key === 'Escape' && search) {
                 e.stopPropagation()
                 setSearch('')
+                touched.current = false
+                setJumped(false)
                 return setHitAt(0)
               }
               if (e.key !== 'Enter' || !hits.length) return
@@ -280,15 +302,15 @@ export function GraphView() {
             }}
           />
           {needle && (
-            <span className="absolute right-2 top-1/2 -translate-y-1/2 text-2xs text-fg-3" data-testid="search-count">
-              {hits.length ? `${at + 1}/${hits.length}` : t('desk.noResults')}
+            <span className="shrink-0 text-2xs text-fg-3" data-testid="search-count">
+              {hits.length ? (jumped ? `${at + 1}/${hits.length}` : String(hits.length)) : t('desk.noResults')}
             </span>
           )}
         </label>
         {needle && <div className="flex">
           <button className="l-btn l-btn-sm" aria-label={t('prevMatch')} disabled={!hits.length} onClick={() => step(true)}>↑</button>
           <button className="l-btn l-btn-sm" aria-label={t('nextMatch')} disabled={!hits.length} onClick={() => step(false)}>↓</button>
-          <button className="l-btn l-btn-sm" aria-label={t('left.clearFilter')} onClick={() => { setSearch(''); setHitAt(0); touched.current = false }}>×</button>
+          <button className="l-btn l-btn-sm" aria-label={t('left.clearFilter')} onClick={() => { setSearch(''); setHitAt(0); touched.current = false; setJumped(false) }}>×</button>
         </div>}
       </div>
       {creating && (

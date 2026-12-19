@@ -93,7 +93,7 @@ function Dialog() {
   }
 
   return (
-    <Modal title={t('settings.title')} subtitle={`${t(tab === 'providers' ? 'settings.tab' : tab === 'routing' ? 'settings.tabRouting' : 'settings.tabGeneral')} · ${t('settings.keysNote')}`} onClose={() => discard ? setDiscard(null) : confirmProvider(() => void close())} width="w-[680px]">
+    <Modal title={t('settings.title')} subtitle={`${t(tab === 'providers' ? 'settings.tab' : tab === 'routing' ? 'settings.tabRouting' : 'settings.tabGeneral')}${tab === 'providers' ? ` · ${t('settings.keysNote')}` : ''}`} onClose={() => discard ? setDiscard(null) : confirmProvider(() => void close())} width="w-[680px]">
       {discard && <Modal title={t('providerDiscard')} onClose={() => setDiscard(null)}>
         <div className="flex justify-end gap-2">
           <button className="l-btn l-btn-sm" autoFocus onClick={() => setDiscard(null)}>{t('keepProvider')}</button>
@@ -163,7 +163,7 @@ function Dialog() {
               aria-selected={tab === id}
               aria-controls={`settings-panel-${id}`}
               className="px-3 py-1.5 text-ui -mb-px border-b-2 aria-selected:border-accent aria-selected:text-fg border-transparent text-fg-2 hover:text-fg"
-              onClick={() => setTab(id)}
+              onClick={() => id !== tab && confirmProvider(() => (setEditing(null), setTab(id)))}
             >
               {t(id === 'providers' ? 'settings.tab' : id === 'routing' ? 'settings.tabRouting' : 'settings.tabGeneral')}
             </button>
@@ -326,6 +326,8 @@ function ProviderForm({
   const [message, setMessage] = useState('')
   const [testing, setTesting] = useState(false)
   const [saving, setSaving] = useState(false)
+  // A required box that was left empty (or a save was tried with it empty) says so right under itself.
+  const [visited, setVisited] = useState({ command: false, url: false })
 
   useEffect(() => {
     dirtyRef.current = id !== (entry?.id ?? '') || type !== (entry?.type ?? 'api_key') || scope !== (entry?.scope ?? 'global') ||
@@ -426,7 +428,8 @@ function ProviderForm({
         <>
           <label className="block mt-2 text-xs text-fg-2">
             {t('settings.command')} *
-            <input className="l-input" value={command} placeholder="claude" spellCheck={false} onChange={(e) => stale(setCommand)(e.target.value)} />
+            <input className="l-input" value={command} placeholder="claude" spellCheck={false} aria-invalid={(visited.command && !command.trim()) || undefined} onBlur={() => setVisited((v) => ({ ...v, command: true }))} onChange={(e) => stale(setCommand)(e.target.value)} />
+            {visited.command && !command.trim() && <span className="block mt-0.5 text-xs text-danger" role="alert">{t('settings.commandRequired')}</span>}
           </label>
           <p className="m-0 mt-1 text-xs text-fg-3">{t('settings.commandHint')}</p>
         </>
@@ -453,8 +456,11 @@ function ProviderForm({
               className="l-input"
               value={url}
               placeholder={type === 'gateway' ? 'http://127.0.0.1:8080/v1' : protocol === 'anthropic' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'}
+              aria-invalid={(needsUrl && visited.url && !url.trim()) || undefined}
+              onBlur={() => setVisited((v) => ({ ...v, url: true }))}
               onChange={(e) => stale(setUrl)(e.target.value)}
             />
+            {needsUrl && visited.url && !url.trim() && <span className="block mt-0.5 text-xs text-danger" role="alert">{t('settings.urlRequired')}</span>}
           </label>
           <p className="m-0 mt-1 text-xs text-fg-3">{type === 'gateway' ? t('settings.gatewayHint') : t('settings.urlHint')}</p>
         </>
@@ -514,11 +520,12 @@ function Routing({ view, run, register, focusTask, visible }: { view: SettingsVi
   // What is typed but not yet saved, keyed by scope and task; committed on Enter, on leaving the box, and when the dialog closes.
   const edits = useRef<Edits>({})
   const [pending, setPending] = useState<Record<string, RouteEntry>>({})
-  const clearPending = (key: string) => setPending(prev => {
+  const [missing, setMissing] = useState<Set<string>>(new Set())
+  const clearPending = (key: string) => (setMissing(prev => { const next = new Set(prev); next.delete(key); return next }), setPending(prev => {
     const next = { ...prev }
     delete next[key]
     return next
-  })
+  }))
   const stored = (scope: 'global' | 'project', task: TaskType) => (scope === 'global' ? view.routing : (view.overrides ?? {}))[task]
   // R-PROV-19: a route that was written says so beside its row for a moment.
   const [saved, setSaved] = useState<string | null>(null)
@@ -537,10 +544,12 @@ function Routing({ view, run, register, focusTask, visible }: { view: SettingsVi
     const edit = edits.current[key]
     const route = pending[key] ?? stored(scope, task)
     delete edits.current[key]
+    // A provider of another kind was chosen and no model was given yet: say so beside the row instead of leaving it unsaved without a word.
+    if (route && !route.model && !edit?.model.trim()) return setMissing(prev => new Set(prev).add(key))
     if (!edit || !route) return
     const model = edit.model.trim() || route.model
     const family = edit.family.trim()
-    if (!model) return
+    if (!model) return setMissing(prev => new Set(prev).add(key))
     if (model === route.model && family === (route.family ?? '')) return
     await set(task, scope, { provider: route.provider, model, ...(family ? { family } : {}) })
   }
@@ -556,6 +565,7 @@ function Routing({ view, run, register, focusTask, visible }: { view: SettingsVi
     <RouteTable
       scope={scope}
       saved={saved}
+      missing={missing}
       focusTask={visible ? focusTask : null}
       view={view}
       entries={Object.fromEntries(view.tasks.map(task => [task, pending[`${scope}|${task}`] ?? stored(scope, task)]))}
@@ -594,6 +604,7 @@ function Routing({ view, run, register, focusTask, visible }: { view: SettingsVi
 function RouteTable({
   scope,
   saved,
+  missing,
   focusTask,
   view,
   entries,
@@ -605,6 +616,7 @@ function RouteTable({
 }: {
   scope: 'global' | 'project'
   saved: string | null
+  missing: Set<string>
   focusTask: string | null
   view: SettingsView
   entries: Partial<Record<TaskType, RouteEntry>>
@@ -693,8 +705,10 @@ function RouteTable({
                       if (!e.currentTarget.value.trim()) e.currentTarget.value = route.model
                       onCommit(task)
                     }}
+                    aria-invalid={missing.has(`${scope}|${task}`) || undefined}
                     onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && onCommit(task)}
                   />
+                  {missing.has(`${scope}|${task}`) && <div className="mt-0.5 text-2xs text-danger" role="alert" data-testid="model-required">{t('settings.modelRequired')}</div>}
                   </>
                 ) : (
                   <span className="text-fg-3">—</span>

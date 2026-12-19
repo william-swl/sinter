@@ -7,15 +7,15 @@ import { useWorkspace } from '../store/workspace'
 type Preview = { title: string; markdown: string; hash: string; flagged: number }
 
 /** "All" / "None" for one group of checkboxes. */
-function Bulk({ ids, chosen, apply }: { ids: string[]; chosen: Set<string>; apply: (next: Set<string>) => void }) {
+function Bulk({ ids, chosen, apply, filtered }: { ids: string[]; chosen: Set<string>; apply: (next: Set<string>) => void; filtered: boolean }) {
   const { t } = useTranslation()
   return (
     <span className="ml-auto flex gap-1">
       <button type="button" className="l-btn l-btn-sm" disabled={ids.length === 0 || ids.every((id) => chosen.has(id))} onClick={() => apply(new Set([...chosen, ...ids]))}>
-        {t('brief.selectAll')}
+        {t(filtered ? 'brief.selectFiltered' : 'brief.selectAll')}
       </button>
       <button type="button" className="l-btn l-btn-sm" disabled={!ids.some((id) => chosen.has(id))} onClick={() => apply(new Set([...chosen].filter((id) => !ids.includes(id))))}>
-        {t('brief.clear')}
+        {t(filtered ? 'brief.clearFiltered' : 'brief.clear')}
       </button>
     </span>
   )
@@ -84,6 +84,8 @@ export function BriefDialog() {
   const q = query.trim().toLowerCase()
   const shownClaims = view.claims.filter((c) => !q || c.title.toLowerCase().includes(q))
   const shownConcepts = view.concepts.filter((c) => !q || c.title.toLowerCase().includes(q))
+  /** Chosen items the search is hiding right now. */
+  const hiddenChosen = (chosen: Set<string>, shown: { id: string }[]) => [...chosen].filter((id) => !shown.some((c) => c.id === id)).length
   return (
     <div className="grid gap-4 md:grid-cols-[minmax(0,300px)_minmax(0,1fr)]" data-testid="brief-dialog">
       <div className="space-y-3 min-w-0">
@@ -95,8 +97,9 @@ export function BriefDialog() {
           <fieldset className="space-y-1 border-0 p-0 m-0">
             <legend className="flex w-full items-center gap-2 text-meta text-fg-3">
               {t('brief.claims')} · {t('briefCount', { n: claims.size, total: view.claims.length })} {q && t('filteredOnly')}
-              <Bulk ids={shownClaims.map((c) => c.id)} chosen={claims} apply={setClaims} />
+              <Bulk ids={shownClaims.map((c) => c.id)} chosen={claims} apply={setClaims} filtered={!!q} />
             </legend>
+            {q && hiddenChosen(claims, shownClaims) > 0 && <p className="m-0 text-meta text-fg-3" data-testid="brief-claims-hidden">{t('brief.hiddenChosen', { count: hiddenChosen(claims, shownClaims) })}</p>}
             <div className="max-h-[26vh] overflow-y-auto space-y-1" data-testid="brief-claims">
               {shownClaims.length === 0 && <p className="m-0 text-meta text-fg-3">{t('desk.noResults')}</p>}
               {shownClaims.map((c) => (
@@ -112,8 +115,9 @@ export function BriefDialog() {
           <fieldset className="space-y-1 border-0 p-0 m-0">
             <legend className="flex w-full items-center gap-2 text-meta text-fg-3">
               {t('brief.concepts')} · {t('briefCount', { n: concepts.size, total: view.concepts.length })} {q && t('filteredOnly')}
-              <Bulk ids={shownConcepts.map((c) => c.id)} chosen={concepts} apply={setConcepts} />
+              <Bulk ids={shownConcepts.map((c) => c.id)} chosen={concepts} apply={setConcepts} filtered={!!q} />
             </legend>
+            {q && hiddenChosen(concepts, shownConcepts) > 0 && <p className="m-0 text-meta text-fg-3" data-testid="brief-concepts-hidden">{t('brief.hiddenChosen', { count: hiddenChosen(concepts, shownConcepts) })}</p>}
             <div className="max-h-[26vh] overflow-y-auto space-y-1" data-testid="brief-concepts">
               {shownConcepts.length === 0 && <p className="m-0 text-meta text-fg-3">{t('desk.noResults')}</p>}
               {shownConcepts.map((c) => (

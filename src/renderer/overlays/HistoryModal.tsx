@@ -105,7 +105,9 @@ export function HistoryModal({ close }: { close: () => void }) {
   const files = loaded.id === id ? loaded.files : []
   const [confirm, ask] = useState(false)
   const [previewAttempt, retryPreview] = useState(0)
-  const [error, fail] = useState(false)
+  // A preview that could not be read and a restore that did not go through are different failures, each shown where it happened.
+  const [previewError, failPreview] = useState(false)
+  const [restoreError, failRestore] = useState(false)
   const [listFailed, setListFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
@@ -126,7 +128,7 @@ export function HistoryModal({ close }: { close: () => void }) {
           if (live) show({ id, files: data })
         },
         () => {
-          if (live) fail(true)
+          if (live) failPreview(true)
         }
       )
     return () => {
@@ -161,7 +163,8 @@ export function HistoryModal({ close }: { close: () => void }) {
                 onClick={() => {
                   select(e.snapshot_id)
                   ask(false)
-                  fail(false)
+                  failPreview(false)
+                  failRestore(false)
                 }}
               >
                 <span className="block text-ui text-fg">{key ? t(`history.kind_${key}`) : e.reason}</span>
@@ -175,20 +178,26 @@ export function HistoryModal({ close }: { close: () => void }) {
       </div>
       <div className="min-w-0 space-y-2">
         {!id && !!entries?.length && <p className="text-fg-3">{t('history.pick')}</p>}
-        {id && loaded.id !== id && !error && <p role="status" data-testid="history-loading">{t('desk.loading')}</p>}
+        {id && loaded.id !== id && !previewError && <p role="status" data-testid="history-loading">{t('desk.loading')}</p>}
         {id && loaded.id === id && !files.length && <p className="text-fg-3" data-testid="history-no-diff">{t('desk.noDiff')}</p>}
         <div className="max-h-[48vh] overflow-y-auto">
           {files.map((f) => (
             <FileChange key={`${id}:${f.file}`} file={f.file} before={f.before} after={f.after} />
           ))}
         </div>
-        {error && <p role="alert">{t('desk.fail')} {loaded.id !== id && <button className="l-btn l-btn-sm" onClick={() => { fail(false); retryPreview(n => n + 1) }}>{t('desk.retry')}</button>}</p>}
+        {previewError && (
+          <p role="alert" className="text-danger" data-testid="history-preview-error">
+            {t('history.previewFailed')}{' '}
+            <button className="l-btn l-btn-sm" onClick={() => { failPreview(false); retryPreview(n => n + 1) }}>{t('desk.retry')}</button>
+          </p>
+        )}
         {!!files.length && (
           <div className="flex flex-wrap items-center gap-2">
             {confirm ? (
               <div role="alert" className="flex flex-wrap items-center gap-2 w-full p-2 rounded border-l-[3px] border-danger bg-danger/5" data-testid="history-confirm">
                 <span className="flex-1 text-dense">{t('desk.undo')}</span>
-                <button className="l-btn l-btn-subtle px-3" disabled={restoring} onClick={() => ask(false)}>
+                {restoreError && <span className="w-full text-dense text-danger" role="alert" data-testid="history-restore-error">{t('history.restoreFailed')}</span>}
+                <button className="l-btn l-btn-subtle px-3" disabled={restoring} onClick={() => (ask(false), failRestore(false))}>
                   {t('desk.cancel')}
                 </button>
                 <button
@@ -199,16 +208,17 @@ export function HistoryModal({ close }: { close: () => void }) {
                     if (restoring) return
                     if (!(await guard())) return
                     setRestoring(true)
+                    failRestore(false)
                     try {
                       await window.sinter.history.restore(id)
                       close()
                     } catch {
-                      fail(true)
+                      failRestore(true)
                       setRestoring(false)
                     }
                   }}
                 >
-                  {restoring ? t('desk.restoring') : t('desk.confirm')}
+                  {restoring ? t('desk.restoring') : restoreError ? t('desk.retry') : t('desk.confirm')}
                 </button>
               </div>
             ) : (

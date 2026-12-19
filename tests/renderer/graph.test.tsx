@@ -87,6 +87,21 @@ it('[R-GRAPH-03] dropping on a concept moves it with a toast that can undo the m
   await waitFor(() => expect(fake().change).toHaveBeenCalledWith(expect.any(String), { kind: 'edit', note: expect.objectContaining({ id: 'c_03', parent_id: 'root' }) }))
 })
 
+it('[R-GRAPH-03] undoing a move puts the new parent back to folded as it was', async () => {
+  const view = useWorkspace.getState().view!
+  useWorkspace.setState({ view: { ...view, graph: { ...view.graph!, nodes: { ...view.graph!.nodes, c_02: { x: 40, y: 85, collapsed: true } } } } })
+  render(<GraphView />)
+  const dragged = { id: 'c_03', position: { x: nodePos('c_02').x + 10, y: nodePos('c_02').y + 5 } }
+  await act(async () => void (await (flowProps.onNodeDragStop as (e: unknown, n: unknown) => Promise<void>)({}, dragged)))
+  await waitFor(() => expect(fake().change).toHaveBeenCalledWith(expect.any(String), { kind: 'graph', graph: expect.objectContaining({ nodes: expect.objectContaining({ c_02: expect.objectContaining({ collapsed: false }) }) }) }))
+  // The map as saved after the move: the parent is open now.
+  const opened = useWorkspace.getState().view!
+  useWorkspace.setState({ view: { ...opened, graph: { ...opened.graph!, nodes: { ...opened.graph!.nodes, c_02: { x: 40, y: 85, collapsed: false } } } } })
+  vi.mocked(fake().change).mockClear()
+  useToasts.getState().toasts.find((x) => x.action?.label === 'Undo')!.action!.run()
+  await waitFor(() => expect(fake().change).toHaveBeenCalledWith(expect.any(String), { kind: 'graph', graph: expect.objectContaining({ nodes: expect.objectContaining({ c_02: expect.objectContaining({ collapsed: true }) }) }) }))
+})
+
 it('[R-GRAPH-03] an ordinary drag only moves the node; tidy layout rewrites positions and keeps collapsed flags', async () => {
   render(<GraphView />)
   await act(async () => void (await (flowProps.onNodeDragStop as (e: unknown, n: unknown) => Promise<void>)({}, { id: 'c_03', position: { x: 600, y: 400 } })))
@@ -342,11 +357,13 @@ it('[R-GRAPH-05] Enter walks through every match (Shift+Enter back) with a count
   act(() => void (flowProps.onInit as unknown as (i: unknown) => void)({ fitView: fit }))
   const box = screen.getByLabelText('Find a concept or claim')
   fireEvent.change(box, { target: { value: 'pairing' } })
-  expect(screen.getByTestId('search-count')).toHaveTextContent('1/2')
+  // Before the first jump the count is how many there are; "1/2" would claim a match was already visited.
+  expect(screen.getByTestId('search-count').textContent).toBe('2')
   expect(screen.getByRole("button", { name: "Previous match" })).toBeEnabled()
   const focused = () => (fit.mock.calls.at(-1)![0] as { nodes: { id: string }[] }).nodes[0]!.id
   fireEvent.keyDown(box, { key: 'Enter' })
   await waitFor(() => expect(focused()).toBe('c_01'))
+  expect(screen.getByTestId('search-count')).toHaveTextContent('1/2')
   fireEvent.keyDown(box, { key: 'Enter' })
   await waitFor(() => expect(focused()).toBe('c_02'))
   expect(screen.getByTestId('search-count')).toHaveTextContent('2/2')
