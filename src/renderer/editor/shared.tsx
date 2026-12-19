@@ -3,6 +3,21 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Citation } from '../../shared/workspace'
 import { Combobox } from '../ui/Combobox'
+import { useDrafts } from './drafts'
+
+/** Opens `id`'s editor in edit mode with the cursor in its title when the draft prompt asks for it (now, or as soon as the tab is there). */
+export function useTitleFocus(id: string, setMode: (mode: 'edit') => void, field: React.RefObject<HTMLInputElement | null>) {
+  useEffect(() => {
+    const run = () => {
+      if (useDrafts.getState().focus !== id) return
+      useDrafts.setState({ focus: undefined })
+      setMode('edit')
+      requestAnimationFrame(() => field.current?.focus())
+    }
+    run()
+    return useDrafts.subscribe(run)
+  }, [id, setMode, field])
+}
 
 /** The `[^source#chunk]` anchors of a text, checked against the current cache, while `active`. */
 export function useCitations(text: string, active: boolean): Citation[] {

@@ -611,6 +611,7 @@
     "fieldTitle": "标题",
     "metaChanges": "其他不同的字段",
     "discardAsk": "放弃你的版本，改看文件现在的内容？",
+    "draftNeedsTitle": "“{{name}}”还没有标题，补上标题才能保存。",
     "saveFailedToast": "无法保存 {{name}}。",
     "copied": "已复制",
     "copyText": "复制我的文字",
@@ -931,6 +932,8 @@
       "toQuestion": "转为问题",
       "archive": "反驳归档",
       "ignore": "忽略",
+      "lastRebuttal": "上次反驳",
+      "reopenVerified": "重新打开会撤掉“已核对”标记。确定重新打开这条质疑吗？",
       "rebuttal": "反驳",
       "rebuttalPrompt": "写一句简短的反驳",
       "kind": {

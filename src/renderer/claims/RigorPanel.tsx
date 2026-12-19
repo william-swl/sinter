@@ -29,6 +29,8 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
   const [archiving, setArchiving] = useState<string | null>(null)
   // What is typed is kept per challenge, so opening another one and coming back does not lose it.
   const [rebuttals, setRebuttals] = useState<Record<string, string>>({})
+  // A reopened challenge asks first when the claim was already marked verified: reopening takes that mark away.
+  const [reopening, setReopening] = useState<string | null>(null)
   const rebuttal = archiving ? (rebuttals[archiving] ?? '') : ''
   const dropRebuttal = (id: string) =>
     setRebuttals((r) => {
@@ -140,7 +142,7 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
               <span className="px-1.5 rounded-full border border-line-subtle">{t(`claims.rigor.state.${c.state}`)}</span>
             </div>
             <div className="my-1">{c.text}</div>
-            {c.note && <div className="text-meta text-fg-2">{t('claims.rigor.rebuttal')}: {c.note}</div>}
+            {c.note && <div className="text-meta text-fg-2">{t(c.state === 'open' ? 'claims.rigor.lastRebuttal' : 'claims.rigor.rebuttal')}: {c.note}</div>}
             {c.state === 'open' && archiving === c.id && (
               <div className="mb-2 space-y-1.5" data-testid="rebuttal">
                 <textarea
@@ -183,13 +185,25 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
                 </div>
               </div>
             )}
-            {(c.state === 'archived' || c.state === 'ignored') && <button className="l-btn l-btn-sm" disabled={acting} onClick={() => void undo(c.id)}>{t('reopenChallenge')}</button>}
+            {(c.state === 'archived' || c.state === 'ignored') && (reopening === c.id ? (
+              <div role="alert" className="flex flex-wrap items-center gap-2 text-meta" data-testid="reopen-confirm">
+                <span className="text-fg-2">{t('claims.rigor.reopenVerified')}</span>
+                <button className="l-btn l-btn-sm" disabled={acting} onClick={() => (setReopening(null), void undo(c.id))}>{t('reopenChallenge')}</button>
+                <button className="l-btn l-btn-subtle l-btn-sm" onClick={() => setReopening(null)}>{t('settings.cancel')}</button>
+              </div>
+            ) : (
+              <button className="l-btn l-btn-sm" disabled={acting} onClick={() => (doc.rigor_light === 'verified' ? setReopening(c.id) : void undo(c.id))}>{t('reopenChallenge')}</button>
+            ))}
             {c.state === 'open' && (
               <div className="flex gap-2">
                 <button className="l-btn l-btn-subtle l-btn-sm" disabled={acting} onClick={() => void act(c.id, 'question')}>
                   {t('claims.rigor.toQuestion')}
                 </button>
-                {archiving !== c.id && <button disabled={acting} className="l-btn l-btn-subtle l-btn-sm" onClick={() => setArchiving(c.id)}>
+                {archiving !== c.id && <button disabled={acting} className="l-btn l-btn-subtle l-btn-sm" onClick={() => {
+                  // What was written when it was archived before is offered again, not lost.
+                  if (c.note) setRebuttals((r) => (r[c.id] === undefined ? { ...r, [c.id]: c.note } : r))
+                  setArchiving(c.id)
+                }}>
                   {t('claims.rigor.archive')}
                 </button>}
                 <button className="l-btn l-btn-subtle l-btn-sm" disabled={acting} onClick={() => void act(c.id, 'ignore')}>

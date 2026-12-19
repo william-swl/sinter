@@ -349,6 +349,7 @@ export function QueueView() {
                               className="l-select !mt-0.5"
                               aria-label={t('queue.rebind')}
                               value={q.parent_concept_id ?? ''}
+                              disabled={editing?.id === q.id}
                               onChange={(e) => {
                                 close()
                                 void api.setConcept(q.id, e.target.value || null).catch((err: Error) => toast({ tone: 'warn', title: err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }))
@@ -368,7 +369,7 @@ export function QueueView() {
                           type="button"
                           role="menuitem"
                           className="l-row w-full text-left"
-                          disabled={working.has(q.id)}
+                          disabled={working.has(q.id) || editing?.id === q.id}
                           onClick={() => (close(), void act(q.id, () => api.setFlags(q.id, { archived: !q.archived })))}
                         >
                           <ArchiveIcon size={13} />

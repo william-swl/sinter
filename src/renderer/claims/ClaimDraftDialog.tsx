@@ -183,8 +183,6 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
           void create()
         }
       }}>
-        {draft && !title.trim() && <p role="alert">{t('requiredTitle')}</p>}
-        {draft && !claim.trim() && <p role="alert">{t('requiredClaim')}</p>}
         <p className="m-0 text-meta text-fg-2">{t('claims.draft.help')}</p>
         {!draft && !failed && <p className="text-fg-2">{t('claims.draft.loading')}</p>}
         {failed && (
@@ -199,11 +197,13 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
           <>
             <label className="block">
               <span className="text-meta text-fg-3">{t('claims.draft.titleField')}</span>
-              <input className="l-input" value={title} onChange={(e) => setTitle(e.target.value)} />
+              <input className="l-input" value={title} aria-invalid={!title.trim() || undefined} aria-describedby={!title.trim() ? 'claim-title-error' : undefined} onChange={(e) => setTitle(e.target.value)} />
+              {!title.trim() && <span id="claim-title-error" role="alert" className="block mt-0.5 text-meta text-danger">{t('requiredTitle')}</span>}
             </label>
             <label className="block">
               <span className="text-meta text-fg-3">{t('claims.draft.claim')}</span>
-              <textarea className="l-input min-h-16" value={claim} onChange={(e) => setClaim(e.target.value)} />
+              <textarea className="l-input min-h-16" value={claim} aria-invalid={!claim.trim() || undefined} aria-describedby={!claim.trim() ? 'claim-text-error' : undefined} onChange={(e) => setClaim(e.target.value)} />
+              {!claim.trim() && <span id="claim-text-error" role="alert" className="block mt-0.5 text-meta text-danger">{t('requiredClaim')}</span>}
             </label>
             <label className="block">
               <span className="text-meta text-fg-3">{t('claims.draft.scope')}</span>
@@ -249,8 +249,10 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
                   value={newCondition}
                   onChange={(e) => setNewCondition(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    // Plain Enter adds the condition and stops there; ⌘Enter belongs to the dialog (create) and adds nothing.
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing && !isMod(e)) {
                       e.preventDefault()
+                      e.stopPropagation()
                       addCondition()
                     }
                   }}

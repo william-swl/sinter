@@ -23,6 +23,8 @@ interface Drafts {
   notes: Record<string, Note>
   claims: Record<string, ClaimEdit>
   confirm?: { done: (accept: boolean) => void; ids: string[] }
+  /** The draft whose editor should open in edit mode with the cursor in its title (set by the save prompt's "go to draft"). */
+  focus?: string
 }
 export const useDrafts = create<Drafts>(() => ({ notes: {}, claims: {} }))
 

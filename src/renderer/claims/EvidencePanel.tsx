@@ -38,8 +38,8 @@ function Evidence({ id }: { id: string }) {
   const load = useCallback(
     () =>
       window.sinter.audit.status(id).then(
-        (s) => (setStatus(s), setFailed(false)),
-        () => setFailed(true)
+        (s) => (setStatus(s), setFailed(false), true),
+        () => (setFailed(true), false)
       ),
     [id]
   )
@@ -63,9 +63,9 @@ function Evidence({ id }: { id: string }) {
     try {
       const result = await window.sinter.audit.run(id)
       setOutcome(result)
-      await load()
-      // A check the person asked for shows what it found.
-      if (result === 'done') setOpen(true)
+      const refreshed = await load()
+      // A check the person asked for shows what it found — once what it found has really been read back.
+      if (result === 'done' && refreshed) setOpen(true)
     } catch {
       setOutcome('failed')
     } finally {
@@ -76,6 +76,14 @@ function Evidence({ id }: { id: string }) {
   const Chevron = open ? ChevronDown : ChevronRight
   return (
     <section className="p-3 rounded-lg border border-line-subtle space-y-2" data-testid="evidence-panel" aria-label={t('audit.title')}>
+      {failed && (
+        <div role="alert" className="flex items-center gap-2 text-meta" data-testid="audit-load-failed">
+          <span className="text-danger">{t('audit.loadFailed')}</span>
+          <button className="l-btn l-btn-sm" onClick={() => void load()}>
+            {t('desk.retry')}
+          </button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         {audit ? (
           <button type="button" className="inline-flex items-center gap-1 font-semibold text-ui" aria-expanded={open} onClick={() => setOpen((o) => !o)}>

@@ -7,7 +7,7 @@ import type { Citation } from '../../shared/workspace'
 import { CLAIM_STATUSES, type ClaimStatus } from '../../shared/schema'
 import { RichText } from '../chat/RichText'
 import { discard, useDrafts, type ClaimEdit } from '../editor/drafts'
-import { ConflictBar, RelatedConcepts, RelatedRaw, useCitations } from '../editor/shared'
+import { ConflictBar, RelatedConcepts, RelatedRaw, useCitations, useTitleFocus } from '../editor/shared'
 import { sourceTabId, sourceTabTitle } from '../source/tab'
 import { useLearning } from '../store/learning'
 import { toast } from '../store/toasts'
@@ -35,6 +35,7 @@ export function ClaimEditor({ id }: { id: string }) {
   const draft = useDrafts((s) => s.claims[id])
   const titleField = useRef<HTMLInputElement>(null)
   const [mode, setMode] = useState<'read' | 'edit'>(draft || openInEdit.delete(id) ? 'edit' : 'read')
+  useTitleFocus(id, setMode, titleField)
   const [deleting, setDeleting] = useState(false)
   // R-DESK-07: one save at a time; a second press while the first is on its way would send the old hash again and report a conflict that is not there.
   const savingRef = useRef(false)
@@ -217,7 +218,7 @@ export function ClaimEditor({ id }: { id: string }) {
           </span>
         ) : null}
         {draft && mode === 'read' && (
-          <button className="l-btn l-btn-sm l-btn-primary" disabled={conflict || saving || !shown.title.trim()} aria-busy={saving} onClick={() => void save()}>
+          <button className="l-btn l-btn-sm l-btn-primary" disabled={conflict || saving} aria-busy={saving} onClick={() => void save()}>
             {t('desk.save')} {modLabel('S')}
           </button>
         )}

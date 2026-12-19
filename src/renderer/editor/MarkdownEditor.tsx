@@ -8,6 +8,8 @@ import { useWorkspace } from '../store/workspace'
 import { useCitations } from './shared'
 
 const KEY = 'sinter.editor.preview'
+/** The width of the completion list (`w-72`), for keeping it inside the box. */
+const POPUP_WIDTH = 288
 const readPreview = () => {
   try {
     return localStorage.getItem(KEY) === '1'
@@ -41,7 +43,8 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
   // Esc closes the completion for the `[^` it was open at; moving the caret out of it (or typing a new `[^`) allows it again.
   const [dismissed, setDismissed] = useState<number | null>(null)
   const previewBox = useRef<HTMLDivElement>(null)
-  const [outlines, setOutlines] = useState<Record<string, SourceOutline | null>>({})
+  // A source's contents: the outline, null when it has none, or 'error' when it could not be read (kept so it can be retried, not mistaken for "empty").
+  const [outlines, setOutlines] = useState<Record<string, SourceOutline | null | 'error'>>({})
   const citations = useCitations(value, preview)
 
   const upto = value.slice(0, caret)
@@ -55,12 +58,15 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
     let live = true
     void Promise.resolve(window.sinter.source.outline(file)).then(
       (o) => live && setOutlines((s) => ({ ...s, [file]: o ?? null })),
-      () => live && setOutlines((s) => ({ ...s, [file]: null }))
+      () => live && setOutlines((s) => ({ ...s, [file]: 'error' }))
     )
     return () => {
       live = false
     }
   }, [hash, file, outlines])
+  const loaded = outlines[file]
+  const outline = typeof loaded === 'object' ? loaded : null
+  const outlineFailed = loaded === 'error'
   const suggestions: Suggestion[] = !open
     ? []
     : hash < 0
@@ -68,10 +74,10 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
           .filter((f) => f.indexed && `${f.name} ${f.file}`.toLowerCase().includes(typed.toLowerCase()))
           .slice(0, 8)
           .map((f) => ({ key: f.file, label: f.name, detail: f.file, insert: `${f.file}#` }))
-      : (outlines[file]?.chunks ?? [])
-          .filter((c) => `${c.id} ${outlines[file]!.sections.find((x) => x.id === c.sectionId)?.title ?? ''} ${c.page ? `p${c.page} page ${c.page}` : ''}`.toLowerCase().includes(typed.slice(hash + 1).toLowerCase()))
+      : (outline?.chunks ?? [])
+          .filter((c) => `${c.id} ${outline!.sections.find((x) => x.id === c.sectionId)?.title ?? ''} ${c.page ? `p${c.page} page ${c.page}` : ''}`.toLowerCase().includes(typed.slice(hash + 1).toLowerCase()))
           .slice(0, 8)
-          .map((c) => ({ key: c.id, label: `${c.page ? t('chat.pageN', { n: c.page }) + ' · ' : ''}${outlines[file]!.sections.find((s) => s.id === c.sectionId)?.title ?? c.id}`, detail: c.id, insert: `${file}#${c.id}]` }))
+          .map((c) => ({ key: c.id, label: `${c.page ? t('chat.pageN', { n: c.page }) + ' · ' : ''}${outline!.sections.find((s) => s.id === c.sectionId)?.title ?? c.id}`, detail: c.id, insert: `${file}#${c.id}]` }))
   /**
    * Replaces `[from, to)` with `text` and selects `[selFrom, selTo)` afterwards. The browser's own text insertion is used when it can, so ⌘Z
    * takes the formatting back like any typing; otherwise the controlled value is set and the selection put back by hand.
@@ -99,8 +105,14 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
     const el = box.current
     if (!el) return
     const { selectionStart: a, selectionEnd: b } = el
+    const selected = value.slice(a, b)
+    // The markers are right outside the selection, or are the selection's own first and last characters: either way a second press takes them off.
     if (value.slice(0, a).endsWith(before) && value.slice(b).startsWith(after)) {
-      return edit(a - before.length, b + after.length, value.slice(a, b), a - before.length, b - before.length)
+      return edit(a - before.length, b + after.length, selected, a - before.length, b - before.length)
+    }
+    if (selected.length >= before.length + after.length && selected.startsWith(before) && selected.endsWith(after) && !(before.length === 1 && selected[1] === before)) {
+      const inner = selected.slice(before.length, selected.length - after.length)
+      return edit(a, b, inner, a, a + inner.length)
     }
     edit(a, b, before + value.slice(a, b) + after, a + before.length, b + before.length)
   }
@@ -121,11 +133,23 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
     edit(from, to, text, start, Math.max(start, b + text.length - (to - from)))
   }
   const [popup, place] = useState<React.CSSProperties>({})
+  /** Puts the completion list at the caret, measured on a hidden copy of the text (so soft-wrapped lines count), and flips it when the caret is near the right or bottom edge. */
   const locate = (el: HTMLTextAreaElement) => {
     const style = getComputedStyle(el)
     const height = parseFloat(style.lineHeight) || 20
-    const y = (parseFloat(style.paddingTop) || 0) + (el.value.slice(0, el.selectionStart).split('\n').length - 1) * height - el.scrollTop
-    place(y > el.clientHeight / 2 ? { bottom: Math.max(0, el.clientHeight - y) } : { top: Math.max(0, y + height) })
+    const mirror = document.createElement('div')
+    for (const p of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight', 'textTransform', 'wordSpacing', 'textIndent', 'tabSize', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'boxSizing'] as const) mirror.style[p] = style[p]
+    Object.assign(mirror.style, { position: 'absolute', visibility: 'hidden', top: '0', left: '-9999px', width: `${el.offsetWidth}px`, whiteSpace: 'pre-wrap', overflowWrap: 'break-word' })
+    mirror.textContent = el.value.slice(0, el.selectionStart)
+    const marker = document.createElement('span')
+    marker.textContent = '\u200b'
+    mirror.appendChild(marker)
+    document.body.appendChild(mirror)
+    const x = marker.offsetLeft - el.scrollLeft
+    const y = marker.offsetTop - el.scrollTop
+    mirror.remove()
+    const left = Math.max(0, Math.min(x, el.clientWidth - POPUP_WIDTH))
+    place({ left, ...(y > el.clientHeight / 2 ? { bottom: Math.max(0, el.clientHeight - y) } : { top: Math.max(0, y + height) }) })
   }
   const TOOLS = [
     { key: 'heading', icon: Heading2 },
@@ -225,8 +249,16 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
             }}
           />
           {(suggestions.length > 0 || (open && hash >= 0)) && (
-            <ul role="listbox" aria-label={t('desk.ed_cite')} style={popup} className={`absolute left-2 max-w-full z-20 m-0 p-1 list-none w-72 max-h-48 overflow-y-auto rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]`}>
-              {!suggestions.length && <li role="status" className="p-2">{t(file && !(file in outlines) ? 'loadingSections' : 'noSections')}</li>}
+            <ul role="listbox" aria-label={t('desk.ed_cite')} style={popup} className={`absolute max-w-full z-20 m-0 p-1 list-none w-72 max-h-48 overflow-y-auto rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]`}>
+              {!suggestions.length && outlineFailed && (
+                <li role="alert" className="p-2 text-danger">
+                  {t('chat.outlineFailed')}{' '}
+                  <button type="button" className="underline" onMouseDown={(e) => e.preventDefault()} onClick={() => setOutlines((s) => Object.fromEntries(Object.entries(s).filter(([name]) => name !== file)))}>
+                    {t('desk.retry')}
+                  </button>
+                </li>
+              )}
+              {!suggestions.length && !outlineFailed && <li role="status" className="p-2">{t(file && !(file in outlines) ? 'loadingSections' : 'noSections')}</li>}
               {suggestions.map((s, i) => (
                 <li key={s.key} role="option" aria-selected={i === Math.min(pick, suggestions.length - 1)}>
                   <button type="button" className="l-row w-full text-left aria-selected:bg-[var(--bg-selected)]" aria-selected={i === Math.min(pick, suggestions.length - 1)} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(s)}>

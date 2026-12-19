@@ -17,7 +17,7 @@ import { toast } from '../store/toasts'
 import { useWorkspace } from '../store/workspace'
 import type { Citation } from '../../shared/workspace'
 import { commit, discard, draftTitle, useDrafts } from './drafts'
-import { ConflictBar, RelatedRaw, useCitations } from './shared'
+import { ConflictBar, RelatedRaw, useCitations, useTitleFocus } from './shared'
 import { Backlinks, ReadRelated } from './Backlinks'
 
 export function DraftPrompt() {
@@ -25,7 +25,11 @@ export function DraftPrompt() {
   const prompt = useDrafts((s) => s.confirm)
   const root = useWorkspace((s) => s.view?.root)
   const [saving, setSaving] = useState(false)
-  const [failure, setFailure] = useState<{ prompt: typeof prompt; id: string }>()
+  const [failure, setFailure] = useState<{ prompt: typeof prompt; id: string; reason: 'title' | 'write' }>()
+  // What is still unsaved: an item that was saved before a later one failed is no longer listed.
+  const notes = useDrafts((s) => s.notes)
+  const claims = useDrafts((s) => s.claims)
+  const unsaved = prompt ? prompt.ids.filter((id) => notes[id] || claims[id]) : []
   if (!prompt || !root) return null
   const failed = failure?.prompt === prompt ? failure.id : undefined
   const save = async () => {
@@ -38,19 +42,19 @@ export function DraftPrompt() {
         const claim = claims[id]
         if (!note && !claim) continue
         try {
-          if (!(note ?? claim)?.title.trim()) return setFailure({ prompt, id })
-          if (note && !(await commit(root, { kind: 'edit', note }))) return setFailure({ prompt, id })
+          if (!(note ?? claim)?.title.trim()) return setFailure({ prompt, id, reason: 'title' })
+          if (note && !(await commit(root, { kind: 'edit', note }))) return setFailure({ prompt, id, reason: 'write' })
           if (claim) {
             const outcome = await window.sinter.claims.update(claim)
             if (outcome !== 'ok') {
               toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
-              return setFailure({ prompt, id })
+              return setFailure({ prompt, id, reason: 'write' })
             }
           }
           discard([id])
         } catch {
           toast({ tone: 'warn', title: t('desk.saveFailedToast', { name: draftTitle(id) }) })
-          return setFailure({ prompt, id })
+          return setFailure({ prompt, id, reason: 'write' })
         }
       }
       prompt.done(true)
@@ -60,12 +64,13 @@ export function DraftPrompt() {
   }
   return (
     <Modal title={t('desk.dirty')} width="w-[440px]" onClose={() => !saving && prompt.done(false)} onConfirm={() => void save()}>
-      {failed && <div role="alert" className="text-danger">{t('desk.saveFailedToast', { name: draftTitle(failed) })}
+      {failed && <div role="alert" className="text-danger">{t(failure?.reason === 'title' ? 'desk.draftNeedsTitle' : 'desk.saveFailedToast', { name: draftTitle(failed) })}
         <button className="l-btn l-btn-sm" disabled={saving} onClick={() => {
           prompt.done(false)
           useLearning.getState().show({ id: failed, title: draftTitle(failed), data: useDrafts.getState().claims[failed] ? 'claim' : 'concept' })
+          useDrafts.setState({ focus: failed })
         }}>{t('gotoDraft')}</button></div>}
-      <p className="m-0 text-fg-body">{prompt.ids.map((id) => draftTitle(id)).join(', ')}</p>
+      <p className="m-0 text-fg-body">{unsaved.map((id) => draftTitle(id)).join(', ')}</p>
       <div className="flex gap-2 mt-4 justify-end">
         <button className="l-btn l-btn-subtle px-3" disabled={saving} onClick={() => prompt.done(false)}>
           {t('desk.cancel')}
@@ -88,6 +93,7 @@ export function ConceptEditor({ id }: { id: string }) {
   // R-DESK-06: concepts open for reading; a draft in progress reopens in the editor.
   const titleField = useRef<HTMLInputElement>(null)
   const [mode, setMode] = useState<'read' | 'edit'>(draft ? 'edit' : 'read')
+  useTitleFocus(id, setMode, titleField)
   // One save at a time: a second press would send the old hash again and report a conflict that is not there.
   const savingRef = useRef(false)
   const [saving, setSaving] = useState(false)
@@ -245,7 +251,7 @@ export function ConceptEditor({ id }: { id: string }) {
           </span>
         ) : null}
         {draft && mode === 'read' && (
-          <button className="l-btn l-btn-sm l-btn-primary" disabled={!!conflict || gone || saving || !draft.title.trim()} aria-busy={saving} onClick={() => void save()}>
+          <button className="l-btn l-btn-sm l-btn-primary" disabled={!!conflict || gone || saving} aria-busy={saving} onClick={() => void save()}>
             {t('desk.save')} {modLabel('S')}
           </button>
         )}
@@ -298,7 +304,7 @@ export function ConceptEditor({ id }: { id: string }) {
         <article ref={readRef} className="select-text" data-testid="concept-read">
           <div className="flex items-start gap-3 mb-2">
             <h1 className="flex-1 text-display font-semibold text-fg">{note.title.trim() || t('requiredTitle')}</h1>
-            <select className="l-select !mt-1 !w-auto !py-0.5 !rounded-full text-meta" aria-label={t('desk.status')} value={note.status} onChange={(e) => setStatus(e.target.value as Note['status'])}>
+            <select className="l-select !mt-1 !w-auto !py-0.5 !rounded-full text-meta" aria-label={t('desk.status')} disabled={!!conflict || gone || saving} value={note.status} onChange={(e) => setStatus(e.target.value as Note['status'])}>
               {CONCEPT_STATUSES.map((st) => (
                 <option key={st} value={st}>
                   {t('desk.' + st)}

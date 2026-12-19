@@ -611,6 +611,7 @@
     "fieldTitle": "Title",
     "metaChanges": "Other fields that differ",
     "discardAsk": "Drop your version and show the file as it is now?",
+    "draftNeedsTitle": "“{{name}}” has no title. Add one to save it.",
     "saveFailedToast": "Could not save {{name}}.",
     "copied": "Copied",
     "copyText": "Copy my text",
@@ -931,6 +932,8 @@
       "toQuestion": "Turn into question",
       "archive": "Archive rebuttal",
       "ignore": "Ignore",
+      "lastRebuttal": "Last rebuttal",
+      "reopenVerified": "Reopening clears the “verified” mark. Reopen this challenge?",
       "rebuttal": "Rebuttal",
       "rebuttalPrompt": "Write a short rebuttal",
       "kind": {
