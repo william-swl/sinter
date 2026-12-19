@@ -89,7 +89,9 @@ export class Downloads {
         notify(false)
         return
       }
-      void rename(route.temp, route.pending)
+      // The note of where it came from is on disk before the file is picked up: a fast download must not be saved without it.
+      void remembered
+        .then(() => rename(route.temp, route.pending))
         .then(() => this.finish(root, route.pending))
         .then(
           (file) => notify(true, file),

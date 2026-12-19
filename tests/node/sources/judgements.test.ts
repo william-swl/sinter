@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { InternalWrites } from '../../../src/main/fs/internal-writes'
 import { Writer } from '../../../src/main/fs/writer'
-import { independentSources, isSynthetic, patchJudgement, readJudgements, resolveSource } from '../../../src/main/sources/judgements'
+import { independentSources, isSynthetic, patchJudgement, readJudgements, readJudgementsChecked, resolveSource } from '../../../src/main/sources/judgements'
 import type { LedgerEntry } from '../../../src/shared/sources'
 import { tempDir } from '../helpers'
 
@@ -89,6 +89,14 @@ describe('source judgement', () => {
       await mkdir(`${dir}/.workbench`, { recursive: true })
       await writeFile(`${dir}/.workbench/source_judgements.json`, '{broken')
       expect(await readJudgements(dir)).toEqual({ version: 1, items: {} })
+    })
+
+    it('[R-SRC-02] a missing judgement file is normal, a broken one is reported as a problem', async () => {
+      const { writeFile, mkdir } = await import('node:fs/promises')
+      expect((await readJudgementsChecked(dir)).problem).toBe(false)
+      await mkdir(`${dir}/.workbench`, { recursive: true })
+      await writeFile(`${dir}/.workbench/source_judgements.json`, '{broken')
+      expect(await readJudgementsChecked(dir)).toMatchObject({ file: { items: {} }, problem: true })
     })
   })
 })

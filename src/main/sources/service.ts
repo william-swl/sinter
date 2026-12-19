@@ -13,7 +13,7 @@ import {
   type SourceInfo
 } from '../../shared/sources'
 import { LinkFetcher, type FetchDeps } from './fetcher'
-import { patchJudgement, readJudgements, resolveSource } from './judgements'
+import { patchJudgement, readJudgementsChecked, resolveSource } from './judgements'
 import type { LedgerStore } from './ledger'
 import { extractLinks, normalizeUrl } from './links'
 
@@ -72,12 +72,14 @@ export class SourcesService {
 
   async info(file: string): Promise<SourceInfo> {
     const meta = await this.metaFor(file)
-    const judgement = (await readJudgements(this.deps.root)).items[meta.id] ?? null
+    const judgements = await readJudgementsChecked(this.deps.root)
+    const judgement = judgements.file.items[meta.id] ?? null
     const ledger = this.deps.ledger.state()
     return {
       file,
       resolved: resolveSource({ judgement, ledger: ledger.entries, identities: [meta.title, meta.source] }),
-      ledgerProblem: ledger.problem
+      ledgerProblem: ledger.problem,
+      judgementsProblem: judgements.problem
     }
   }
 

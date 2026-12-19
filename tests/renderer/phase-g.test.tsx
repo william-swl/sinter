@@ -23,7 +23,7 @@ const outline = (n: number): SourceOutline => ({
   chunks: Array.from({ length: n }, (_, i) => ({ id: `p${i + 1}_chunk1`, sectionId: 's1', page: i + 1 }))
 })
 const info = (file: string, note: string): SourceInfo => ({
-  file, ledgerProblem: null,
+  file, ledgerProblem: null, judgementsProblem: false,
   resolved: { tier: null, tier_by: 'none', needs_verification: true, out_of_domain: false, doubts: [], note, ledger_match: null, judgement: null }
 })
 

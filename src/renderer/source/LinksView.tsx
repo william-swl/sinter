@@ -138,7 +138,9 @@ export function LinksView({ file }: { file: string }) {
       .finally(() => setBusy(false))
   }
   // The first links, in the order of the report, that have not been fetched yet; never more than one request may carry.
-  const unfetched = links.filter((l) => results.get(l.url)?.state !== 'done' && matches(l)).map((l) => l.url)
+  // A link that ended in a way a second try will not change (saved, login wall, other site, too large) is not offered again.
+  const settled = (r?: LinkResult) => !!r && (r.state === 'done' || r.state === 'login_required' || r.state === 'cross_site' || (r.state === 'failed' && r.detail === 'too_large'))
+  const unfetched = links.filter((l) => !settled(results.get(l.url)) && matches(l)).map((l) => l.url)
   const firstBatch = unfetched.filter(url => !selected.has(url)).slice(0, MAX_LINKS_PER_FETCH - selected.size)
 
   return (

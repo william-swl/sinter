@@ -166,6 +166,11 @@ export function SourcePanel({ file }: { file: string }) {
           {t('sources.panel.ledgerProblem')}
         </div>
       )}
+      {info.judgementsProblem && (
+        <div className="text-meta text-review" role="alert">
+          {t('sources.panel.judgementsProblem')}
+        </div>
+      )}
       {(info.ledgerProblem || r.ledger_match || (r.tier === null && r.tier_by === 'none')) && (
         <button
           type="button"

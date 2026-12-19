@@ -115,4 +115,6 @@ export interface SourceInfo {
   resolved: ResolvedSource
   /** The ledger in force; the panel shows which entry matched. */
   ledgerProblem: LedgerProblem | null
+  /** The per-project judgement file exists but cannot be read; shown instead of silently starting empty. */
+  judgementsProblem: boolean
 }

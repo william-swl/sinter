@@ -243,6 +243,12 @@ describe('batch link fetch', () => {
     expect(h.requests).not.toContain('https://a.example/old2')
   })
 
+  it('[R-SRC-05] a long article with a login box is kept; only a page that is little more than the form is a login wall', async () => {
+    const article = `<html><body><article>${'<p>Readable paragraph of the article text.</p>'.repeat(40)}</article><form><input type="password"></form></body></html>`
+    const h = harness(() => html(article))
+    expect((await h.fetcher.fetch(['https://a.example/long']))[0]).toMatchObject({ state: 'done' })
+  })
+
   it('[R-SRC-05] a 403 is a login wall only when the page asks for a password; otherwise it is a refusal with its status', async () => {
     const h = harness((url) => (url.endsWith('/wall') ? new Response('<input type="password">', { status: 403 }) : new Response('Access denied', { status: 403 })))
     const out = await h.fetcher.fetch(['https://a.example/wall', 'https://a.example/blocked'])

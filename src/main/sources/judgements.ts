@@ -18,10 +18,15 @@ export const JUDGEMENTS_FILE = '.workbench/source_judgements.json'
 
 /** R-SRC-02: stored per project, keyed by cache id so a rebuilt cache or a renamed file keeps the user's judgement. */
 export async function readJudgements(root: string): Promise<JudgementFile> {
+  return (await readJudgementsChecked(root)).file
+}
+
+/** A missing file is normal; an unreadable or invalid one is reported as `problem` so the panel can say so instead of showing an empty judgement. */
+export async function readJudgementsChecked(root: string): Promise<{ file: JudgementFile; problem: boolean }> {
   try {
-    return JudgementFileSchema.parse(JSON.parse(await readFile(join(root, JUDGEMENTS_FILE), 'utf-8')))
-  } catch {
-    return JudgementFileSchema.parse({})
+    return { file: JudgementFileSchema.parse(JSON.parse(await readFile(join(root, JUDGEMENTS_FILE), 'utf-8'))), problem: false }
+  } catch (e) {
+    return { file: JudgementFileSchema.parse({}), problem: (e as NodeJS.ErrnoException).code !== 'ENOENT' }
   }
 }
 

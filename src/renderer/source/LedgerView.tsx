@@ -184,13 +184,26 @@ export function LedgerView() {
     const at = rows.findIndex(row => row.dataset.rowId === String(rowIds[index]))
     const neighbor = rows[at + 1] ?? rows[at - 1]
     // With a search on, the box that filters the rows is the better place to land when no row is left beside the removed one.
-    if (await persist((entries) => entries.filter((_, k) => k !== index))) (neighbor?.querySelector('input') ?? (query ? searchBox.current : matchBox.current) ?? searchBox.current)?.focus()
+    const id = rowIds[index]
+    // The row is found by its id when the save runs, so a removal queued behind another still takes the row that was clicked.
+    const saved = await persist((entries) => {
+      const at = prior.current.findIndex((p) => p.id === id)
+      return at < 0 ? entries : entries.filter((_, k) => k !== at)
+    })
+    if (saved) prior.current = prior.current.filter((p) => p.id !== id)
+    if (saved) (neighbor?.querySelector('input') ?? (query ? searchBox.current : matchBox.current) ?? searchBox.current)?.focus()
   }
   const seen = new Map<string, number>()
   for (const e of state.entries) seen.set(e.match, (seen.get(e.match) ?? 0) + 1)
   const q = query.trim().toLowerCase()
   const split = (text: string) => text.split(/[,，]/).map((d) => d.trim()).filter(Boolean)
-  const update = (i: number, patch: Partial<LedgerEntry>) => persist((entries) => entries.map((e, k) => (k === i ? { ...e, ...patch } : e)))
+  const update = (i: number, patch: Partial<LedgerEntry>) => {
+    const id = rowIds[i]
+    return persist((entries) => {
+      const at = prior.current.findIndex((p) => p.id === id)
+      return entries.map((e, k) => (k === at ? { ...e, ...patch } : e))
+    })
+  }
 
   return (
     <div className="h-full overflow-y-auto p-4 space-y-3" data-testid="ledger-view">

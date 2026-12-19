@@ -105,6 +105,12 @@ export async function isPublicLink(link: string, resolve: (host: string) => Prom
 }
 
 const PASSWORD_FORM = /<input[^>]+type\s*=\s*["']?password/i
+/** A 200 page is a login wall only when it is little more than the form; an article with a comment or newsletter login box is kept. */
+function isLoginPage(html: string): boolean {
+  if (!PASSWORD_FORM.test(html)) return false
+  const text = html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+  return text.length < 600
+}
 const BLOCKED_NAME = /(^|\.)(localhost|local|internal|lan|home|corp|intranet)$/i
 
 /** Same host (www aside) and port; moving from https down to http is a different site, going up to https is not. */
@@ -254,7 +260,7 @@ export class LinkFetcher {
       }
       const bytes = await this.read(response, signal, timeout, cancelled)
       const extension = await documentExtension(bytes)
-      if (extension === '.html' && PASSWORD_FORM.test(bytes.toString('utf-8', 0, 200_000))) throw new Stop('login_required', 'password_form')
+      if (extension === '.html' && isLoginPage(bytes.toString('utf-8', 0, 200_000))) throw new Stop('login_required', 'password_form')
       if (this.disposed) throw new Stop('cancelled')
       // R-SRC-05: a web page is stored as Markdown with its source (R-ING-23); documents keep their own format.
       if (extension === '.html') {

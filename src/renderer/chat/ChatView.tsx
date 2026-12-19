@@ -512,10 +512,10 @@ function readFailure(raw: string): 'empty' | 'changed' | 'tooLarge' | 'timeout' 
   }
 }
 
-export function parseRead(raw: string, fallbackUrl: string): { url: string; title: string; text: string } {
+export function parseRead(raw: string, fallbackUrl: string): { url: string; title: string; text: string; total?: number } {
   try {
-    const parsed = JSON.parse(raw) as { url?: unknown; title?: unknown; text?: unknown }
-    if (parsed && typeof parsed === 'object' && typeof parsed.text === 'string') return { url: typeof parsed.url === 'string' ? parsed.url : fallbackUrl, title: typeof parsed.title === 'string' ? parsed.title : '', text: parsed.text }
+    const parsed = JSON.parse(raw) as { url?: unknown; title?: unknown; text?: unknown; total?: unknown }
+    if (parsed && typeof parsed === 'object' && typeof parsed.text === 'string') return { url: typeof parsed.url === 'string' ? parsed.url : fallbackUrl, title: typeof parsed.title === 'string' ? parsed.title : '', text: parsed.text, ...(typeof parsed.total === 'number' ? { total: parsed.total } : {}) }
   } catch {
     // Not JSON: the plain form below.
   }
@@ -536,7 +536,7 @@ export function ChatView({ session }: { session: SessionView }) {
   const [following, setFollowing] = useState(true)
   const page = usePage()
   // The page linked for the next message: what is sent (its address and text), and what the chip says about it.
-  const [attached, setAttached] = useState<{ body: string; title: string; count: number } | null>(null)
+  const [attached, setAttached] = useState<{ body: string; title: string; count: number; total?: number } | null>(null)
   const attachment = attached?.body ?? ''
   const root = useWorkspace((s) => s.view?.root)
   const [reading, setReading] = useState(false)
@@ -550,7 +550,7 @@ export function ChatView({ session }: { session: SessionView }) {
       const failure = readFailure(raw)
       if (failure) return toast({ tone: 'warn', title: t('desk.unreadable'), detail: t(`desk.unreadable_${failure}`) })
       const read = parseRead(raw, page.url)
-      setAttached({ body: `${read.url}\n${read.text}`, title: read.title || read.text.split('\n').map((l) => l.replace(/^#+\s*/, '').trim()).find(Boolean)?.slice(0, 60) || read.url, count: read.text.length })
+      setAttached({ body: `${read.url}\n${read.text}`, title: read.title || read.text.split('\n').map((l) => l.replace(/^#+\s*/, '').trim()).find(Boolean)?.slice(0, 60) || read.url, count: read.text.length, ...(read.total ? { total: read.total } : {}) })
     } finally {
       setReading(false)
     }
@@ -561,7 +561,7 @@ export function ChatView({ session }: { session: SessionView }) {
   const isClaim = /^\/claim(\s|$)/i.test(input.trimStart())
   // /q and /claim never go to the model, so they may be sent while a reply is still streaming.
   const local = isSlash || /^\/claim(\s|$)/i.test(input.trimStart())
-  const attachmentTitle = attached ? t('chat.attachmentTitle', { title: attached.title, count: attached.count }) : page.url
+  const attachmentTitle = attached ? t(attached.total ? 'chat.attachmentCut' : 'chat.attachmentTitle', { title: attached.title, count: attached.count, total: attached.total }) : page.url
   const live = streaming?.sessionId === session.id ? streaming : null
   // The model that wrote the latest reply names the one being written now.
   const model = [...session.messages].reverse().find((m) => m.role === 'assistant' && m.model)?.model

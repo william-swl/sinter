@@ -16,7 +16,7 @@ const ledger = (over: Partial<LedgerState> = {}): LedgerState => ({
 })
 const info = (over: Partial<SourceInfo['resolved']> = {}): SourceInfo => ({
   file: 'raw/report.md',
-  ledgerProblem: null,
+  ledgerProblem: null, judgementsProblem: false,
   resolved: { tier: null, tier_by: 'none', needs_verification: true, out_of_domain: false, doubts: [], note: '', ledger_match: null, judgement: null, ...over }
 })
 
@@ -433,4 +433,41 @@ it('[R-SRC-05] Shift+click on a link row ticks a range without dragging a text s
   // The row cannot be text-selected at all, so a shift-click has nothing to drag along, and the mouse-down is left alone (the box still takes focus).
   expect(label).toHaveClass('select-none')
   expect(fireEvent.mouseDown(label, { shiftKey: true })).toBe(true)
+})
+
+it('[R-SRC-05] links that cannot be fetched again (login wall, other site, too large) are not offered by “Select first N”', async () => {
+  vi.mocked(fake().sources.info).mockRejectedValue(new Error('x'))
+  const urls = ['https://a.example/wall', 'https://a.example/site', 'https://a.example/big', 'https://a.example/next']
+  vi.mocked(fake().sources.links).mockResolvedValue(urls.map((url) => ({ url, kind: 'web' as const, places: [{ type: 'reference' as const, index: '1' }] })))
+  render(<LinksView file="raw/report.md" />)
+  await screen.findAllByTestId('link-row')
+  act(() =>
+    fake().emit('sources:linksProgress', {
+      file: 'raw/report.md',
+      results: [
+        { url: urls[0]!, state: 'login_required', detail: '401' },
+        { url: urls[1]!, state: 'cross_site', candidate: 'https://b.example/' },
+        { url: urls[2]!, state: 'failed', detail: 'too_large' }
+      ]
+    })
+  )
+  expect(screen.getByRole('button', { name: 'Select first 1' })).toBeEnabled()
+})
+
+it('[R-SRC-01] two removals in quick succession each take the row that was clicked', async () => {
+  vi.mocked(fake().sources.ledger).mockResolvedValue(
+    ledger({
+      entries: [
+        { match: 'a.com', tier: 'primary', domains: [] },
+        { match: 'b.com', tier: 'primary', domains: [] },
+        { match: 'c.com', tier: 'primary', domains: [] }
+      ]
+    })
+  )
+  vi.mocked(fake().sources.saveLedger).mockImplementation(() => new Promise((r) => setTimeout(r, 20)) as never)
+  render(<LedgerView />)
+  const rows = await screen.findAllByTestId('ledger-row')
+  for (const row of [rows[0]!, rows[2]!]) for (let n = 0; n < 2; n++) fireEvent.click(within(row).getByRole('button', { name: 'Delete' }))
+  await waitFor(() => expect(fake().sources.saveLedger).toHaveBeenCalledTimes(2))
+  expect(fake().sources.saveLedger).toHaveBeenLastCalledWith([expect.objectContaining({ match: 'b.com' })])
 })

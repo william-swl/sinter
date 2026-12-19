@@ -14,6 +14,14 @@ import { saveState } from '../workspace/state'
 
 const pages = z.record(z.string(), z.object({ url: z.string(), title: z.string(), history: z.array(z.string()), index: z.number().int() }))
 type Guest = { view: WebContentsView; ws: Workspace; id: string; zh: boolean; pdf: boolean }
+/** How much of a page is attached to a chat message. */
+const READ_LIMIT = 12000
+
+/** Why an ingest from the page menu did not happen, in the words of the notice the page shows. */
+function ingestNotice(e: Error): NonNullable<BrowserUpdate['notice']> {
+  return e.message === 'Private address' ? 'privateAddress' : e.message === 'Empty page' ? 'emptyPage' : /too large/i.test(e.message) ? 'documentTooLarge' : 'unreadable'
+}
+
 export class BrowserOrchestrator {
   private guests = new Map<string, Guest>()
   private downloads: Downloads
@@ -138,7 +146,7 @@ export class BrowserOrchestrator {
     wc.on('context-menu', (_, params) => {
       const item = (url?: string) => ({
         label: url ? (g.zh ? '摄入目标链接' : 'Ingest link') : g.zh ? '摄入当前页面' : 'Ingest current page',
-        click: () => void this.ingest(g, url).catch(() => this.emit(g, { notice: 'unreadable' }))
+        click: () => void this.ingest(g, url).catch((e: Error) => this.emit(g, { notice: ingestNotice(e) }))
       })
       const link = webUrl(params.linkURL)
       Menu.buildFromTemplate([
@@ -252,7 +260,7 @@ export class BrowserOrchestrator {
       case 'auto':
         ws.desktop.auto = !!a.enabled
         this.persist(ws)
-        for (const guest of this.guests.values()) this.emit(guest, { auto: !!a.enabled })
+        for (const guest of this.guests.values()) if (guest.ws === ws) this.emit(guest, { auto: !!a.enabled })
         break
       case 'ingest':
         await this.ingest(g)
@@ -278,7 +286,9 @@ export class BrowserOrchestrator {
         // Address, page title and text, so the chat can say what was attached and how much of it.
         // The page moved on while it was being read: its text is not that of the address and title taken at the start.
         if (wc.getURL() !== url) return JSON.stringify({ error: 'changed' })
-        return text.trim() ? JSON.stringify({ url, title, text: text.slice(0, 12000) }) : JSON.stringify({ error: 'empty' })
+        if (!text.trim()) return JSON.stringify({ error: 'empty' })
+        // A page longer than what is attached says how long it really was, so the cut is not a surprise.
+        return JSON.stringify({ url, title, text: text.slice(0, READ_LIMIT), ...(text.length > READ_LIMIT ? { total: text.length } : {}) })
       }
     }
     return ''
