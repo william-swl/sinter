@@ -132,7 +132,7 @@ v0.1.x 不引入 Python Sidecar、浏览器插件、独立文档解析服务或�
   - 来源：`Downloads/0_1_10_data_safety_and_ux_hardening_plan.md`，基线 `4be76c4`；主进程条目逐条核实属实，渲染端先复现再改。来源表格写 70 项，正文条目更少，按正文逐条实现。
   - 与来源文档的差异：首次启动按系统语言选界面语言未做（`AGENTS.md` 规定默认英文）；`⌘⇧Z` 保留为「历史」，只在输入区内放行原生重做；概念文件被外部删除时只提供「复制文字 / 放弃」，不提供原地重建；主题按钮切到与系统一致时回到「跟随系统」；下载来源地址存在待处理文件旁的 `.origin` 小文件里；置顶的问题始终排最上，即使它是某个问题的后续。
   - 已知限制：Windows 仍只有代码与单测，没有 Windows CI；浏览器空白页时原生视图让位以显示提示；多数新增界面状态沿用现有样式，没有单独出新原型。
-- [ ] N · v0.1.14 性能回归止血、桌面交互与组件精修（WP1 桌面主进程与外壳性能、WP2 通用基础组件与通知与活动日志、WP3 浏览器与来源台账与外链、WP4 对话确认态与会话隔离与选源、WP5 草稿拦截与编辑器与主张审计与队列、WP6 图谱与弹窗与设置页；共 50 项）。来源：`~/Downloads/0_1_14_ergonomics_and_regression_polish_plan.md`，基线 `6c92d06`；计划见 `.specs/plans/0.1.14-ergonomics-and-regression-polish.md`。
+- [x] N · v0.1.14 性能回归止血、桌面交互与组件精修（WP1 桌面主进程与外壳性能、WP2 通用基础组件与通知与活动日志、WP3 浏览器与来源台账与外链、WP4 对话确认态与会话隔离与选源、WP5 草稿拦截与编辑器与主张审计与队列、WP6 图谱与弹窗与设置页；共 50 项）。来源：`~/Downloads/0_1_14_ergonomics_and_regression_polish_plan.md`，基线 `6c92d06`；计划见 `.specs/plans/0.1.14-ergonomics-and-regression-polish.md`。 完成：`pnpm check`（102 文件 916 用例）、`pnpm build`、`pnpm test:e2e` 通过。偏离/限制：菜单 ⌘B/⇧⌘B 仅作提示（`registerAccelerator:false`）；“关闭标签”置灰依赖新增 IPC `desktop:can-close-tab`；空模型提示在失焦与回车时出现而非关闭对话框时；未做 Windows/Linux 真机验证；`ledger.test.ts` 的“外部编辑拾取”用例在并行高负载下偶发超时，单跑通过。
 - [ ] v0.2 实现 L1.5 共驾、标签休眠、问题去重与聚类、快照可视化 Diff，范围见 §7.4。
 
 ## 1. 系统总览与 Electron 进程拓扑
