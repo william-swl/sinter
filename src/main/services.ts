@@ -420,7 +420,8 @@ export class AppServices {
       ...this.status,
       providers: this.status.providers.map((p) => {
         const r = results.get(p.id)
-        return r ? { ...p, ok: r.ok, ...(r.detail ? { detail: r.detail } : {}), ...(r.problem ? { problem: r.problem } : {}) } : p
+        // Rebuilt from this check alone, so an earlier detail or problem cannot linger after the provider recovers.
+        return r ? { id: p.id, type: p.type, ok: r.ok, ...(r.detail ? { detail: r.detail } : {}), ...(r.problem ? { problem: r.problem } : {}) } : p
       })
     })
   }

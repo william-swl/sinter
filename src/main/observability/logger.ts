@@ -1,4 +1,4 @@
-import { readFile, appendFile, mkdir, readdir, stat, unlink } from 'node:fs/promises'
+import { readFile, appendFile, mkdir, open, readdir, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { LogEvent } from '../../shared/schema'
 import { sanitize } from './sanitizer'
@@ -108,17 +108,46 @@ export function createLogger(opts: LoggerOptions): Logger {
   }
 }
 
+/** The Activity view reads at most this much from the end of one day's file. */
+const TAIL_BYTES = 4 * 1024 * 1024
+
+async function readTail(path: string): Promise<string> {
+  const handle = await open(path, 'r').catch(() => null)
+  if (!handle) return ''
+  try {
+    const { size } = await handle.stat()
+    const start = Math.max(0, size - TAIL_BYTES)
+    const buffer = Buffer.alloc(size - start)
+    await handle.read(buffer, 0, buffer.length, start)
+    const text = buffer.toString('utf8')
+    // A cut in the middle of a line leaves a fragment at the start; drop it.
+    return start > 0 ? text.slice(text.indexOf('\n') + 1) : text
+  } finally {
+    await handle.close()
+  }
+}
+
+const localDay = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+
+/**
+ * R-OBS-05: files are named by UTC date, but "today" is the person's local day, which can straddle two or three of them:
+ * the neighbouring files are read too and events are kept by their local date. Only the tail of each file is read.
+ */
 export async function readLogs(root: string, todayOnly = true) {
   const dir = join(root, LOGS_DIR)
-  const names = todayOnly ? [logFileName(new Date())] : (await readdir(dir).catch(() => [] as string[])).filter((f) => FILE.test(f)).sort()
+  const now = new Date()
+  const names = todayOnly
+    ? [-1, 0, 1].map((d) => logFileName(new Date(now.getTime() + d * DAY_MS)))
+    : (await readdir(dir).catch(() => [] as string[])).filter((f) => FILE.test(f)).sort()
+  const today = localDay(now)
   const events: LogEvent[] = []
   for (const name of names) {
-    const text = await readFile(join(dir, name), 'utf8').catch(() => '')
+    const text = todayOnly ? await readTail(join(dir, name)) : await readFile(join(dir, name), 'utf8').catch(() => '')
     for (const line of text.split('\n')) {
       if (!line) continue
       try {
         const e = JSON.parse(line)
-        if (typeof e.ts === 'string' && typeof e.event === 'string' && typeof e.trace_id === 'string' && e.payload) events.push(e)
+        if (typeof e.ts === 'string' && typeof e.event === 'string' && typeof e.trace_id === 'string' && e.payload && (!todayOnly || localDay(new Date(e.ts)) === today)) events.push(e)
       } catch {
         continue
       }

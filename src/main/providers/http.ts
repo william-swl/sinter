@@ -162,17 +162,20 @@ export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
             req.signal ? { signal: req.signal } : {}
           )
           let stream
-          try {
-            stream = await create(unsupported)
-          } catch (e) {
-            // Only a 400 that names stream_options or response_format / json_schema is about them; any other 400
-            // (context too long, wrong model, content filter) is a real answer and is raised as it is.
-            const named = (e as { status?: number }).status === 400 ? unsupportedFeatures((e as { message?: string }).message ?? '') : { usage: false, schema: false }
-            const next = { usage: unsupported.usage || named.usage, schema: unsupported.schema || (named.schema && !!req.jsonSchema) }
-            if (next.usage === unsupported.usage && next.schema === unsupported.schema) throw e
-            stream = await create(next)
-            unsupported.usage = next.usage
-            unsupported.schema = next.schema
+          // A gateway may reject the two optional fields one at a time, so up to two corrections are made.
+          for (let attempt = 0; ; attempt++) {
+            try {
+              stream = await create(unsupported)
+              break
+            } catch (e) {
+              // Only a 400 that names stream_options or response_format / json_schema is about them; any other 400
+              // (context too long, wrong model, content filter) is a real answer and is raised as it is.
+              const named = (e as { status?: number }).status === 400 ? unsupportedFeatures((e as { message?: string }).message ?? '') : { usage: false, schema: false }
+              const next = { usage: unsupported.usage || named.usage, schema: unsupported.schema || (named.schema && !!req.jsonSchema) }
+              if (attempt >= 2 || (next.usage === unsupported.usage && next.schema === unsupported.schema)) throw e
+              unsupported.usage = next.usage
+              unsupported.schema = next.schema
+            }
           }
           let text = ''
           let usage = { prompt_tokens: 0, completion_tokens: 0, prompt_tokens_details: { cached_tokens: 0 } } as OpenAI.CompletionUsage

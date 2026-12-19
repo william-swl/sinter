@@ -149,6 +149,22 @@ describe('WorkspaceManager', () => {
     expect((failing.reopenError as Error).message).toBe('services down')
   })
 
+  it('[R-FS-12] when the new folder fails to start, the workspace the person was in is opened again', async () => {
+    let fail = false
+    const m = new WorkspaceManager({
+      userDataDir: data,
+      onChange: (v) => changes.push(v?.root ?? null),
+      onOpened: async (ws) => {
+        if (fail && ws.root === b) throw new Error('services down')
+      }
+    })
+    await m.open(a, { create: true })
+    fail = true
+    await expect(m.open(b, { create: true })).rejects.toThrow('services down')
+    expect(m.current?.root).toBe(a)
+    await m.close()
+  })
+
   it('[R-FS-03] a recent list that cannot be written does not undo or hide an opened workspace', async () => {
     await mkdir(join(data, 'recent-workspaces.json'), { recursive: true })
     const view = await manager.open(a, { create: true })

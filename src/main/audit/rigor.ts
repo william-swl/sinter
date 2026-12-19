@@ -47,7 +47,7 @@ export function rigorGate(router: Pick<ProviderRouter, 'hasRoute' | 'family'>): 
   return { ok: true }
 }
 
-const OutputSchema = z.object({ challenges: z.array(z.object({ kind: z.enum(CHALLENGE_KINDS), text: z.string().trim().min(1).max(600) })).max(8) })
+const OutputSchema = z.object({ challenges: z.array(z.object({ kind: z.enum(CHALLENGE_KINDS), text: z.string().transform((s) => s.replace(/\s*[\r\n]+\s*/g, ' ').trim()).pipe(z.string().min(1).max(600)) })).max(8) })
 const SYSTEM = [
   'You are an adversarial reviewer of ONE claim. Do not decide whether it is true.',
   'Look for: hidden_variable (an unmeasured factor that could explain the result), alternative (a rival explanation),',
@@ -166,7 +166,15 @@ export async function handleChallenge(
     const parsedNow = parseClaimFile(now)
     if (parsedNow.ok) {
       const reopened = parseChallenges(claimSections(parsedNow.body)['Pending challenges']).map((c) => (c.id === target.id ? { ...c, state: 'open' as const } : c))
-      await writeChallenges(deps.writer, claim.file, now, parsedNow.body, reopened)
+      // A conflict here means the file moved on; read it again once more instead of leaving the challenge marked as queued.
+      if ((await writeChallenges(deps.writer, claim.file, now, parsedNow.body, reopened)) === 'conflict') {
+        const again = await readFile(join(deps.root, claim.file), 'utf-8')
+        const parsedAgain = parseClaimFile(again)
+        if (parsedAgain.ok) {
+          const retry = parseChallenges(claimSections(parsedAgain.body)['Pending challenges']).map((c) => (c.id === target.id ? { ...c, state: 'open' as const } : c))
+          await writeChallenges(deps.writer, claim.file, again, parsedAgain.body, retry)
+        }
+      }
     }
     throw e
   }

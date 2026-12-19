@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { readOptional } from '../fs/read'
 import { join } from 'node:path'
 import {
   JudgementFileSchema,
@@ -39,8 +40,22 @@ const isEmpty = (j: Judgement) =>
   j.tier === null && j.inferred_tier === null && j.domain === null && !j.out_of_domain && j.doubts.length === 0 && j.note === '' && j.origin_url === null && j.via_report === null
 
 /** R-SRC-02: merge a patch into one source's judgement; an all-default judgement is removed. */
-export async function patchJudgement(writer: Writer, root: string, key: string, patch: JudgementPatch, now: () => Date = () => new Date()): Promise<Judgement | null> {
-  const file = await readJudgements(root)
+export function patchJudgement(writer: Writer, root: string, key: string, patch: JudgementPatch, now: () => Date = () => new Date()): Promise<Judgement | null> {
+  // Read-modify-write runs one at a time per project: two patches finishing together (parallel fetches) would otherwise each start from the same file and lose one change.
+  const run = (patchChains.get(root) ?? Promise.resolve()).then(
+    () => applyPatch(writer, root, key, patch, now),
+    () => applyPatch(writer, root, key, patch, now)
+  )
+  patchChains.set(root, run.then(() => undefined, () => undefined))
+  return run
+}
+
+const patchChains = new Map<string, Promise<void>>()
+
+async function applyPatch(writer: Writer, root: string, key: string, patch: JudgementPatch, now: () => Date): Promise<Judgement | null> {
+  // Reading for a write is strict: a damaged file is not an empty one, or this patch would overwrite every other judgement.
+  const text = await readOptional(join(root, JUDGEMENTS_FILE))
+  const file = JudgementFileSchema.parse(text === null ? {} : JSON.parse(text))
   const base = file.items[key] ?? JudgementSchema.parse({ updated_at: now().toISOString() })
   const next = JudgementSchema.parse({ ...base, ...patch, updated_at: now().toISOString() })
   const items = { ...file.items }

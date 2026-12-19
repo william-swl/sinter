@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildBrief } from '../../../src/main/brief/brief'
@@ -7,6 +7,7 @@ import { InternalWrites } from '../../../src/main/fs/internal-writes'
 import { listMetas } from '../../../src/main/ingest/cache'
 import { patchJudgement } from '../../../src/main/sources/judgements'
 import { Writer } from '../../../src/main/fs/writer'
+import { readClaimFiles } from '../../../src/main/fs/claims'
 import { createClaim, readClaim, setClaimStatus, updateClaim } from '../../../src/main/learning/claims'
 import type { LedgerEntry } from '../../../src/shared/sources'
 import { conceptText, indexRawFile, tempDir, writeFiles } from '../helpers'
@@ -82,6 +83,16 @@ describe('research brief', () => {
     expect(md).not.toContain('Ignored one.')
     expect(md).toContain('Unacknowledged impact alerts\n  - Homodimer ≥ 30%. → [^raw/new.pdf#p6_chunk2]')
     expect(md).not.toContain('Old.')
+  })
+
+  it('[R-BRIEF-01] a claim whose audit file cannot be read is flagged as unreadable, not described as unaudited', async () => {
+    const file = join(dir, (await readClaimFiles(dir)).claims.find((c) => c.id === claimId)!.file)
+    await writeFile(file, (await readFile(file, 'utf-8')).replace(/evidence_light: \w+/, 'evidence_light: red'))
+    await mkdir(join(dir, '.workbench/audits'), { recursive: true })
+    await writeFile(join(dir, `.workbench/audits/${claimId}.json`), '{ broken')
+    const b = await brief()
+    expect(b.markdown).toContain('the evidence audit file could not be read')
+    expect(b.flagged).toBeGreaterThanOrEqual(1)
   })
 
   it('[R-BRIEF-01] concepts supply the background; an empty selection says so; the title follows the counts', async () => {

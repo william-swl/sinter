@@ -1,9 +1,9 @@
-import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { EvidenceAuditSchema, STATEMENT_VERDICTS, type AuditStatement, type EvidenceAudit } from '../../shared/audit'
 import type { LedgerEntry, ResolvedSource } from '../../shared/sources'
 import { sha256 } from '../fs/internal-writes'
+import { readOptional } from '../fs/read'
 import type { Writer } from '../fs/writer'
 import { listMetas } from '../ingest/cache'
 import { readSourcePassage, resolveCitations } from '../ingest/citations'
@@ -55,13 +55,10 @@ const SYSTEM = [
 
 export const auditPath = (id: string) => `${AUDIT_DIR}/${id}.json`
 
-/** R-AUD-03: the stored audit of a target, or null when none exists or the file is unreadable. */
+/** R-AUD-03: the stored audit of a target, or null when none exists. A file that cannot be read or parsed throws instead of looking like "never audited". */
 export async function readAudit(root: string, id: string): Promise<EvidenceAudit | null> {
-  try {
-    return EvidenceAuditSchema.parse(JSON.parse(await readFile(join(root, auditPath(id)), 'utf-8')))
-  } catch {
-    return null
-  }
+  const text = await readOptional(join(root, auditPath(id)))
+  return text === null ? null : EvidenceAuditSchema.parse(JSON.parse(text))
 }
 
 /** The stored audit as a file change, so it can be committed together with the light it decides. */

@@ -26,7 +26,9 @@ const drop = (key: string) => {
 /** Forget what was read in a workspace (it was closed or switched away from), or one file / folder of it (it was deleted). */
 export function clearSearchCache(root: string, relPrefix = ''): void {
   const prefix = keyOf(root, relPrefix)
-  for (const key of [...texts.keys()]) if (key.startsWith(prefix)) drop(key)
+  // The file itself, or what is inside that folder: "claims/a" must not also drop "claims/ab.md".
+  const inside = relPrefix === '' ? prefix : `${prefix}/`
+  for (const key of [...texts.keys()]) if (key === prefix || key.startsWith(inside)) drop(key)
 }
 
 export const searchCacheSize = () => ({ files: texts.size, chars: cachedChars })
@@ -56,9 +58,28 @@ export function snippet(text: string, q: string): { before: string; match: strin
   const lower = fold(text)
   const at = lower.indexOf(q)
   if (at < 0) return null
-  const same = lower.length === text.length
-  const from = same ? at : Math.min(at, text.length)
-  const to = same ? at + q.length : Math.min(from + q.length, text.length)
+  let from = at
+  let to = at + q.length
+  if (lower.length !== text.length) {
+    // Folding each character on its own tells where every folded offset came from in the original.
+    const origin: number[] = []
+    let rebuilt = ''
+    let i = 0
+    for (const ch of text) {
+      const f = fold(ch)
+      for (let k = 0; k < f.length; k++) origin.push(i)
+      rebuilt += f
+      i += ch.length
+    }
+    origin.push(text.length)
+    if (rebuilt === lower) {
+      from = origin[at]!
+      to = origin[Math.min(at + q.length, origin.length - 1)]!
+    } else {
+      from = Math.min(at, text.length)
+      to = Math.min(from + q.length, text.length)
+    }
+  }
   const flat = (s: string) => s.replace(/\s+/g, ' ')
   return { before: flat(text.slice(Math.max(0, from - CONTEXT), from)), match: flat(text.slice(from, to)), after: flat(text.slice(to, to + CONTEXT)), at }
 }

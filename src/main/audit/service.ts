@@ -34,6 +34,8 @@ export function claimAuditText(body: string): string {
 
 /** R-AUD-05: one background check per quiet minute, so a compile or an edit burst does not fan out into model calls. */
 export const AUDIT_DEBOUNCE_MS = 60_000
+/** After a manual check, the rest of the sweep resumes soon rather than a full debounce later. */
+const MANUAL_RESUME_MS = 2_000
 
 /**
  * R-AUD-05: keeps evidence lights honest. It re-checks only what changed (by version key), never loops on its
@@ -102,7 +104,8 @@ export class AuditService {
     const deps = this.auditDeps(router)
     const startHash = sha256(await readFile(join(this.deps.root, file), 'utf-8'))
     const key = await auditKey(deps, target)
-    const stored = await readAudit(this.deps.root, target.id)
+    // A damaged audit file counts as no audit: running again replaces it.
+    const stored = await readAudit(this.deps.root, target.id).catch(() => null)
     if (!force && stored?.key === key) return 'unchanged'
     if (!force && this.failed.has(key)) return 'failed'
     let result
@@ -143,9 +146,9 @@ export class AuditService {
       for (const entry of await this.targets()) {
         if (this.disposed) return
         // R-AUD-08: someone pressed "check now" while this sweep was running — let that go first, and pick the sweep up again afterwards.
-        if (this.manualWaiting > 0) return this.schedule()
+        if (this.manualWaiting > 0) return this.schedule(MANUAL_RESUME_MS)
         const { target, file } = entry
-        const stored = await readAudit(this.deps.root, target.id)
+        const stored = await readAudit(this.deps.root, target.id).catch(() => null)
         // Concepts are audited in the background only once the person has audited them; claims always.
         if (target.kind === 'concept' && !stored) continue
         const key = await auditKey(this.auditDeps(router), target)
@@ -174,13 +177,13 @@ export class AuditService {
   }
 
   /** Debounced `checkAll`, called after any workspace change. Its own writes change nothing the keys depend on. */
-  schedule(): void {
+  schedule(delay = this.deps.debounceMs ?? AUDIT_DEBOUNCE_MS): void {
     if (this.disposed) return
     if (this.timer) clearTimeout(this.timer)
     this.timer = setTimeout(() => {
       this.timer = null
       void this.checkAll().catch((e) => this.deps.logger?.log('error.caught', { where: 'audit.check', error: e as Error }))
-    }, this.deps.debounceMs ?? AUDIT_DEBOUNCE_MS)
+    }, Math.min(delay, this.deps.debounceMs ?? delay))
   }
 
   /** Calls made through this view stop when the service is disposed. */

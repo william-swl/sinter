@@ -15,7 +15,7 @@ import type { ContentBlock } from '../providers/types'
 import { cacheIdFor, cachePath, readMeta } from './cache'
 import { buildChunks, type PageRange } from './chunks'
 import { rawKind } from './detect'
-import { htmlToMarkdown } from './html'
+import { decodeHtml, decodeText, htmlToMarkdown } from './html'
 import { docxToMarkdown } from './docx'
 import { findSoffice, renderPptxToPdf, RenderError } from './office-render'
 import { pptxToIndex, type PptxIndex } from './pptx'
@@ -24,6 +24,9 @@ import { assessPdf, extractPdf, pdfLines, renderPages } from './pdf'
 import { markdownSections, splitByHeadings, type Section, type SplitResult } from './sections'
 
 export const VISION_BATCH = 4
+/** The largest file taken in by importing, and how long deleting waits for a running ingest to stop. */
+export const MAX_IMPORT_BYTES = 200 * 1024 * 1024
+const STOP_WAIT_MS = 30_000
 export const SUMMARY_INPUT_CHARS = 1200
 export const SUMMARY_FALLBACK_CHARS = 200
 
@@ -143,6 +146,10 @@ export class IngestPipeline {
     for (const abs of paths) {
       // One file that cannot be read or written does not stop the ones after it.
       try {
+        const info = await stat(abs)
+        if (!info.isFile()) throw new Error('Not a file')
+        // The writer takes the whole content, so a very large file is refused before it is read into memory.
+        if (info.size > MAX_IMPORT_BYTES) throw new Error(`File is larger than ${MAX_IMPORT_BYTES / 1024 / 1024} MB`)
         const rel = await uniqueRawName(this.deps.root, basename(abs))
         const content = await readFile(abs)
         await this.deps.writer.commit([{ path: rel, content }], { actor: 'user', reason: `import ${basename(abs)}` })
@@ -171,7 +178,12 @@ export class IngestPipeline {
   /** Cancel a file and wait until it is no longer being worked on, so nothing it was writing lands after a delete. */
   async stop(file: string): Promise<void> {
     this.cancel(file)
-    while (this.job?.file === file) await new Promise((r) => setTimeout(r, 10))
+    const deadline = Date.now() + STOP_WAIT_MS
+    while (this.job?.file === file) {
+      // Work that ignores the cancellation must not hang whoever is waiting (a delete) forever.
+      if (Date.now() > deadline) throw new Error('The ingest did not stop in time; try again in a moment')
+      await new Promise((r) => setTimeout(r, 10))
+    }
   }
 
   /** The router for the current file: its calls stop when that file is cancelled. */
@@ -294,7 +306,7 @@ export class IngestPipeline {
     const name = basename(file)
     if (kind === 'other') throw new TaskError({ kind: 'unsupported', ext: extname(file).toLowerCase() || name })
     if (kind === 'code') {
-      const text = bytes.toString('utf-8')
+      const text = decodeText(bytes)
       const sections = [{ id: 's1', title: name, start: 0, end: text.length, summary: '' }]
       return {
         text,
@@ -302,7 +314,7 @@ export class IngestPipeline {
       }
     }
     if (kind === 'text') {
-      const split = markdownSections(bytes.toString('utf-8'), name)
+      const split = markdownSections(decodeText(bytes), name)
       return {
         text: split.text,
         meta: { kind, mode: 'plain', title: name, vision_pages: [], page_routes: [], render_problem: null, chunks: buildChunks(split.text, split.sections), sections: split.sections }
@@ -348,7 +360,7 @@ export class IngestPipeline {
       }
     }
     if (kind === 'web') {
-      const { title, markdown } = htmlToMarkdown(bytes.toString('utf-8'), name)
+      const { title, markdown } = htmlToMarkdown(decodeHtml(bytes), name)
       const split = markdownSections(markdown, title)
       return {
         text: split.text,

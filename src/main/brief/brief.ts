@@ -50,6 +50,7 @@ const L = {
     openChallenges: 'Open challenges',
     impact: 'Unacknowledged impact alerts',
     impactUnreadable: 'the impact record could not be read',
+    auditUnreadable: 'the evidence audit file could not be read',
     foot: 'Statuses are rulings you set. This brief does not decide whether the claims are true; sources shown are those recorded in the project.',
     tier: { primary: 'primary', secondary: 'secondary', tertiary: 'tertiary', synthetic_research: 'AI report', synthetic_dialogue: 'AI chat' } as Record<string, string>,
     undecided: 'source not yet judged',
@@ -93,6 +94,7 @@ const L = {
     openChallenges: '待处置的质询',
     impact: '未处理的冲击提示',
     impactUnreadable: '冲击记录无法读取',
+    auditUnreadable: '证据审计文件无法读取',
     foot: '状态是你设定的裁决。本简报不判断论断是否为真；所列来源均为项目中已记录的来源。',
     tier: { primary: '一手', secondary: '二手', tertiary: '三手', synthetic_research: 'AI 报告', synthetic_dialogue: 'AI 对话' } as Record<string, string>,
     undecided: '来源尚未判定',
@@ -189,8 +191,12 @@ export async function buildBrief(deps: { root: string; ledger: readonly LedgerEn
       flagged++
     }
     else if (c.evidence_light !== 'green') {
-      const audit = await readAudit(deps.root, c.id)
-      const reasons = (audit?.risks ?? []).map((r) => l.risk[r] ?? r)
+      let unreadable = false
+      const audit = await readAudit(deps.root, c.id).catch(() => {
+        unreadable = true
+        return null
+      })
+      const reasons = unreadable ? [l.auditUnreadable] : (audit?.risks ?? []).map((r) => l.risk[r] ?? r)
       disputes.push(`- **${c.title}**: ${l.lights(l.light[c.evidence_light]!, l.light[c.rigor_light]!)}${reasons.length ? ` — ${reasons.join('; ')}` : ''}`)
       flagged++
     }

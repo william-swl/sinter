@@ -35,7 +35,7 @@ export interface RouterOptions {
   providers: Map<string, ModelProvider>
   logger?: Logger
   now?: () => number
-  sleep?: (ms: number) => Promise<void>
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
   onCircuitChange?: (state: CircuitState) => void
 }
 
@@ -58,12 +58,24 @@ export class ProviderRouter {
   /** R-PROV-05: the shared token budget; it pauses every provider's background calls. */
   private budget: { reason: string; cause: CircuitCause } | null = null
   private readonly now: () => number
-  private readonly sleep: (ms: number) => Promise<void>
+  private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>
 
   constructor(private readonly opts: RouterOptions) {
     this.limit = pLimit(opts.config.execution.max_concurrency)
     this.now = opts.now ?? Date.now
-    this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
+    this.sleep =
+      opts.sleep ??
+      ((ms, signal) =>
+        new Promise((resolve) => {
+          // The timer goes away as soon as the wait is cancelled, instead of lingering until it would have fired.
+          const timer = setTimeout(done, ms)
+          function done() {
+            clearTimeout(timer)
+            signal?.removeEventListener('abort', done)
+            resolve()
+          }
+          signal?.addEventListener('abort', done, { once: true })
+        }))
   }
 
   /** Whether a route is configured for the task (the optional auditors may not be). */
@@ -132,14 +144,8 @@ export class ProviderRouter {
 
   private wait(ms: number, signal?: AbortSignal): Promise<void> {
     if (!signal) return this.sleep(ms)
-    return new Promise<void>((resolve) => {
-      const done = () => {
-        signal.removeEventListener('abort', done)
-        resolve()
-      }
-      signal.addEventListener('abort', done, { once: true })
-      void this.sleep(ms).then(done, done)
-    })
+    if (signal.aborted) return Promise.resolve()
+    return this.sleep(ms, signal)
   }
 
   private async attempt(providerId: string, provider: ModelProvider, req: ModelRequest, onChunk: ((delta: string) => void) | undefined, queueMs: number): Promise<ModelResult> {
@@ -212,7 +218,8 @@ export class ProviderRouter {
       this.budget = null
     }
     if (!was) return
-    this.opts.logger?.log('circuit.resumed', providerId ? { provider: providerId } : {}, { actor: 'user' })
+    // Resuming one provider while the shared budget breaker is still open is not a resume of the circuit.
+    if (!this.circuitState.open) this.opts.logger?.log('circuit.resumed', providerId ? { provider: providerId } : {}, { actor: 'user' })
     this.opts.onCircuitChange?.(this.circuitState)
   }
 

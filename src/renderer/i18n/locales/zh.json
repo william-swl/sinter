@@ -789,6 +789,7 @@
     "blocked": "仅支持 HTTP 和 HTTPS 地址。",
     "failed": "网页加载失败。",
     "emptySelection": "请先划词。",
+    "queueFailed": "未能把选中文字加入队列。",
     "download": "文档已加入原始资料",
     "downloadFailed": "下载中断，未摄入文件。",
     "unreadable": "无法提取正文，请划词或摄入 PDF。",

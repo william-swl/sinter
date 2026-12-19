@@ -73,7 +73,14 @@ export class WorkspaceManager {
    * already current just returns it. Calls are serialized.
    */
   open(root: string, { create = false } = {}): Promise<WorkspaceView> {
-    const run = async () => {
+    const run = () => this.openNow(root, create, false)
+    const result = this.queue.then(run, run)
+    this.queue = result.catch(() => undefined)
+    return result
+  }
+
+  private async openNow(root: string, create: boolean, recovering: boolean): Promise<WorkspaceView> {
+    {
       if (!isAbsolute(root)) throw new Error('Workspace path must be absolute')
       if (this.ws && this.ws.root === root && !create) return this.ws.view()
       // Declared up front: Workspace.open already refreshes (and calls onChange) before it returns.
@@ -90,6 +97,7 @@ export class WorkspaceManager {
         ...(this.opts.now ? { now: this.opts.now } : {})
       })
       opened = ws
+      const previous = this.ws?.root ?? null
       // Switching straight from one workspace to the next does not announce "none" in between: that would flash the empty window.
       await this.closeCurrent(false)
       this.ws = ws
@@ -100,7 +108,14 @@ export class WorkspaceManager {
         this.ws = null
         await Promise.resolve(this.opts.onClosing?.(ws)).catch(() => undefined)
         await ws.close().catch(() => undefined)
-        this.opts.onChange(null)
+        // The workspace the person was in is brought back, so a new folder that fails to start does not drop them onto an empty window.
+        if (previous && !recovering && previous !== root) {
+          try {
+            await this.openNow(previous, false, true)
+          } catch {
+            this.opts.onChange(null)
+          }
+        } else this.opts.onChange(null)
         throw e
       }
       const now = (this.opts.now?.() ?? new Date()).toISOString()
@@ -114,9 +129,6 @@ export class WorkspaceManager {
       this.opts.onChange(ws.view())
       return ws.view()
     }
-    const result = this.queue.then(run, run)
-    this.queue = result.catch(() => undefined)
-    return result
   }
 
   /** Reopen the most recent workspace that still exists; failures (e.g. locked) leave no workspace open. */

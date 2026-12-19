@@ -1,3 +1,4 @@
+import { readOptional } from '../fs/read'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -71,12 +72,10 @@ export async function readImpacts(root: string, claimId: string): Promise<Impact
   }
   return z.array(RecordSchema).parse(JSON.parse(text))
 }
+/** Null only when no scan has run yet. A state file that cannot be read is an error: treating it as a first scan would write everything new into the baseline and never report it. */
 async function readState(root: string): Promise<z.infer<typeof StateSchema> | null> {
-  try {
-    return StateSchema.parse(JSON.parse(await readFile(join(root, STATE_FILE), 'utf-8')))
-  } catch {
-    return null
-  }
+  const text = await readOptional(join(root, STATE_FILE))
+  return text === null ? null : StateSchema.parse(JSON.parse(text))
 }
 
 const OutputSchema = z.object({ hit: z.boolean(), anchor: z.string().optional() })
@@ -99,16 +98,6 @@ export interface ImpactDeps {
   logger?: Logger
 }
 
-async function setAlert(writer: Writer, root: string, claim: Claim, value: boolean): Promise<void> {
-  const raw = await readFile(join(root, claim.file), 'utf-8')
-  const hash = sha256(raw)
-  try {
-    await writer.commit([{ path: claim.file, content: updateFrontmatter(raw, { impact_alert: value }), expected: hash }], { actor: 'system', reason: value ? 'impact alert' : 'impact acknowledged' })
-  } catch (e) {
-    if (!(e instanceof VersionConflict)) throw e
-  }
-}
-
 /**
  * R-AUD-07: new material (a newly indexed document, or a concept whose text changed) is compared with the
  * failure conditions the person confirmed on the claims it relates to. A hit sets the claim's `impact_alert`
@@ -119,7 +108,13 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
   const metas = await listMetas(root)
   const concepts = (await loadConceptTree(root)).nodes.map((n) => n.concept)
   const claims = (await readClaimFiles(root)).claims
-  const state = await readState(root)
+  let state: Awaited<ReturnType<typeof readState>>
+  try {
+    state = await readState(root)
+  } catch (e) {
+    deps.logger?.log('error.caught', { where: 'audit.impact.state', error: e as Error })
+    return { checked: 0, alerts: 0 }
+  }
   const conceptHashes = Object.fromEntries(concepts.map((c) => [c.id, sha256(c.body).slice(0, 16)]))
   const save = async (next: z.infer<typeof StateSchema>) => {
     await mkdir(join(root, IMPACT_DIR), { recursive: true })
@@ -209,9 +204,22 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
         alerts++
       }
       if (raised) {
+        // One commit for the records and the alert, like acknowledging: they can never disagree. A conflict leaves this material unmarked, so the next scan tries again.
         await mkdir(join(root, IMPACT_DIR), { recursive: true })
-        await writer.commit([{ path: recordPath(claim.id), content: `${JSON.stringify(records, null, 2)}\n` }], { actor: 'system', reason: `impact ${claim.id}` })
-        await setAlert(writer, root, claim, true)
+        const raw = await readFile(join(root, claim.file), 'utf-8')
+        try {
+          await writer.commit(
+            [
+              { path: recordPath(claim.id), content: `${JSON.stringify(records, null, 2)}\n` },
+              { path: claim.file, content: updateFrontmatter(raw, { impact_alert: true }), expected: sha256(raw) }
+            ],
+            { actor: 'system', reason: `impact ${claim.id}` }
+          )
+        } catch (e) {
+          if (!(e instanceof VersionConflict)) throw e
+          deps.logger?.log('error.caught', { where: 'audit.impact.conflict', id: claim.id, error: e })
+          item.failed()
+        }
       }
     }
   }

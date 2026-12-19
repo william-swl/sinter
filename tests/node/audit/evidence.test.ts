@@ -102,7 +102,7 @@ describe('evidence audit', () => {
     expect(await reuseEvidenceAudit({ root: dir, router, ledger: primary }, target(`Other. ${anchor}`), first)).toBeNull()
   })
 
-  it('[R-AUD-04] a stored audit reads back, and a damaged file reads as none', async () => {
+  it('[R-AUD-04] a stored audit reads back, and a damaged file is an error, not “never audited”', async () => {
     const { router } = fakeRouter({ evidence_auditor: model([{ text: 'Fact.', citations: [anchor], verdict: 'supported', supporting: [anchor], reason: '' }]) })
     const audit = (await runEvidenceAudit({ root: dir, router, ledger: primary }, target(`Fact. ${anchor}`))) as Parameters<typeof writeAudit>[1]
     expect(await readAudit(dir, 'cl_1')).toBeNull()
@@ -110,6 +110,6 @@ describe('evidence audit', () => {
     expect(await readAudit(dir, 'cl_1')).toEqual(audit)
     const { writeFile } = await import('node:fs/promises')
     await writeFile(`${dir}/.workbench/audits/cl_1.json`, '{broken')
-    expect(await readAudit(dir, 'cl_1')).toBeNull()
+    await expect(readAudit(dir, 'cl_1')).rejects.toThrow()
   })
 })

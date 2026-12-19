@@ -13,6 +13,7 @@ let nextStatus = 200
 let rejectModern = false
 let rejectMessage = 'Unrecognized request arguments: stream_options, response_format'
 let longPromptMode = false
+let oneAtATime = false
 let hits = 0
 
 const sse = (res: ServerResponse, events: string[]) => {
@@ -30,6 +31,11 @@ beforeAll(async () => {
       hits++
       if (longPromptMode) {
         res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'This model maximum context length is 8192 tokens' } }))
+        return
+      }
+      if (oneAtATime && ('stream_options' in lastBody || 'response_format' in lastBody)) {
+        const field = 'stream_options' in lastBody ? 'stream_options' : 'response_format'
+        res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: `Unrecognized request argument supplied: ${field}` } }))
         return
       }
       if (rejectModern && ((/stream_options/.test(rejectMessage) && 'stream_options' in lastBody) || (/response_format/.test(rejectMessage) && 'response_format' in lastBody))) {
@@ -168,6 +174,20 @@ describe('HTTP providers', () => {
     } finally {
       rejectModern = false
       rejectMessage = 'Unrecognized request arguments: stream_options, response_format'
+    }
+  })
+
+  it('[R-PROV-12] a gateway that names the two optional fields one at a time is corrected twice', async () => {
+    const p = createHttpProvider({ id: 'gw3', type: 'gateway', protocol: 'openai_compatible', baseURL: `${base}/v1` })
+    oneAtATime = true
+    try {
+      hits = 0
+      await p.invoke({ ...req, jsonSchema: { type: 'object', properties: { a: { type: 'string' } } } })
+      expect(hits).toBe(3)
+      expect(lastBody).not.toHaveProperty('stream_options')
+      expect(lastBody).not.toHaveProperty('response_format')
+    } finally {
+      oneAtATime = false
     }
   })
 

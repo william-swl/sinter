@@ -1,6 +1,7 @@
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import writeFileAtomic from 'write-file-atomic'
+import { readOptional } from '../fs/read'
 
 /** The part of Electron's `safeStorage` the key store needs (the system keychain on macOS). */
 export interface Cipher {
@@ -10,8 +11,14 @@ export interface Cipher {
 }
 
 export class KeyStoreError extends Error {
-  constructor(readonly kind: 'unavailable' | 'empty') {
-    super(kind === 'unavailable' ? 'Secure storage is not available, so the key was not saved' : 'The API key is empty')
+  constructor(readonly kind: 'unavailable' | 'empty' | 'damaged') {
+    super(
+      kind === 'unavailable'
+        ? 'Secure storage is not available, so the key was not saved'
+        : kind === 'damaged'
+          ? 'The saved key file is damaged or unreadable, so nothing was changed. Fix or delete keys.json and try again'
+          : 'The API key is empty'
+    )
     this.name = 'KeyStoreError'
   }
 }
@@ -36,11 +43,15 @@ export class KeyStore {
   }
 
   private async read(): Promise<KeyFile> {
+    // Only "no file yet" is an empty store; a damaged file must never be rewritten as empty, which would drop every other key.
     try {
-      const data = JSON.parse(await readFile(this.path, 'utf-8')) as Partial<KeyFile>
-      return { version: 1, keys: data.keys && typeof data.keys === 'object' ? data.keys : {} }
+      const text = await readOptional(this.path)
+      if (text === null) return { version: 1, keys: {} }
+      const data = JSON.parse(text) as Partial<KeyFile> | null
+      if (!data || typeof data !== 'object' || (data.keys !== undefined && (typeof data.keys !== 'object' || data.keys === null))) throw new Error('bad shape')
+      return { version: 1, keys: data.keys ?? {} }
     } catch {
-      return { version: 1, keys: {} }
+      throw new KeyStoreError('damaged')
     }
   }
 
@@ -57,20 +68,30 @@ export class KeyStore {
     return run
   }
 
-  async set(id: string, key: string): Promise<void> {
+  /** Saves a key and returns a function that puts the previous state of this one key back, for a caller whose next step fails. */
+  async set(id: string, key: string): Promise<() => Promise<void>> {
     const value = key.trim()
     if (!value) throw new KeyStoreError('empty')
     if (!this.available) throw new KeyStoreError('unavailable')
+    let previous: string | undefined
     await this.serial(async () => {
       const file = await this.read()
+      previous = file.keys[id]
       file.keys[id] = this.cipher.encryptString(value).toString('base64')
       await this.write(file)
     })
+    return () =>
+      this.serial(async () => {
+        const file = await this.read()
+        if (previous === undefined) delete file.keys[id]
+        else file.keys[id] = previous
+        await this.write(file)
+      })
   }
 
   /** Main process only: the plain key, or undefined when none is saved or it cannot be decrypted. */
   async get(id: string): Promise<string | undefined> {
-    const encrypted = (await this.read()).keys[id]
+    const encrypted = await this.read().then((f) => f.keys[id], () => undefined)
     if (!encrypted) return undefined
     try {
       return this.cipher.decryptString(Buffer.from(encrypted, 'base64'))

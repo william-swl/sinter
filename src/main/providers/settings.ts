@@ -116,15 +116,20 @@ export class SettingsService {
           ? { type: 'gateway', protocol: v.protocol, base_url: v.base_url }
           : { type: 'api_key', protocol: v.protocol, ...(v.base_url ? { base_url: v.base_url } : {}) }
     if (v.type === 'cli' && !(await commandExists(v.command, await this.deps.env()))) throw new Error(`Command "${v.command}" was not found on your PATH`)
-    // The key first: if it cannot be stored securely nothing else changes.
-    if (v.type === 'api_key' && v.api_key?.trim()) await this.deps.keys.set(v.id, v.api_key)
-    if (v.scope === 'project') await this.saveProjectProvider(v.id, config)
-    else {
-      const { config: global } = await this.deps.globals.load()
-      const existing = global.providers[v.id]
-      // An environment variable name set by hand in the file survives an edit made here.
-      const keep = config.type === 'api_key' && existing?.type === 'api_key' && existing.api_key_env ? { api_key_env: existing.api_key_env } : {}
-      await this.deps.globals.save({ ...global, providers: { ...global.providers, [v.id]: { ...config, ...keep } as ProviderConfig } })
+    // The key first: if it cannot be stored securely nothing else changes. If the settings then fail to save, the previous key is put back.
+    const undoKey = v.type === 'api_key' && v.api_key?.trim() ? await this.deps.keys.set(v.id, v.api_key) : null
+    try {
+      if (v.scope === 'project') await this.saveProjectProvider(v.id, config)
+      else {
+        const { config: global } = await this.deps.globals.load()
+        const existing = global.providers[v.id]
+        // An environment variable name set by hand in the file survives an edit made here.
+        const keep = config.type === 'api_key' && existing?.type === 'api_key' && existing.api_key_env ? { api_key_env: existing.api_key_env } : {}
+        await this.deps.globals.save({ ...global, providers: { ...global.providers, [v.id]: { ...config, ...keep } as ProviderConfig } })
+      }
+    } catch (e) {
+      await undoKey?.().catch(() => undefined)
+      throw e
     }
     await this.deps.changed()
   }
@@ -155,6 +160,8 @@ export class SettingsService {
         .map(([t]) => t)
       if (projectUses.length) throw new Error(`"${id}" is still used by ${projectUses.join(', ')}; route those tasks elsewhere first`)
       await project.writer.commit([{ path: CONFIG_FILE, content: String(doc) }], { actor: 'user', reason: `remove project provider ${id}` })
+      // A key saved for a provider that only this project defined has no owner left; a shared provider of the same name keeps its key.
+      if (!((await this.deps.globals.load()).config.providers[id])) await this.deps.keys.remove(id)
       return this.deps.changed()
     }
     const { config } = await this.deps.globals.load()

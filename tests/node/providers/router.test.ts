@@ -95,7 +95,7 @@ describe('ProviderRouter', () => {
 
   it('[R-PROV-03] a cancel ends the wait between retries at once, and no further attempt is made', async () => {
     const provider = fakeProvider(fail(true))
-    const router = new ProviderRouter({ config: config(), providers: new Map([['fake', provider]]), sleep: () => new Promise(() => {}) })
+    const router = new ProviderRouter({ config: config(), providers: new Map([['fake', provider]]), sleep: (_ms, signal) => new Promise((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true })) })
     const controller = new AbortController()
     const call = router.invoke('queue_resolver', { ...ask, signal: controller.signal })
     await new Promise((r) => setTimeout(r, 10))

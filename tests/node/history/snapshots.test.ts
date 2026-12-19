@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { appendFile, mkdir, readFile, stat } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DELETED, InternalWrites, sha256 } from '../../../src/main/fs/internal-writes'
@@ -24,6 +24,35 @@ describe('snapshots and the writer', () => {
     writer = new Writer(dir, internal, (paths) => committed.push(paths))
   })
   afterEach(() => cleanup())
+
+  it('[R-SNAP-01] a file that cannot be inspected is an error, never recorded as absent (a restore would delete it)', async () => {
+    await writeFiles(dir, { 'concepts/blocker': 'a file, not a folder' })
+    await expect(writer.commit([{ path: 'concepts/blocker/x.md', content: 'x' }], { actor: 'system', reason: 'x' }, { forceSnapshot: true })).rejects.toThrow()
+    expect(await exists(TIMELINE_FILE)).toBe(false)
+  })
+
+  it('[R-SNAP-04] a commit of several files that fails part-way puts the earlier files back and reports them', async () => {
+    await writeFiles(dir, { 'concepts/a.md': 'old a', 'concepts/b.md': 'old b' })
+    let n = 0
+    const flaky = new Writer(dir, internal, (paths) => committed.push(paths), async (abs, content) => {
+      if (++n === 3) throw new Error('disk full')
+      await writeFile(abs, content)
+    })
+    await expect(
+      flaky.commit(
+        [
+          { path: 'concepts/a.md', content: 'new a' },
+          { path: 'concepts/c.md', content: 'new c' },
+          { path: 'concepts/b.md', content: 'new b' }
+        ],
+        { actor: 'system', reason: 'x' }
+      )
+    ).rejects.toThrow('disk full')
+    expect(await read('concepts/a.md')).toBe('old a')
+    expect(await read('concepts/b.md')).toBe('old b')
+    expect(await exists('concepts/c.md')).toBe(false)
+    expect(committed.at(-1)).toEqual(expect.arrayContaining(['concepts/a.md', 'concepts/c.md', 'concepts/b.md']))
+  })
 
   it('[R-SNAP-01] stores pre-change copies, records absent files and the trace id', async () => {
     await writeFiles(dir, { 'concepts/a.md': 'old a' })

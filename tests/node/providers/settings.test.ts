@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -25,6 +25,20 @@ describe('key store', () => {
   let cleanup: () => Promise<void>
   beforeEach(async () => void ({ dir, cleanup } = await tempDir()))
   afterEach(() => cleanup())
+
+  it('[R-PROV-18] a damaged key file refuses changes and is left untouched, so no other key is lost; reading just finds nothing', async () => {
+    const path = join(dir, 'keys.json')
+    const store = new KeyStore(path, cipher())
+    await store.set('a', 'sk-aaaa')
+    await writeFile(path, '{ damaged')
+    await expect(store.set('b', 'sk-bbbb')).rejects.toMatchObject({ kind: 'damaged' })
+    await expect(store.remove('a')).rejects.toMatchObject({ kind: 'damaged' })
+    expect(await readFile(path, 'utf-8')).toBe('{ damaged')
+    expect(await store.get('a')).toBeUndefined()
+    await rm(path)
+    await store.set('b', 'sk-bbbb')
+    expect(await store.get('b')).toBe('sk-bbbb')
+  })
 
   it('[R-PROV-18] keys saved at the same moment all stay: each change starts from the file the previous one wrote', async () => {
     const store = new KeyStore(join(dir, 'keys.json'), cipher())
@@ -177,6 +191,20 @@ describe('settings service', () => {
     await expect(locked.saveProvider({ id: 'newone', type: 'api_key', protocol: 'anthropic', api_key: 'sk-x' })).rejects.toBeInstanceOf(KeyStoreError)
     expect(Object.keys((await globals.load()).config.providers)).not.toContain('newone')
     expect((await locked.get()).secure).toBe(false)
+  })
+
+  it('[R-PROV-18] a provider whose settings fail to save gets its previous key back, and removing a project-only provider removes its key', async () => {
+    await service.saveProvider({ id: 'openai', type: 'api_key', protocol: 'openai_compatible', base_url: base, api_key: 'sk-old-1111' })
+    const failing = { ...globals, load: globals.load.bind(globals), save: async () => Promise.reject(new Error('disk full')), path: globals.path } as unknown as GlobalProviders
+    const broken = new SettingsService({ globals: failing, keys, env: async () => env, project: () => null, changed: async () => undefined })
+    await expect(broken.saveProvider({ id: 'openai', type: 'api_key', protocol: 'openai_compatible', base_url: base, api_key: 'sk-new-2222' })).rejects.toThrow('disk full')
+    expect(await keys.get('openai')).toBe('sk-old-1111')
+    await expect(broken.saveProvider({ id: 'fresh', type: 'api_key', protocol: 'anthropic', api_key: 'sk-fresh-3333' })).rejects.toThrow('disk full')
+    expect(await keys.get('fresh')).toBeUndefined()
+    await service.saveProvider({ id: 'mine', type: 'api_key', protocol: 'anthropic', api_key: 'sk-mine-4444', scope: 'project' })
+    expect(await keys.get('mine')).toBe('sk-mine-4444')
+    await service.removeProvider('mine')
+    expect(await keys.get('mine')).toBeUndefined()
   })
 
   it('[R-PROV-17] routing: the default is shared, a project overrides one task, clearing goes back to the default, comments survive', async () => {

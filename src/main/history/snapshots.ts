@@ -1,19 +1,12 @@
-import { appendFile, copyFile, mkdir, readFile, stat } from 'node:fs/promises'
+import { appendFile, copyFile, mkdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { ulid } from 'ulid'
 import { TimelineEntrySchema, isRestorable, type TimelineEntry } from '../../shared/schema'
+import { existsStrict } from '../fs/read'
 
 export const HISTORY_DIR = '.workbench/history'
 export const TIMELINE_FILE = `${HISTORY_DIR}/timeline.jsonl`
 
-async function exists(path: string): Promise<boolean> {
-  try {
-    await stat(path)
-    return true
-  } catch {
-    return false
-  }
-}
 
 export interface SnapshotMeta {
   actor: TimelineEntry['actor']
@@ -28,7 +21,7 @@ export async function createSnapshot(root: string, files: string[], meta: Snapsh
   const absent: string[] = []
   for (const rel of [...new Set(files)].sort()) {
     const src = join(root, rel)
-    if (await exists(src)) {
+    if (await existsStrict(src)) {
       const dest = join(root, HISTORY_DIR, id, rel)
       await mkdir(dirname(dest), { recursive: true })
       await copyFile(src, dest)

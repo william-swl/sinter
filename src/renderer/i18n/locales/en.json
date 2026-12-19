@@ -789,6 +789,7 @@
     "blocked": "Only HTTP and HTTPS addresses are supported.",
     "failed": "Could not load page.",
     "emptySelection": "Select text first.",
+    "queueFailed": "Could not add the selection to the queue.",
     "download": "Document added to your sources",
     "downloadFailed": "Download interrupted. No document imported.",
     "unreadable": "Cannot read this page. Select text or import a PDF.",

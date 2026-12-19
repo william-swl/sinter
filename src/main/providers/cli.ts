@@ -307,10 +307,19 @@ export function createCliProvider(opts: CliProviderOptions): ModelProvider {
           firstTimer = totalTimer = null
         }
 
+        let closed = false
         const cleanup = () => {
+          closed = true
           stopTimers()
           if (killTimer) clearTimeout(killTimer)
+          killTimer = null
           void prepared.cleanup()
+        }
+        // One kill timer at most, and none once the process is gone: settle and abort cannot overwrite (and so leak) each other's.
+        const scheduleKill = () => {
+          if (killTimer || closed) return
+          killTimer = setTimeout(() => child.kill('SIGKILL'), 1000)
+          killTimer.unref()
         }
         const result = (): ModelResult => ({
           text: state.text,
@@ -334,8 +343,7 @@ export function createCliProvider(opts: CliProviderOptions): ModelProvider {
           // R-PROV-16: the terminal event means the response is complete; do not wait for a slow process exit.
           if (child.exitCode === null && child.signalCode === null) {
             child.kill('SIGTERM')
-            killTimer = setTimeout(() => child.kill('SIGKILL'), 1000)
-            killTimer.unref()
+            scheduleKill()
           }
         }
         const terminal = () => {
@@ -349,10 +357,7 @@ export function createCliProvider(opts: CliProviderOptions): ModelProvider {
         // SIGTERM first; a process that ignores it is killed a second later.
         const onAbort = () => {
           child.kill('SIGTERM')
-          if (!killTimer) {
-            killTimer = setTimeout(() => child.kill('SIGKILL'), 1000)
-            killTimer.unref()
-          }
+          scheduleKill()
         }
         req.signal?.addEventListener('abort', onAbort, { once: true })
 

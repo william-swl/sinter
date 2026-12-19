@@ -63,21 +63,23 @@ export class Writer {
       const tracked = changes.filter((c) => opts.forceSnapshot || isSnapshotted(c.path)).map((c) => c.path)
       const traceId = currentTraceId()
       const entry = tracked.length > 0 ? await createSnapshot(this.root, tracked, { ...meta, ...(traceId ? { traceId } : {}) }) : null
-      for (const change of changes) {
-        const abs = join(this.root, change.path)
-        if (change.content === null) {
-          this.internal.register(change.path, DELETED)
-          await unlink(abs).catch((e: NodeJS.ErrnoException) => {
-            if (e.code !== 'ENOENT') throw e
-          })
-        } else {
-          this.internal.register(change.path, sha256(change.content))
-          await mkdir(dirname(abs), { recursive: true })
-          // R-FS-09: the temporary file sits in a watched folder; its events are not external edits.
-          await this.write(abs, change.content, {
-            tmpfileCreated: (tmp) => this.internal.markTransient(relative(this.root, tmp).split(sep).join('/'))
-          })
+      // R-FS-08: a commit of several files is all or nothing. What is on disk now is kept in memory so a failure part-way can put it back.
+      const backups = new Map<string, Buffer | null>()
+      if (changes.length > 1) {
+        for (const change of changes) {
+          backups.set(change.path, await readFile(join(this.root, change.path)).catch((e: NodeJS.ErrnoException) => {
+            if (e.code === 'ENOENT') return null
+            throw e
+          }))
         }
+      }
+      const done: string[] = []
+      try {
+        await this.apply(changes, done)
+      } catch (e) {
+        await this.rollback(done, backups)
+        this.onCommitted(done)
+        throw e
       }
       this.onCommitted(changes.map((c) => c.path))
       return entry
@@ -85,6 +87,48 @@ export class Writer {
     const result = this.queue.then(run, run)
     this.queue = result.catch(() => undefined)
     return result
+  }
+
+  /** Puts back the files a failed commit had already written. Best effort: a file that cannot be restored is left for the person to see in History. */
+  private async rollback(done: string[], backups: Map<string, Buffer | null>): Promise<void> {
+    for (const path of [...done].reverse()) {
+      const before = backups.get(path)
+      if (before === undefined) continue
+      const abs = join(this.root, path)
+      try {
+        if (before === null) {
+          this.internal.register(path, DELETED)
+          await unlink(abs).catch((e: NodeJS.ErrnoException) => {
+            if (e.code !== 'ENOENT') throw e
+          })
+        } else {
+          this.internal.register(path, sha256(before))
+          await this.write(abs, before)
+        }
+      } catch {
+        continue
+      }
+    }
+  }
+
+  private async apply(changes: FileChange[], done: string[]): Promise<void> {
+    for (const change of changes) {
+      done.push(change.path)
+      const abs = join(this.root, change.path)
+      if (change.content === null) {
+        this.internal.register(change.path, DELETED)
+        await unlink(abs).catch((e: NodeJS.ErrnoException) => {
+          if (e.code !== 'ENOENT') throw e
+        })
+      } else {
+        this.internal.register(change.path, sha256(change.content))
+        await mkdir(dirname(abs), { recursive: true })
+        // R-FS-09: the temporary file sits in a watched folder; its events are not external edits.
+        await this.write(abs, change.content, {
+          tmpfileCreated: (tmp) => this.internal.markTransient(relative(this.root, tmp).split(sep).join('/'))
+        })
+      }
+    }
   }
 
   /** R-SNAP-02 / R-SNAP-03: restore snapshot `id`; the current state is snapshotted first, so it can be undone. */

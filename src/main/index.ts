@@ -36,6 +36,8 @@ ipcMain.on('desktop:exit-decision', (e, ok: unknown) => {
   pendingExit = null
   // The page already asked about unsaved work (saved or discarded); its `dirty` flag may lag behind that answer.
   if (ok !== true) return
+  // Cleared now, not when the page next reports: otherwise the quit below is intercepted again and asks a second time.
+  dirty = false
   if (action === 'quit') app.quit()
   else mainWindow.close()
 })
@@ -131,8 +133,8 @@ const services = new AppServices({
   },
   async pickFolder(kind) {
     const options: Electron.OpenDialogOptions = {
-      title: kind === 'create' ? 'New Workspace' : 'Open Folder',
-      buttonLabel: kind === 'create' ? 'Create Workspace' : 'Open',
+      title: kind === 'create' ? (menuZh ? '新建工作区' : 'New Workspace') : menuZh ? '打开文件夹' : 'Open Folder',
+      buttonLabel: kind === 'create' ? (menuZh ? '创建工作区' : 'Create Workspace') : menuZh ? '打开' : 'Open',
       properties: ['openDirectory', 'createDirectory']
     }
     const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
@@ -145,12 +147,12 @@ const services = new AppServices({
   emit: (event, payload) => send(event, payload),
   async pickFiles() {
     const options: Electron.OpenDialogOptions = {
-      title: 'Ingest into raw/',
-      buttonLabel: 'Ingest',
+      title: menuZh ? '摄入到 raw/' : 'Ingest into raw/',
+      buttonLabel: menuZh ? '摄入' : 'Ingest',
       properties: ['openFile', 'multiSelections'],
       filters: [
         {
-          name: 'Documents',
+          name: menuZh ? '文档' : 'Documents',
           extensions: ['pdf', 'docx', 'xlsx', 'pptx', 'html', 'htm', 'md', 'txt', ...[...CODE_EXT].map((e) => e.slice(1))]
         }
       ]

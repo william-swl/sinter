@@ -88,6 +88,22 @@ export const isPrivateLookup = (e: unknown): boolean => {
   return false
 }
 
+/** R-SRC-05: whether a link points at the public internet (no credentials, no local names, no private addresses). Used before the browser fetches a link on the person's behalf. */
+export async function isPublicLink(link: string, resolve: (host: string) => Promise<string[]> = (h) => lookup(h, { all: true }).then((r) => r.map((x) => x.address))): Promise<boolean> {
+  let url: URL
+  try {
+    url = new URL(link)
+  } catch {
+    return false
+  }
+  if (url.username || url.password) return false
+  const host = url.hostname.replace(/^\[|\]$/g, '')
+  if (BLOCKED_NAME.test(host) || isPrivateAddress(host)) return false
+  if (isIP(host)) return true
+  const addresses = await resolve(host).catch(() => [] as string[])
+  return addresses.length > 0 && !addresses.some(isPrivateAddress)
+}
+
 const PASSWORD_FORM = /<input[^>]+type\s*=\s*["']?password/i
 const BLOCKED_NAME = /(^|\.)(localhost|local|internal|lan|home|corp|intranet)$/i
 

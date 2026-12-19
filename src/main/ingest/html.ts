@@ -24,7 +24,15 @@ export function htmlToMarkdown(html: string, fallbackTitle: string): { title: st
 }
 
 /** Decode page bytes with the charset the server or the page declares (UTF-8 when none, or one we do not know). */
+/** Plain text from a file: a byte-order mark decides UTF-8 / UTF-16, anything else is read as UTF-8. */
+export function decodeText(bytes: Buffer): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes)
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes)
+  return new TextDecoder('utf-8').decode(bytes)
+}
+
 export function decodeHtml(bytes: Buffer, contentType?: string | null): string {
+  if ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff)) return decodeText(bytes)
   const label = /charset=["']?([\w-]+)/i.exec(contentType ?? '')?.[1] ?? /<meta[^>]+charset=["']?([\w-]+)/i.exec(bytes.toString('latin1', 0, 2048))?.[1] ?? 'utf-8'
   try {
     return new TextDecoder(label).decode(bytes)

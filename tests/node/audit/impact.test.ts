@@ -97,6 +97,25 @@ describe('impact scan', () => {
     expect(await readFile(join(dir, `.workbench/impacts/${claimId}.json`), 'utf-8')).toBe('{ not json')
   })
 
+  it('[R-AUD-07] a damaged scan state stops the scan instead of starting a new baseline that would hide everything new', async () => {
+    await scanImpacts(deps())
+    const anchor = await indexRawFile(dir, 'raw/b.md', PASSAGE)
+    reply = { hit: true, anchor }
+    await writeFiles(dir, { '.workbench/impacts/state.json': '{ not json' })
+    expect(await scanImpacts(deps())).toEqual({ checked: 0, alerts: 0 })
+    expect(await readFile(join(dir, '.workbench/impacts/state.json'), 'utf-8')).toBe('{ not json')
+  })
+
+  it('[R-AUD-07] a raised alert and its record are committed together; a changed claim leaves the material for the next scan', async () => {
+    await scanImpacts(deps())
+    const anchor = await indexRawFile(dir, 'raw/b.md', PASSAGE)
+    reply = { hit: true, anchor }
+    const commits: string[][] = []
+    const spy = new Writer(dir, new InternalWrites(), (paths) => commits.push(paths))
+    expect((await scanImpacts({ ...deps(), writer: spy })).alerts).toBe(1)
+    expect(commits.some((p) => p.length === 2 && p.some((f) => f.includes('impacts')) && p.some((f) => f.startsWith('claims/')))).toBe(true)
+  })
+
   it('[R-AUD-07] a status the person set stays; the alert never rules on the claim', async () => {
     await scanImpacts(deps())
     const doc = await readClaim(dir, claimId)

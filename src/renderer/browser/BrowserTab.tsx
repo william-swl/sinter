@@ -119,7 +119,7 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
       }
       if (e.notice) {
         // Only an answer to the capture (a saved document, or "cannot read") ends the wait; a queued selection or a download is someone else's news.
-        if (e.notice === 'download' || e.notice === 'unreadable') finishIngest()
+        if (e.notice === 'download' || e.notice === 'unreadable' || e.notice === 'downloadFailed') finishIngest()
         const file = e.file
         toast({
           tone: ['download', 'queued'].includes(e.notice) ? 'success' : e.notice === 'downloadFailed' ? 'error' : 'warn',

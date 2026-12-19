@@ -8,6 +8,7 @@ import type { AppServices } from '../services'
 import type { Workspace } from '../workspace/workspace'
 import { Downloads } from './session'
 import { fetchDocument, pageContent, pdfText } from './l1'
+import { isPublicLink } from '../sources/fetcher'
 import { slugify } from '../learning/slug'
 import { saveState } from '../workspace/state'
 
@@ -127,7 +128,7 @@ export class BrowserOrchestrator {
       const shortcut = browserShortcut(input, process.platform === 'darwin')
       if (shortcut === 'queue') {
         e.preventDefault()
-        void this.queue(g).catch(() => this.emit(g, { notice: 'empty' }))
+        void this.queue(g).catch(() => this.emit(g, { notice: 'queueFailed' }))
       } else if (shortcut) {
         e.preventDefault()
         this.window()?.webContents.focus()
@@ -184,6 +185,8 @@ export class BrowserOrchestrator {
     const wc = g.view.webContents
     const url = webUrl(link ?? wc.getURL())
     if (!url) throw new Error('Invalid address')
+    // A link is fetched with the browser's own session, which can reach the local network: only public addresses are followed.
+    if (link && !(await isPublicLink(url))) throw new Error('Private address')
     const name = slugify(link ? new URL(url).pathname : wc.getTitle())
     let saved: string | undefined
     if (link || g.pdf || /\.(pdf|docx|xlsx|pptx)($|[?#])/i.test(url)) {

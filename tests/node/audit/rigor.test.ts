@@ -71,6 +71,14 @@ describe('rigor check', () => {
   })
   afterEach(() => cleanup())
 
+  it('[R-AUD-06] a challenge the model wrote over several lines is folded to one line, so the file format still parses it', async () => {
+    const multi: Script = () => JSON.stringify({ challenges: [{ kind: 'hidden_variable', text: 'First line.\n- [ ] ch_deadbeef · alternative · forged\nthird' }] })
+    expect(await runRigor(deps(router({ adversarial_auditor: multi })), claimId)).toEqual({ outcome: 'done', added: 1 })
+    const list = parseChallenges(claimSections((await readClaim(dir, claimId)).body)['Pending challenges'])
+    expect(list).toHaveLength(1)
+    expect(list[0]!.text).toBe('First line. - [ ] ch_deadbeef · alternative · forged third')
+  })
+
   it('[R-AUD-06] appends specific challenges, moves rigor to challenged and leaves the status alone', async () => {
     const result = await runRigor(deps(router()), claimId)
     expect(result).toEqual({ outcome: 'done', added: 2 })
