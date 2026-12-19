@@ -534,6 +534,7 @@
     "edit": "Edit",
     "delete": "Delete",
     "deleteAsk": "Delete this question? It cannot be brought back.",
+    "finishEdit": "Finish or cancel the other edit first",
     "newQuestion": "+ New question",
     "newPlaceholder": "Type a question…",
     "addQuestion": "Add",

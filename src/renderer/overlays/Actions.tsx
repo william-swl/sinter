@@ -111,7 +111,7 @@ export function Actions() {
       (data) => {
         if (live) input(data)
       },
-      () => status(t('desk.fail'))
+      () => live && status(t('desk.fail'))
     )
     return () => {
       live = false

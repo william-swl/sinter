@@ -78,7 +78,7 @@ function Evidence({ id }: { id: string }) {
   const { audit } = status
   const Chevron = open ? ChevronDown : ChevronRight
   return (
-    <section className="p-3 rounded-lg border border-line-subtle space-y-2" data-testid="evidence-panel" aria-label={t('audit.title')}>
+    <section className={`p-3 rounded-lg border border-line-subtle space-y-2 ${failed ? 'opacity-70' : ''}`} data-testid="evidence-panel" data-stale={failed || undefined} aria-label={t('audit.title')}>
       {hasDraft && <p className="m-0 text-meta text-fg-3" data-testid="audit-draft-note">{t('audit.draftNote')}</p>}
       {failed && (
         <div role="alert" className="flex items-center gap-2 text-meta" data-testid="audit-load-failed">

@@ -555,14 +555,15 @@ function Routing({ view, run, register, focusTask, visible }: { view: SettingsVi
     const key = `${scope}|${task}`
     const edit = edits.current[key]
     const route = pending[key] ?? stored(scope, task)
-    delete edits.current[key]
     // A provider of another kind was chosen and no model was given yet: say so beside the row instead of leaving it unsaved without a word.
     const lacks = () => (setMissing(prev => new Set(prev).add(key)), 'missing' as const)
     if (route && !route.model && !edit?.model.trim()) return lacks()
-    if (!edit || !route) return
+    if (!edit || !route) return void delete edits.current[key]
     const model = edit.model.trim() || route.model
     const family = edit.family.trim()
+    // The typed family waits with the row until a model is given: it is only let go once the row can be saved.
     if (!model) return lacks()
+    delete edits.current[key]
     if (model === route.model && family === (route.family ?? '')) return
     await set(task, scope, { provider: route.provider, model, ...(family ? { family } : {}) })
   }

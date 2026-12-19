@@ -285,3 +285,17 @@ it('[R-Q-10] while a delete is on its way its buttons wait, so it is asked for o
   expect(fake().queue.delete).toHaveBeenCalledTimes(1)
   await act(async () => finish())
 })
+
+it('[R-Q-10] Esc takes the delete question back, and a question being deleted cannot be opened or put into edit while another edit is unsaved', async () => {
+  const user = userEvent.setup()
+  useLearning.setState({ queue: [item({ id: 'q_a', question: 'First?', source: 'manual' }), item({ id: 'q_b', question: 'Second?', source: 'manual' })] })
+  render(<QueueView />)
+  await choose(user, screen.getAllByRole('article')[0]!, 'Delete')
+  expect(screen.getByTestId('question-delete')).toBeInTheDocument()
+  expect(within(screen.getAllByRole('article')[0]!).getByRole('button', { name: /Explore/ })).toBeDisabled()
+  fireEvent.keyDown(screen.getAllByRole('article')[0]!, { key: 'Escape' })
+  expect(screen.queryByTestId('question-delete')).not.toBeInTheDocument()
+  await choose(user, screen.getAllByRole('article')[0]!, 'Edit')
+  await user.click(within(screen.getAllByRole('article')[1]!).getByRole('button', { name: 'More actions' }))
+  expect(within(screen.getAllByRole('article')[1]!).getByRole('menuitem', { name: 'Edit' })).toBeDisabled()
+})

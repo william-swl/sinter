@@ -289,7 +289,8 @@ export function QueueView() {
             const evidence = q.suspected_evidence
             const isOpening = opening.has(q.id)
             const explore = async () => {
-              if (opening.has(q.id)) return
+              // A question that is being deleted (or asked about deleting) is not opened.
+              if (opening.has(q.id) || deleting === q.id) return
               setOpening((s) => new Set(s).add(q.id))
               try {
                 await useLearning.getState().explore(q.id)
@@ -309,6 +310,11 @@ export function QueueView() {
                 style={{ marginLeft: Math.min(4, depth) * 12 }}
                 tabIndex={0}
                 onKeyDown={(e) => {
+                  // Esc on the delete question takes it back (unless the delete is already on its way), and only that.
+                  if (e.key === 'Escape' && deleting === q.id && !deletingBusy) {
+                    e.stopPropagation()
+                    return setDeleting(null)
+                  }
                   // Keys typed into the reword box are the box's own; they never start an exploration.
                   if (editing?.id === q.id) return
                   if (isMod(e) && e.key === 'Enter' && q.status !== 'resolved') {
@@ -335,12 +341,12 @@ export function QueueView() {
                   >
                     <PinIcon size={13} />
                   </button>
-                  <CardMenu label={t('queue.more')} disabled={editing?.id === q.id}>
+                  <CardMenu label={t('queue.more')} disabled={editing?.id === q.id || deleting === q.id}>
                     {(close) => (
                       <>
                         {q.source === 'manual' && q.status === 'open' && editing?.id !== q.id && (
                           <>
-                            <button type="button" role="menuitem" className="l-row w-full text-left" onClick={() => (close(), setEditing({ id: q.id, text: q.question }), setDeleting(null))}>
+                            <button type="button" role="menuitem" className="l-row w-full text-left" disabled={!!editing && editing.id !== q.id} title={editing && editing.id !== q.id ? t('queue.finishEdit') : undefined} onClick={() => (close(), setEditing({ id: q.id, text: q.question }), setDeleting(null))}>
                               {t('queue.edit')}
                             </button>
                             <button type="button" role="menuitem" className="l-row w-full text-left text-danger" onClick={() => (close(), setDeleting(q.id))}>
@@ -488,7 +494,7 @@ export function QueueView() {
                 {q.status !== 'resolved' && (
                   <div className="flex items-center justify-between border-t border-line-subtle pt-1 text-meta">
                     <span>{q.parent_session_id && <Inherited summary={q.parent_summary} final={!!q.parent_summary_finalized} />}</span>
-                    <button className="l-btn text-accent-soft" disabled={isOpening} aria-busy={isOpening} onClick={() => void explore()}>
+                    <button className="l-btn text-accent-soft" disabled={isOpening || deleting === q.id} aria-busy={isOpening} onClick={() => void explore()}>
                       {isOpening ? t('queue.opening') : `${t('queue.explore')} ↗`}
                     </button>
                   </div>

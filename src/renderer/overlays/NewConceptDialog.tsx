@@ -36,7 +36,7 @@ function Form({ root, concepts }: { root: string; concepts: { id: string; title:
     setBusy(false)
   }
   return (
-    <Modal title={t('desk.newConcept')} width="w-[440px]" onClose={close} testId="new-concept">
+    <Modal title={t('desk.newConcept')} width="w-[440px]" onClose={() => !busy && close()} testId="new-concept">
       <form
         className="space-y-3"
         onSubmit={(e) => {
@@ -70,7 +70,7 @@ function Form({ root, concepts }: { root: string; concepts: { id: string; title:
           </p>
         )}
         <div className="flex justify-end gap-2">
-          <button type="button" className="l-btn l-btn-subtle px-3" onClick={close}>
+          <button type="button" className="l-btn l-btn-subtle px-3" disabled={busy} onClick={close}>
             {t('desk.cancel')}
           </button>
           <button className="l-btn l-btn-primary px-3" disabled={!title.trim() || busy}>

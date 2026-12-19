@@ -423,3 +423,14 @@ it('[R-GRAPH-03] a claim of a concept that is folded away hangs from the fold, o
   const edges = (flowProps as unknown as { edges: { id: string; source: string; hidden?: boolean }[] }).edges.filter((e) => e.id.startsWith('cl_1-'))
   expect(edges).toEqual([expect.objectContaining({ id: 'cl_1-c_01', source: 'c_01', hidden: false })])
 })
+
+it('[R-GRAPH-03] a view move that changes nothing is not written, and one that belongs to another workspace is not written either', () => {
+  render(<GraphView />)
+  const moved = flowProps.onMoveEnd as (e: unknown, v: { x: number; y: number; zoom: number }) => void
+  vi.mocked(fake().change).mockClear()
+  moved({}, { x: 0.2, y: 0.1, zoom: 1.001 })
+  expect(fake().change).not.toHaveBeenCalled()
+  useWorkspace.setState({ view: { ...useWorkspace.getState().view!, root: '/other' } })
+  moved({}, { x: 50, y: 50, zoom: 2 })
+  expect(fake().change).not.toHaveBeenCalled()
+})

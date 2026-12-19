@@ -61,3 +61,17 @@ it('[R-DESK-14] opens only the newly listed id for a duplicate title', async () 
   act(() => useWorkspace.setState({ view: { ...view, concepts: [...view.concepts, { ...old, id: 'other', parent_id: old.id }, { ...old, id: 'added', parent_id: 'root' }] } }))
   expect(useLearning.getState().target?.id).toBe('added')
 })
+
+it('[R-DESK-14] while the concept is being added the dialog cannot be cancelled or closed', async () => {
+  const user = userEvent.setup()
+  let done!: (v: string) => void
+  vi.mocked(fake().change).mockImplementation(() => new Promise<string>((r) => (done = r)) as never)
+  render(<NewConceptDialog />)
+  act(() => useNewConcept.getState().show())
+  await user.type(await screen.findByRole('textbox', { name: 'Title' }), 'X')
+  await user.click(screen.getByRole('button', { name: 'Add concept' }))
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  await user.keyboard('{Escape}')
+  expect(screen.getByTestId('new-concept')).toBeInTheDocument()
+  await act(async () => done('conflict'))
+})

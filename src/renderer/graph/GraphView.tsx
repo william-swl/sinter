@@ -209,6 +209,13 @@ export function GraphView() {
     if (graph) void commit(view.root, { kind: 'graph', graph: { ...graph, nodes: { ...graph.nodes, [id]: { ...point, collapsed } } } })
   }
   // R-GRAPH-03: lay the whole map out again; only positions change.
+  // The one pending "bring into view" move: a newer one replaces it, and leaving the view cancels it.
+  const fitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(fitTimer.current), [])
+  const fitLater = (ms: number, job: () => void) => {
+    clearTimeout(fitTimer.current)
+    fitTimer.current = setTimeout(job, ms)
+  }
   async function tidy() {
     if (!graph) return
     const folded = new Set(Object.entries(graph.nodes).filter(([, p]) => p.collapsed).map(([id]) => id))
@@ -218,7 +225,7 @@ export function GraphView() {
     const before = graph
     if (!(await commit(view.root, { kind: 'graph', graph: { ...graph, nodes } }))) return
     // The map is brought into view once the nodes have moved.
-    setTimeout(() => void flow?.fitView({ duration: 300, padding: 0.15 }), 250)
+    fitLater(250, () => void flow?.fitView({ duration: 300, padding: 0.15 }))
     // Tidying moves every node, so it can be taken back in one step.
     toast({ tone: 'success', title: t('desk.tidied'), action: { label: t('desk.undoTidy'), run: () => void commit(view.root, { kind: 'graph', graph: before }) } })
   }
@@ -235,7 +242,7 @@ export function GraphView() {
     // A match inside a folded branch opens the branch first.
     const folds = Object.entries(graph?.nodes ?? {}).filter(([id, p]) => p.collapsed && ancestorsOf(target.id).includes(id))
     if (folds.length && graph) void commit(view.root, { kind: 'graph', graph: { ...graph, nodes: { ...graph.nodes, ...Object.fromEntries(folds.map(([id, p]) => [id, { ...p, collapsed: false }])) } } })
-    setTimeout(() => void flow?.fitView({ nodes: [{ id: target.id }], duration: 300, maxZoom: 1.2 }), folds.length ? 250 : 0)
+    fitLater(folds.length ? 250 : 0, () => void flow?.fitView({ nodes: [{ id: target.id }], duration: 300, maxZoom: 1.2 }))
   }
   async function move(id: string, parent: string) {
     const dragged = view.concepts.find((n) => n.id === id)
@@ -396,8 +403,13 @@ export function GraphView() {
           defaultViewport={graph?.viewport}
           onMoveEnd={(e, viewport) => {
             // The newest layout, not the one this render saw: a move that landed meanwhile must not be written back over.
-            const latest = useWorkspace.getState().view?.graph
-            if (latest && e) void commit(view.root, { kind: 'graph', graph: { ...latest, viewport } })
+            const now = useWorkspace.getState().view
+            const latest = now?.graph
+            // Only for the workspace this view belongs to, and only when the view really moved (a click that nudges it by a pixel is not a change worth a write).
+            if (!latest || !e || now.root !== view.root) return
+            const was = latest.viewport
+            if (was && Math.abs(was.x - viewport.x) < 1 && Math.abs(was.y - viewport.y) < 1 && Math.abs(was.zoom - viewport.zoom) < 0.01) return
+            void commit(view.root, { kind: 'graph', graph: { ...latest, viewport } })
           }}
           onPaneClick={() => {
             select('')
@@ -511,7 +523,11 @@ export function GraphView() {
                     if (deleting) return
                     setDeleting(true)
                     try {
-                      if (await guard([c.id])) await commit(view.root, { kind: 'remove', id: c.id, hash: (await window.sinter.note(view.root, c.id)).hash })
+                      if (await guard([c.id]) && (await commit(view.root, { kind: 'remove', id: c.id, hash: (await window.sinter.note(view.root, c.id)).hash }))) {
+                        // The concept is gone: nothing stays selected, and the question is closed.
+                        select('')
+                        remove(false)
+                      }
                     } catch {
                       toast({ tone: 'warn', title: t('desk.deleteFailed') })
                     } finally {

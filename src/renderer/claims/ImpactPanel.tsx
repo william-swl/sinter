@@ -26,7 +26,8 @@ export function ImpactPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Prom
     let live = true
     void window.sinter.claims.impacts(doc.id).then(
       (r) => live && (setRecords(r), setLoad('ok')),
-      () => live && (setRecords([]), setLoad('failed'))
+      // The records already on screen stay (marked as possibly out of date by the error line); only an ack is held back.
+      () => live && setLoad('failed')
     )
     return () => {
       live = false
@@ -102,7 +103,7 @@ export function ImpactPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Prom
             <button className="l-btn l-btn-subtle h-6 px-2 text-meta" disabled={acting} onClick={() => setAsking(false)}>
               {t('desk.cancel')}
             </button>
-            <button className="l-btn h-6 px-3 text-meta" disabled={acting} aria-busy={acting} autoFocus onClick={() => void acknowledge()}>
+            <button className="l-btn h-6 px-3 text-meta" disabled={acting || load !== 'ok'} aria-busy={acting} autoFocus onClick={() => void acknowledge()}>
               {t('claims.impactPanel.ackConfirm')}
             </button>
           </>

@@ -287,3 +287,15 @@ it('[R-AUD-02] a failed check leaves the previous evidence collapsed', async () 
   await screen.findByText('The check failed. Try again.')
   expect(screen.getByRole('button', { name: 'Evidence check', expanded: false })).toBeVisible()
 })
+
+it('[R-AUD-07] when refreshing the alert fails the records already shown stay, with the error, and acknowledging is held back', async () => {
+  const rec = { condition_id: 'a', condition: 'Homodimer ≥ 30%.', anchor: '[^raw/new.pdf#p6_chunk2]', excerpt: 'Homodimer reached 34%.', detected_at: 't', acknowledged: false }
+  vi.mocked(fake().claims.impacts).mockReset()
+  vi.mocked(fake().claims.impacts).mockResolvedValueOnce([rec]).mockRejectedValue(new Error('x'))
+  const { rerender } = render(<ImpactPanel doc={claim({ impact_alert: true })} reload={async () => undefined} />)
+  await screen.findAllByTestId('impact-record')
+  rerender(<ImpactPanel doc={claim({ impact_alert: true, hash: 'h2' })} reload={async () => undefined} />)
+  expect(await screen.findByTestId('impact-load-failed')).toBeInTheDocument()
+  expect(screen.getAllByTestId('impact-record')).toHaveLength(1)
+  expect(screen.getByRole('button', { name: 'Acknowledge' })).toBeDisabled()
+})
