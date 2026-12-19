@@ -88,7 +88,9 @@ function openWhenListed(root: string, parent: string, title: string, before: Set
     const view = useWorkspace.getState().view
     return view?.root === root ? view.concepts.find(c => !before.has(c.id) && (c.parent_id ?? 'root') === parent && c.title === title) : undefined
   }
-  const open = (c: NonNullable<ReturnType<typeof find>>) => useLearning.getState().show({ id: c.id, title: c.title, data: 'concept' })
+  // Only a tab the hand has not left is jumped from: if another one was opened meanwhile, it stays.
+  const from = useLearning.getState().active?.id
+  const open = (c: NonNullable<ReturnType<typeof find>>) => useLearning.getState().active?.id === from && useLearning.getState().show({ id: c.id, title: c.title, data: 'concept' })
   const now = find()
   if (now) return open(now)
   const stop = useWorkspace.subscribe(() => {

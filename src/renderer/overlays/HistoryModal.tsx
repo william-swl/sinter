@@ -204,10 +204,10 @@ export function HistoryModal({ close }: { close: () => void }) {
         {!!files.length && (
           <div className="flex flex-wrap items-center gap-2">
             {confirm ? (
-              <div role="alert" className="flex flex-wrap items-center gap-2 w-full p-2 rounded border-l-[3px] border-danger bg-danger/5" data-testid="history-confirm">
+              <div role="alert" className="flex flex-wrap items-center gap-2 w-full p-2 rounded border-l-[3px] border-danger bg-danger/5" data-testid="history-confirm" onKeyDown={(e) => { if (e.key === 'Escape' && !restoring && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); ask(false); failRestore(false) } }}>
                 <span className="flex-1 text-dense">{t('desk.undo')}</span>
                 {restoreError && <span className="w-full text-dense text-danger" role="alert" data-testid="history-restore-error">{t('history.restoreFailed')}</span>}
-                <button className="l-btn l-btn-subtle px-3" disabled={restoring} onClick={() => (ask(false), failRestore(false))}>
+                <button className="l-btn l-btn-subtle px-3" autoFocus disabled={restoring} onClick={() => (ask(false), failRestore(false))}>
                   {t('desk.cancel')}
                 </button>
                 <button

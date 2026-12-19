@@ -41,7 +41,7 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
   const shown = step ?? (status?.state === 'canceling' ? lastStep : undefined)
   const tone = failed ? 'bg-danger' : running ? 'bg-accent-fg' : !status && file.indexed ? 'bg-mastered' : 'bg-blind'
   const ingest = () => void window.sinter.ingest.file(file.file).catch(() => toast({ tone: 'warn', title: t('left.importFailed') }))
-  const cancel = () => void window.sinter.ingest.cancel(file.file)
+  const cancel = () => void window.sinter.ingest.cancel(file.file).catch(() => toast({ tone: 'warn', title: t('left.cancelFailed') }))
   const open = () => openRawFile(file.file, file.name, { indexed: file.indexed, busy: !!status, t })
   const [deleting, setDeleting] = useState(false)
   const remove = async () => {
@@ -100,13 +100,15 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
         )}
       </div>
       {file.render && !status && (
-        <span
-          className="block mt-0.5 ml-5 text-meta text-exploring"
+        <button
+          type="button"
+          className="block mt-0.5 ml-5 text-meta text-exploring text-left"
+          onClick={open}
           data-testid="render-problem"
           title={`${t('render.summary', { pages: file.render.pages.join(', ') })} ${t(`render.cause.${file.render.cause}`, { pdf_pages: file.render.pdf_pages, slides: file.render.slides })}`}
         >
           ⚠ {t('render.chip', { count: file.render.pages.length })}
-        </span>
+        </button>
       )}
       {deleting && (
         <ConfirmDelete title={t('desk.deleteRawTitle', { name: file.name })} onConfirm={remove} onClose={() => setDeleting(false)}>
@@ -129,7 +131,7 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
       {status && !failed && shown && (
         <>
           {status.progress && status.progress.total > 0 && (
-            <div className="h-[3px] rounded-sm bg-inset mt-1 ml-5 overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={status.progress.total} aria-valuenow={status.progress.done}>
+            <div className="h-[3px] rounded-sm bg-inset mt-1 ml-5 overflow-hidden" role="progressbar" aria-label={t('ingest.' + status.state)} aria-valuemin={0} aria-valuemax={status.progress.total} aria-valuenow={status.progress.done}>
               <div className="h-full bg-accent-fg" style={{ width: `${Math.round((status.progress.done / status.progress.total) * 100)}%` }} />
             </div>
           )}

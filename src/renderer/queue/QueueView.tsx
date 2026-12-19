@@ -291,7 +291,7 @@ export function QueueView() {
             const isOpening = opening.has(q.id)
             const explore = async () => {
               // A question that is being deleted (or asked about deleting) is not opened.
-              if (opening.has(q.id) || deleting === q.id) return
+              if (opening.has(q.id) || deleting === q.id || editing?.id === q.id) return
               setOpening((s) => new Set(s).add(q.id))
               try {
                 await useLearning.getState().explore(q.id)
@@ -433,7 +433,7 @@ export function QueueView() {
                       <button className="l-btn l-btn-danger l-btn-sm" disabled={deletingBusy} aria-busy={deletingBusy} onClick={() => void removeQuestion(q.id)}>
                         {t('queue.delete')}
                       </button>
-                      <button className="l-btn l-btn-subtle l-btn-sm" disabled={deletingBusy} onClick={() => setDeleting(null)}>
+                      <button className="l-btn l-btn-subtle l-btn-sm" autoFocus disabled={deletingBusy} onClick={() => setDeleting(null)}>
                         {t('settings.cancel')}
                       </button>
                     </span>
@@ -495,7 +495,7 @@ export function QueueView() {
                 {q.status !== 'resolved' && (
                   <div className="flex items-center justify-between border-t border-line-subtle pt-1 text-meta">
                     <span>{q.parent_session_id && <Inherited summary={q.parent_summary} final={!!q.parent_summary_finalized} />}</span>
-                    <button className="l-btn text-accent-soft" disabled={isOpening || deleting === q.id} aria-busy={isOpening} onClick={() => void explore()}>
+                    <button className="l-btn text-accent-soft" disabled={isOpening || deleting === q.id || editing?.id === q.id} aria-busy={isOpening} onClick={() => void explore()}>
                       {isOpening ? t('queue.opening') : `${t('queue.explore')} ↗`}
                     </button>
                   </div>

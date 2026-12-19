@@ -382,6 +382,10 @@
       transform: none;
       background: none;
     }
+    /* Without hover there is nothing to reveal them: the row's own extra actions show too. */
+    .reveal-float.reveal-inline {
+      display: flex;
+    }
   }
 
   /* Switch: a small pill toggle, the one look for on/off settings. */
@@ -625,8 +629,8 @@
     .soft-card,
     .l-btn,
     .l-switch::after {
+      /* Only the travel is shortened: the transform is where the slider and the knob sit, so it must stay. */
       transition-duration: 0.01ms;
-      transform: none;
     }
   }
 }

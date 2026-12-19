@@ -31,7 +31,7 @@ export interface Entry<T> {
 /** The best `limit` matches of each group, groups in the order given, best first inside a group. */
 export function search<T>(query: string, entries: Entry<T>[], groups: string[], limit = 5): Entry<T>[] {
   const scored = entries
-    .map((e) => ({ e, s: Math.max(fuzzyScore(query, e.label) ?? -Infinity, (e.detail ? fuzzyScore(query, e.detail) : null) ?? -Infinity) - (e.detail ? 0.5 : 0) }))
+    .map((e) => ({ e, s: Math.max(fuzzyScore(query, e.label) ?? -Infinity, ((e.detail ? fuzzyScore(query, e.detail) : null) ?? -Infinity) - 0.5) }))
     .filter((x) => x.s > -Infinity)
   return groups.flatMap((g) =>
     scored

@@ -124,12 +124,17 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
       if (records.some(m => inBar(m.target) || [...m.addedNodes, ...m.removedNodes].some(holdsBar))) { bind(); schedule() }
     })
     observer.observe(el, { childList: true, subtree: true })
-    Array.from(el.querySelectorAll<HTMLElement>('[data-dock-id]')).find(button => button.dataset.dockId === activeId)?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
     const size = new ResizeObserver(schedule)
     size.observe(el)
     bind()
     update()
     return () => { size.disconnect(); observer.disconnect(); cancelAnimationFrame(frame); for (const bar of bound) bar.removeEventListener('scroll', schedule) }
+  }, [])
+  // The observers above live as long as the pane; switching tabs only brings the active tab into view.
+  useEffect(() => {
+    host.current?.querySelectorAll<HTMLElement>('[data-dock-id]').forEach(button => {
+      if (button.dataset.dockId === activeId) button.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
+    })
   }, [activeId])
   const focused = useRef<string | null>(null)
   const [closing, setClosing] = useState<string>()
@@ -362,7 +367,12 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
               <span className="truncate max-w-44" title={title}>
                 {title}
               </span>
-              {dirty[tab.id] ? <span aria-hidden className="w-1.5 h-1.5 rounded-full bg-exploring shrink-0" /> : null}
+              {dirty[tab.id] ? (
+                <>
+                  <span aria-hidden className="w-1.5 h-1.5 rounded-full bg-exploring shrink-0" />
+                  <span className="sr-only">{t('desk.unsaved')}</span>
+                </>
+              ) : null}
               <button
                 aria-label={t('desk.close') + ' ' + title}
                 className="l-btn reveal !px-0.5 !h-4 text-fg-3"

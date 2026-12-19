@@ -1,6 +1,6 @@
 import { modLabel } from '../../shared/shortcuts'
 import { Folder, FolderOpen, FolderPlus, FolderX } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useWorkspace } from '../store/workspace'
 
@@ -12,12 +12,16 @@ export function EmptyWorkspace() {
   const { removeRecent } = store
   // One way in at a time: a second click while a folder dialog or an open is under way does nothing.
   const [busy, setBusy] = useState(false)
+  // Two clicks in the same instant both see the state as free; the ref is the lock that cannot be late.
+  const locked = useRef(false)
   const once = (job: () => Promise<unknown>) => async () => {
-    if (busy) return
+    if (locked.current) return
+    locked.current = true
     setBusy(true)
     try {
       await job()
     } finally {
+      locked.current = false
       setBusy(false)
     }
   }
@@ -63,7 +67,7 @@ export function EmptyWorkspace() {
               <div className="space-y-0.5">
                 {recent.map((r) =>
                   r.exists ? (
-                    <button key={r.root} type="button" disabled={busy} className="l-row justify-between h-auto py-1.5 disabled:opacity-60" onClick={() => void openRecent(r.root)}>
+                    <button key={r.root} type="button" disabled={busy} title={r.displayPath} className="l-row justify-between h-auto py-1.5 disabled:opacity-60" onClick={() => void openRecent(r.root)}>
                       <span className="flex items-center gap-2 min-w-0">
                         <Folder className="w-3.5 h-3.5 text-fg-3 shrink-0" />
                         <span className="min-w-0">

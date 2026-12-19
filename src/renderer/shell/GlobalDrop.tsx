@@ -48,7 +48,10 @@ export function GlobalDrop() {
       window.sinter.ingest
         .importFiles(files)
         .then(reportImport)
-        .then((done) => window.dispatchEvent(new CustomEvent<ImportedDetail>(IMPORTED_EVENT, { detail: { files: done.added, total: files.length } })))
+        .then((done) => {
+          // Nothing was added (every file failed): there is nothing for the rest of the window to react to.
+          if (done.added.length > 0) window.dispatchEvent(new CustomEvent<ImportedDetail>(IMPORTED_EVENT, { detail: { files: done.added, total: files.length } }))
+        })
         .catch(() => toast({ tone: 'warn', title: t('left.importFailed') }))
     }
     window.addEventListener('dragenter', enter)

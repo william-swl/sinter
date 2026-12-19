@@ -32,7 +32,8 @@ export function BriefDialog() {
   const [message, setMessage] = useState<{ text: string; tone: 'ok' | 'error' | 'info' } | null>(null)
   const [exporting, setExporting] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
+  const mounted = useRef(true)
+  useEffect(() => () => { mounted.current = false; clearTimeout(timer.current) }, [])
   const [copied, setCopied] = useState(false)
   // R-BRIEF-03: the right side shows the brief as it reads, or as the Markdown that will be saved.
   const [source, setSource] = useState(false)
@@ -82,6 +83,7 @@ export function BriefDialog() {
     if (!preview || exporting) return
     setExporting(true)
     const out = await window.sinter.brief.export(request, preview.hash).catch(() => null)
+    if (!mounted.current) return
     setExporting(false)
     if (!out) return setMessage({ text: t('brief.failed'), tone: 'error' })
     setMessage(out.status === 'saved' ? { text: t('brief.saved', { path: out.path }), tone: 'ok' } : { text: t(`brief.${out.status}`), tone: 'info' })

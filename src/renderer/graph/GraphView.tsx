@@ -34,6 +34,7 @@ export function GraphView() {
   const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [removing, remove] = useState(false)
+  const [updating, setUpdating] = useState(false)
   const [minimap, setMinimap] = useState(false)
   // R-GRAPH-04: a compact "new concept" button instead of a permanent input, a search over the nodes and two layers to thin the map.
   const [creating, setCreating] = useState(false)
@@ -206,7 +207,9 @@ export function GraphView() {
     return skip
   }
   function position(id: string, point: { x: number; y: number }, collapsed = graph?.nodes[id]?.collapsed) {
-    if (graph) void commit(view.root, { kind: 'graph', graph: { ...graph, nodes: { ...graph.nodes, [id]: { ...point, collapsed } } } })
+    // The latest saved graph, not the one this render saw: a drag or a move may have saved since.
+    const latest = useWorkspace.getState().view
+    if (latest?.root === view.root && latest.graph) void commit(view.root, { kind: 'graph', graph: { ...latest.graph, nodes: { ...latest.graph.nodes, [id]: { ...point, collapsed } } } })
   }
   // R-GRAPH-03: lay the whole map out again; only positions change.
   // The one pending "bring into view" move: a newer one replaces it, and leaving the view cancels it.
@@ -227,7 +230,21 @@ export function GraphView() {
     // The map is brought into view once the nodes have moved.
     fitLater(250, () => void flow?.fitView({ duration: 300, padding: 0.15 }))
     // Tidying moves every node, so it can be taken back in one step.
-    toast({ tone: 'success', title: t('desk.tidied'), action: { label: t('desk.undoTidy'), run: () => void commit(view.root, { kind: 'graph', graph: before }) } })
+    // Only what tidy itself placed is taken back: a node dragged since stays where it was put.
+    const tidied = useWorkspace.getState().view?.graph
+    const undo = () => {
+      const current = useWorkspace.getState().view?.graph
+      if (!current) return
+      const back = { ...current.nodes }
+      for (const id of Object.keys(placed)) {
+        const now = current.nodes[id]
+        if (now?.x !== tidied?.nodes[id]?.x || now?.y !== tidied?.nodes[id]?.y) continue
+        if (before.nodes[id]) back[id] = before.nodes[id]
+        else delete back[id]
+      }
+      void commit(view.root, { kind: 'graph', graph: { ...current, nodes: back } })
+    }
+    toast({ tone: 'success', title: t('desk.tidied'), action: { label: t('desk.undoTidy'), run: undo } })
   }
   const at = Math.min(hitAt, hits.length - 1)
   function step(back: boolean) {
@@ -243,6 +260,14 @@ export function GraphView() {
     const folds = Object.entries(graph?.nodes ?? {}).filter(([id, p]) => p.collapsed && ancestorsOf(target.id).includes(id))
     if (folds.length && graph) void commit(view.root, { kind: 'graph', graph: { ...graph, nodes: { ...graph.nodes, ...Object.fromEntries(folds.map(([id, p]) => [id, { ...p, collapsed: false }])) } } })
     fitLater(folds.length ? 250 : 0, () => void flow?.fitView({ nodes: [{ id: target.id }], duration: 300, maxZoom: 1.2 }))
+  }
+  async function busy(job: Promise<unknown>) {
+    setUpdating(true)
+    try {
+      await job
+    } finally {
+      setUpdating(false)
+    }
   }
   async function move(id: string, parent: string) {
     const dragged = view.concepts.find((n) => n.id === id)
@@ -481,14 +506,14 @@ export function GraphView() {
             <button className="l-btn" onClick={() => useLearning.getState().show({ id: c.id, title: c.title, data: 'concept' })}>
               {t('desk.openConcept')}
             </button>
-            <select className="l-select !mt-0 !w-auto" aria-label={t('desk.statusOf', { title: c.title })} value={c.status} onChange={(e) => void edit(c.id, { status: e.target.value as ConceptStatus })}>
+            <select className="l-select !mt-0 !w-auto" aria-label={t('desk.statusOf', { title: c.title })} value={c.status} disabled={updating} aria-busy={updating} onChange={(e) => void busy(edit(c.id, { status: e.target.value as ConceptStatus }))}>
               {CONCEPT_STATUSES.map((s) => (
                 <option key={s} value={s}>
                   {t('desk.' + s)}
                 </option>
               ))}
             </select>
-            <select className="l-select !mt-0 !w-auto" aria-label={t('desk.parentOf', { title: c.title })} value={c.parent_id && c.parent_id !== 'root' ? c.parent_id : 'root'} onChange={(e) => void move(c.id, e.target.value)}>
+            <select className="l-select !mt-0 !w-auto" aria-label={t('desk.parentOf', { title: c.title })} value={c.parent_id && c.parent_id !== 'root' ? c.parent_id : 'root'} disabled={updating} aria-busy={updating} onChange={(e) => void busy(move(c.id, e.target.value))}>
               <option value="root">{t('desk.topLevel')}</option>
               {view.concepts
                 .filter((n) => n.id !== c.id && (!skipFor(c.id).has(n.id) || n.id === c.parent_id))
@@ -511,7 +536,7 @@ export function GraphView() {
             <div>
               {t('desk.impact', { children, refs })}
               <p>{t(children || refs ? 'desk.referenced' : 'desk.deleteConfirm')}</p>
-              <button className="l-btn l-btn-subtle" onClick={() => remove(false)}>
+              <button className="l-btn l-btn-subtle" autoFocus onClick={() => remove(false)}>
                 {t('desk.cancel')}
               </button>{' '}
               {!children && !refs && (
@@ -525,6 +550,7 @@ export function GraphView() {
                     try {
                       if (await guard([c.id]) && (await commit(view.root, { kind: 'remove', id: c.id, hash: (await window.sinter.note(view.root, c.id)).hash }))) {
                         // The concept is gone: nothing stays selected, and the question is closed.
+                        useLearning.getState().dropTabs({ id: c.id })
                         select('')
                         remove(false)
                       }

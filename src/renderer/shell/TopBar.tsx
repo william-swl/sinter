@@ -39,14 +39,14 @@ export function TopBar({ compiler, theme, onToggleTheme, showLeftToggle, showRig
 
   return (
     <header className={`app-drag h-10 shrink-0 flex items-center justify-between pr-3 ${isMacPlatform() && !fullscreen ? 'pl-[76px]' : 'pl-3'} border-b border-line-subtle bg-app`}>
-      <div className="flex items-center gap-2.5 min-w-0">
+      <div className="flex items-center gap-1 sm:gap-2.5 min-w-0">
         {showLeftToggle && (
           <button type="button" className="l-btn aria-pressed:bg-[var(--bg-selected)]" aria-pressed={!leftCollapsed} title={t('topbar.toggleLeft', { key: modLabel('B') })} aria-label={t('topbar.toggleLeft', { key: modLabel('B') })} onClick={onToggleLeft}>
             <PanelLeft className="w-3.5 h-3.5" />
           </button>
         )}
         <WorkspaceMenu />
-        {compiler && <span className="h-4 w-px bg-line mx-0.5" aria-hidden />}
+        {compiler && <span className="hidden sm:block h-4 w-px bg-line mx-0.5" aria-hidden />}
         {compiler && (
           <button className="l-btn" aria-label={t('desk.browse')} title={t('desk.browse')} onClick={() => openWeb()}>
             <Globe size={14} />
@@ -60,7 +60,7 @@ export function TopBar({ compiler, theme, onToggleTheme, showLeftToggle, showRig
       </div>
 
       <div className="flex min-w-0 flex-1 items-center justify-center gap-2 overflow-x-clip px-2">{compiler}</div>
-      <div className="flex items-center gap-1 shrink-0">
+      <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
         <button type="button" className="l-btn px-2" title={`${t('settings.open')} (${modLabel(',')})`} aria-label={t('settings.open')} onClick={() => useSettingsDialog.getState().show()}>
           <Settings className="w-3.5 h-3.5" />
         </button>

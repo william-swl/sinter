@@ -41,6 +41,7 @@ export function menuProps(close: () => void) {
 /** For an inline "are you sure?" area: Escape backs out of it, and only it. */
 export const onEscape = (cancel: () => void) => (e: ReactKeyboardEvent) => {
   if (e.key !== 'Escape' || e.nativeEvent.isComposing) return
+  e.preventDefault()
   e.stopPropagation()
   cancel()
 }

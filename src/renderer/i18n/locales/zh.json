@@ -40,6 +40,7 @@
     "titleTip": "知识库（{{key}}）",
     "importFailed": "无法导入这些文件。",
     "imported": "已导入 {{done}} / {{total}} 个文件",
+    "cancelFailed": "无法取消摄入。",
     "dropHint": "松开鼠标，把文件导入到资料",
     "clearFilter": "清除筛选",
     "noMatch": "没有匹配“{{query}}”的内容。",

@@ -66,6 +66,8 @@ export function ActivityView() {
       () => toast({ tone: 'warn', title: t('chat.copyFailed') })
     )
   useEffect(() => {
+    // The technical log has its own list and its own subscription; this one rests while it is shown.
+    if (tech) return
     let active = true
     // A burst of events (an import writes dozens) is one reload shortly after the last of them.
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -85,7 +87,7 @@ export function ActivityView() {
       clearTimeout(timer)
       off()
     }
-  }, [attempt, root])
+  }, [attempt, root, tech])
   const problem = (e: LogEvent) => e.event === 'error.caught' || e.event === 'circuit.tripped' || e.event === 'ingest.degraded'
   // A row's key is the event itself (time, name, text), told apart from an identical one only by how many came before it — so it survives new events arriving at the top.
   const seen = new Map<string, number>()
@@ -112,6 +114,8 @@ export function ActivityView() {
   /** Today's events show the time; older ones show the day too. */
   const stamp = (iso: string) => {
     const d = new Date(iso)
+    // A time that cannot be read is shown as it was written, not as "NaN".
+    if (Number.isNaN(d.getTime())) return iso
     const same = d.toDateString() === new Date().toDateString()
     return same ? localTime(iso) : `${d.getMonth() + 1}/${d.getDate()} ${localTime(iso).slice(0, 5)}`
   }

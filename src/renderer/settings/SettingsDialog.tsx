@@ -6,6 +6,7 @@ import type { TaskType } from '../../shared/schema'
 import { useSettingsDialog } from '../store/settings'
 import { useWorkspace } from '../store/workspace'
 import { Modal } from '../ui/Modal'
+import { onEscape } from '../ui/menu'
 import { ProviderPanel } from '../workspace/ProviderPanel'
 import { SEARCH_ENGINES, type SearchEngine } from '../../shared/address'
 import { toast } from '../store/toasts'
@@ -141,7 +142,7 @@ function Dialog() {
           <div className="mt-3 p-2.5 rounded-lg border-l-[3px] border-exploring bg-ink/[0.04] text-meta text-fg-body flex items-center justify-between gap-3" data-testid="project-banner">
             <span>{t('settings.projectBanner', { routes: Object.keys(view.overrides ?? {}).length, providers: view.providers.filter((p) => p.scope === 'project').length })}</span>
             {confirmShared ? (
-              <span className="shrink-0 flex items-center gap-1.5" role="alert" data-testid="shared-confirm">
+              <span className="shrink-0 flex items-center gap-1.5" role="alert" data-testid="shared-confirm" onKeyDown={onEscape(() => setConfirmShared(false))}>
                 <span className="text-danger">{t('settings.useSharedAsk')}</span>
                 <button
                   className="l-btn px-2 border-danger text-danger"
@@ -154,7 +155,7 @@ function Dialog() {
                 >
                   {t('settings.useShared')}
                 </button>
-                <button className="l-btn l-btn-subtle px-2" onClick={() => setConfirmShared(false)}>
+                <button className="l-btn l-btn-subtle px-2" autoFocus onClick={() => setConfirmShared(false)}>
                   {t('settings.cancel')}
                 </button>
               </span>
@@ -174,6 +175,16 @@ function Dialog() {
               id={`settings-tab-${id}`}
               aria-selected={tab === id}
               aria-controls={`settings-panel-${id}`}
+              tabIndex={tab === id ? 0 : -1}
+              onKeyDown={(e) => {
+                const ids = ['providers', 'routing', 'general'] as const
+                const at = ids.indexOf(id)
+                const next = e.key === 'ArrowRight' ? ids[(at + 1) % 3] : e.key === 'ArrowLeft' ? ids[(at + 2) % 3] : e.key === 'Home' ? ids[0] : e.key === 'End' ? ids[2] : undefined
+                if (!next) return
+                e.preventDefault()
+                document.getElementById(`settings-tab-${next}`)?.focus()
+                confirmProvider(() => (setEditing(null), setTab(next)))
+              }}
               className="px-3 py-1.5 text-ui -mb-px border-b-2 aria-selected:border-accent aria-selected:text-fg border-transparent text-fg-2 hover:text-fg"
               onClick={() => id !== tab && confirmProvider(() => (setEditing(null), setTab(id)))}
             >
@@ -191,7 +202,7 @@ function Dialog() {
           const dot = h?.ok === true ? 'bg-mastered' : h?.ok === false ? 'bg-danger' : 'bg-blind'
           const confirming = removing === p.id
           return (
-            <div key={p.id} className="mt-1.5 p-2.5 rounded-lg border border-line-subtle flex items-start justify-between gap-3" data-testid="provider-card">
+            <div key={p.id} className="mt-1.5 p-2.5 rounded-lg border border-line-subtle flex items-start justify-between gap-3" data-testid="provider-card" onKeyDown={confirming ? onEscape(() => setRemoving(null)) : undefined}>
               <div className="min-w-0">
                 <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1.5 ${dot}`} />
                 <b className="text-fg">{p.id}</b>
@@ -220,7 +231,7 @@ function Dialog() {
                     >
                       {t('settings.confirmRemove')}
                     </button>
-                    <button className="l-btn l-btn-subtle px-2" onClick={() => setRemoving(null)}>
+                    <button className="l-btn l-btn-subtle px-2" autoFocus onClick={() => setRemoving(null)}>
                       {t('settings.cancel')}
                     </button>
                   </>
@@ -415,7 +426,7 @@ function ProviderForm({
       <div className="grid grid-cols-2 gap-2.5">
         <label className="block mt-2 text-xs text-fg-2">
           {t('settings.name')} *
-          <input className="l-input" value={id} disabled={!!entry} onChange={(e) => stale(setId)(e.target.value)} />
+          <input className="l-input" value={id} disabled={!!entry} aria-invalid={(!!idError && !!id) || undefined} aria-describedby={idError && id ? 'provider-id-error' : undefined} onChange={(e) => stale(setId)(e.target.value)} />
         </label>
         <label className="block mt-2 text-xs text-fg-2">
           {t('settings.type')}
@@ -426,7 +437,7 @@ function ProviderForm({
           </select>
         </label>
       </div>
-      {idError && id && <p className="m-0 mt-1 text-xs text-danger">{idError}</p>}
+      {idError && id && <p id="provider-id-error" role="alert" className="m-0 mt-1 text-xs text-danger">{idError}</p>}
       {hasProject && !entry && (
         <label className="block mt-2 text-xs text-fg-2">
           {t('settings.scope')}

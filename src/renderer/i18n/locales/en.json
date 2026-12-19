@@ -40,6 +40,7 @@
     "titleTip": "Knowledge base ({{key}})",
     "importFailed": "Could not import the files.",
     "imported": "Imported {{done}} of {{total}} files",
+    "cancelFailed": "Could not cancel the ingest.",
     "dropHint": "Drop files to import them into Sources",
     "clearFilter": "Clear filter",
     "noMatch": "Nothing matches “{{query}}”.",

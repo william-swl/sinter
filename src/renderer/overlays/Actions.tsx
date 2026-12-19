@@ -242,6 +242,11 @@ export function Actions() {
               <>
                 <input
                   autoFocus
+                  role="combobox"
+                  aria-expanded
+                  aria-controls="palette-list"
+                  aria-autocomplete="list"
+                  aria-activedescendant={list.length ? `palette-opt-${Math.min(pos, list.length - 1)}` : undefined}
                   className="l-input !mt-0"
                   placeholder={t('desk.searchPlaceholder')}
                   value={value}
@@ -263,12 +268,14 @@ export function Actions() {
                     }
                   }}
                 />
-                <div role="listbox" className={`mt-2 max-h-[50vh] overflow-auto ${searching ? 'opacity-70' : ''}`} aria-busy={searching} data-testid="palette">
+                <div id="palette-list" role="listbox" className={`mt-2 max-h-[50vh] overflow-auto ${searching ? 'opacity-70' : ''}`} aria-busy={searching} data-testid="palette">
                   {list.map((e, i) => (
                     <div key={`${e.group}:${i}`}>
                       {(i === 0 || list[i - 1]!.group !== e.group) && <div className="px-2 pt-2 pb-0.5 text-xs text-fg-3">{t(`desk.group.${e.group}`)}</div>}
                       <button
                         role="option"
+                        id={`palette-opt-${i}`}
+                        tabIndex={-1}
                         aria-selected={Math.min(pos, list.length - 1) === i}
                         disabled={e.value.kind === 'hit' && found.query !== query}
                         onClick={() => go(e.value)}

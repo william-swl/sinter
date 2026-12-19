@@ -16,6 +16,12 @@ export function CompilerPill() {
   const box = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
+  const skipButton = useRef<HTMLButtonElement>(null)
+  // Backing out of "skip all?" puts the focus back on the button that asked it, which the question had replaced.
+  const backOut = () => {
+    setConfirming(false)
+    requestAnimationFrame(() => skipButton.current?.focus())
+  }
   const concepts = useWorkspace((s) => s.view?.concepts) ?? []
   // R-COMP-08: the list of what is waiting and why it failed closes on Escape or a click elsewhere.
   useEffect(() => {
@@ -29,7 +35,7 @@ export function CompilerPill() {
       }
       if (e instanceof KeyboardEvent && confirming) {
         // Escape first backs out of "skip all?", and only then closes the list.
-        setConfirming(false)
+        backOut()
         return
       }
       if (e instanceof KeyboardEvent || !box.current?.contains(e.target as Node)) {
@@ -139,7 +145,7 @@ export function CompilerPill() {
               <div className="space-y-1.5 pt-1" role="alert" data-testid="skip-confirm">
                 <p className="text-fg-2">{t('compiler.skipAsk', { count: detail.pending })}</p>
                 <div className="flex justify-end gap-1.5">
-                  <button type="button" className="l-btn l-btn-subtle l-btn-sm" autoFocus onClick={() => setConfirming(false)}>
+                  <button type="button" className="l-btn l-btn-subtle l-btn-sm" autoFocus onClick={backOut}>
                     {t('desk.cancel')}
                   </button>
                   <button
@@ -159,7 +165,7 @@ export function CompilerPill() {
               </div>
             ) : (
               <div className="flex justify-end pt-1">
-                <button type="button" className="l-btn l-btn-subtle l-btn-sm" onClick={() => setConfirming(true)}>
+                <button ref={skipButton} type="button" className="l-btn l-btn-subtle l-btn-sm" onClick={() => setConfirming(true)}>
                   {t('compiler.skip')}
                 </button>
               </div>
