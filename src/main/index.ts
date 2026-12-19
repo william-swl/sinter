@@ -83,6 +83,11 @@ function createWindow(): BrowserWindow {
   })
 
   // Workbench links are separate from navigation inside guest tabs.
+  // A page that crashed can no longer answer the unsaved-work question or report its drafts: nothing is left to protect, so quitting is allowed.
+  win.webContents.on('render-process-gone', () => {
+    dirty = false
+    pendingExit = null
+  })
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
     return { action: 'deny' }

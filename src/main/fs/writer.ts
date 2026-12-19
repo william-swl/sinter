@@ -116,16 +116,28 @@ export class Writer {
       const abs = join(this.root, change.path)
       if (change.content === null) {
         this.internal.register(change.path, DELETED)
-        await unlink(abs).catch((e: NodeJS.ErrnoException) => {
-          if (e.code !== 'ENOENT') throw e
-        })
+        try {
+          await unlink(abs).catch((e: NodeJS.ErrnoException) => {
+            if (e.code !== 'ENOENT') throw e
+          })
+        } catch (e) {
+          // Nothing was deleted, so no event is coming: the registration would only swallow a later real one.
+          this.internal.consume(change.path, DELETED)
+          throw e
+        }
       } else {
-        this.internal.register(change.path, sha256(change.content))
-        await mkdir(dirname(abs), { recursive: true })
-        // R-FS-09: the temporary file sits in a watched folder; its events are not external edits.
-        await this.write(abs, change.content, {
-          tmpfileCreated: (tmp) => this.internal.markTransient(relative(this.root, tmp).split(sep).join('/'))
-        })
+        const hash = sha256(change.content)
+        this.internal.register(change.path, hash)
+        try {
+          await mkdir(dirname(abs), { recursive: true })
+          // R-FS-09: the temporary file sits in a watched folder; its events are not external edits.
+          await this.write(abs, change.content, {
+            tmpfileCreated: (tmp) => this.internal.markTransient(relative(this.root, tmp).split(sep).join('/'))
+          })
+        } catch (e) {
+          this.internal.consume(change.path, hash)
+          throw e
+        }
       }
       done.push(change.path)
     }

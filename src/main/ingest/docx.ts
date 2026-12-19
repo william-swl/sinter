@@ -13,8 +13,10 @@ function turndownForDocx(): TurndownService {
   td.addRule('table', {
     filter: 'table',
     replacement: (_content, node) => {
-      const rows = Array.from((node as Element).querySelectorAll('tr')).map((tr) =>
-        Array.from(tr.querySelectorAll('th,td')).map((c) => (c.textContent ?? '').replace(/\s+/g, ' ').trim().replace(/\|/g, '\\|'))
+      // Only this table's own rows and cells: a table inside a cell is part of that cell's text, not more rows.
+      const own = Array.from((node as Element).querySelectorAll('tr')).filter((tr) => tr.closest('table') === node)
+      const rows = own.map((tr) =>
+        Array.from(tr.querySelectorAll('th,td')).filter((c) => c.closest('tr') === tr).map((c) => (c.textContent ?? '').replace(/\s+/g, ' ').trim().replace(/\|/g, '\\|'))
       )
       if (!rows.length) return ''
       const width = Math.max(...rows.map((r) => r.length))

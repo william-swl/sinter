@@ -171,6 +171,12 @@ describe('IPC handlers', () => {
     await handlers[IpcChannel.sourceRead]('raw/my paper.pdf', 'p3_chunk2')
     expect(services.readSource).toHaveBeenCalledWith('raw/my paper.pdf', 'p3_chunk2')
     expect(() => handlers[IpcChannel.sourceRead]('raw/paper.pdf', '../chunk')).toThrow('Invalid chunk id')
+    // A sheet named in Chinese gives a chunk id in Chinese; a long page may be cited in full.
+    await handlers[IpcChannel.sourceRead]('raw/data.xlsx', '销售数据_chunk1')
+    expect(services.readSource).toHaveBeenLastCalledWith('raw/data.xlsx', '销售数据_chunk1')
+    expect(() => handlers[IpcChannel.sourceRead]('raw/data.xlsx', 'a/b')).toThrow('Invalid chunk id')
+    await handlers[IpcChannel.sourceCitations]('x'.repeat(100_000))
+    expect(() => handlers[IpcChannel.sourceCitations]('x'.repeat(200_001))).toThrow('Invalid text')
     await handlers[IpcChannel.briefPreview]({ concepts: [], claims: ['cl_1'], zh: false })
     expect(briefApi.preview).toHaveBeenCalledWith({ concepts: [], claims: ['cl_1'], zh: false })
     await handlers[IpcChannel.briefExport]({ concepts: [], claims: [], zh: true }, 'abcd1234abcd1234')

@@ -64,7 +64,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       ]
       void Promise.all([api.workspace.current(), api.workspace.recent(), api.providers.status(), api.workspace.startupFailure()]).then(
         ([view, recent, providers, failure]) => {
-          set({ ready: true, view: get().view ?? view, recent, providers })
+          // A status the main process already pushed while these were being read is newer than the one just read.
+          set({ ready: true, view: get().view ?? view, recent, providers: get().providers ?? providers })
           // The workspace of last time did not open (locked by another window, say): the welcome page is not left unexplained.
           if (failure && !get().view) toast({ tone: 'warn', title: i18n.t(`left.openFailed.${failure.reason}`), detail: failure.reason === 'other' ? failure.message : i18n.t(`left.openFailed.${failure.reason}Hint`) })
         },

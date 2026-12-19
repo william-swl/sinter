@@ -130,13 +130,18 @@ function chartObject(space: XNode): SlideObject | null {
   })
   if (!series.length) return null
   const categories = series.reduce((a, s) => (s.cat.pts.length > a.length ? s.cat.pts : a), [] as { idx: number; v: string }[])
-  const rows = Math.max(categories.length, ...series.map((s) => s.val.count))
+  // The point count is only what the file claims: a damaged one must not make a table of millions of empty rows.
+  const claimed = Math.max(categories.length, ...series.map((s) => s.val.count))
+  const rows = Math.min(claimed, MAX_CHART_ROWS)
   const table: string[][] = [['Category', ...series.map((s) => cell(s.name))]]
   for (let i = 0; i < rows; i++) {
     table.push([cell(categories.find((c) => c.idx === i)?.v ?? String(i + 1)), ...series.map((s) => cell(s.val.pts.find((p) => p.idx === i)?.v ?? ''))])
   }
-  return { label: 'Chart', text: `${titleText || 'chart'} (${kind})\n${mdTable(table)}`, kind: 'table' }
+  const cut = claimed > rows ? `\n(only the first ${MAX_CHART_ROWS} of ${claimed} rows are shown)` : ''
+  return { label: 'Chart', text: `${titleText || 'chart'} (${kind})\n${mdTable(table)}${cut}`, kind: 'table' }
 }
+
+const MAX_CHART_ROWS = 1000
 
 async function readSlide(zip: Awaited<ReturnType<typeof openOoxml>>, path: string): Promise<{ content: SlideContent; hidden: boolean }> {
   const doc = await readXml(zip, path)

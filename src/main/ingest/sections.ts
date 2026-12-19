@@ -157,7 +157,21 @@ export function splitByHeadings(lines: SourceLine[]): SplitResult {
 /** Markdown / plain text / converted web pages. */
 export function markdownSections(markdown: string, title: string, maxLevel = 3): SplitResult {
   const heading = new RegExp(`^#{1,${maxLevel}}\\s+\\S`)
-  const lines = markdown.split('\n').map((text) => ({ text, heading: heading.test(text) }))
+  // A `#` inside a fenced code block is a comment of the code, not a heading.
+  let fence = ''
+  const lines = markdown.split('\n').map((text) => {
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(text)?.[1]
+    if (fence) {
+      if (marker && marker[0] === fence[0] && marker.length >= fence.length && !text.slice(text.indexOf(marker) + marker.length).trim()) fence = ''
+      return { text, heading: false }
+    }
+    // An opening backtick fence may not have a backtick in its info text: ```code``` on one line is inline code.
+    if (marker && !(marker[0] === '`' && text.slice(text.indexOf(marker) + marker.length).includes('`'))) {
+      fence = marker
+      return { text, heading: false }
+    }
+    return { text, heading: heading.test(text) }
+  })
   const split = splitByHeadings(lines)
   if (split.sections.length) return split
   return { text: split.text, sections: [{ id: 's1', title, start: 0, end: split.text.length, summary: '' }] }

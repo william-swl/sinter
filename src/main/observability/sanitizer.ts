@@ -28,6 +28,14 @@ export function redactString(value: string): string {
 
 export const CIRCULAR = '[Circular]'
 
+/** Under a sensitive key every text is hidden, however deep: a whole object or list can hold the secret. */
+function mask(value: unknown, depth = 0): unknown {
+  if (typeof value === 'string' || depth > 8) return REDACTED
+  if (Array.isArray(value)) return value.map((v) => mask(v, depth + 1))
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, mask(v, depth + 1)]))
+  return value
+}
+
 export function sanitize(value: unknown, ancestors: WeakSet<object> = new WeakSet()): unknown {
   if (typeof value === 'string') return redactString(value)
   if (value && typeof value === 'object' && ancestors.has(value)) return CIRCULAR
@@ -39,21 +47,21 @@ export function sanitize(value: unknown, ancestors: WeakSet<object> = new WeakSe
   }
   if (value && typeof value === 'object') {
     if (value instanceof Error) return { name: value.name, message: redactString(value.message), stack: value.stack && redactString(value.stack) }
-    const record = value as Record<string, unknown>
+    let record = value as Record<string, unknown>
     // R-OBS-04: image payloads never reach disk, even when full prompts are logged.
     if (record.type === 'image' && (typeof record.dataBase64 === 'string' || typeof record.data === 'string')) {
-      return {
+      record = {
         ...record,
         ...(typeof record.dataBase64 === 'string' ? { dataBase64: REDACTED } : {}),
         ...(typeof record.data === 'string' ? { data: REDACTED } : {})
       }
     }
     if (record.type === 'image_url' && record.image_url && typeof record.image_url === 'object') {
-      return { ...record, image_url: { ...(record.image_url as Record<string, unknown>), url: REDACTED } }
+      record = { ...record, image_url: { ...(record.image_url as Record<string, unknown>), url: REDACTED } }
     }
     ancestors.add(value)
     const out = Object.fromEntries(
-      Object.entries(record).map(([k, v]) => [k, typeof v === 'string' && isSensitiveKey(k) ? REDACTED : sanitize(v, ancestors)])
+      Object.entries(record).map(([k, v]) => [k, isSensitiveKey(k) ? mask(v) : sanitize(v, ancestors)])
     )
     ancestors.delete(value)
     return out

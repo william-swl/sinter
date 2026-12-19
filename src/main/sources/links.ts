@@ -75,7 +75,8 @@ export function extractLinks(rawText: string): LinkCandidate[] {
       if (marker && marker[0] === fence[0] && marker.length >= fence.length) fence = ''
       continue
     }
-    if (marker) {
+    // ```text``` on one line is an inline span, not the start of a block that would swallow the rest.
+    if (marker && !(marker[0] === '`' && raw.slice(raw.indexOf(marker) + marker.length).includes('`'))) {
       fence = marker
       continue
     }

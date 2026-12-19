@@ -24,22 +24,27 @@ export function parseEnvOutput(stdout: string): Record<string, string> | null {
   return env
 }
 
-export function loadLoginShellEnv(opts: ShellEnvOptions = {}): Promise<NodeJS.ProcessEnv> {
+/** The login shell's environment, or null when it could not be read (timeout, shell error, unreadable output). */
+function readLoginShellEnv(opts: ShellEnvOptions = {}): Promise<NodeJS.ProcessEnv | null> {
   const base = opts.base ?? process.env
   const shell = opts.shell ?? base['SHELL'] ?? '/bin/zsh'
   return new Promise((resolve) => {
     // csh and tcsh accept `-l` only as the sole option, so they get an interactive shell without it.
-    const script = `printf '${BEGIN}'; /usr/bin/env -0; printf '${END}'`
+    const script = `printf '${BEGIN}'; env -0; printf '${END}'`
     execFile(
       shell,
       /(^|\/)t?csh$/.test(shell) ? ['-ic', script] : ['-ilc', script],
       { timeout: opts.timeoutMs ?? 5000, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 },
       (error, stdout) => {
         const parsed = error ? null : parseEnvOutput(stdout)
-        resolve(parsed ? { ...base, ...parsed } : { ...base })
+        resolve(parsed ? { ...base, ...parsed } : null)
       }
     )
   })
+}
+
+export async function loadLoginShellEnv(opts: ShellEnvOptions = {}): Promise<NodeJS.ProcessEnv> {
+  return (await readLoginShellEnv(opts)) ?? { ...(opts.base ?? process.env) }
 }
 
 let cached: Promise<NodeJS.ProcessEnv> | null = null
@@ -51,6 +56,15 @@ export function resetLoginShellEnv(): void {
 
 /** Cached until `resetLoginShellEnv()`; an explicit provider re-check resets it. */
 export function loginShellEnv(): Promise<NodeJS.ProcessEnv> {
-  cached ??= loadLoginShellEnv()
-  return cached
+  if (cached) return cached
+  const base = process.env
+  const reading = readLoginShellEnv().then((env) => {
+    // A failed read is not kept for the whole session: the next call after a short pause tries again.
+    if (!env) setTimeout(() => cached === reading && (cached = null), RETRY_AFTER_MS).unref()
+    return env ?? { ...base }
+  })
+  cached = reading
+  return reading
 }
+
+const RETRY_AFTER_MS = 30_000

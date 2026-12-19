@@ -63,6 +63,8 @@ const QUESTION_ID = /^q_[0-9a-z]{26}$/
 const SESSION_ID = /^sess_[0-9A-HJKMNP-TV-Z]{26}$/
 const MESSAGE_ID = /^m_[0-9a-z]{26}$/
 const MAX_TEXT = 20000
+/** A concept or claim page whose citations are checked can be much longer than a chat message. */
+const MAX_DOCUMENT_TEXT = 200_000
 const MAX_FILES = 50
 
 // Renderer input is untrusted: every handler validates before acting.
@@ -76,8 +78,8 @@ function matching(value: unknown, re: RegExp, what: string): string {
   return value
 }
 
-function text(value: unknown): string {
-  if (typeof value !== 'string' || value.length > MAX_TEXT) throw new Error('Invalid text')
+function text(value: unknown, max = MAX_TEXT): string {
+  if (typeof value !== 'string' || value.length > max) throw new Error('Invalid text')
   return value
 }
 
@@ -103,7 +105,7 @@ function rawFile(value: unknown): string {
 }
 
 function chunkId(value: unknown): string {
-  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(value)) throw new Error('Invalid chunk id')
+  if (typeof value !== 'string' || !/^[\p{L}\p{N}_-]{1,80}$/u.test(value)) throw new Error('Invalid chunk id')
   return value
 }
 
@@ -174,7 +176,7 @@ export function createIpcHandlers(deps: IpcDeps) {
     [IpcChannel.ingestCancel]: (file: unknown) => s.cancelIngest(rawFile(file)),
     [IpcChannel.ingestReingest]: (file: unknown) => s.reingest(rawFile(file)),
     [IpcChannel.ingestStatus]: () => s.ingestStatus(),
-    [IpcChannel.sourceCitations]: (body: unknown) => s.citationsIn(text(body)),
+    [IpcChannel.sourceCitations]: (body: unknown) => s.citationsIn(text(body, MAX_DOCUMENT_TEXT)),
     [IpcChannel.sourceOutline]: (source: unknown) => s.readOutline(rawFile(source)),
     [IpcChannel.sourceRead]: (source: unknown, id: unknown) => s.readSource(rawFile(source), chunkId(id)),
     [IpcChannel.briefPreview]: (request: unknown) => s.brief().preview(request),

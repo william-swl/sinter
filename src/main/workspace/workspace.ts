@@ -64,6 +64,8 @@ export class Workspace {
   private claims: Claim[] = []
   private current: WorkspaceView | null = null
   private refreshing: Promise<void> = Promise.resolve()
+  /** Set when closing starts: a commit finishing after that must not start another refresh, which would write INDEX.md past the lock's release. */
+  private closing = false
 
   private constructor(
     readonly root: string,
@@ -80,7 +82,7 @@ export class Workspace {
       ...(opts.onLog ? { onEvent: opts.onLog } : {})
     })
     this.writer = new Writer(root, this.internal, (paths) => {
-      if (!(paths.length === 1 && (paths[0] === INDEX_FILE || paths[0] === STATE))) void this.refresh()
+      if (!this.closing && !(paths.length === 1 && (paths[0] === INDEX_FILE || paths[0] === STATE))) void this.refresh()
     })
     this.watcher = new WorkspaceWatcher({
       root,
@@ -215,9 +217,11 @@ export class Workspace {
   }
 
   async close(): Promise<void> {
+    this.closing = true
     await this.watcher.stop()
     await this.refreshing
     await this.writer.idle()
+    await this.refreshing
     await this.logger.flush()
     await releaseLock(this.root, this.opts.lock)
   }

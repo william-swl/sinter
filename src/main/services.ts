@@ -403,6 +403,8 @@ export class AppServices {
     return this.learning().open(id)
   }
 
+  private recheckSeq = 0
+
   private detachRouter(): void {
     this.router = null
     this.setStatus(EMPTY_STATUS)
@@ -414,8 +416,10 @@ export class AppServices {
     if (!router) return
     // A re-check is when the person has just added a key or installed a CLI, so read the login shell again.
     if (!this.hooks.env) resetLoginShellEnv()
+    // Of two checks running at once only the one started last may publish: the other may have read the settings before a change.
+    const seq = ++this.recheckSeq
     const results = await router.healthCheckAll()
-    if (router !== this.router) return
+    if (router !== this.router || seq !== this.recheckSeq) return
     this.setStatus({
       ...this.status,
       providers: this.status.providers.map((p) => {
