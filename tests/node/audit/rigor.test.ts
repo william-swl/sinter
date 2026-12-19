@@ -175,7 +175,7 @@ describe('rigor check', () => {
     const queue = new QueueStore(dir, writer)
     expect(await handleChallenge({ root: dir, writer, queue }, { id: claimId, hash: 'stale', challenge_id: first!.id, action: 'question' })).toBe('conflict')
     expect(queue.all()).toHaveLength(0)
-    const broken = { add: async () => Promise.reject(new Error('disk full')) }
+    const broken = { add: async () => Promise.reject(new Error('disk full')), all: () => [] }
     await expect(handleChallenge({ root: dir, writer, queue: broken }, { id: claimId, hash: (await readClaim(dir, claimId)).hash, challenge_id: second!.id, action: 'question' })).rejects.toThrow('disk full')
     expect(parseChallenges(claimSections((await readClaim(dir, claimId)).body)['Pending challenges']).map((c) => c.state)).toEqual(['open', 'open'])
   })

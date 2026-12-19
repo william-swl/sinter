@@ -999,6 +999,7 @@
       "outcome": {
         "failed": "The rigor check failed. Try again.",
         "discarded": "The claim changed while checking; the result was dropped.",
+        "missing": "This claim no longer exists.",
         "open_challenges": "Handle every open challenge first.",
         "conflict": "The file changed. Reload before saving.",
         "invalid": "That change is not allowed"
@@ -1100,6 +1101,7 @@
     "unconfigured": "No evidence auditor is configured, so the light stays pending. Learning, chat and compiling are not affected. Add an evidence_auditor route in the project config to check it.",
     "draftNote": "Unsaved edits are not part of this check: it reads the saved version.",
     "stale": "This result is out of date: the text, a cited passage or a source judgement changed since it was checked.",
+    "corrupt": "The saved check of this text could not be read. Run the check again to replace it.",
     "coverage": "Coverage",
     "accuracy": "Citation accuracy",
     "outcome": {

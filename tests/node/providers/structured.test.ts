@@ -10,6 +10,11 @@ import { ProviderError, type ModelProvider, type ModelRequest } from '../../../s
 const Out = z.object({ ids: z.array(z.string()).max(2) })
 
 describe('structured output', () => {
+  it('[R-PROV-13] a brace group in the introduction is not the answer', () => {
+    expect(extractJson('Using {x} as the key, the result is: {"ok": true}')).toEqual({ ok: true })
+    expect(() => extractJson('only {x} here')).toThrow()
+  })
+
   it('[R-PROV-13] a code sample inside a string value keeps its fences', () => {
     expect(extractJson('```json\n{"reason": "use ```js\\nx()\\n``` here", "n": 1}\n```')).toEqual({ reason: 'use ```js\nx()\n``` here', n: 1 })
   })

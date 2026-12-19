@@ -31,6 +31,11 @@ describe('kickoff planning', () => {
     expect(nextConceptId([])()).toBe('c_01')
   })
 
+  it('[R-KICK-03] concepts that name each other as parent are put at the top instead of under nothing', () => {
+    const plan = planKickoff({ concepts: [{ title: 'Alpha', parent: 'Beta', summary: 'a' }, { title: 'Beta', parent: 'Alpha', summary: 'b' }, { title: 'Gamma', parent: 'Alpha', summary: 'c' }], questions: [] }, [], 'raw/p.pdf', NOW)
+    expect(plan.creates.map((c) => /parent_id: (\S+)/.exec(String(c.content))![1])).toEqual(['root', 'root', 'root'])
+  })
+
   it('[R-KICK-03] links existing concepts, creates new ones as blind spots and resolves parents in any order', () => {
     const output: KickoffOutput = {
       concepts: [

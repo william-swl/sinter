@@ -148,6 +148,22 @@ describe('compiler', () => {
     expect(c.state()).toEqual({ state: 'idle' })
   })
 
+  it('[R-COMP-08] Skip drops the failed part of a batch that new requests have joined, and keeps what is new', async () => {
+    const { c, calls } = compiler(() => 'not json')
+    c.request({ sessionId: 's1', conceptId: 'c_02', turns: [{ id: 'm1', question: 'old q', answer: 'a' }] })
+    c.flush()
+    await c.whenIdle()
+    expect(c.state()).toMatchObject({ state: 'error', pending: 1 })
+    c.request({ sessionId: 's1', conceptId: 'c_02', turns: [{ id: 'm2', question: 'new q', answer: 'a2' }] })
+    expect(c.skip()).toBe(1)
+    const attempts = calls.length
+    c.flush()
+    await c.whenIdle()
+    const sent = String(calls.slice(attempts).at(0)!.messages[0]!.content)
+    expect(sent).toContain('new q')
+    expect(sent).not.toContain('old q')
+  })
+
   it('[R-COMP-09] a batch for a concept that was deleted is dropped quietly, and clears a failure it had caused', async () => {
     let fail = true
     const { c, calls } = compiler(() => (fail ? 'not json' : body('x')))

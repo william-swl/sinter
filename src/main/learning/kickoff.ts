@@ -97,8 +97,18 @@ export function planKickoff(output: KickoffOutput, existing: Concept[], source: 
     const old = bySlug.get(slug)!
     return { file: old.file, related_raw: [...old.related_raw, source] }
   })
+  // Parents named inside the output may point at each other (A under B under A): such a chain would leave them under nothing, so they go to the top.
+  const parentWithin = new Map(fresh.map((c) => [c.slug, c.parent ? slugify(c.parent) : null] as const))
+  const loops = (slug: string) => {
+    const seen = new Set([slug])
+    for (let at = parentWithin.get(slug); at; at = parentWithin.get(at)) {
+      if (seen.has(at)) return true
+      seen.add(at)
+    }
+    return false
+  }
   for (const c of fresh) {
-    const parentSlug = c.parent ? slugify(c.parent) : null
+    const parentSlug = c.parent && !loops(c.slug) ? slugify(c.parent) : null
     // R-KICK-03: a parent is a concept from this output or an existing one, even when the output does not repeat it.
     const parent = parentSlug && parentSlug !== c.slug ? (idBySlug.get(parentSlug) ?? bySlug.get(parentSlug)?.id) : undefined
     const body = `## Summary\n\n${c.summary}\n\n## Sources\n\n- ${source}\n`

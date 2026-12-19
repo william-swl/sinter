@@ -122,6 +122,8 @@ const sentence = (text: string) => (/^(.+?[.!?。！？])(\s|$)/s.exec(text.trim
  * no model, no new citations. A citation that cannot be located says so instead of being filled in.
  */
 /** The line a claim's scope is written on, in either language. */
+/** The scope line with the line break before it, to cut it off the statement. */
+const SCOPE_TAIL = /\n*(?:Scope|适用范围|范围)[:：].*$/m
 const SCOPE_LINE = /^(?:Scope|适用范围|范围)[:：]\s*(.+)$/m
 
 export async function buildBrief(deps: { root: string; ledger: readonly LedgerEntry[] }, request: unknown): Promise<Brief> {
@@ -176,7 +178,7 @@ export async function buildBrief(deps: { root: string; ledger: readonly LedgerEn
   const disputes: string[] = []
   for (const c of claims as Claim[]) {
     const s = claimSections(c.body)
-    const statement = s.Claim.replace(/\n*(?:Scope|适用范围|范围)[:：].*$/m, '').trim()
+    const statement = s.Claim.replace(SCOPE_TAIL, '').trim()
     core.push(`- **${c.title}**: ${statement}\n  - ${l.statusLine(l.status[c.status] ?? c.status)}\n  - ${l.lights(l.light[c.evidence_light]!, l.light[c.rigor_light]!)}`)
 
     const resolved = await resolveCitations(deps.root, s.Evidence)
@@ -224,7 +226,7 @@ export async function buildBrief(deps: { root: string; ledger: readonly LedgerEn
   }
   for (const c of concepts) for (const f of c.related_raw) describeSource(f)
 
-  const title = claims.length === 1 && concepts.length === 0 ? sentence(claimSections(claims[0]!.body).Claim.replace(/\n*Scope:.*$/m, '')) || claims[0]!.title : l.docTitle(concepts.length, claims.length)
+  const title = claims.length === 1 && concepts.length === 0 ? sentence(claimSections(claims[0]!.body).Claim.replace(SCOPE_TAIL, '')) || claims[0]!.title : l.docTitle(concepts.length, claims.length)
   const section = (name: string, body: string) => `## ${name}\n\n${body}`
   const markdown =
     [

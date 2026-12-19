@@ -123,11 +123,13 @@ export class AuditService {
       const retryable = e instanceof ProviderError && e.retryable
       const wait = Math.min(AUDIT_DEBOUNCE_MS * 2 ** (tries - 1), MAX_BACKOFF_MS)
       this.failed.set(key, { until: retryable ? this.clock() + wait : Infinity, tries })
-      if (retryable) this.schedule(wait)
+      if (retryable) this.schedule(wait, true)
       this.deps.logger?.log('error.caught', { where: 'audit.evidence', id: target.id, error: e as Error })
       return 'failed'
     }
     if (result === 'unavailable') return 'unavailable'
+    // It worked: an earlier failure of this version is forgotten, so a later one starts the back-off from the beginning.
+    this.failed.delete(key)
     // The file or what it cites may have moved while the model worked; such a result is out of date on arrival.
     const now = (await this.targets()).find((t) => t.target.id === target.id)
     if (this.disposed || !now || (await auditKey(deps, now.target)) !== result.key || sha256(await readFile(join(this.deps.root, file), 'utf-8')) !== startHash) return 'discarded'
@@ -179,22 +181,27 @@ export class AuditService {
   }
 
   /** What the interface needs: the stored audit, whether it still matches, and whether an auditor exists. */
-  async status(id: string): Promise<{ audit: EvidenceAudit | null; current: boolean; configured: boolean }> {
+  async status(id: string): Promise<{ audit: EvidenceAudit | null; current: boolean; configured: boolean; corrupt?: boolean }> {
     const router = this.router()
-    const audit = await readAudit(this.deps.root, id)
+    // A stored audit that cannot be read is reported as such, so it can be replaced by running the check again.
+    let corrupt = false
+    const audit = await readAudit(this.deps.root, id).catch(() => {
+      corrupt = true
+      return null
+    })
     const entry = (await this.targets()).find((t) => t.target.id === id)
     const current = !!(router && audit && entry && (await auditKey(this.auditDeps(router), entry.target)) === audit.key)
-    return { audit, current, configured: !!router?.hasRoute('evidence_auditor') }
+    return { audit, current, configured: !!router?.hasRoute('evidence_auditor'), ...(corrupt ? { corrupt: true } : {}) }
   }
 
   /** Debounced `checkAll`, called after any workspace change. Its own writes change nothing the keys depend on. */
-  schedule(delay = this.deps.debounceMs ?? AUDIT_DEBOUNCE_MS): void {
+  schedule(delay = this.deps.debounceMs ?? AUDIT_DEBOUNCE_MS, exact = false): void {
     if (this.disposed) return
     if (this.timer) clearTimeout(this.timer)
     this.timer = setTimeout(() => {
       this.timer = null
       void this.checkAll().catch((e) => this.deps.logger?.log('error.caught', { where: 'audit.check', error: e as Error }))
-    }, Math.min(delay, this.deps.debounceMs ?? delay))
+    }, exact ? delay : Math.min(delay, this.deps.debounceMs ?? delay))
   }
 
   /** Calls made through this view stop when the service is disposed. */

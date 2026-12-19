@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { claimSections } from '../../shared/claim-text'
 import { parseChallenges } from '../../shared/challenges'
 import type { ClaimDoc } from '../../shared/claims'
+import { useLearning } from '../store/learning'
 import { useSettingsDialog } from '../store/settings'
 import { toast } from '../store/toasts'
 import { taskProblemText } from '../workspace/problems'
@@ -41,6 +42,7 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
   const [rebuttals, setRebuttals] = useState<Record<string, string>>({})
   // A reopened challenge asks first when the claim was already marked verified: reopening takes that mark away.
   const [reopening, setReopening] = useState<string | null>(null)
+  const queue = useLearning((s) => s.queue)
   const rebuttal = archiving ? (rebuttals[archiving] ?? '') : ''
   const dropRebuttal = (id: string) =>
     setRebuttals((r) => {
@@ -62,7 +64,7 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
       setWarn(r.outcome === 'evidence_warning')
       if (r.outcome === 'done') setExpanded(true)
       if (r.outcome === 'done' && r.added === 0) toast({ tone: 'accent', title: t('claims.rigor.noneAdded') })
-      if (r.outcome === 'failed' || r.outcome === 'discarded') toast({ tone: 'warn', title: t(`claims.rigor.outcome.${r.outcome}`), ...(r.problem ? { detail: taskProblemText(t, r.problem) } : {}) })
+      if (r.outcome === 'failed' || r.outcome === 'discarded' || r.outcome === 'missing') toast({ tone: 'warn', title: t(`claims.rigor.outcome.${r.outcome}`), ...(r.problem ? { detail: taskProblemText(t, r.problem) } : {}) })
       await reload()
     } catch {
       toast({ tone: 'warn', title: t('claims.rigor.outcome.failed') })
@@ -159,11 +161,16 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
             <div className="flex items-center gap-2 text-meta">
               <b>{t(`claims.rigor.kind.${c.kind}`)}</b>
               <span className="px-1.5 rounded-full border border-line-subtle">{t(`claims.rigor.state.${c.state}`)}</span>
-            {c.state === 'queued' && (
+            {c.state === 'queued' && (queue.some((q) => q.challenge_id === c.id) ? (
               <button type="button" className="underline text-meta" onClick={() => window.dispatchEvent(new Event('sinter:openQueue'))}>
                 {t('claims.rigor.viewQueue')}
               </button>
-            )}
+            ) : (
+              // Marked as sent but no question stands for it: it can be opened again.
+              <button type="button" className="underline text-meta" disabled={acting} onClick={() => void undo(c.id)}>
+                {t('reopenChallenge')}
+              </button>
+            ))}
             </div>
             <div className="my-1">{c.text}</div>
             {c.note && <div className="text-meta text-fg-2">{t(c.state === 'open' ? 'claims.rigor.lastRebuttal' : 'claims.rigor.rebuttal')}: {c.note}</div>}

@@ -166,7 +166,9 @@ export async function assembleContext(
     if (matcher) {
       for (const id of new Set(candidates.map((c) => c.meta.id))) {
         if (hits.length > 1) break
-        const text = await readCacheText(deps.root, id)
+        // One source whose cache cannot be read is skipped; the turn goes on with the others.
+        const text = await readCacheText(deps.root, id).catch((e: unknown) => (deps.logger?.log('error.caught', { where: 'context.cache', id, error: e as Error }), null))
+        if (text === null) continue
         for (const c of candidates) {
           if (c.meta.id === id && matcher.test(`${c.section.title}\n${c.section.summary}\n${chunkText(text, c.chunk)}`.normalize('NFKC').toLowerCase())) hits.push(c)
           if (hits.length > 1) break

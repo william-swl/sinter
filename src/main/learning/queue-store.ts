@@ -68,8 +68,16 @@ export class QueueStore {
   private mutate<T>(fn: () => T): Promise<T> {
     const run = async () => {
       if (this.damaged !== null) throw new Error(`queue.json is damaged and was not changed: ${this.damaged}`)
-      const result = fn()
-      await this.writer.commit([{ path: QUEUE_FILE, content: `${JSON.stringify(this.items, null, 2)}\n` }], { actor: 'system', reason: 'queue' })
+      // What is in memory must be what is on disk: a change that could not be written is taken back.
+      const backup = this.items.map((i) => ({ ...i }))
+      let result: T
+      try {
+        result = fn()
+        await this.writer.commit([{ path: QUEUE_FILE, content: `${JSON.stringify(this.items, null, 2)}\n` }], { actor: 'system', reason: 'queue' })
+      } catch (e) {
+        this.items = backup
+        throw e
+      }
       this.onChange(this.items)
       return result
     }

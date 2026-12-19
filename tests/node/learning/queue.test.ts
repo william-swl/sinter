@@ -54,6 +54,24 @@ describe('queue store', () => {
   })
   afterEach(() => cleanup())
 
+  it('[R-Q-01] a change that could not be written is taken back: memory and disk keep agreeing', async () => {
+    const { item } = await store.add({ question: 'first question', source: 'manual' })
+    let fail = true
+    const flaky = new Writer(dir, new InternalWrites(), () => {}, async (abs, content) => {
+      if (fail) throw new Error('disk full')
+      const { atomicWrite } = await import('../../../src/main/fs/writer')
+      await atomicWrite(abs, content)
+    })
+    const other = new QueueStore(dir, flaky)
+    await other.load()
+    await expect(other.update(item.id, { pinned: true })).rejects.toThrow('disk full')
+    await expect(other.add({ question: 'second question', source: 'manual' })).rejects.toThrow('disk full')
+    expect(other.all().map((i) => [i.question, i.pinned])).toEqual([['first question', false]])
+    fail = false
+    await other.update(item.id, { pinned: true })
+    expect(other.get(item.id)?.pinned).toBe(true)
+  })
+
   it('[R-Q-01] records the source, session context and truncates selections to 500 characters', async () => {
     const { item } = await store.add({
       question: 'x'.repeat(600),

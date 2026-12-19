@@ -72,8 +72,8 @@ export function ImpactPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Prom
           </button>
         </p>
       )}
-      {open.map((r) => (
-        <div key={`${r.condition_id}-${r.anchor}`} className="p-2 rounded border border-line-subtle text-dense space-y-1" data-testid="impact-record">
+      {open.map((r, i) => (
+        <div key={`${r.condition_id}-${r.anchor}-${r.detected_at}-${i}`} className="p-2 rounded border border-line-subtle text-dense space-y-1" data-testid="impact-record">
           <div className="text-meta text-fg-3">{t('claims.impactPanel.condition')}</div>
           <div>{r.condition}</div>
           <div className="text-meta text-fg-3">{t('claims.impactPanel.evidence')}</div>

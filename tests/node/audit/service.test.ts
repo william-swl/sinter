@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { AUDIT_DEBOUNCE_MS, AuditService, claimAuditText } from '../../../src/main/audit/service'
@@ -149,6 +149,16 @@ describe('audit service', () => {
     expect(await service.audit(claimId)).toBe('discarded')
     expect(await readAudit(dir, claimId)).toBeNull()
     expect(await light()).toBe('pending')
+  })
+
+  it('[R-AUD-05] a stored audit that cannot be read is reported as damaged and can be replaced by a new run', async () => {
+    build()
+    await mkdir(join(dir, '.workbench/audits'), { recursive: true })
+    await writeFile(join(dir, '.workbench/audits', `${claimId}.json`), '{ broken')
+    expect(await service.status(claimId)).toMatchObject({ audit: null, current: false, corrupt: true })
+    expect(await service.audit(claimId, true)).toBe('done')
+    expect(await service.status(claimId)).toMatchObject({ current: true })
+    expect((await service.status(claimId)).corrupt).toBeUndefined()
   })
 
   it('[R-AUD-05] a failed audit is not retried automatically, only on request', async () => {

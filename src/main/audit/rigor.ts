@@ -126,7 +126,7 @@ export const ChallengeActionSchema = z
  * to the claim; archiving may carry a short rebuttal; ignoring just closes it, and both ignored and archived challenges can be reopened.
  */
 export async function handleChallenge(
-  deps: { root: string; writer: Writer; queue: Pick<QueueStore, 'add'> },
+  deps: { root: string; writer: Writer; queue: Pick<QueueStore, 'add' | 'all'>; logger?: Logger },
   input: unknown
 ): Promise<'ok' | 'conflict' | 'invalid'> {
   const parsed = ChallengeActionSchema.safeParse(input)
@@ -141,7 +141,9 @@ export async function handleChallenge(
   const challenges = parseChallenges(claimSections(file.body)['Pending challenges'])
   const target = challenges.find((c) => c.id === a.challenge_id)
   if (!target) return 'invalid'
-  if (a.action === 'reopen' && target.state !== 'ignored' && target.state !== 'archived') return 'invalid'
+  // A challenge marked as queued while no question in the queue stands for it (the add failed and the rollback did too) can be reopened.
+  const orphaned = target.state === 'queued' && !deps.queue.all().some((q) => q.challenge_id === target.id)
+  if (a.action === 'reopen' && target.state !== 'ignored' && target.state !== 'archived' && !orphaned) return 'invalid'
   // Only an open challenge can be decided; one already sent to the queue (or settled) is not queued, archived or ignored a second time.
   if (a.action !== 'reopen' && target.state !== 'open') return 'invalid'
   const state: ChallengeState = a.action === 'question' ? 'queued' : a.action === 'archive' ? 'archived' : a.action === 'reopen' ? 'open' : 'ignored'
@@ -162,20 +164,16 @@ export async function handleChallenge(
     })
   } catch (e) {
     // The question never reached the queue: put the challenge back to open so it can be tried again.
-    const now = await readFile(join(deps.root, claim.file), 'utf-8')
-    const parsedNow = parseClaimFile(now)
-    if (parsedNow.ok) {
+    // The file may move on while this is happening, so it is read again and tried a few times; a last failure is logged.
+    let restored = false
+    for (let attempt = 0; attempt < 3 && !restored; attempt++) {
+      const now = await readFile(join(deps.root, claim.file), 'utf-8')
+      const parsedNow = parseClaimFile(now)
+      if (!parsedNow.ok) break
       const reopened = parseChallenges(claimSections(parsedNow.body)['Pending challenges']).map((c) => (c.id === target.id ? { ...c, state: 'open' as const } : c))
-      // A conflict here means the file moved on; read it again once more instead of leaving the challenge marked as queued.
-      if ((await writeChallenges(deps.writer, claim.file, now, parsedNow.body, reopened)) === 'conflict') {
-        const again = await readFile(join(deps.root, claim.file), 'utf-8')
-        const parsedAgain = parseClaimFile(again)
-        if (parsedAgain.ok) {
-          const retry = parseChallenges(claimSections(parsedAgain.body)['Pending challenges']).map((c) => (c.id === target.id ? { ...c, state: 'open' as const } : c))
-          await writeChallenges(deps.writer, claim.file, again, parsedAgain.body, retry)
-        }
-      }
+      restored = (await writeChallenges(deps.writer, claim.file, now, parsedNow.body, reopened)) === 'ok'
     }
+    if (!restored) deps.logger?.log('error.caught', { where: 'audit.rigor.rollback', id: claim.id, challenge: target.id, error: e as Error })
     throw e
   }
   return 'ok'

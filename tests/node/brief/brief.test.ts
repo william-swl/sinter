@@ -47,6 +47,7 @@ describe('research brief', () => {
     const b = await brief()
     const stakes = b.markdown.split(/^## /m).find((x) => x.startsWith('Stakes'))!
     expect(stakes).toContain('IgG1 with CH3 mutations only.')
+    expect(/^# (.+)$/m.exec(b.markdown)![1]).not.toContain('适用范围')
     expect(b.markdown.split(/^## /m).find((x) => x.startsWith('Core claims'))!).not.toContain('IgG1 with CH3')
   })
 

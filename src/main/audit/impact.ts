@@ -29,7 +29,12 @@ export interface ImpactRecord {
   acknowledged: boolean
 }
 const RecordSchema = z.object({ condition_id: z.string(), condition: z.string(), anchor: z.string(), excerpt: z.string(), detected_at: z.string(), acknowledged: z.boolean() })
-const StateSchema = z.object({ raw: z.array(z.string()).default([]), concepts: z.record(z.string(), z.string()).default({}) })
+const StateSchema = z.object({
+  raw: z.array(z.string()).default([]),
+  concepts: z.record(z.string(), z.string()).default({}),
+  /** Material that was scanned but whose check failed for some claims: only those claims are tried again, not everything that material relates to. */
+  retry: z.record(z.string(), z.array(z.string())).default({})
+})
 
 /** R-AUD-07: the numbered or bulleted lines of `## Failure conditions`: the conditions the person confirmed. */
 export function failureConditions(body: string): string[] {
@@ -127,14 +132,19 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
   }
   // First scan of a project: everything already there is the baseline, not news.
   if (!state) {
-    await save({ raw: metas.map((m) => m.id), concepts: conceptHashes })
+    await save({ raw: metas.map((m) => m.id), concepts: conceptHashes, retry: {} })
     return { checked: 0, alerts: 0 }
   }
   if (!router || !router.hasRoute('evidence_auditor')) return { checked: 0, alerts: 0 }
 
-  const newMetas = metas.filter((m) => !state.raw.includes(m.id))
+  const newMetas = metas.filter((m) => !state.raw.includes(m.id) || state.retry[m.id])
   // A concept created since the last scan has no recorded hash, so it counts as changed too.
-  const changed = concepts.filter((c) => state.concepts[c.id] !== conceptHashes[c.id])
+  const changed = concepts.filter((c) => state.concepts[c.id] !== conceptHashes[c.id] || state.retry[c.id])
+  // Claims whose check failed, per material: only these are asked again next time.
+  const owed = new Map<string, Set<string>>()
+  const owe = (material: string, claim: string) => owed.set(material, (owed.get(material) ?? new Set()).add(claim))
+  // A material that is only here for a retry (its text did not change) is checked for the claims it owes, no others.
+  const onlyOwed = (id: string, isNew: boolean) => (isNew || !state.retry[id] ? null : new Set(state.retry[id]))
   // What could not be checked keeps its old mark, so the next scan tries again.
   const failedRaw = new Set<string>()
   const failedConcepts = new Set<string>()
@@ -142,8 +152,10 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
   let alerts = 0
   const now = (deps.now?.() ?? new Date()).toISOString()
 
-  const material: { related: (claim: Claim) => boolean; candidates: () => Promise<Candidate[]>; failed: () => void }[] = [
+  const material: { id: string; only: Set<string> | null; related: (claim: Claim) => boolean; candidates: () => Promise<Candidate[]>; failed: () => void }[] = [
     ...newMetas.map((meta) => ({
+      id: meta.id,
+      only: onlyOwed(meta.id, !state.raw.includes(meta.id)),
       failed: () => failedRaw.add(meta.id),
       related: (claim: Claim) => claim.related_raw.some((f) => f === meta.source || meta.aliases.includes(f)) || concepts.some((c) => claim.related_concepts.includes(c.id) && c.related_raw.some((f) => f === meta.source || meta.aliases.includes(f))),
       candidates: async (): Promise<Candidate[]> => {
@@ -152,6 +164,8 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
       }
     })),
     ...changed.map((c) => ({
+      id: c.id,
+      only: onlyOwed(c.id, state.concepts[c.id] !== conceptHashes[c.id]),
       failed: () => failedConcepts.add(c.id),
       related: (claim: Claim) => claim.related_concepts.includes(c.id),
       candidates: async (): Promise<Candidate[]> =>
@@ -164,7 +178,7 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
   ]
 
   for (const item of material) {
-    const relevant = claims.filter(item.related)
+    const relevant = claims.filter(item.related).filter((c) => !item.only || item.only.has(c.id))
     if (!relevant.length) continue
     let candidates: Candidate[]
     try {
@@ -182,7 +196,7 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
         records = await readImpacts(root, claim.id)
       } catch (e) {
         deps.logger?.log('error.caught', { where: 'audit.impact.records', id: claim.id, error: e as Error })
-        item.failed()
+        owe(item.id, claim.id)
         continue
       }
       let raised = false
@@ -196,7 +210,7 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
           out = await invokeJson(router, 'evidence_auditor', { systemPrompt: SYSTEM, messages: [{ role: 'user', content: `PASSAGES:\n${listing}\n\nCONDITION: ${condition}` }] }, OutputSchema)
         } catch (e) {
           deps.logger?.log('error.caught', { where: 'audit.impact', id: claim.id, error: e as Error })
-          item.failed()
+          owe(item.id, claim.id)
           continue
         }
         const hit = out.hit ? picks.find((p) => p.anchor === out.anchor) : undefined
@@ -224,7 +238,7 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
         } catch (e) {
           if (!(e instanceof VersionConflict)) throw e
           deps.logger?.log('error.caught', { where: 'audit.impact.conflict', id: claim.id, error: e })
-          item.failed()
+          owe(item.id, claim.id)
         }
       }
     }
@@ -234,7 +248,7 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
     if (state.concepts[id] !== undefined) kept[id] = state.concepts[id]
     else delete kept[id]
   }
-  await save({ raw: metas.filter((m) => !failedRaw.has(m.id)).map((m) => m.id), concepts: kept })
+  await save({ raw: metas.filter((m) => !failedRaw.has(m.id)).map((m) => m.id), concepts: kept, retry: Object.fromEntries([...owed].map(([id, set]) => [id, [...set]])) })
   return { checked, alerts }
 }
 

@@ -106,6 +106,14 @@ describe('blind spots and session files', () => {
     expect(parseSession(text)).toEqual(file)
   })
 
+  it('[R-CTX-04] a message that quotes the file format inside a code block is not split into two messages', () => {
+    const quoted = 'The format looks like:\n```md\n### user\n<!-- sinter: {"id":"fake","at":"t"} -->\nhello\n```\nDone.'
+    const file = { meta: { id: 's1', title: 't', concept_id: null, question_id: null, parent_session_id: null, created_at: 'x', summary: '', summary_final: false, summary_upto: null }, messages: [{ id: 'm1', role: 'assistant' as const, text: quoted, at: 't1' }, { id: 'm2', role: 'user' as const, text: 'next', at: 't2' }] }
+    const back = parseSession(serializeSession(file))
+    expect(back.messages.map((m) => m.id)).toEqual(['m1', 'm2'])
+    expect(back.messages[0]!.text).toBe(quoted)
+  })
+
   it('[R-CTX-03] when there are more than 200 candidates the linked documents share the list evenly instead of the first one filling it, and the cut is counted', () => {
     const big = Array.from({ length: 250 }, (_, i) => [`s${i}`, `T${i}`, 0, 1] as [string, string, number, number])
     const linkedA = meta('a', 'raw/a.pdf', big)

@@ -17,7 +17,7 @@ function readAnchor(anchor: string) {
   if (a) useLearning.getState().show({ id: sourceTabId(a.source, a.chunkId), title: sourceTabTitle(a.source, null), data: 'source' })
 }
 
-type Status = { audit: EvidenceAudit | null; current: boolean; configured: boolean }
+type Status = { audit: EvidenceAudit | null; current: boolean; configured: boolean; corrupt?: boolean }
 const pct = (n: number | null) => (n === null ? '—' : `${Math.round(n * 100)}%`)
 const TONE = { supported: 'bg-mastered', partial: 'bg-exploring', unsupported: 'bg-exploring', contradicted: 'bg-danger' } as const
 
@@ -118,6 +118,7 @@ function Evidence({ id }: { id: string }) {
         </p>
       )}
       {outcome && outcome !== 'done' && <p className="text-meta text-fg-2">{t(`audit.outcome.${outcome}`)}</p>}
+      {status.corrupt && <p className="text-meta text-review" role="status" data-testid="audit-corrupt">{t('audit.corrupt')}</p>}
       {audit && !status.current && (
         <p className="text-meta text-review" role="status" data-testid="audit-stale">
           {t('audit.stale')}

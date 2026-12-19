@@ -32,6 +32,7 @@ function AnchorPreview({ anchor }: { anchor: string }) {
   const a = parseAnchor(anchor)
   const [open, setOpen] = useState(false)
   const [text, setText] = useState<string | null | undefined>()
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (!open || !a) return
     let live = true
@@ -44,7 +45,7 @@ function AnchorPreview({ anchor }: { anchor: string }) {
     }
     // `a` is derived from `anchor` alone.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, anchor])
+  }, [open, anchor, attempt])
   return (
     <div>
       <button
@@ -53,14 +54,18 @@ function AnchorPreview({ anchor }: { anchor: string }) {
         aria-expanded={open}
         className="font-mono-num break-all text-left underline decoration-dotted underline-offset-2 text-accent-fg hover:text-accent-soft disabled:no-underline disabled:text-fg-3"
         title={t('claims.draft.readSource')}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          // Opening again starts from the loading state, not from what the last time ended with.
+          if (!open) setText(undefined)
+          setOpen(!open)
+        }}
       >
         {anchor}
       </button>
       {open && a && (
         <div className="mt-1 ml-3 border-l-2 border-line pl-2 text-xs text-fg-2 whitespace-pre-wrap max-h-32 overflow-auto select-text" data-testid="anchor-preview">
           {text !== undefined && text !== null && text.length > 800 && <span className="block text-2xs text-fg-3">{t('claims.draft.truncated', { count: text.length })}</span>}
-          {text === undefined ? t('desk.loading') : text === null ? t('desk.fail') : text.length > 800 ? `${text.slice(0, 800)}…` : text}
+          {text === undefined ? t('desk.loading') : text === null ? <>{t('desk.fail')} <button type="button" className="underline" onClick={() => (setText(undefined), setAttempt((n) => n + 1))}>{t('desk.retry')}</button></> : text.length > 800 ? `${text.slice(0, 800)}…` : text}
           <div>
             <button
               type="button"

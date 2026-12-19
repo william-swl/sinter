@@ -41,6 +41,8 @@ interface Pending {
   conclusions: Conclusion[]
   timer: NodeJS.Timeout | null
   dueAt: number
+  /** How much of the front of `turns` / `conclusions` is from a batch that failed and was put back, so Skip can drop exactly that. */
+  failed?: { turns: number; conclusions: number }
 }
 
 type Job =
@@ -101,6 +103,8 @@ export class Compiler {
   request(req: CompileRequest): void {
     const key = `${req.sessionId}\u0000${req.conceptId}`
     const p = this.pending.get(key) ?? { sessionId: req.sessionId, conceptId: req.conceptId, turns: [], conclusions: [], timer: null, dueAt: 0 }
+    // A failed batch waiting without a timer is now being joined by new content: remember where the failed part ends.
+    if (this.pending.has(key) && !p.timer) p.failed = { turns: p.turns.length, conclusions: p.conclusions.length }
     p.turns.push(...(req.turns ?? []))
     p.conclusions.push(...(req.conclusions ?? []))
     if (p.timer) clearTimeout(p.timer)
@@ -120,7 +124,16 @@ export class Compiler {
   skip(): number {
     let dropped = 0
     for (const [key, p] of [...this.pending]) {
-      if (p.timer) continue
+      if (p.timer) {
+        // Waiting content stays; what came back from a failed batch and joined it goes.
+        if (p.failed) {
+          p.turns.splice(0, p.failed.turns)
+          p.conclusions.splice(0, p.failed.conclusions)
+          delete p.failed
+          dropped++
+        }
+        continue
+      }
       this.pending.delete(key)
       dropped++
     }
@@ -131,6 +144,7 @@ export class Compiler {
 
   /** R-COMP-07 */
   setStatus(conceptId: string, status: ConceptStatus, requires?: ConceptStatus): void {
+    if (this.shutdown.signal.aborted) return
     this.jobs.push({ kind: 'status', conceptId, status, ...(requires ? { requires } : {}) })
     void this.pump()
   }
@@ -233,6 +247,7 @@ export class Compiler {
       if (existing) {
         existing.turns.unshift(...batch.turns)
         existing.conclusions.unshift(...batch.conclusions)
+        existing.failed = { turns: (existing.failed?.turns ?? 0) + batch.turns.length, conclusions: (existing.failed?.conclusions ?? 0) + batch.conclusions.length }
       } else {
         this.pending.set(key, { ...batch, timer: null, dueAt: 0 })
       }
@@ -241,6 +256,8 @@ export class Compiler {
 
   private async applyStatus(job: Extract<Job, { kind: 'status' }>): Promise<void> {
     const { root, writer, logger } = this.deps
+    // A job queued before shutdown must not write into a workspace that is closing.
+    if (this.shutdown.signal.aborted) return
     try {
       const { concepts } = await readConceptFiles(root)
       const concept = concepts.find((c) => c.id === job.conceptId)

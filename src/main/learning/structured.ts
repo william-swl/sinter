@@ -14,17 +14,32 @@ export function schemaInstruction(jsonSchema: Record<string, unknown>): string {
   return `\n\nRespond with only a JSON object that matches this JSON Schema. No prose, no code fences.\n${JSON.stringify(jsonSchema)}`
 }
 
-/** The first brace-balanced `{…}` in `text`, ignoring braces inside strings; a code fence around it is simply skipped. */
+/** The first brace-balanced `{…}` in `text` that is valid JSON, ignoring braces inside strings; a code fence around it is simply skipped. */
 export function extractJson(text: string): unknown {
   // Fences are outside the object and never reached; backticks inside a string value (a code sample) are part of it.
-  const unfenced = text
-  const start = unfenced.indexOf('{')
+  let start = text.indexOf('{')
   if (start < 0) throw new SyntaxError('No JSON object found in the reply')
+  let failure: unknown = new SyntaxError('Unbalanced JSON object in the reply')
+  // A `{x}` in the introduction is not the answer: each opening brace is tried in turn.
+  for (; start >= 0; start = text.indexOf('{', start + 1)) {
+    const end = balancedEnd(text, start)
+    if (end < 0) continue
+    try {
+      return JSON.parse(text.slice(start, end + 1))
+    } catch (e) {
+      failure = e
+    }
+  }
+  throw failure
+}
+
+/** The index of the `}` that closes the `{` at `start`, or -1. */
+function balancedEnd(text: string, start: number): number {
   let depth = 0
   let inString = false
   let escaped = false
-  for (let i = start; i < unfenced.length; i++) {
-    const ch = unfenced[i]
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i]
     if (inString) {
       if (escaped) escaped = false
       else if (ch === '\\') escaped = true
@@ -33,9 +48,9 @@ export function extractJson(text: string): unknown {
     }
     if (ch === '"') inString = true
     else if (ch === '{') depth++
-    else if (ch === '}' && --depth === 0) return JSON.parse(unfenced.slice(start, i + 1))
+    else if (ch === '}' && --depth === 0) return i
   }
-  throw new SyntaxError('Unbalanced JSON object in the reply')
+  return -1
 }
 
 export function parseStructured<T>(text: string, schema: z.ZodType<T>): T {

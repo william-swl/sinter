@@ -235,7 +235,7 @@ export interface SinterApi {
   }
   audit: {
     /** The stored evidence audit of a claim or concept and whether it still matches (R-AUD-04). */
-    status(id: string): Promise<{ audit: import('./audit').EvidenceAudit | null; current: boolean; configured: boolean }>
+    status(id: string): Promise<{ audit: import('./audit').EvidenceAudit | null; current: boolean; configured: boolean; corrupt?: boolean }>
     /** Run it now, even if the stored result is current. */
     run(id: string): Promise<import('./audit').AuditOutcome>
   }
