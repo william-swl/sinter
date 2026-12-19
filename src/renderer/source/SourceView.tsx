@@ -315,6 +315,8 @@ export function SourceView({ id }: { id: string }) {
   const [outline, setOutline] = useState<SourceOutline | null>(null)
   const [outlineFailed, setOutlineFailed] = useState(false)
   const [outlineTry, setOutlineTry] = useState(0)
+  // One press at a time: a second one while the first is still making a conversation would make another.
+  const [bringing, setBringing] = useState(false)
   const source = parsed?.source
   const chatTarget = useLearning((s) => (s.lastChat ? s.sessions[s.lastChat] : undefined))
   const root = useRef<HTMLDivElement>(null)
@@ -436,6 +438,15 @@ export function SourceView({ id }: { id: string }) {
   ]
   /** Hand this passage to the conversation looked at last: it is added to the passages that session reads from. */
   const bringToChat = async () => {
+    if (bringing) return
+    setBringing(true)
+    try {
+      await bringToChatNow()
+    } finally {
+      setBringing(false)
+    }
+  }
+  const bringToChatNow = async () => {
     const chat = useLearning.getState().lastChat
     const target = chat ? useLearning.getState().sessions[chat] : undefined
     if (!chat || !target) {
@@ -450,7 +461,13 @@ export function SourceView({ id }: { id: string }) {
       } catch (e) {
         // The conversation exists even when the passage could not be attached: it is opened, and the toast says what is missing.
         if (made) void useLearning.getState().openSession(made.id).catch(() => {})
-        toast({ tone: 'warn', title: t(made ? 'chat.sourcesFailed' : 'source.newChatFailed'), detail: (e as Error).message?.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') })
+        const created = made
+        toast({
+          tone: 'warn',
+          title: t(created ? 'chat.sourcesFailed' : 'source.newChatFailed'),
+          detail: (e as Error).message?.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''),
+          ...(created ? { action: { label: t('desk.retry'), run: () => void window.sinter.session.setSources(created.id, [{ source: passage.source, chunkId: passage.chunkId }], false).catch(() => toast({ tone: 'warn', title: t('chat.sourcesFailed') })) } } : {})
+        })
       }
       return
     }
@@ -461,7 +478,7 @@ export function SourceView({ id }: { id: string }) {
       await window.sinter.session.setSources(chat, [...manual, { source: passage.source, chunkId: passage.chunkId }], false)
       toast({ tone: 'success', title: t('source.addedToChat', { chat: target.title }), action: { label: t('source.openChat'), run: () => void useLearning.getState().openSession(chat) } })
     } catch {
-      toast({ tone: 'warn', title: t('chat.sourcesFailed') })
+      toast({ tone: 'warn', title: t('chat.sourcesFailed'), action: { label: t('desk.retry'), run: () => void bringToChat() } })
     }
   }
   const reingest = async () => {
@@ -510,7 +527,7 @@ export function SourceView({ id }: { id: string }) {
           <FilePlus className="w-3 h-3" />
           {t('source.createConcept')}
         </button>
-        <button type="button" className="l-btn h-6 px-2 text-meta" title={chatTarget ? t('source.bringToChatTo', { chat: chatTarget.title }) : t('source.bringToNewChatTip')} onClick={() => void bringToChat()}>
+        <button type="button" className="l-btn h-6 px-2 text-meta" title={chatTarget ? t('source.bringToChatTo', { chat: chatTarget.title }) : t('source.bringToNewChatTip')} disabled={bringing} aria-busy={bringing} onClick={() => void bringToChat()}>
           <MessageSquarePlus className="w-3 h-3" />
           {t(chatTarget ? 'source.bringToChat' : 'source.bringToNewChat')}
         </button>

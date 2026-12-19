@@ -15,6 +15,9 @@ import { useLearning } from '../store/learning'
 import { toast } from '../store/toasts'
 import i18n from '../i18n'
 
+/** What can cover the page's native view when it is open. */
+const OVERLAY = '[role=dialog],[role=menu],[data-drop-indicator],[data-drag-preview],[aria-haspopup=menu]'
+
 export const usePage = create<{ id: string; url: string; state?: string }>(() => ({ id: '', url: '' }))
 const pending = new Map<string, string>()
 export function openWeb(url = '') {
@@ -90,6 +93,10 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
   useEffect(() => {
     if (ingestTimer.current) finishIngest()
   }, [base])
+  // A page that failed to load, or is loading again (a reload of the same address), has nothing to capture: the button is free again at once, not after the half-minute wait.
+  useEffect(() => {
+    if ((info.state === 'failed' || info.state === 'loading') && ingestTimer.current) finishIngest()
+  }, [info.state])
   /** Resolves true when main took the request, false (after telling the person) when it could not. */
   const FAILED: Partial<Record<Action['op'], string>> = { go: 'Go', back: 'Back', forward: 'Forward', reload: 'Reload', external: 'External', auto: 'Auto', ingest: 'Ingest', stop: 'Go' }
   const send = (op: Action['op'], extra: Partial<Action> = {}) =>
@@ -164,11 +171,13 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
         usePage.setState({ id, url: info.url, state: info.state })
       // With no page yet the native view stays out of the way, so the hint under it can be read.
       // A modal dialog or a drag always covers it; a popup elsewhere (a status card, a menu on the other side) only when it overlaps the page's slot.
-      const covered = [...document.querySelectorAll<HTMLElement>('[role=dialog],[role=menu],[aria-haspopup=menu][aria-expanded=true],[data-drop-indicator],[data-drag-preview]')].some((o) => {
+      const covered = [...document.querySelectorAll<HTMLElement>(`${OVERLAY},[aria-haspopup=menu][aria-expanded=true]`)].some((o) => {
         if (o.getAttribute('aria-modal') === 'true' || o.hasAttribute('data-drop-indicator') || o.hasAttribute('data-drag-preview')) return true
+        // Something that is hidden, or has no size, covers nothing.
+        const look = getComputedStyle(o)
+        if (o.hidden || look.display === 'none' || look.visibility === 'hidden') return false
         const b = o.getBoundingClientRect()
-        // Not measurable (nothing laid out): assume the worst.
-        if (!b.width || !b.height) return true
+        if (!b.width || !b.height) return false
         return b.left < x + width && b.right > x && b.top < y + height && b.bottom > y
       })
       const enabled = !hidden && !!info.url && !covered
@@ -181,7 +190,11 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
     const frame = perFrame(sync)
     const observer = new ResizeObserver(frame.run)
     observer.observe(el)
-    const mutations = new MutationObserver(frame.run)
+    // Only a change that touches a popup (or one inside it) can change what covers the page; streaming text in the chat cannot.
+    const mutations = new MutationObserver((records) => {
+      const touches = (n: Node) => n instanceof Element && (n.matches(OVERLAY) || !!n.querySelector(OVERLAY))
+      if (records.some((r) => (r.target instanceof Element && (r.target.closest(OVERLAY) || r.target.matches('[aria-haspopup=menu]'))) || [...r.addedNodes, ...r.removedNodes].some(touches))) frame.run()
+    })
     mutations.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'aria-expanded', 'hidden'] })
     sync()
     return () => {
@@ -253,7 +266,7 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
         <button
           type="button"
           className="l-btn !px-1.5"
-          disabled={!info.url}
+          disabled={!(failedTarget || info.url)}
           title={t('desk.copyLink')}
           aria-label={t('desk.copyLink')}
           onClick={() =>
@@ -265,7 +278,7 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
         >
           <Copy className="w-3.5 h-3.5" />
         </button>
-        <button type="button" className="l-btn !px-1.5" disabled={!info.url} title={t('desk.openExternal')} aria-label={t('desk.openExternal')} onClick={() => void send('external', failedTarget ? { url: failedTarget } : {})}>
+        <button type="button" className="l-btn !px-1.5" disabled={!(failedTarget || info.url)} title={t('desk.openExternal')} aria-label={t('desk.openExternal')} onClick={() => void send('external', failedTarget ? { url: failedTarget } : {})}>
           <ExternalLink className="w-3.5 h-3.5" />
         </button>
           </>
@@ -303,10 +316,10 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
                     </select>
                   </label>
                 )}
-                <button type="button" role="menuitem" className="l-row w-full text-left" disabled={!info.url} onClick={() => (setMore(false), void navigator.clipboard.writeText(info.url ?? '').then(() => toast({ tone: 'success', title: t('desk.linkCopied') })).catch(() => toast({ tone: 'warn', title: t('chat.copyFailed') })))}>
+                <button type="button" role="menuitem" className="l-row w-full text-left" disabled={!(failedTarget || info.url)} onClick={() => (setMore(false), void navigator.clipboard.writeText(failedTarget ?? '').then(() => toast({ tone: 'success', title: t('desk.linkCopied') })).catch(() => toast({ tone: 'warn', title: t('chat.copyFailed') })))}>
                   {t('desk.copyLink')}
                 </button>
-                <button type="button" role="menuitem" className="l-row w-full text-left" disabled={!info.url} onClick={() => (setMore(false), void send('external'))}>
+                <button type="button" role="menuitem" className="l-row w-full text-left" disabled={!(failedTarget || info.url)} onClick={() => (setMore(false), void send('external', failedTarget ? { url: failedTarget } : {}))}>
                   {t('desk.openExternal')}
                 </button>
               </div>

@@ -35,7 +35,7 @@ function ToastCard({ toast }: { toast: Toast }) {
           {toast.title}
           {(toast.count ?? 1) > 1 && <span className="ml-1.5 rounded-full bg-ink/10 px-1.5 text-2xs font-mono-num text-fg-2" data-testid="toast-count">×{toast.count}</span>}
         </div>
-        {toast.detail && <div className="text-meta text-fg-2 mt-0.5 leading-snug">{toast.detail}</div>}
+        {toast.detail && <div className="text-meta text-fg-2 mt-0.5 leading-snug whitespace-pre-line break-words">{toast.detail}</div>}
         {toast.action && (
           <button
             type="button"

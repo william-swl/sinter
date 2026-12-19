@@ -42,6 +42,11 @@ export function LinksView({ file }: { file: string }) {
   const [stateFilter, setStateFilter] = useState<'all' | 'todo' | 'done' | 'attention'>('all')
 
   const anchor = useRef<string | null>(null)
+  // The listeners below read the current wording through this, so a language switch does not fetch the links again.
+  const say = useRef(t)
+  useEffect(() => {
+    say.current = t
+  })
   const setLinks = (rows: LinkCandidate[]) => {
     const urls = new Set(rows.map(row => row.url))
     updateLinks(rows)
@@ -58,13 +63,13 @@ export function LinksView({ file }: { file: string }) {
     const off = window.sinter.on('sources:linksProgress', (p) => {
       if (p.file !== file) return
       setResults(new Map(p.results.map((r) => [r.url, r])))
-      if (p.results.some((r) => r.state === 'cross_site')) void window.sinter.sources.links(file).then((l) => live && setLinks(l), () => live && toast({ tone: 'warn', title: t('sources.links.refreshFailed') }))
+      if (p.results.some((r) => r.state === 'cross_site')) void window.sinter.sources.links(file).then((l) => live && setLinks(l), () => live && toast({ tone: 'warn', title: say.current('sources.links.refreshFailed') }))
     })
     return () => {
       live = false
       off()
     }
-  }, [file, attempt, t])
+  }, [file, attempt])
 
   const matches = (l: LinkCandidate) => {
     const r = results.get(l.url)
@@ -164,7 +169,7 @@ export function LinksView({ file }: { file: string }) {
           return (
             <li key={l.url} className="p-2.5 rounded-lg border border-line-subtle" data-testid="link-row">
               <label className="flex items-start gap-2 select-none">
-                <input type="checkbox" className="l-check mt-1" checked={selected.has(l.url)} disabled={running || (!selected.has(l.url) && selected.size >= MAX_LINKS_PER_FETCH)} onChange={e => toggle(l.url, (e.nativeEvent as MouseEvent).shiftKey)} aria-label={l.url} />
+                <input type="checkbox" className="l-check mt-1" checked={selected.has(l.url)} disabled={busy || running || (!selected.has(l.url) && selected.size >= MAX_LINKS_PER_FETCH)} onChange={e => toggle(l.url, (e.nativeEvent as MouseEvent).shiftKey)} aria-label={l.url} />
                 <span className="font-mono-num text-dense break-all flex-1">{l.url}</span>
                 <span className="flex shrink-0 gap-0.5">
                   <button type="button" className="l-btn !px-1.5" title={t('sources.links.openBrowser')} aria-label={`${t('sources.links.openBrowser')} ${l.url}`} onClick={(e) => (e.preventDefault(), openWeb(l.url))}>
@@ -231,10 +236,10 @@ export function LinksView({ file }: { file: string }) {
           </span>
         )}
         <span className="flex-1" />
-        <button className="l-btn l-btn-subtle h-7 px-3" disabled={running || !firstBatch.length} onClick={() => setSelected(new Set([...selected, ...firstBatch]))}>
+        <button className="l-btn l-btn-subtle h-7 px-3" disabled={busy || running || !firstBatch.length} onClick={() => setSelected(new Set([...selected, ...firstBatch]))}>
           {t('sources.links.selectFirst', { count: firstBatch.length })}
         </button>
-        <button className="l-btn l-btn-subtle h-7 px-3" disabled={running || !selected.size} onClick={() => setSelected(new Set())}>
+        <button className="l-btn l-btn-subtle h-7 px-3" disabled={busy || running || !selected.size} onClick={() => setSelected(new Set())}>
           {t('sources.links.clear')}
         </button>
         {running && (

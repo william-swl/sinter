@@ -57,6 +57,8 @@ export function SourcePanel({ file }: { file: string }) {
     setShownFile(file)
     setEditing(false)
     setSaved(false)
+    setDomain('')
+    setNote('')
     // The last file's facts are not shown for this one while its own are on the way.
     setInfo(null)
     setFailed(false)
@@ -110,7 +112,7 @@ export function SourcePanel({ file }: { file: string }) {
       }, () => {
         toast({ tone: 'warn', title: t('sources.panel.saveFailed') })
         if (fileNow.current !== target) return
-        dirty.current = { domain: false, note: false }
+        // What was typed stays (and stays unsaved) for another try; the refresh only brings back what was not being edited.
         return load()
       })
     })

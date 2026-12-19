@@ -33,7 +33,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       toast({ tone: 'warn', title: i18n.t(`left.openFailed.${result.reason}`), detail: result.reason === 'other' ? result.message : i18n.t(`left.openFailed.${result.reason}Hint`) })
     return result
   }
-  const refreshRecent = async () => set({ recent: await window.sinter.workspace.recent() })
+  const refreshRecent = () =>
+    window.sinter.workspace.recent().then(
+      (recent) => set({ recent }),
+      () => toast({ tone: 'warn', title: i18n.t('left.actionFailed') })
+    )
+  /** An open that threw (not one that answered "no") is said out loud and leaves things as they were. */
+  const failed = (): OpenResult => (toast({ tone: 'warn', title: i18n.t('left.actionFailed') }), { status: 'canceled' })
 
   return {
     ready: false,
@@ -74,17 +80,22 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
     openFolder: async () =>
       hasDrafts() && !(await guard())
         ? { status: 'canceled' }
-        : window.sinter.workspace.openDialog().then(notify('left.opened')),
+        : window.sinter.workspace.openDialog().then(notify('left.opened'), failed),
     newWorkspace: async () =>
       hasDrafts() && !(await guard())
         ? { status: 'canceled' }
-        : window.sinter.workspace.createDialog().then(notify('left.created')),
+        : window.sinter.workspace.createDialog().then(notify('left.created'), failed),
     openRecent: async (root) =>
       hasDrafts() && !(await guard())
         ? { status: 'canceled' }
-        : window.sinter.workspace.openRecent(root).then(notify('left.opened')),
+        : window.sinter.workspace.openRecent(root).then(notify('left.opened'), failed),
     async removeRecent(root) {
-      await window.sinter.workspace.removeRecent(root)
+      try {
+        await window.sinter.workspace.removeRecent(root)
+      } catch {
+        toast({ tone: 'warn', title: i18n.t('left.actionFailed') })
+        return
+      }
       try { localStorage.removeItem(foldedKey(root)) } catch { /* nothing remembered to forget */ }
       await refreshRecent()
     },

@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { LogEvent } from '../../shared/schema'
+import { toast } from '../store/toasts'
 
 /** R-DESK-12: `key=value key=value …` of a payload on one line, cut to `max` characters. */
 export function summarize(payload: Record<string, unknown>, max = 90): string {
@@ -28,6 +29,8 @@ function LogRow({ event, onTrace }: { event: LogEvent; onTrace: (id: string) => 
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState(false)
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(copiedTimer.current), [])
   const json = JSON.stringify(event.payload, null, 2)
   return (
     <div className="rounded border border-line p-2 break-all" data-testid="log-row">
@@ -50,10 +53,14 @@ function LogRow({ event, onTrace }: { event: LogEvent; onTrace: (id: string) => 
           <button
             className="l-btn l-btn-sm"
             onClick={() => {
-              void navigator.clipboard.writeText(json).then(() => {
-                setCopied(true)
-                setTimeout(() => setCopied(false), 1500)
-              })
+              void navigator.clipboard.writeText(json).then(
+                () => {
+                  setCopied(true)
+                  clearTimeout(copiedTimer.current)
+                  copiedTimer.current = setTimeout(() => setCopied(false), 1500)
+                },
+                () => toast({ tone: 'warn', title: t('chat.copyFailed') })
+              )
             }}
           >
             {copied ? t('chat.copied') : t('desk.copy')}
@@ -71,6 +78,7 @@ export function LogsView() {
   const [trace, choose] = useState('')
   const [query, setQuery] = useState('')
   const { t } = useTranslation()
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let active = true,
       seq = 0
@@ -87,13 +95,19 @@ export function LogsView() {
     }
     refresh()
     const timer = setInterval(refresh, 30000)
-    const off = window.sinter.on('trace:changed', refresh)
+    // Events come in bursts (an import writes dozens): one reload shortly after the last.
+    let soon: ReturnType<typeof setTimeout> | undefined
+    const off = window.sinter.on('trace:changed', () => {
+      clearTimeout(soon)
+      soon = setTimeout(refresh, 400)
+    })
     return () => {
       active = false
       off()
       clearInterval(timer)
+      clearTimeout(soon)
     }
-  }, [])
+  }, [attempt])
   const q = query.trim().toLowerCase()
   const shown = events.filter(
     (e) => (!trace || e.trace_id === trace) && (!filter || e.event === filter) && (!q || `${e.event} ${e.trace_id} ${JSON.stringify(e.payload)}`.toLowerCase().includes(q))
@@ -126,7 +140,10 @@ export function LogsView() {
       {status === 'loading' && <p className="text-fg-3">{t('desk.loading')}</p>}
       {status === 'error' && (
         <p className="text-danger" role="alert">
-          {t('desk.logsFailed')}
+          {t('desk.logsFailed')}{' '}
+          <button type="button" className="underline" onClick={() => (setStatus('loading'), setAttempt((n) => n + 1))}>
+            {t('desk.retry')}
+          </button>
         </p>
       )}
       {status === 'ready' && shown.length === 0 && <p className="text-fg-3">{t('desk.noLogs')}</p>}

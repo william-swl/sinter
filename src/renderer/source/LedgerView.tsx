@@ -90,24 +90,34 @@ export function LedgerView() {
   const [rowIds, setRowIds] = useState<number[]>([])
   const nextId = useRef(0)
   const table = useRef<HTMLTableSectionElement>(null)
-  const deleting = useRef<number | null>(null)
-  const count = useRef(0)
+  // What each row looked like when its id was given: a row keeps its id through an edit or a removal elsewhere in the list.
+  const prior = useRef<{ id: number; key: string }[]>([])
   const matchBox = useRef<HTMLInputElement>(null)
   const searchBox = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     let live = true
     const receive = (next: LedgerState) => {
-      // The pending delete is spent only by the change that really took a row out; an unrelated change (another window, an edit on disk) leaves it waiting.
-      const removed = deleting.current
-      const applied = removed !== null && count.current === next.entries.length + 1
-      if (applied) deleting.current = null
-      count.current = next.entries.length
-      const ids = next.entries.map(() => nextId.current++)
-      setRowIds(old => {
-        const previous = old.length === ids.length + 1 && applied ? old.filter(id => id !== removed) : old
-        return ids.map((id, index) => previous[index] ?? id)
+      // Rows that read the same keep their id first; what is left over (an edited row) takes the id of a row that went, in order; the rest are new.
+      const keys = next.entries.map((e) => JSON.stringify(e))
+      const free = prior.current.map(() => true)
+      const ids: (number | null)[] = keys.map((key) => {
+        const at = prior.current.findIndex((p, k) => free[k] && p.key === key)
+        if (at < 0) return null
+        free[at] = false
+        return prior.current[at]!.id
       })
+      // An edited row is most likely still where it was.
+      ids.forEach((id, k) => {
+        if (id === null && free[k]) {
+          free[k] = false
+          ids[k] = prior.current[k]!.id
+        }
+      })
+      const spare = prior.current.filter((_, k) => free[k]).map((p) => p.id)
+      const assigned = ids.map((id) => id ?? spare.shift() ?? nextId.current++)
+      prior.current = assigned.map((id, k) => ({ id, key: keys[k]! }))
+      setRowIds(assigned)
       setState(next)
     }
     void window.sinter.sources.ledger().then(
@@ -146,10 +156,8 @@ export function LedgerView() {
     const rows = Array.from(table.current?.rows ?? [])
     const at = rows.findIndex(row => row.dataset.rowId === String(rowIds[index]))
     const neighbor = rows[at + 1] ?? rows[at - 1]
-    deleting.current = rowIds[index]!
-    if (!(await persist(state.entries.filter((_, k) => k !== index)))) deleting.current = null
     // With a search on, the box that filters the rows is the better place to land when no row is left beside the removed one.
-    else (neighbor?.querySelector('input') ?? (query ? searchBox.current : matchBox.current) ?? searchBox.current)?.focus()
+    if (await persist(state.entries.filter((_, k) => k !== index))) (neighbor?.querySelector('input') ?? (query ? searchBox.current : matchBox.current) ?? searchBox.current)?.focus()
   }
   const seen = new Map<string, number>()
   for (const e of state.entries) seen.set(e.match, (seen.get(e.match) ?? 0) + 1)

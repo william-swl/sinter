@@ -174,10 +174,12 @@ export function ConceptEditor({ id }: { id: string }) {
       if (await commit(view.root, { kind: 'edit', note })) {
         const doc = await window.sinter.note(view.root, id).catch(() => null)
         if (useWorkspace.getState().view?.root !== view.root) return
-        if (doc) setDisk(doc)
+        // Saved, but the file could not be read back: what was typed stays (not thrown away for a version that may be the old one) and the person is told.
+        if (!doc) return void toast({ tone: 'warn', title: t('desk.savedReadFailed') })
+        setDisk(doc)
         const current = useDrafts.getState().notes[id]
         if (draft === current) discard([id])
-        else if (current && current.hash === draft?.hash && doc && doc.title === note.title && doc.body === note.body &&
+        else if (current && current.hash === draft?.hash && doc.title === note.title && doc.body === note.body &&
           doc.parent_id === note.parent_id && doc.status === note.status && doc.related_raw.join('\n') === note.related_raw.join('\n')) {
           useDrafts.setState(s => ({ notes: { ...s.notes, [id]: { ...current, hash: doc.hash } } }))
         }

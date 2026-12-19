@@ -101,7 +101,11 @@ export const useLearning = create<LearningState>((set, get) => ({
           })
       }),
       api().on('queue:changed', (queue) => set({ queue })),
-      api().on('ingest:changed', (ingest) => { clearCitationExcerptCache(); set({ ingest }) }),
+      api().on('ingest:changed', (ingest) => {
+        // Excerpts only go stale when a file's ingest finishes or goes away, not with every progress step.
+        if (get().ingest.some((old) => !ingest.some((n) => n.file === old.file))) clearCitationExcerptCache()
+        set({ ingest })
+      }),
       api().on('compiler:changed', (compiler) => {
         set({ compiler })
         if (compiler.state === 'error')

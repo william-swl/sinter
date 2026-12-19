@@ -117,10 +117,12 @@ export function ClaimEditor({ id }: { id: string }) {
       if (outcome !== 'ok') return void toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
       const doc = await load()
       if (useWorkspace.getState().view?.root !== view?.root) return
-      if (doc) setDisk(doc)
+      // Saved, but not readable back: the typed text stays rather than being dropped for a version that may be the old one.
+      if (!doc) return void toast({ tone: 'warn', title: t('desk.savedReadFailed') })
+      setDisk(doc)
       const current = useDrafts.getState().claims[id]
       if (edit === current) discard([id])
-      else if (current?.hash === edit.hash && doc && doc.title === edit.title && doc.body === edit.body &&
+      else if (current?.hash === edit.hash && doc.title === edit.title && doc.body === edit.body &&
         doc.related_concepts.join('\n') === edit.related_concepts.join('\n') && doc.related_raw.join('\n') === edit.related_raw.join('\n')) {
         useDrafts.setState(s => ({ claims: { ...s.claims, [id]: { ...current, hash: doc.hash } } }))
       }
@@ -164,7 +166,7 @@ export function ClaimEditor({ id }: { id: string }) {
       // Changing the status rewrites the file but not its words: a draft started from the old version is still on top of the same text, so it is not a conflict.
       useDrafts.setState((s) => {
         const mine = s.claims[id]
-        return mine && mine.hash === before.hash && doc.body === before.body ? { claims: { ...s.claims, [id]: { ...mine, hash: doc.hash } } } : s
+        return mine && mine.hash === before.hash && doc.body === before.body && doc.title === before.title && doc.related_concepts.join('\n') === before.related_concepts.join('\n') && doc.related_raw.join('\n') === before.related_raw.join('\n') ? { claims: { ...s.claims, [id]: { ...mine, hash: doc.hash } } } : s
       })
     } catch {
       toast({ tone: 'warn', title: t('claims.statusFailed') })

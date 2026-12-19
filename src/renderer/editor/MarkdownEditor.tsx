@@ -1,6 +1,6 @@
 import { isMod } from '../../shared/shortcuts'
 import { Bold, Code, Eye, Heading2, Italic, List, Quote } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SourceOutline } from '../../shared/workspace'
 import { RichText } from '../chat/RichText'
@@ -146,6 +146,11 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
   }
   const [popup, place] = useState<React.CSSProperties>({})
   const scrolling = useRef(0)
+  const listId = useId()
+  // The chosen row stays in view when the arrow keys run past the visible part of a long list.
+  useEffect(() => {
+    if (listShown && suggestions.length) document.getElementById(`${listId}-${Math.min(pick, suggestions.length - 1)}`)?.scrollIntoView?.({ block: 'nearest' })
+  }, [pick, listShown, suggestions.length, listId])
   useEffect(() => () => cancelAnimationFrame(scrolling.current), [])
   /** Puts the completion list at the caret, measured on a hidden copy of the text (so soft-wrapped lines count), and flips it when the caret is near the right or bottom edge. */
   const locate = (el: HTMLTextAreaElement) => {
@@ -221,17 +226,20 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
           <textarea
             ref={box}
             aria-label={t('desk.ed_markdown')}
+            aria-controls={listShown ? listId : undefined}
+            aria-activedescendant={listShown && suggestions.length ? `${listId}-${Math.min(pick, suggestions.length - 1)}` : undefined}
             className={`l-input !mt-0 flex-1 ${minHeight} p-3 font-mono-num text-fg-body select-text`}
             value={value}
             onChange={(e) => {
               onChange(e.target.value)
-              locate(e.currentTarget)
+              // The list is only placed when the caret is in a citation: measuring a copy of the whole text on every keystroke is for that case alone.
+              if (OPEN_CITE.test(e.target.value.slice(0, e.target.selectionStart))) locate(e.currentTarget)
               setCaret(e.target.selectionStart)
               setPick(0)
               if (!OPEN_CITE.test(e.target.value.slice(0, e.target.selectionStart))) setDismissed(null)
             }}
             onSelect={(e) => {
-              locate(e.currentTarget)
+              if (OPEN_CITE.test(e.currentTarget.value.slice(0, e.currentTarget.selectionStart))) locate(e.currentTarget)
               setCaret(e.currentTarget.selectionStart)
               if (dismissed !== null && OPEN_CITE.exec(e.currentTarget.value.slice(0, e.currentTarget.selectionStart))?.index !== dismissed) setDismissed(null)
             }}
@@ -282,7 +290,7 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
             }}
           />
           {listShown && (
-            <ul role="listbox" aria-label={t('desk.ed_cite')} style={popup} className={`absolute max-w-full z-20 m-0 p-1 list-none w-72 max-h-48 overflow-y-auto rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]`}>
+            <ul id={listId} role="listbox" aria-label={t('desk.ed_cite')} style={popup} className={`absolute max-w-full z-20 m-0 p-1 list-none w-72 max-h-48 overflow-y-auto rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]`}>
               {!suggestions.length && outlineFailed && (
                 <li role="alert" className="p-2 text-danger">
                   {t('chat.outlineFailed')}{' '}
@@ -293,7 +301,7 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
               )}
               {!suggestions.length && !outlineFailed && <li role="status" className="p-2">{t(file && !(slot in outlines) ? 'loadingSections' : 'noSections')}</li>}
               {suggestions.map((s, i) => (
-                <li key={s.key} role="option" aria-selected={i === Math.min(pick, suggestions.length - 1)}>
+                <li key={s.key} id={`${listId}-${i}`} role="option" aria-selected={i === Math.min(pick, suggestions.length - 1)}>
                   <button type="button" className="l-row w-full text-left aria-selected:bg-[var(--bg-selected)]" aria-selected={i === Math.min(pick, suggestions.length - 1)} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(s)}>
                     <span className="truncate flex-1">{s.label}</span>
                     <span className="font-mono-num text-xs text-fg-3 truncate max-w-[40%]">{s.detail}</span>

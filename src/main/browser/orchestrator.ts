@@ -259,13 +259,16 @@ export class BrowserOrchestrator {
         break
       case 'read': {
         const url = wc.getURL()
+        const title = wc.getTitle() || ''
         if (!webUrl(url)) return ''
         const text =
           g.pdf || /\.pdf($|[?#])/i.test(url)
             ? await pdfText((await fetchDocument(wc, url)).bytes)
             : await pageContent(wc).then((d) => d.selected || d.markdown_content)
         // Address, page title and text, so the chat can say what was attached and how much of it.
-        return text.trim() ? JSON.stringify({ url, title: wc.getTitle() || '', text: text.slice(0, 12000) }) : ''
+        // The page moved on while it was being read: its text is not that of the address and title taken at the start.
+        if (wc.getURL() !== url) return ''
+        return text.trim() ? JSON.stringify({ url, title, text: text.slice(0, 12000) }) : ''
       }
     }
     return ''

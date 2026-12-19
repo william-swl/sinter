@@ -183,3 +183,36 @@ it('[R-BRW-04] updates the engine of an already open tab', async () => {
   expect(screen.getByPlaceholderText(/DuckDuckGo/)).toBeInTheDocument()
   act(() => setSearchEngine('google'))
 })
+
+const lastBounds = () => vi.mocked(fake().browser).mock.calls.map((c) => c[0]).filter((c) => c.op === 'bounds').at(-1)
+
+it('[R-BRW-01] a hidden or size-less popup does not hide the page, but a modal dialog does', async () => {
+  tab()
+  act(() => fake().emit('browser:update', { id: 'web_1', url: 'https://a.example/p', title: 'A' }))
+  await waitFor(() => expect(lastBounds()?.enabled).toBe(true))
+  const ghost = document.createElement('div')
+  ghost.setAttribute('role', 'menu')
+  ghost.hidden = true
+  const flat = document.createElement('div')
+  flat.setAttribute('role', 'dialog')
+  document.body.append(ghost, flat)
+  await new Promise((r) => setTimeout(r, 60))
+  expect(lastBounds()?.enabled).toBe(true)
+  const modal = document.createElement('div')
+  modal.setAttribute('role', 'dialog')
+  modal.setAttribute('aria-modal', 'true')
+  document.body.append(modal)
+  await waitFor(() => expect(lastBounds()?.enabled).toBe(false))
+  ghost.remove()
+  flat.remove()
+  modal.remove()
+})
+
+it('[R-BRW-04] a page that failed to load frees a waiting Ingest button at once', async () => {
+  tab()
+  act(() => fake().emit('browser:update', { id: 'web_1', url: 'https://a.example/p', title: 'A' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Ingest page' }))
+  expect(screen.getByRole('button', { name: 'Ingesting…' })).toBeDisabled()
+  act(() => fake().emit('browser:update', { id: 'web_1', state: 'failed', failedUrl: 'https://b.example/x' }))
+  expect(screen.queryByRole('button', { name: 'Ingesting…' })).toBeNull()
+})

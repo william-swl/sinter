@@ -93,7 +93,11 @@ export function TagInput({ value, onChange, label, placeholder }: { value: strin
           if (e.key === 'Enter') {
             e.preventDefault()
             void addBuffer()
-          } else if (e.key === 'Backspace' && !buffer && value.length) void remove(value[value.length - 1]!)
+          } else if (e.key === 'Backspace' && !buffer) {
+            // The last of what is left once the removal in flight lands, not of the list this render saw.
+            const last = (pending.current ?? value).at(-1)
+            if (last !== undefined) void remove(last)
+          }
           else if (e.key === 'Escape' && buffer) {
             setBuffer('')
             e.preventDefault()
