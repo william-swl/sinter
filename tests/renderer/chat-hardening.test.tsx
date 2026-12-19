@@ -71,7 +71,7 @@ it('[R-CLM-05] Send is off for an empty box, off while the answer streams, but /
   const stop = screen.getByRole('button', { name: 'Stop' })
   fireEvent.click(stop)
   expect(fake().session.cancel).toHaveBeenCalledWith('sess_1')
-  const box = screen.getByRole('textbox')
+  const box = screen.getByRole('combobox')
   await user.type(box, 'hello')
   expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument()
   await user.clear(box)

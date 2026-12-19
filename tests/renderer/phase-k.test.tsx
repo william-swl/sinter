@@ -55,7 +55,7 @@ it('[R-CTX-06] the same passage cited twice is read once, and the chip names its
 it('[R-CTX-15] Enter on an exactly typed command with a leading space runs it instead of completing it again', async () => {
   const user = userEvent.setup()
   render(<ChatView session={session()} />)
-  const box = screen.getByRole('textbox') as HTMLTextAreaElement
+  const box = screen.getByRole('combobox') as HTMLTextAreaElement
   await user.type(box, ' /claim')
   await user.keyboard('{Enter}')
   expect(box.value).not.toBe('/claim ')

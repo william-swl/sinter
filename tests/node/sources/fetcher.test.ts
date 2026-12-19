@@ -136,6 +136,19 @@ describe('batch link fetch', () => {
     }
   })
 
+  it('[R-SRC-05] a redirect with an unusable address fails that link only; a move to another port or from https down to http is a different site', async () => {
+    const h = harness((url) => {
+      if (url.endsWith('/bad')) return new Response(null, { status: 302, headers: { location: 'http://[::1' } })
+      if (url.endsWith('/port')) return new Response(null, { status: 302, headers: { location: 'https://a.example:8443/x' } })
+      if (url.endsWith('/down')) return new Response(null, { status: 302, headers: { location: 'http://a.example/x' } })
+      return html()
+    })
+    const out = await h.fetcher.fetch(['https://a.example/bad', 'https://a.example/port', 'https://a.example/down'])
+    expect(out.find((r) => r.url.endsWith('/bad'))).toMatchObject({ state: 'failed', detail: 'bad_redirect' })
+    expect(out.find((r) => r.url.endsWith('/port'))).toMatchObject({ state: 'cross_site' })
+    expect(out.find((r) => r.url.endsWith('/down'))).toMatchObject({ state: 'cross_site' })
+  })
+
   it('[R-SRC-05] a redirect to localhost is never followed, and a same-site hop that now resolves privately is refused', async () => {
     const h = harness((url) => (url.includes('start') ? new Response(null, { status: 302, headers: { location: 'http://localhost/secret' } }) : html()))
     expect((await h.fetcher.fetch(['https://a.example/start']))[0]).toMatchObject({ state: 'cross_site' })

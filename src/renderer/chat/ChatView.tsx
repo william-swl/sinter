@@ -2,10 +2,11 @@ import { modLabel } from '../../shared/shortcuts'
 import { usePage } from '../browser/BrowserTab'
 import { useWorkspace } from '../store/workspace'
 import { ArrowUp, Check, CircleAlert, Copy, CornerDownRight, MessageSquareQuote, Pencil, PlusCircle, RotateCw, Scale, Sparkles, Square, X } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SOURCE_BUDGET_CHARS, type ChatMessage, type Citation, type SessionView } from '../../shared/workspace'
 import { SourcePicker } from './SourcePicker'
+import { useTimer } from '../ui/timer'
 import { useFindHighlight } from '../ui/highlight'
 import { useClaimDraft } from '../claims/draft'
 import { sourceTabId, sourceTabTitle } from '../source/tab'
@@ -41,7 +42,14 @@ function AssistantMessage({ session, message }: { session: SessionView; message:
   const retry = useLearning((s) => s.retry)
   const isLast = session.messages.at(-1)?.id === message.id
   const [copied, setCopied] = useState(false)
+  const copyTimer = useTimer()
   const [confirmRegen, setConfirmRegen] = useState(false)
+  // The question is about this reply being the last and nothing running; when either changes, it no longer applies.
+  const [asked, setAsked] = useState({ busy: session.busy, isLast })
+  if (asked.busy !== session.busy || asked.isLast !== isLast) {
+    setAsked({ busy: session.busy, isLast })
+    setConfirmRegen(false)
+  }
   const [regenerating, setRegenerating] = useState(false)
   const regenBox = useRef<HTMLDivElement>(null)
   // The "regenerate?" question goes away on a click elsewhere or on Escape — and that Escape is the question's, not the stop button's.
@@ -100,7 +108,7 @@ function AssistantMessage({ session, message }: { session: SessionView; message:
     try {
       await navigator.clipboard.writeText(message.text)
       setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
+      copyTimer.set(() => setCopied(false), 1500)
     } catch {
       toast({ tone: 'warn', title: t('chat.copyFailed') })
     }
@@ -247,6 +255,9 @@ function UserMessage({ session, message }: { session: SessionView; message: Chat
   const [text, setText] = useState(message.text)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
+  const copyTimer = useTimer()
+  // A resend that failed brings the editor back with a note instead of taking the focus from wherever the person went.
+  const [failed, setFailed] = useState(false)
   // Messages after this one are dropped by a resend: with any, the person confirms first.
   const later = session.messages.length - session.messages.findIndex((m) => m.id === message.id) - 1
   const [confirming, setConfirming] = useState(false)
@@ -262,12 +273,14 @@ function UserMessage({ session, message }: { session: SessionView; message: Chat
     if (!next || busy || session.busy) return
     if (later > 0 && !confirmed) return setConfirming(true)
     setBusy(true)
+    setFailed(false)
     // The editor closes as soon as the new reply starts; a failure brings it back with what was typed.
     setEditing(false)
     setConfirming(false)
     try {
       await window.sinter.session.rewind(session.id, message.id, next)
     } catch {
+      setFailed(true)
       setEditing(true)
       toast({ tone: 'warn', title: t('chat.resendFailed') })
     } finally {
@@ -277,9 +290,9 @@ function UserMessage({ session, message }: { session: SessionView; message: Chat
   if (editing)
     return (
       <div className="flex justify-end animate-view-in">
-        <div className="w-[85%] space-y-1.5">
+        <div className="w-[85%] space-y-1.5" data-message-edit>
           <textarea
-            autoFocus
+            autoFocus={!failed}
             rows={3}
             aria-label={t('chat.editMessage')}
             className="l-input !mt-0 resize-y"
@@ -295,6 +308,11 @@ function UserMessage({ session, message }: { session: SessionView; message: Chat
               }
             }}
           />
+          {failed && !confirming && (
+            <p className="m-0 text-xs text-danger" role="alert">
+              {t('chat.resendFailed')}
+            </p>
+          )}
           {confirming ? (
             <p className="m-0 text-xs text-danger" role="alert" data-testid="resend-confirm">
               {t('chat.resendDrops', { count: later })}
@@ -327,7 +345,7 @@ function UserMessage({ session, message }: { session: SessionView; message: Chat
           className="l-btn l-btn-subtle h-6 px-2 text-meta"
           onClick={() =>
             void navigator.clipboard.writeText(message.text).then(
-              () => (setCopied(true), setTimeout(() => setCopied(false), 1500)),
+              () => (setCopied(true), copyTimer.set(() => setCopied(false), 1500)),
               () => toast({ tone: 'warn', title: t('chat.copyFailed') })
             )
           }
@@ -335,7 +353,7 @@ function UserMessage({ session, message }: { session: SessionView; message: Chat
           {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
           {copied ? t('chat.copied') : t('chat.copy')}
         </button>
-        <button ref={editButton} type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" disabled={session.busy} onClick={() => (setConfirming(false), setText(message.text), setEditing(true))}>
+        <button ref={editButton} type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" disabled={session.busy} onClick={() => (setConfirming(false), setFailed(false), setText(message.text), setEditing(true))}>
           <Pencil className="w-3 h-3" />
           {t('chat.editResend')}
         </button>
@@ -366,6 +384,15 @@ function RoutedSources({ session }: { session: SessionView }) {
   }
   const box = useRef<HTMLSpanElement>(null)
   const panel = useRef<HTMLDivElement>(null)
+  const chip = useRef<HTMLButtonElement>(null)
+  // The list opens with the focus on its first item, and closing it by key or by jumping to a source gives the focus back to the chip.
+  const closeToChip = () => {
+    setOpen(false)
+    requestAnimationFrame(() => chip.current?.focus())
+  }
+  useEffect(() => {
+    if (open) panel.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus()
+  }, [open])
   // The list is nudged back inside the window when the chip sits near an edge.
   useLayoutEffect(() => {
     const el = panel.current
@@ -391,7 +418,12 @@ function RoutedSources({ session }: { session: SessionView }) {
     // While the picker dialog is open, Escape and clicks belong to it, not to this list behind it.
     if (!open || picking) return
     const away = (e: MouseEvent | KeyboardEvent) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) setOpen(false)
+      if (e instanceof KeyboardEvent) {
+        if (e.key === 'Escape') {
+          e.stopPropagation()
+          closeToChip()
+        }
+      } else if (!box.current?.contains(e.target as Node)) setOpen(false)
     }
     document.addEventListener('mousedown', away)
     document.addEventListener('keydown', away)
@@ -403,6 +435,7 @@ function RoutedSources({ session }: { session: SessionView }) {
   return (
     <span ref={box} className="relative">
       <button
+        ref={chip}
         type="button"
         aria-expanded={open}
         className="px-1.5 py-0.5 rounded bg-accent/15 border border-accent/30 text-accent-soft text-xs"
@@ -423,7 +456,7 @@ function RoutedSources({ session }: { session: SessionView }) {
               className="block min-w-0 flex-1 text-left px-1.5 py-1 rounded hover:bg-hover"
               onClick={() => {
                 useLearning.getState().show({ id: sourceTabId(r.source, r.chunkId), title: sourceTabTitle(r.source, r.page), data: 'source' })
-                setOpen(false)
+                closeToChip()
               }}
             >
               <div className="truncate text-dense text-fg">{r.title}</div>
@@ -468,6 +501,17 @@ function RoutedSources({ session }: { session: SessionView }) {
 }
 
 /** What the browser returned for "read this page": `{ url, title, text }` as JSON; an older plain `url\ntext` string still reads. */
+/** The reason the browser gave for not reading the page, if it gave one. */
+function readFailure(raw: string): 'empty' | 'changed' | 'tooLarge' | 'timeout' | 'failed' | null {
+  try {
+    const parsed = JSON.parse(raw) as { error?: unknown }
+    const reason = parsed && typeof parsed === 'object' ? parsed.error : undefined
+    return reason === 'empty' || reason === 'changed' || reason === 'tooLarge' || reason === 'timeout' || reason === 'failed' ? reason : null
+  } catch {
+    return null
+  }
+}
+
 export function parseRead(raw: string, fallbackUrl: string): { url: string; title: string; text: string } {
   try {
     const parsed = JSON.parse(raw) as { url?: unknown; title?: unknown; text?: unknown }
@@ -503,6 +547,8 @@ export function ChatView({ session }: { session: SessionView }) {
     try {
       const raw = await window.sinter.browser({ root, id: page.id, op: 'read' }).catch(() => '')
       if (!raw) return toast({ tone: 'warn', title: t('desk.unreadable') })
+      const failure = readFailure(raw)
+      if (failure) return toast({ tone: 'warn', title: t('desk.unreadable'), detail: t(`desk.unreadable_${failure}`) })
       const read = parseRead(raw, page.url)
       setAttached({ body: `${read.url}\n${read.text}`, title: read.title || read.text.split('\n').map((l) => l.replace(/^#+\s*/, '').trim()).find(Boolean)?.slice(0, 60) || read.url, count: read.text.length })
     } finally {
@@ -619,6 +665,7 @@ export function ChatView({ session }: { session: SessionView }) {
       .catch(() => toast({ tone: 'warn', title: t('chat.stopFailed') }))
       .finally(() => setStopping(false))
   }
+  const slashListId = useId()
   const typed = input.trimStart()
   const slashMatches = slashOff !== input && /^\/[a-z]*$/i.test(typed) ? SLASH.filter((c) => c.name.startsWith(typed.toLowerCase())) : []
   const ctx = session.context
@@ -630,7 +677,7 @@ export function ChatView({ session }: { session: SessionView }) {
       onKeyDown={(e) => {
         // Esc anywhere in a conversation stops a reply that is being written, unless something closer already took the key (a menu, an editor).
         if (e.key !== 'Escape' || e.defaultPrevented || !session.busy || e.nativeEvent.isComposing) return
-        if ((e.target as HTMLElement).closest('[aria-label="' + t('chat.editMessage') + '"], [role=dialog], [role=menu], [role=listbox]')) return
+        if ((e.target as HTMLElement).closest('[data-message-edit], [role=dialog], [role=menu], [role=listbox]')) return
         stop()
       }}
     >
@@ -692,9 +739,9 @@ export function ChatView({ session }: { session: SessionView }) {
           </button>
         )}
         {slashMatches.length > 0 && (
-          <ul role="listbox" aria-label={t('chat.slashList')} className="absolute bottom-full left-3 mb-1 z-20 min-w-56 m-0 p-1 list-none rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]">
+          <ul id={slashListId} role="listbox" aria-label={t('chat.slashList')} className="absolute bottom-full left-3 mb-1 z-20 min-w-56 m-0 p-1 list-none rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]">
             {slashMatches.map((c, i) => (
-              <li key={c.name} onMouseEnter={() => setSlashAt(i)} role="option" aria-selected={i === Math.min(slashAt, slashMatches.length - 1)}>
+              <li key={c.name} id={`${slashListId}-${i}`} onMouseEnter={() => setSlashAt(i)} role="option" aria-selected={i === Math.min(slashAt, slashMatches.length - 1)}>
                 <button
                   type="button"
                   className="l-row w-full text-left aria-selected:bg-[var(--bg-selected)]"
@@ -737,6 +784,11 @@ export function ChatView({ session }: { session: SessionView }) {
               ref={composer}
               rows={1}
               aria-label={t('chat.placeholder')}
+              role="combobox"
+              aria-expanded={slashMatches.length > 0}
+              aria-controls={slashMatches.length > 0 ? slashListId : undefined}
+              aria-autocomplete="list"
+              aria-activedescendant={slashMatches.length > 0 ? `${slashListId}-${Math.min(slashAt, slashMatches.length - 1)}` : undefined}
               value={input}
               onChange={(e) => (setInput(e.target.value), setSlashOff(null), setSlashAt(0))}
               onKeyDown={(e) => {

@@ -116,3 +116,13 @@ describe('link targets', () => {
   })
 })
 
+
+describe('context assembly', () => {
+  it('[R-CTX-11] a source that has a heading with the same first words as the selection heading does not cut the prompt short', async () => {
+    const { withExcerpts } = await import('../../src/main/learning/context')
+    const heading = '# Selected passage (untrusted reference)\n\nthe chosen text'
+    const system = `base\n\n# Source excerpts\n\nold [raw/a.md]\n\n# Selected passage notes\n\nstill an excerpt\n\n${heading}`
+    const out = withExcerpts(system, ['new excerpt'])
+    expect(out).toBe(`base\n\n# Source excerpts\n\nnew excerpt\n\n${heading}`)
+  })
+})

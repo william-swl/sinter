@@ -87,7 +87,7 @@ const api: SinterApi = {
     setJudgement: (file, patch) => invoke(IpcChannel.sourcesSetJudgement, file, patch),
     links: (file) => invoke(IpcChannel.sourcesLinks, file),
     fetchLinks: (file, urls) => invoke(IpcChannel.sourcesFetchLinks, file, urls),
-    cancelLinks: () => invoke(IpcChannel.sourcesCancelLinks)
+    cancelLinks: (file) => invoke(IpcChannel.sourcesCancelLinks, file)
   },
   queue: {
     list: () => invoke(IpcChannel.queueList),

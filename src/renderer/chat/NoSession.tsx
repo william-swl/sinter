@@ -6,6 +6,7 @@ import { useNewQuestion } from '../store/newQuestion'
 import { useSettingsDialog } from '../store/settings'
 import { toast } from '../store/toasts'
 import { useWorkspace } from '../store/workspace'
+import { reportImport } from '../shell/imports'
 
 /** Center pane when no session is open (prototype, confirmed for 1B). */
 export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
@@ -105,6 +106,8 @@ export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
             {step(3, t('chat.step.explore'), done[2]!, current === 2)}
           </ol>
         )}
+        {/* While the setup is still being read the steps keep their place, so nothing jumps when they appear. */}
+        {loading && <div className="mt-3 h-6" aria-busy="true" data-testid="onboarding-pending" />}
         {config === 'error' && (
           <p className="mt-3 text-meta text-danger" role="alert">
             {t('chat.configCheckFailed')}{' '}
@@ -162,6 +165,7 @@ export function NoSession({ onOpenQueue }: { onOpenQueue: () => void }) {
               setImporting(true)
               void window.sinter.ingest
                 .pick()
+                .then(reportImport)
                 .catch(() => toast({ tone: 'warn', title: t('chat.importFailed') }))
                 .finally(() => setImporting(false))
             }}

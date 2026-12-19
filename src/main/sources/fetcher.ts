@@ -107,7 +107,8 @@ export async function isPublicLink(link: string, resolve: (host: string) => Prom
 const PASSWORD_FORM = /<input[^>]+type\s*=\s*["']?password/i
 const BLOCKED_NAME = /(^|\.)(localhost|local|internal|lan|home|corp|intranet)$/i
 
-const sameSite = (a: URL, b: URL) => a.hostname.replace(/^www\./, '') === b.hostname.replace(/^www\./, '')
+/** Same host (www aside) and port; moving from https down to http is a different site, going up to https is not. */
+const sameSite = (a: URL, b: URL) => a.hostname.replace(/^www\./, '') === b.hostname.replace(/^www\./, '') && a.port === b.port && (a.protocol === b.protocol || b.protocol === 'https:')
 
 function fileName(url: URL): string {
   const base = `${url.hostname}${url.pathname}`.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 80)
@@ -225,8 +226,13 @@ export class LinkFetcher {
         throw e
       }
       if (response.status >= 300 && response.status < 400 && response.headers.get('location')) {
-        const next = new URL(response.headers.get('location')!, current)
         await response.body?.cancel().catch(() => {})
+        let next: URL
+        try {
+          next = new URL(response.headers.get('location')!, current)
+        } catch {
+          throw new Stop('failed', 'bad_redirect')
+        }
         if (next.protocol !== 'http:' && next.protocol !== 'https:') throw new Stop('failed', 'unsupported_redirect')
         if (!sameSite(current, next)) throw new Stop('cross_site', normalizeUrl(next.toString()) ?? next.toString())
         current = next
@@ -262,7 +268,10 @@ export class LinkFetcher {
 
   private async read(response: Response, signal: AbortSignal, timeout: AbortSignal, cancelled: AbortSignal): Promise<Buffer> {
     const declared = Number(response.headers.get('content-length') ?? 0)
-    if (declared > this.deps.maxBytes) throw new Stop('failed', 'too_large')
+    if (declared > this.deps.maxBytes) {
+      await response.body?.cancel().catch(() => {})
+      throw new Stop('failed', 'too_large')
+    }
     const chunks: Buffer[] = []
     let total = 0
     const reader = response.body?.getReader()

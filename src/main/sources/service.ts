@@ -127,14 +127,16 @@ export class SourcesService {
   async fetchLinks(file: string, urls: string[]): Promise<LinkResult[]> {
     const allowed = new Set((await this.links(file)).map((l) => l.url))
     const chosen = [...new Set(urls.map((u) => normalizeUrl(u)))].filter((u): u is string => !!u && allowed.has(u))
-    if (new Set(urls).size > MAX_LINKS_PER_FETCH) throw new Error(`At most ${MAX_LINKS_PER_FETCH} links can be fetched at once`)
+    if (new Set(urls.map((u) => normalizeUrl(u)).filter(Boolean)).size > MAX_LINKS_PER_FETCH) throw new Error(`At most ${MAX_LINKS_PER_FETCH} links can be fetched at once`)
     if (!chosen.length || this.disposed) return this.fetchers.get(file)?.list() ?? []
     this.lastFile = file
     return this.fetcherFor(file).fetch(chosen)
   }
 
-  cancelLinks(): void {
-    for (const f of this.fetchers.values()) f.cancel()
+  /** Stops the fetches of one report; without a file, of all of them. */
+  cancelLinks(file?: string): void {
+    if (file !== undefined) this.fetchers.get(file)?.cancel()
+    else for (const f of this.fetchers.values()) f.cancel()
   }
 
   linkResults(): LinkResult[] {

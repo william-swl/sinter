@@ -243,7 +243,7 @@ export function LinksView({ file }: { file: string }) {
           {t('sources.links.clear')}
         </button>
         {running && (
-          <button className="l-btn l-btn-subtle h-7 px-3" onClick={() => void window.sinter.sources.cancelLinks()}>
+          <button className="l-btn l-btn-subtle h-7 px-3" onClick={() => void window.sinter.sources.cancelLinks(file)}>
             {t('sources.links.cancel')}
           </button>
         )}

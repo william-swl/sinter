@@ -263,15 +263,22 @@ export class BrowserOrchestrator {
       case 'read': {
         const url = wc.getURL()
         const title = wc.getTitle() || ''
-        if (!webUrl(url)) return ''
-        const text =
-          g.pdf || /\.pdf($|[?#])/i.test(url)
-            ? await pdfText((await fetchDocument(wc, url)).bytes)
-            : await pageContent(wc).then((d) => d.selected || d.markdown_content)
+        // Why nothing was read is part of the answer, so the chat can say it instead of one vague message.
+        if (!webUrl(url)) return JSON.stringify({ error: 'empty' })
+        let text: string
+        try {
+          text =
+            g.pdf || /\.pdf($|[?#])/i.test(url)
+              ? await pdfText((await fetchDocument(wc, url)).bytes)
+              : await pageContent(wc).then((d) => d.selected || d.markdown_content)
+        } catch (e) {
+          const message = (e as Error).message
+          return JSON.stringify({ error: message === 'Page changed' ? 'changed' : message === 'Document too large' ? 'tooLarge' : message === 'No document' || /timeout|aborted/i.test(message) ? 'timeout' : 'failed' })
+        }
         // Address, page title and text, so the chat can say what was attached and how much of it.
         // The page moved on while it was being read: its text is not that of the address and title taken at the start.
-        if (wc.getURL() !== url) return ''
-        return text.trim() ? JSON.stringify({ url, title, text: text.slice(0, 12000) }) : ''
+        if (wc.getURL() !== url) return JSON.stringify({ error: 'changed' })
+        return text.trim() ? JSON.stringify({ url, title, text: text.slice(0, 12000) }) : JSON.stringify({ error: 'empty' })
       }
     }
     return ''

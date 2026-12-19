@@ -20,7 +20,15 @@ export async function pageContent(guest: WebContents) {
       reject(new Error('No document'))
     }, PAGE_CONTENT_TIMEOUT_MS)
     guest.ipc.on('guest:content', done)
-    guest.send('guest:read', id)
+    // The page may be gone by now; sending to it throws, and the listener and timer must not be left behind.
+    try {
+      if (guest.isDestroyed()) throw new Error('No document')
+      guest.send('guest:read', id)
+    } catch (e) {
+      clearTimeout(timer)
+      guest.ipc.off('guest:content', done)
+      reject(e)
+    }
   })
   if (guest.getURL() !== url) throw new Error('Page changed')
   return { url, title, selected, markdown_content: htmlToMarkdown(html, title).markdown, extracted_at: new Date().toISOString() }

@@ -46,7 +46,12 @@ export class Downloads {
   }
   async resume(root: string) {
     const dir = join(root, '.workbench')
-    for (const name of await readdir(dir)) {
+    // A workspace with no .workbench folder yet has nothing to resume.
+    const names = await readdir(dir).catch((e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT') return [] as string[]
+      throw e
+    })
+    for (const name of names) {
       if (!/^download-[a-f0-9-]{36}-/.test(name) || name.endsWith('.origin')) continue
       const path = join(dir, name)
       if (name.endsWith('.part')) {

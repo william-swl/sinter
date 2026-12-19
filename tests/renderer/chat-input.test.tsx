@@ -33,7 +33,7 @@ beforeEach(async () => {
 it('[R-CTX-10] the input is a multi-line box: Enter sends, Shift+Enter keeps the line break, composition does neither', async () => {
   const user = userEvent.setup()
   render(<ChatView session={session()} />)
-  const box = screen.getByRole('textbox') as HTMLTextAreaElement
+  const box = screen.getByRole('combobox') as HTMLTextAreaElement
   expect(box.tagName).toBe('TEXTAREA')
   await user.type(box, 'line one{Shift>}{Enter}{/Shift}line two')
   expect(box.value).toBe('line one\nline two')
@@ -49,7 +49,7 @@ it('[R-CTX-10] a message that could not be sent comes back into the box with a n
   const user = userEvent.setup()
   vi.mocked(fake().session.send).mockRejectedValueOnce(new Error('offline'))
   render(<ChatView session={session()} />)
-  const box = screen.getByRole('textbox') as HTMLTextAreaElement
+  const box = screen.getByRole('combobox') as HTMLTextAreaElement
   await user.type(box, 'Why is it unstable?{Enter}')
   await waitFor(() => expect(box.value).toBe('Why is it unstable?'))
   expect(useToasts.getState().toasts[0]).toMatchObject({ title: 'Could not send. Your text was put back.' })
@@ -83,6 +83,6 @@ it('[R-CTX-10] a reply renders as Markdown and can be copied', async () => {
 
 it('[R-CTX-10] a box measured while its tab is hidden (height 0) is not collapsed to nothing', () => {
   render(<ChatView session={session()} />)
-  const box = screen.getByRole('textbox') as HTMLTextAreaElement
+  const box = screen.getByRole('combobox') as HTMLTextAreaElement
   expect(box.style.height).not.toBe('0px')
 })

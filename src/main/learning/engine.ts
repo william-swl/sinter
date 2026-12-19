@@ -666,6 +666,8 @@ export class LearningEngine {
     } finally {
       this.busy.delete(id)
       this.controllers.delete(id)
+      // When storing the reply failed, nothing told the window the session is free again.
+      await this.publish(id).catch(() => undefined)
     }
   }
 

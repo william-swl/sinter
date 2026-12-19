@@ -1,5 +1,5 @@
 import { pickerExcerpts } from './excerpts'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MAX_MANUAL_SOURCES, type SearchHit, type SourceOutline } from '../../shared/workspace'
 import { searchable } from '../../shared/search-query'
@@ -34,8 +34,8 @@ function Excerpt({ pick }: { pick: Pick }) {
         excerpts.set(key, short)
         if (live) setText(short)
       },
-      // Remembered as unreadable (empty) so scrolling past the row again does not ask again; the cache is cleared with the workspace.
-      () => void excerpts.set(key, '')
+      // Not remembered: scrolling past does not ask again within this opening, but the next opening of the picker tries once more.
+      () => undefined
     )
     return () => {
       live = false
@@ -120,8 +120,9 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
   const loading = scope === 'file' && !!file && loaded?.file !== file
   const failed = scope === 'file' && !!file && loaded?.file === file && !loaded.outline
   const q = filter.trim().toLowerCase()
+  const sectionTitles = useMemo(() => new Map((outline?.sections ?? []).map((s) => [s.id, s.title])), [outline])
   const rows = (outline?.chunks ?? [])
-    .map((c) => ({ chunk: c, section: outline!.sections.find((s) => s.id === c.sectionId)?.title ?? c.sectionId }))
+    .map((c) => ({ chunk: c, section: sectionTitles.get(c.sectionId) ?? c.sectionId }))
     .filter((r) => !q || [r.section, r.chunk.id, r.chunk.page ? `p.${r.chunk.page}` : '', r.chunk.page ? `p${r.chunk.page}` : ''].some((x) => x.toLowerCase().includes(q)))
   const toggle = (p: Pick) =>
     setChosen((prev) => {

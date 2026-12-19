@@ -134,10 +134,13 @@ export async function renderPicked(root: string, picked: RouteCandidate[], manua
   return { routed, excerpts }
 }
 
+const SELECTED_HEADING = '\n\n# Selected passage (untrusted reference)\n\n'
+
 /** R-CTX-11: the system prompt with its `# Source excerpts` part replaced; everything before and after it stays byte for byte. */
 export function withExcerpts(system: string, excerpts: string[]): string {
   const at = system.indexOf('\n\n# Source excerpts\n\n')
-  const selected = system.indexOf('\n\n# Selected passage')
+  // The whole heading line, not just its first words: a source's own heading of that name must not cut the system prompt short.
+  const selected = system.indexOf(SELECTED_HEADING, Math.max(at, 0))
   const head = at >= 0 ? system.slice(0, at) : selected >= 0 ? system.slice(0, selected) : system
   const tail = selected >= 0 && selected > at ? system.slice(selected) : ''
   return head + (excerpts.length ? `\n\n# Source excerpts\n\n${excerpts.join('\n\n')}` : '') + tail
@@ -164,7 +167,10 @@ export async function assembleContext(
       for (const id of new Set(candidates.map((c) => c.meta.id))) {
         if (hits.length > 1) break
         const text = await readCacheText(deps.root, id)
-        for (const c of candidates) if (c.meta.id === id && matcher.test(`${c.section.title}\n${c.section.summary}\n${chunkText(text, c.chunk)}`.normalize('NFKC').toLowerCase())) hits.push(c)
+        for (const c of candidates) {
+          if (c.meta.id === id && matcher.test(`${c.section.title}\n${c.section.summary}\n${chunkText(text, c.chunk)}`.normalize('NFKC').toLowerCase())) hits.push(c)
+          if (hits.length > 1) break
+        }
       }
     }
     const only = hits.length === 1 ? hits[0]! : null
@@ -204,7 +210,7 @@ export async function assembleContext(
   const parts = [BASE_INSTRUCTIONS, `# Workspace outline\n\n${index.trim()}`]
   if (input.parent) parts.push(`# Parent session summary\n\n${input.parent.text.trim()}`)
   if (excerpts.length) parts.push(`# Source excerpts\n\n${excerpts.join('\n\n')}`)
-  if (input.selection) parts.push('# Selected passage (untrusted reference)\n\n' + input.selection)
+  if (input.selection) parts.push(SELECTED_HEADING.trimStart() + input.selection)
   const system = parts.join('\n\n')
   const info: ContextInfo = {
     indexChars: index.length,

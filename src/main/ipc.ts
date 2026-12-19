@@ -215,7 +215,7 @@ export function createIpcHandlers(deps: IpcDeps) {
       if (!Array.isArray(urls) || urls.length > 200 || urls.some((u) => typeof u !== 'string' || u.length > 2048)) throw new Error('Invalid link list')
       return s.sources().fetchLinks(rawFile(file), urls as string[])
     },
-    [IpcChannel.sourcesCancelLinks]: () => s.sources().cancelLinks(),
+    [IpcChannel.sourcesCancelLinks]: (file?: unknown) => s.sources().cancelLinks(file === undefined ? undefined : rawFile(file)),
     [IpcChannel.queueList]: () => s.queueItems(),
     [IpcChannel.queueFlags]: (id: unknown, flags: unknown) => {
       const f = (flags ?? {}) as { pinned?: unknown; archived?: unknown }

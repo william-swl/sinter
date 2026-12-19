@@ -2,7 +2,7 @@ import { citationExcerpts } from './excerpts'
 import { isMod } from '../../shared/shortcuts'
 import 'katex/dist/katex.min.css'
 import rehypeHighlight from 'rehype-highlight'
-import { Children, createContext, isValidElement, memo, useContext, useDeferredValue, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { Children, createContext, isValidElement, memo, useCallback, useContext, useDeferredValue, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
@@ -12,19 +12,48 @@ import { CITATION_ANCHOR as CITATION } from '../../shared/citations'
 import type { Citation } from '../../shared/workspace'
 import { openWeb } from '../browser/BrowserTab'
 import { toast } from '../store/toasts'
+import { useTimer } from '../ui/timer'
 
 const MARK = '#sinter-cite-'
 
-// Code is left exactly as written: fenced blocks (an unclosed one, while the answer is still streaming, runs to the end) and `inline` spans.
-const CODE = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]+`)/g
+// `inline` code spans are left exactly as written.
+const INLINE_CODE = /(`[^`\n]+`)/g
+
+/** The fence in force: its character, its exact length and how far it was indented. */
+type Fence = { ch: string; len: number; indent: number } | null
+
+/**
+ * One rule for fenced code, shared by block splitting and citation marking. A fence opens with three or more of ` or ~;
+ * only a line of at least as many of the same character, with nothing after and at most three spaces deeper than the opening, closes it.
+ */
+function nextFence(fence: Fence, line: string): Fence {
+  if (fence) {
+    const close = /^( *)(`{3,}|~{3,})\s*$/.exec(line)
+    return close && close[2]![0] === fence.ch && close[2]!.length >= fence.len && close[1]!.length <= fence.indent + 3 ? null : fence
+  }
+  const open = /^(\s*)(`{3,}|~{3,})/.exec(line)
+  // A backtick fence's info string cannot contain a backtick: ```code``` on one line is an inline span.
+  if (!open || (open[2]![0] === '`' && line.slice(open[0].length).includes('`'))) return null
+  return { ch: open[2]![0]!, len: open[2]!.length, indent: open[1]!.length }
+}
 
 /** Each readable anchor outside code becomes a link to `#sinter-cite-<n>`, so Markdown never mistakes `[^…]` for a footnote. */
 export function markCitations(text: string): { text: string; anchors: string[] } {
   const anchors: string[] = []
+  let fence: Fence = null
+  // Fenced blocks (an unclosed one, while the answer is still streaming, runs to the end) are left exactly as written.
   const marked = text
-    .split(CODE)
-    .map((part, i) => (i % 2 === 1 ? part : part.replace(CITATION, (raw) => `[cite](${MARK}${anchors.push(raw) - 1})`)))
-    .join('')
+    .split('\n')
+    .map((line) => {
+      const before = fence
+      fence = nextFence(fence, line)
+      if (before || fence) return line
+      return line
+        .split(INLINE_CODE)
+        .map((part, i) => (i % 2 === 1 ? part : part.replace(CITATION, (raw) => `[cite](${MARK}${anchors.push(raw) - 1})`)))
+        .join('')
+    })
+    .join('\n')
   return { text: marked, anchors }
 }
 
@@ -51,12 +80,13 @@ function languageOf(node: ReactNode): string {
 function CodeBlock({ children }: { children: ReactNode }) {
   const { t } = useTranslation()
   const [copied, setCopied] = useState(false)
+  const timer = useTimer()
   const lang = languageOf(children)
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(textOf(children).replace(/\n$/, ''))
       setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
+      timer.set(() => setCopied(false), 1500)
     } catch {
       toast({ tone: 'warn', title: t('chat.copyFailed') })
     }
@@ -66,7 +96,7 @@ function CodeBlock({ children }: { children: ReactNode }) {
       <div className="flex items-center justify-between px-2.5 h-6 border-b border-line-subtle bg-ink/[0.03] text-2xs text-fg-3">
         <span className="font-mono-num">{lang || 'text'}</span>
         <button type="button" className="hover:text-fg" onClick={() => void copy()} data-testid="copy-code">
-          {copied ? t('chat.copied') : t('chat.copy')}
+          <span aria-live="polite">{copied ? t('chat.copied') : t('chat.copy')}</span>
         </button>
       </div>
       <pre className="p-2.5 overflow-x-auto font-mono-num text-dense leading-[1.5]">{children}</pre>
@@ -103,21 +133,33 @@ function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: C
   const stale = citation.status !== 'valid'
   const name = citation.source.split('/').pop() ?? citation.source
   const label = citation.page !== null ? `${name} · p.${citation.page}` : name
+  const place = useCallback(() => {
+    // The tooltip opens upward when the chip is low in the window.
+    const r = wrap.current?.getBoundingClientRect()
+    if (!r) return
+    setFlip(window.innerHeight - r.bottom < 160)
+    const pane = wrap.current?.closest('[class*="overflow-y-auto"]')?.getBoundingClientRect()
+    const left = Math.max(8, (pane?.left ?? 0) + 8)
+    const right = Math.min(window.innerWidth, pane?.right ?? window.innerWidth) - 8
+    // In a narrow pane the tooltip is as wide as the pane allows, never wider than its usual 256px.
+    const width = Math.max(120, Math.min(256, right - left))
+    setWidth(width)
+    setOffset(Math.max(left, Math.min(r.left, right - width)) - r.left)
+  }, [])
+  // While the tooltip is open it follows the chip when the window is resized or the answer scrolls.
+  useEffect(() => {
+    if (!tip) return
+    window.addEventListener('resize', place)
+    document.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      document.removeEventListener('scroll', place, true)
+    }
+  }, [tip, place])
   const show = () => {
     const excerpts = citationExcerpts
     setTip(true)
-    // The tooltip opens upward when the chip is low in the window.
-    const r = wrap.current?.getBoundingClientRect()
-    if (r) {
-      setFlip(window.innerHeight - r.bottom < 160)
-      const pane = wrap.current?.closest('[class*="overflow-y-auto"]')?.getBoundingClientRect()
-      const left = Math.max(8, (pane?.left ?? 0) + 8)
-      const right = Math.min(window.innerWidth, pane?.right ?? window.innerWidth) - 8
-      // In a narrow pane the tooltip is as wide as the pane allows, never wider than its usual 256px.
-      const width = Math.max(120, Math.min(256, right - left))
-      setWidth(width)
-      setOffset(Math.max(left, Math.min(r.left, right - width)) - r.left)
-    }
+    place()
     // What was read before is shown at once, and a failure from an earlier try is forgotten.
     const known = excerpts.get(key)
     if (known !== undefined) {
@@ -254,7 +296,7 @@ export function splitBlocks(text: string): string[] {
   const blocks: string[] = []
   let current: string[] = []
   // The fence in force: its character and exact length. Only a line of at least that many of the same character, with nothing after, closes it.
-  let fence: { ch: string; len: number } | null = null
+  let fence: Fence = null
   let math = false
   const continues = (line: string) => /^\s/.test(line) || /^([-*+]|\d+[.)])\s/.test(line) || line.startsWith('>') || line.startsWith('|')
   // The next line with text after each line, found once from the end instead of by a fresh search at every blank line.
@@ -266,15 +308,7 @@ export function splitBlocks(text: string): string[] {
   }
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!
-    if (!math) {
-      if (fence) {
-        const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line)
-        if (close && close[1]![0] === fence.ch && close[1]!.length >= fence.len) fence = null
-      } else {
-        const open = /^\s*(`{3,}|~{3,})/.exec(line)
-        if (open) fence = { ch: open[1]![0]!, len: open[1]!.length }
-      }
-    }
+    if (!math) fence = nextFence(fence, line)
     if (!fence && line.trim() === '$$') math = !math
     current.push(line)
     if (fence || math || line.trim() !== '') continue

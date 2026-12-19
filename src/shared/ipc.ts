@@ -272,7 +272,8 @@ export interface SinterApi {
     links(file: string): Promise<import('./sources').LinkCandidate[]>
     /** Fetch exactly these links of the report (R-SRC-05); progress arrives as `sources:linksProgress`. */
     fetchLinks(file: string, urls: string[]): Promise<import('./sources').LinkResult[]>
-    cancelLinks(): Promise<void>
+    /** Stops the fetches of this report only (R-SRC-05). */
+    cancelLinks(file?: string): Promise<void>
   }
   queue: {
     list(): Promise<QueueItem[]>
