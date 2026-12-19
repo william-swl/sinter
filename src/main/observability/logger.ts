@@ -74,11 +74,12 @@ export async function pruneLogs(dir: string, now: Date, retentionDays: number, m
 export function createLogger(opts: LoggerOptions): Logger {
   const dir = join(opts.root, LOGS_DIR)
   const now = opts.now ?? (() => new Date())
-  let queue: Promise<unknown> = mkdir(dir, { recursive: true }).then(() => pruneLogs(dir, now(), opts.retentionDays, opts.maxBytes))
+  let queue: Promise<unknown> = mkdir(dir, { recursive: true }).then(() => pruneLogs(dir, now(), opts.retentionDays, opts.maxBytes)).catch(() => undefined)
   let currentDay = now().toISOString().slice(0, 10)
 
   const enqueue = (task: () => Promise<unknown>) => {
-    queue = queue.then(task, task)
+    // A failed write (a full disk, say) is dropped, not kept as the queue's end: later writes and flush() carry on.
+    queue = queue.then(task, task).catch(() => undefined)
   }
 
   return {

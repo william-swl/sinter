@@ -166,10 +166,25 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
   for (const item of material) {
     const relevant = claims.filter(item.related)
     if (!relevant.length) continue
-    const candidates = await item.candidates()
+    let candidates: Candidate[]
+    try {
+      candidates = await item.candidates()
+    } catch (e) {
+      // One source whose cache cannot be read does not stop the others.
+      deps.logger?.log('error.caught', { where: 'audit.impact.candidates', error: e as Error })
+      item.failed()
+      continue
+    }
     for (const claim of relevant) {
-      // A damaged record file is started over by the scan rather than stopping it.
-      const records: ImpactRecord[] = await readImpacts(root, claim.id).catch(() => [])
+      // A record file that exists but cannot be read is not started over (that would erase what was raised and acknowledged): this claim is skipped.
+      let records: ImpactRecord[]
+      try {
+        records = await readImpacts(root, claim.id)
+      } catch (e) {
+        deps.logger?.log('error.caught', { where: 'audit.impact.records', id: claim.id, error: e as Error })
+        item.failed()
+        continue
+      }
       let raised = false
       for (const condition of failureConditions(claim.body)) {
         const picks = topPassages(condition, candidates)

@@ -156,11 +156,15 @@ export class AppServices {
   }
 
   /** R-PROV-17: Settings changed something; rebuild the open project's config and router. */
+  private settingsSeq = 0
   private async applySettings(): Promise<void> {
+    const seq = ++this.settingsSeq
     const global = await this.loadGlobal()
     const ws = this.manager.current
-    if (!ws) return
+    if (!ws || seq !== this.settingsSeq) return
     await ws.reloadConfig(global)
+    // The workspace was switched, or a newer reload started, while this one was reading: it is not this one's to apply.
+    if (this.manager.current !== ws || seq !== this.settingsSeq) return
     this.detachRouter()
     this.attachRouter(ws)
   }
@@ -474,8 +478,11 @@ export class AppServices {
   async restore(snapshotId: string): Promise<void> {
     const ws = this.manager.current
     if (!ws) throw new Error('No workspace is open')
+    const engine = this.engine
     await ws.writer.restore(snapshotId)
-    await this.engine?.reconcileAfterRollback()
+    if (this.manager.current !== ws) return
+    await engine?.reconcileAfterRollback()
+    if (this.manager.current !== ws) return
     await ws.refresh()
   }
 

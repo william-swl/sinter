@@ -33,6 +33,13 @@ describe('workspace watcher', () => {
 
   const settle = () => new Promise((r) => setTimeout(r, 700))
 
+  it('[R-FS-09] an event that finishes being read after stop() reports nothing', async () => {
+    await watcher.stop()
+    await (watcher as unknown as { onEvent(p: string, k: 'change'): Promise<void> }).onEvent('concepts/a.md', 'change')
+    await new Promise((r) => setTimeout(r, 600))
+    expect(batches).toEqual([])
+  })
+
   it('[R-FS-09] external edits are debounced into one batch', async () => {
     await writeFile(join(dir, 'concepts/a.md'), 'a')
     await writeFile(join(dir, 'raw/paper.md'), 'p')

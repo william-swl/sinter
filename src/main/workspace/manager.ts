@@ -104,8 +104,13 @@ export class WorkspaceManager {
         throw e
       }
       const now = (this.opts.now?.() ?? new Date()).toISOString()
-      await this.writeRecent([{ root, lastOpenedAt: now }, ...(await this.readRecent()).filter((r) => r.root !== root)])
+      // The window learns of the opened workspace first: a recent list that cannot be written is only a missing convenience.
       this.opts.onChange(ws.view())
+      try {
+        await this.writeRecent([{ root, lastOpenedAt: now }, ...(await this.readRecent()).filter((r) => r.root !== root)])
+      } catch (e) {
+        ws.logger.log('error.caught', { where: 'workspace.recent', error: e as Error })
+      }
       return ws.view()
     }
     const result = this.queue.then(run, run)

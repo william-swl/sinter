@@ -32,6 +32,8 @@ export class WorkspaceWatcher {
 
   constructor(private readonly opts: WatcherOptions) {}
 
+  private stopped = false
+
   async start(): Promise<void> {
     const { root } = this.opts
     this.watcher = watch(WATCHED_DIRS.map((d) => join(root, d)), {
@@ -60,6 +62,8 @@ export class WorkspaceWatcher {
       }
       if (this.opts.internal.consume(path, hash)) return
     }
+    // Stopped while the file was being read: nothing is reported for a workspace that is no longer watched.
+    if (this.stopped) return
     this.pending.add(path)
     if (this.timer) clearTimeout(this.timer)
     this.timer = setTimeout(() => {
@@ -71,6 +75,8 @@ export class WorkspaceWatcher {
   }
 
   async stop(): Promise<void> {
+    this.stopped = true
+    this.pending.clear()
     if (this.timer) clearTimeout(this.timer)
     await this.watcher?.close()
     this.watcher = null

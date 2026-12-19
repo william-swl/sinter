@@ -7,6 +7,20 @@ import { REDACTED, sanitize } from '../../../src/main/observability/sanitizer'
 import { currentTraceId, withTrace } from '../../../src/main/observability/trace'
 import { tempDir, writeFiles } from '../helpers'
 
+describe('logger failure', () => {
+  it('[R-OBS-01] a log directory that cannot be written does not make flush() fail, so closing the workspace is not blocked', async () => {
+    const { dir, cleanup } = await tempDir()
+    try {
+      await writeFiles(dir, { '.workbench/logs': 'a file where the directory should be' })
+      const logger = createLogger({ root: dir, workspace: 'w', retentionDays: 7, maxBytes: 1e6 })
+      logger.log('ui.action', { a: 1 })
+      await expect(logger.flush()).resolves.toBeUndefined()
+    } finally {
+      await cleanup()
+    }
+  })
+})
+
 describe('sanitizer', () => {
   it('[R-OBS-03] redacts sensitive keys recursively, but keeps numeric token counts', () => {
     const out = sanitize({

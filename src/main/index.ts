@@ -34,7 +34,8 @@ ipcMain.on('desktop:exit-decision', (e, ok: unknown) => {
   if (e.sender !== mainWindow?.webContents || e.senderFrame !== e.sender.mainFrame || !pendingExit) return
   const action = pendingExit
   pendingExit = null
-  if (ok !== true || dirty) return
+  // The page already asked about unsaved work (saved or discarded); its `dirty` flag may lag behind that answer.
+  if (ok !== true) return
   if (action === 'quit') app.quit()
   else mainWindow.close()
 })
@@ -205,8 +206,13 @@ void app.whenReady().then(async () => {
     }
   )
 
-  await services.start()
-  await services.manager.reopenLast()
+  // A failure to restore last time's workspace must not leave the app without a window.
+  try {
+    await services.start()
+    await services.manager.reopenLast()
+  } catch (e) {
+    console.error('startup restore failed', e)
+  }
   mainWindow = createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) mainWindow = createWindow()

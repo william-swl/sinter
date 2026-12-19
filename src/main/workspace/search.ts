@@ -80,7 +80,9 @@ export async function searchWorkspace(root: string, query: string): Promise<Sear
   }
   const claimNames = await readdir(join(root, 'claims')).catch(() => [] as string[])
   for (const name of claimNames.filter((n) => n.endsWith('.md')).sort()) {
-    const text = await cached(root, `claims/${name}`, () => readFile(join(root, 'claims', name), 'utf-8'))
+    // A file that vanished or is locked for a moment is skipped, not a failed search.
+    const text = await cached(root, `claims/${name}`, () => readFile(join(root, 'claims', name), 'utf-8')).catch(() => null)
+    if (text === null) continue
     const parsed = parseClaimFile(text)
     if (!parsed.ok) continue
     const s = snippet(parsed.body, q)
@@ -88,7 +90,8 @@ export async function searchWorkspace(root: string, query: string): Promise<Sear
   }
   const sessionNames = await readdir(join(root, 'sessions')).catch(() => [] as string[])
   for (const name of sessionNames.filter((n) => /^sess_.*\.md$/.test(n)).sort().reverse()) {
-    const text = await cached(root, `sessions/${name}`, () => readFile(join(root, 'sessions', name), 'utf-8'))
+    const text = await cached(root, `sessions/${name}`, () => readFile(join(root, 'sessions', name), 'utf-8')).catch(() => null)
+    if (text === null) continue
     let file
     try {
       file = parseSession(text)

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { appendFile, readFile, stat } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DELETED, InternalWrites, sha256 } from '../../../src/main/fs/internal-writes'
@@ -111,5 +111,11 @@ describe('snapshots and the writer', () => {
     await appendFile(join(dir, TIMELINE_FILE), 'not json\n{"snapshot_id":"bad"}\n')
     await writer.commit([{ path: 'concepts/a.md', content: '2' }], { actor: 'system', reason: 'two' })
     expect((await listTimeline(dir)).map((e) => e.reason)).toEqual(['two', 'one'])
+  })
+
+  it('[R-SNAP-05] no timeline yet is an empty history, but a timeline that cannot be read is an error', async () => {
+    expect(await listTimeline(dir)).toEqual([])
+    await mkdir(join(dir, TIMELINE_FILE), { recursive: true })
+    await expect(listTimeline(dir)).rejects.toThrow()
   })
 })

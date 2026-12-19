@@ -28,7 +28,15 @@ export async function readClaimFiles(root: string): Promise<{ claims: Claim[]; i
   const byId = new Map<string, Claim>()
   for (const name of names) {
     const file = `${CLAIMS_DIR}/${name}`
-    const parsed = parseClaimFile(await readFile(join(root, file), 'utf-8'))
+    let text: string
+    try {
+      text = await readFile(join(root, file), 'utf-8')
+    } catch (e) {
+      // Deleted or locked between listing and reading: it is simply not there this time.
+      if (['ENOENT', 'EBUSY'].includes((e as NodeJS.ErrnoException).code ?? '')) continue
+      throw e
+    }
+    const parsed = parseClaimFile(text)
     if (!parsed.ok) {
       invalid.push({ file, reason: parsed.reason, problem: parsed.problem })
       continue

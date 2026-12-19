@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { WorkspaceView } from '../../../src/shared/workspace'
@@ -147,6 +147,14 @@ describe('WorkspaceManager', () => {
     // Reopening the last one (a) with the same failing hook records why nothing opened.
     expect(await failing.reopenLast()).toBeNull()
     expect((failing.reopenError as Error).message).toBe('services down')
+  })
+
+  it('[R-FS-03] a recent list that cannot be written does not undo or hide an opened workspace', async () => {
+    await mkdir(join(data, 'recent-workspaces.json'), { recursive: true })
+    const view = await manager.open(a, { create: true })
+    expect(view.root).toBe(a)
+    expect(manager.current?.root).toBe(a)
+    expect(changes.at(-1)).toBe(a)
   })
 
   it('[R-FS-12] a failed switch keeps the current workspace open; opening the current folder again just returns it', async () => {

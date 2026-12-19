@@ -56,8 +56,10 @@ export async function listTimeline(root: string): Promise<TimelineEntry[]> {
   let text: string
   try {
     text = await readFile(join(root, TIMELINE_FILE), 'utf-8')
-  } catch {
-    return []
+  } catch (e) {
+    // Only "no timeline yet" is an empty history; a permission or I/O error is the caller's to show.
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw e
   }
   const entries: TimelineEntry[] = []
   for (const line of text.split('\n')) {

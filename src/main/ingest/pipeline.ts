@@ -183,6 +183,7 @@ export class IngestPipeline {
   /** Workspace closing: drop what is still queued; the running file stops through the cancelled router. */
   dispose(): void {
     this.disposed = true
+    this.job?.controller.abort()
     for (const { file } of this.queue.splice(0)) this.set(file, null)
   }
 
@@ -337,6 +338,8 @@ export class IngestPipeline {
       try {
         index = await this.pptx(file, bytes, id)
       } catch (e) {
+        // A model or route failure, or a cancel, keeps its own meaning; only an unknown parse failure is "unreadable".
+        if (e instanceof TaskError || (e as Error)?.name === 'AbortError' || this.job?.controller.signal.aborted) throw e
         throw new TaskError({ kind: 'unreadable', message: (e as Error).message })
       }
       return {

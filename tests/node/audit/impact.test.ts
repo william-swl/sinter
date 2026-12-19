@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { acknowledgeImpact, failureConditions, readImpacts, scanImpacts, topPassages } from '../../../src/main/audit/impact'
 import { InternalWrites } from '../../../src/main/fs/internal-writes'
@@ -84,6 +86,15 @@ describe('impact scan', () => {
     await writeFiles(dir, { [`.workbench/impacts/${claimId}.json`]: '{ not json' })
     await expect(readImpacts(dir, claimId)).rejects.toThrow()
     await expect(acknowledgeImpact({ root: dir, writer }, { id: claimId, hash: (await readClaim(dir, claimId)).hash })).rejects.toThrow()
+  })
+
+  it('[R-AUD-07] a scan never overwrites a record file it cannot read: the claim is skipped and the file stays as it was', async () => {
+    await scanImpacts(deps())
+    const anchor = await indexRawFile(dir, 'raw/b.md', PASSAGE)
+    reply = { hit: true, anchor }
+    await writeFiles(dir, { [`.workbench/impacts/${claimId}.json`]: '{ not json' })
+    expect(await scanImpacts(deps())).toEqual({ checked: 0, alerts: 0 })
+    expect(await readFile(join(dir, `.workbench/impacts/${claimId}.json`), 'utf-8')).toBe('{ not json')
   })
 
   it('[R-AUD-07] a status the person set stays; the alert never rules on the claim', async () => {

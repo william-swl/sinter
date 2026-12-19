@@ -151,7 +151,9 @@ export class AuditService {
         const key = await auditKey(this.auditDeps(router), target)
         if (stored?.key === key) continue
         if (router.hasRoute('evidence_auditor') && !this.failed.has(key)) {
-          await this.auditEntry(router, entry, false)
+          const outcome = await this.auditEntry(router, entry, false)
+          // The first failure: the old lamp must not go on showing as current.
+          if (outcome === 'failed' && target.kind === 'claim') await this.setClaimLight(file, 'pending', sha256(await readFile(join(this.deps.root, file), 'utf-8')))
         } else if (target.kind === 'claim') {
           // Cannot re-check now: an outdated result must not keep showing as current.
           await this.setClaimLight(file, 'pending', sha256(await readFile(join(this.deps.root, file), 'utf-8')))
