@@ -240,7 +240,8 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
   const menuFrom = useRef<HTMLElement | null>(null)
   useEffect(() => {
     if (!menu) return
-    menuFrom.current = document.activeElement as HTMLElement | null
+    // Only the first opening records where the focus came from: a second right-click finds it inside the menu already.
+    if (!menuEl.current?.contains(document.activeElement)) menuFrom.current = document.activeElement as HTMLElement | null
     menuEl.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus()
 
   }, [menu])
@@ -249,7 +250,9 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
     // Escape hands focus back; a click elsewhere keeps the focus where that click put it.
     const away = (e: Event) => {
       if (e instanceof KeyboardEvent) {
-        if (e.key !== 'Escape') return
+        if (e.key !== 'Escape' || e.isComposing) return
+        // The menu takes the key: the dialog or panel behind it stays open.
+        e.stopPropagation()
         menuFrom.current?.focus()
       }
       setMenu(null)

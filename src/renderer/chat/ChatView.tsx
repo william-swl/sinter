@@ -596,14 +596,17 @@ export function ChatView({ session }: { session: SessionView }) {
       return useClaimDraft.getState().open({ origin: 'command', text: source.slice(0, 8000) })
     }
     setInput('')
+    // The page chip goes with the text at once; a failed send puts both back.
+    const chip = attached
+    if (!isSlash) setAttached(null)
     setFollowing(true)
     try {
       const queued = await send(session.id, text, isSlash ? undefined : attachment)
-      if (!isSlash) setAttached(null)
       if (queued) toast({ tone: 'success', title: t('queue.added'), detail: queued.question })
     } catch {
       // R-CTX-10: a message that could not be sent is not lost; it goes back into the box unless something new was typed.
       if (!(useLearning.getState().drafts[session.id] ?? '').trim()) setInput(text)
+      if (!isSlash) setAttached((now) => now ?? chip)
       toast({ tone: 'warn', title: t('chat.sendFailed'), detail: text.slice(0, 80) })
     }
   }

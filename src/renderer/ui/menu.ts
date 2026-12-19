@@ -4,6 +4,8 @@ const ITEMS = '[role=menuitem]:not(:disabled),[role=menuitemradio]:not(:disabled
 
 /** ↑ ↓ Home End move the focus between the entries of a menu; true when the key was one of them. */
 export function moveInMenu(e: ReactKeyboardEvent, menu: HTMLElement | null): boolean {
+  // A drop-down or a text box inside the menu keeps its own arrow keys.
+  if (e.target instanceof HTMLElement && ['SELECT', 'INPUT', 'TEXTAREA'].includes(e.target.tagName)) return false
   if (!menu || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return false
   const items = [...menu.querySelectorAll<HTMLElement>(ITEMS)]
   if (!items.length) return false

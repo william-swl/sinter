@@ -67,7 +67,19 @@ export function extractLinks(rawText: string): LinkCandidate[] {
   let paragraph = 0
   let referenceNumber = 0
   let previousBlank = true
-  for (const line of text.split('\n')) {
+  let fence = ''
+  for (const raw of text.split('\n')) {
+    // Code is not prose: an address in a fenced block or between backticks is an example, not a reference.
+    const marker = /^\s*(`{3,}|~{3,})/.exec(raw)?.[1]
+    if (fence) {
+      if (marker && marker[0] === fence[0] && marker.length >= fence.length) fence = ''
+      continue
+    }
+    if (marker) {
+      fence = marker
+      continue
+    }
+    const line = raw.replace(/`[^`\n]*`/g, '')
     if (!line.trim()) {
       previousBlank = true
       continue

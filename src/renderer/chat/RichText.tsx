@@ -1,4 +1,4 @@
-import { citationExcerpts } from './excerpts'
+import { citationExcerpts, inflight } from './excerpts'
 import { isMod } from '../../shared/shortcuts'
 import 'katex/dist/katex.min.css'
 import rehypeHighlight from 'rehype-highlight'
@@ -41,6 +41,7 @@ function nextFence(fence: Fence, line: string): Fence {
 export function markCitations(text: string): { text: string; anchors: string[] } {
   const anchors: string[] = []
   let fence: Fence = null
+  let math = false
   // Fenced blocks (an unclosed one, while the answer is still streaming, runs to the end) are left exactly as written.
   const marked = text
     .split('\n')
@@ -48,6 +49,12 @@ export function markCitations(text: string): { text: string; anchors: string[] }
       const before = fence
       fence = nextFence(fence, line)
       if (before || fence) return line
+      // A display formula is left as written, like code.
+      if (line.trim() === '$$') {
+        math = !math
+        return line
+      }
+      if (math) return line
       return line
         .split(INLINE_CODE)
         .map((part, i) => (i % 2 === 1 ? part : part.replace(CITATION, (raw) => `[cite](${MARK}${anchors.push(raw) - 1})`)))
@@ -108,9 +115,6 @@ function CodeBlock({ children }: { children: ReactNode }) {
 const Cite = createContext<{ anchors: string[]; citations: Citation[]; onCitation?: (c: Citation) => void }>({ anchors: [], citations: [] })
 
 
-/** Passages being read right now, by cache key: a second chip for the same one waits for the first request. */
-const inflight = new Map<string, Promise<string>>()
-
 /** A citation as a readable chip — the document and where in it — with the passage and its check on hover. */
 function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: Citation) => void) | undefined }) {
   const { t } = useTranslation()
@@ -158,6 +162,7 @@ function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: C
   }, [tip, place])
   const show = () => {
     const excerpts = citationExcerpts
+    const flight = inflight
     setTip(true)
     place()
     // What was read before is shown at once, and a failure from an earlier try is forgotten.
@@ -171,7 +176,7 @@ function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: C
     if (!stale) setState('loading')
     if (stale) return
     // The same passage cited many times is read once; a failure is forgotten, so the next hover asks again.
-    let reading = inflight.get(key)
+    let reading = flight.get(key)
     if (!reading) {
       reading = Promise.resolve(window.sinter.source.read(citation.source, citation.chunkId))
         .then((p) => {
@@ -181,8 +186,8 @@ function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: C
           excerpts.set(key, text)
           return text
         })
-        .finally(() => inflight.delete(key))
-      inflight.set(key, reading)
+        .finally(() => flight.delete(key))
+      flight.set(key, reading)
     }
     void reading.then(
       (text) => {

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { LogEvent } from '../../shared/schema'
 import { toast } from '../store/toasts'
@@ -18,11 +18,6 @@ export const localTime = (iso: string): string => {
   if (Number.isNaN(at.getTime())) return iso
   const two = (n: number) => String(n).padStart(2, '0')
   return `${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`
-}
-
-/** A row keeps its identity when newer events arrive above it, so an expanded one stays open. */
-function logKey(e: LogEvent): string {
-  return `${e.ts}|${e.trace_id}|${e.event}|${JSON.stringify(e.payload)}`
 }
 
 function LogRow({ event, onTrace }: { event: LogEvent; onTrace: (id: string) => void }) {
@@ -108,19 +103,24 @@ export function LogsView() {
       clearTimeout(soon)
     }
   }, [attempt])
+  // The text each event is searched in and its row key, made once per load, not on every keystroke.
+  const { keys, text } = useMemo(() => {
+    const keys = new Map<LogEvent, string>()
+    const text = new Map<LogEvent, string>()
+    // Identical events are told apart by counting from the oldest, which new arrivals never change.
+    const seen = new Map<string, number>()
+    for (const e of [...events].reverse()) {
+      const payload = JSON.stringify(e.payload)
+      const base = `${e.ts}|${e.trace_id}|${e.event}|${payload}`
+      const n = seen.get(base) ?? 0
+      seen.set(base, n + 1)
+      keys.set(e, `${base}#${n}`)
+      text.set(e, `${e.event} ${e.trace_id} ${payload}`.toLowerCase())
+    }
+    return { keys, text }
+  }, [events])
   const q = query.trim().toLowerCase()
-  const shown = events.filter(
-    (e) => (!trace || e.trace_id === trace) && (!filter || e.event === filter) && (!q || `${e.event} ${e.trace_id} ${JSON.stringify(e.payload)}`.toLowerCase().includes(q))
-  )
-  // Identical events are told apart by counting from the oldest, which new arrivals never change.
-  const keys = new Map<LogEvent, string>()
-  const seen = new Map<string, number>()
-  for (const e of [...events].reverse()) {
-    const base = logKey(e)
-    const n = seen.get(base) ?? 0
-    seen.set(base, n + 1)
-    keys.set(e, `${base}#${n}`)
-  }
+  const shown = events.filter((e) => (!trace || e.trace_id === trace) && (!filter || e.event === filter) && (!q || text.get(e)?.includes(q)))
   return (
     <div className="p-2 text-meta space-y-2 select-text">
       <div className="flex flex-wrap items-center gap-2">
@@ -154,6 +154,7 @@ export function LogsView() {
           onTrace={(id) => {
             choose(id)
             type('')
+            setQuery('')
           }}
         />
       ))}

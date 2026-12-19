@@ -110,6 +110,9 @@ export function LedgerView() {
   const prior = useRef<{ id: number; key: string }[]>([])
   const matchBox = useRef<HTMLInputElement>(null)
   const searchBox = useRef<HTMLInputElement>(null)
+  // Saves run one after another, each changing what the one before saved, so two quick edits cannot overwrite each other.
+  const latest = useRef<LedgerEntry[]>([])
+  const saving = useRef<Promise<unknown>>(Promise.resolve())
 
   useEffect(() => {
     let live = true
@@ -133,6 +136,7 @@ export function LedgerView() {
       const spare = prior.current.filter((_, k) => free[k]).map((p) => p.id)
       const assigned = ids.map((id) => id ?? spare.shift() ?? nextId.current++)
       prior.current = assigned.map((id, k) => ({ id, key: keys[k]! }))
+      latest.current = next.entries
       setRowIds(assigned)
       setState(next)
     }
@@ -163,23 +167,30 @@ export function LedgerView() {
     )
 
   /** R-SRC-01: true when the ledger was really written; a failure says so and tells the caller to keep what was typed. */
-  const persist = (entries: LedgerEntry[]): Promise<boolean> =>
-    window.sinter.sources.saveLedger(entries).then(
-      () => true,
-      () => (toast({ title: t('sources.ledger.saveFailed'), tone: 'warn' }), false)
-    )
+  const persist = (change: (entries: LedgerEntry[]) => LedgerEntry[]): Promise<boolean> => {
+    const run = () => {
+      const next = change(latest.current)
+      return window.sinter.sources.saveLedger(next).then(
+        () => ((latest.current = next), true),
+        () => (toast({ title: t('sources.ledger.saveFailed'), tone: 'warn' }), false)
+      )
+    }
+    const job = saving.current.then(run, run)
+    saving.current = job
+    return job
+  }
   const remove = async (index: number) => {
     const rows = Array.from(table.current?.rows ?? [])
     const at = rows.findIndex(row => row.dataset.rowId === String(rowIds[index]))
     const neighbor = rows[at + 1] ?? rows[at - 1]
     // With a search on, the box that filters the rows is the better place to land when no row is left beside the removed one.
-    if (await persist(state.entries.filter((_, k) => k !== index))) (neighbor?.querySelector('input') ?? (query ? searchBox.current : matchBox.current) ?? searchBox.current)?.focus()
+    if (await persist((entries) => entries.filter((_, k) => k !== index))) (neighbor?.querySelector('input') ?? (query ? searchBox.current : matchBox.current) ?? searchBox.current)?.focus()
   }
   const seen = new Map<string, number>()
   for (const e of state.entries) seen.set(e.match, (seen.get(e.match) ?? 0) + 1)
   const q = query.trim().toLowerCase()
   const split = (text: string) => text.split(/[,，]/).map((d) => d.trim()).filter(Boolean)
-  const update = (i: number, patch: Partial<LedgerEntry>) => persist(state.entries.map((e, k) => (k === i ? { ...e, ...patch } : e)))
+  const update = (i: number, patch: Partial<LedgerEntry>) => persist((entries) => entries.map((e, k) => (k === i ? { ...e, ...patch } : e)))
 
   return (
     <div className="h-full overflow-y-auto p-4 space-y-3" data-testid="ledger-view">
@@ -231,7 +242,7 @@ export function LedgerView() {
           if (!match.trim() || adding) return
           setAdding(true)
           const sent = { match, domains }
-          void persist([...state.entries, { match: match.trim(), tier, domains: split(domains) }])
+          void persist((entries) => [...entries, { match: match.trim(), tier, domains: split(domains) }])
             .then((saved) => {
               if (!saved) return
               if (q && !`${match} ${split(domains).join(' ')}`.toLowerCase().includes(q)) toast({ tone: 'accent', title: t('ledgerHidden'), action: { label: t('left.clearFilter'), run: () => setQuery('') } })

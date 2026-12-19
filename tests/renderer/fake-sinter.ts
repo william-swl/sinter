@@ -63,6 +63,7 @@ export function createFakeSinter(): FakeSinter {
       setJudgement: vi.fn(),
       links: vi.fn(async () => []),
       fetchLinks: vi.fn(async () => []),
+      linkResults: vi.fn(async () => []),
       cancelLinks: vi.fn(async () => {})
     },
     queue: { list: vi.fn(async () => []), setFlags: vi.fn(), confirm: vi.fn(), reject: vi.fn(), explore: vi.fn(), add: vi.fn(), setConcept: vi.fn(), reword: vi.fn(), delete: vi.fn(async () => {}) },

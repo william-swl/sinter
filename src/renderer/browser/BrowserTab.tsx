@@ -16,7 +16,7 @@ import { toast } from '../store/toasts'
 import i18n from '../i18n'
 
 /** What can cover the page's native view when it is open. */
-const OVERLAY = '[role=dialog],[role=menu],[data-drop-indicator],[data-drag-preview],[aria-haspopup=menu]'
+const OVERLAY = '[role=dialog],[role=menu],[data-drop-indicator],[data-drag-preview],[aria-haspopup=menu][aria-expanded=true]'
 
 export const usePage = create<{ id: string; url: string; state?: string }>(() => ({ id: '', url: '' }))
 const pending = new Map<string, string>()
@@ -152,9 +152,10 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
         if (!typed.current) edit(e.url)
         // Only the tab the person is in (or the one already named) speaks for "the page": in a split view the other browser stays quiet.
         const page = usePage.getState()
-        if ((slot.current?.clientWidth && (useLearning.getState().active?.id === id || page.id === id)) || !page.id) usePage.setState({ id, url: e.url })
+        if ((slot.current?.clientWidth && (useLearning.getState().active?.id === id || page.id === id)) || !page.id) usePage.setState({ id, url: e.url, ...(e.state ? { state: e.state } : {}) })
       }
-      set((s) => ({ ...s, ...e }))
+      // A page that is loading or loaded is no longer the one that failed.
+      set((s) => ({ ...s, ...e, ...(e.state === 'loading' || e.state === 'ready' ? { failedUrl: undefined } : {}), ...(e.state === 'failed' && !e.failedUrl && lastTarget.current ? { failedUrl: lastTarget.current } : {}) }))
     })
     const request = (op: Action['op'], url?: string) => window.sinter.browser({ root, id, op, url, zh: i18n.language === 'zh' }).catch(() => {})
     void request('mount')
@@ -181,7 +182,7 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
         usePage.setState({ id, url: info.url, state: info.state })
       // With no page yet the native view stays out of the way, so the hint under it can be read.
       // A modal dialog or a drag always covers it; a popup elsewhere (a status card, a menu on the other side) only when it overlaps the page's slot.
-      const covered = [...document.querySelectorAll<HTMLElement>(`${OVERLAY},[aria-haspopup=menu][aria-expanded=true]`)].some((o) => {
+      const covered = [...document.querySelectorAll<HTMLElement>(OVERLAY)].some((o) => {
         if (o.getAttribute('aria-modal') === 'true' || o.hasAttribute('data-drop-indicator') || o.hasAttribute('data-drag-preview')) return true
         // Something that is hidden, or has no size, covers nothing.
         const look = getComputedStyle(o)
@@ -205,7 +206,7 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
       const touches = (n: Node) => n instanceof Element && (n.matches(OVERLAY) || !!n.querySelector(OVERLAY))
       if (records.some((r) => (r.target instanceof Element && (r.target.closest(OVERLAY) || r.target.matches('[aria-haspopup=menu]'))) || [...r.addedNodes, ...r.removedNodes].some(touches))) frame.run()
     })
-    mutations.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'aria-expanded', 'hidden'] })
+    mutations.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'aria-expanded', 'aria-modal', 'data-drag-preview', 'data-drop-indicator', 'hidden'] })
     sync()
     return () => {
       frame.cancel()

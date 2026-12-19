@@ -78,6 +78,7 @@ it('[R-SRC-01] text typed into the add row while it was being saved stays, and i
   fireEvent.change(match, { target: { value: 'a.org' } })
   fireEvent.click(screen.getByRole('button', { name: 'Add' }))
   fireEvent.change(match, { target: { value: 'a.org-and-more' } })
+  await waitFor(() => expect(done).toBeTypeOf('function'))
   await act(async () => done())
   expect(match).toHaveValue('a.org-and-more')
 })

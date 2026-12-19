@@ -88,6 +88,7 @@ export const IpcChannel = {
   sourcesLinks: 'sources:links',
   sourcesFetchLinks: 'sources:fetchLinks',
   sourcesCancelLinks: 'sources:cancelLinks',
+  sourcesLinkResults: 'sources:linkResults',
   queueList: 'queue:list',
   queueFlags: 'queue:flags',
   queueConfirm: 'queue:confirm',
@@ -272,6 +273,8 @@ export interface SinterApi {
     links(file: string): Promise<import('./sources').LinkCandidate[]>
     /** Fetch exactly these links of the report (R-SRC-05); progress arrives as `sources:linksProgress`. */
     fetchLinks(file: string, urls: string[]): Promise<import('./sources').LinkResult[]>
+    /** What the fetches of this report have found so far, for a view opened after they started (R-SRC-05). */
+    linkResults(file: string): Promise<import('./sources').LinkResult[]>
     /** Stops the fetches of this report only (R-SRC-05). */
     cancelLinks(file?: string): Promise<void>
   }

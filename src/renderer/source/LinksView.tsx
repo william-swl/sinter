@@ -36,6 +36,7 @@ export function LinksView({ file }: { file: string }) {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [results, setResults] = useState<Map<string, LinkResult>>(new Map())
   const [busy, setBusy] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [kindFilter, setKindFilter] = useState<'all' | 'web' | 'pdf'>('all')
@@ -58,6 +59,11 @@ export function LinksView({ file }: { file: string }) {
   useEffect(() => {
     let live = true
     candidates.current = new Set()
+    // A fetch that ran while this view was closed: its results are read back .
+    void window.sinter.sources.linkResults(file).then(
+      (known) => live && known.length && setResults((now) => (now.size ? now : new Map(known.map((r) => [r.url, r])))),
+      () => undefined
+    )
     void window.sinter.sources.links(file).then(
       (l) => live && (setLinks(l), setFailed(false)),
       () => live && setFailed(true)
@@ -107,6 +113,7 @@ export function LinksView({ file }: { file: string }) {
     const to = visible.indexOf(url)
     anchor.current = url
     const range = shift && from >= 0 ? visible.slice(Math.min(from, to), Math.max(from, to) + 1) : [url]
+    if (!selected.has(url) && range.filter((item) => !selected.has(item)).length > MAX_LINKS_PER_FETCH - selected.size) toast({ tone: 'warn', title: t('sources.links.limit', { count: MAX_LINKS_PER_FETCH }) })
     setSelected(prev => {
       const next = new Set(prev)
       for (const item of range) {
@@ -250,7 +257,17 @@ export function LinksView({ file }: { file: string }) {
           {t('sources.links.clear')}
         </button>
         {running && (
-          <button className="l-btn l-btn-subtle h-7 px-3" onClick={() => void window.sinter.sources.cancelLinks(file)}>
+          <button
+            className="l-btn l-btn-subtle h-7 px-3"
+            disabled={cancelling}
+            onClick={() => {
+              setCancelling(true)
+              window.sinter.sources
+                .cancelLinks(file)
+                .catch(() => toast({ tone: 'warn', title: t('sources.links.cancelFailed') }))
+                .finally(() => setCancelling(false))
+            }}
+          >
             {t('sources.links.cancel')}
           </button>
         )}

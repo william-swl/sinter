@@ -260,6 +260,7 @@ it('[R-SRC-01] the ledger says it is loading, offers a retry when it cannot be r
   fireEvent.change(screen.getByLabelText('Identity match', { selector: 'input' }), { target: { value: 'x.org' } })
   fireEvent.click(screen.getByRole('button', { name: 'Add' }))
   expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled()
+  await waitFor(() => expect(finish).toBeTypeOf('function'))
   await act(async () => finish())
   vi.mocked(fake().sources.ledger).mockResolvedValue(ledger({ entries: [] }))
   act(() => fake().emit('sources:ledgerChanged', ledger({ entries: [] })))
@@ -374,8 +375,9 @@ it('[R-SRC-01] a ledger row edits its match and its domain tags in place, warns 
   fireEvent.change(tags, { target: { value: 'cs' } })
   fireEvent.keyDown(tags, { key: 'Enter' })
   await waitFor(() => expect(fake().sources.saveLedger).toHaveBeenLastCalledWith(expect.arrayContaining([expect.objectContaining({ match: 'arxiv.org', domains: ['cs'] })])))
+  // Each save builds on the one before it (the rename above), however fast the edits come.
   fireEvent.click(within(rows[0]!).getByRole('button', { name: 'Remove biology' }))
-  await waitFor(() => expect(fake().sources.saveLedger).toHaveBeenLastCalledWith(expect.arrayContaining([expect.objectContaining({ match: 'nature.com', domains: [] })])))
+  await waitFor(() => expect(fake().sources.saveLedger).toHaveBeenLastCalledWith(expect.arrayContaining([expect.objectContaining({ match: 'nature.org', domains: [] })])))
   // Searching hides the rows that do not match, by match or by domain.
   fireEvent.change(screen.getByLabelText('Search the ledger'), { target: { value: 'physics' } })
   expect(screen.getAllByTestId('ledger-row')).toHaveLength(1)

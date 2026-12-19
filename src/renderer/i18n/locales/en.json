@@ -922,6 +922,8 @@
         "reference": "refs {{index}}"
       },
       "fetchFailed": "Could not fetch the links. Nothing was changed — try again.",
+      "limit": "You can select at most {{count}} links at once.",
+      "cancelFailed": "Could not stop the fetch.",
       "refreshFailed": "Could not refresh the links.",
       "tooLarge": "Larger than {{mb}} MiB — save it from your browser and import it into raw/",
       "state": {

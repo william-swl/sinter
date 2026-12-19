@@ -23,7 +23,8 @@ const sourcesApi = {
   setJudgement: vi.fn(async () => ({})),
   links: vi.fn(async () => []),
   fetchLinks: vi.fn(async () => []),
-  cancelLinks: vi.fn()
+  cancelLinks: vi.fn(),
+  linkResults: vi.fn(() => [])
 }
 
 const briefApi = { preview: vi.fn(async () => ({})), export: vi.fn(async () => ({ status: 'saved' })) }
@@ -226,6 +227,9 @@ describe('IPC handlers', () => {
     expect(() => handlers[IpcChannel.sourcesFetchLinks]('raw/report.md', [1])).toThrow('Invalid link list')
     expect(() => handlers[IpcChannel.sourcesFetchLinks]('raw/report.md', Array(201).fill('https://a.example'))).toThrow('Invalid link list')
     expect(() => handlers[IpcChannel.sourcesFetchLinks]('raw/report.md', ['https://a.example/' + 'x'.repeat(2100)])).toThrow('Invalid link list')
+    await handlers[IpcChannel.sourcesLinkResults]('raw/report.md')
+    expect(sourcesApi.linkResults).toHaveBeenCalledWith('raw/report.md')
+    expect(() => handlers[IpcChannel.sourcesLinkResults]('../x')).toThrow()
     handlers[IpcChannel.sourcesCancelLinks]()
     expect(sourcesApi.cancelLinks).toHaveBeenCalledWith(undefined)
     handlers[IpcChannel.sourcesCancelLinks]('raw/report.md')

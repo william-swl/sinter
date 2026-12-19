@@ -16,6 +16,16 @@ export function ProviderPanel({ full = false }: { full?: boolean }) {
   const status = useWorkspace((s) => s.providers)
   const resume = useWorkspace((s) => s.resume)
   const [folded, setFolded] = useState(false)
+  // One count per provider, however many ways it is failing, plus the config errors and the shared token budget when it is spent.
+  const failing = status
+    ? new Set([...status.providers.filter((p) => p.ok === false).map((p) => p.id), ...(status.circuit.providers ?? []).map((c) => c.id)]).size + status.configErrors.length + (status.circuit.cause?.kind === 'tokens' ? 1 : 0)
+    : 0
+  // A new failure opens a folded strip again; the person folded it for the failures they had already seen.
+  const [seen, setSeen] = useState(0)
+  if (failing !== seen) {
+    setSeen(failing)
+    if (failing > seen && folded) setFolded(false)
+  }
   const [busy, setBusy] = useState(false)
   // One action at a time; a failure is said out loud instead of leaving the button looking dead.
   const act = async (run: () => Promise<unknown>) => {
@@ -34,8 +44,6 @@ export function ProviderPanel({ full = false }: { full?: boolean }) {
   // R-PROV-07: when everything works there is one quiet line; any problem opens the details by itself.
   const healthy = !open && status.configErrors.length === 0 && status.providers.every((p) => p.ok !== false)
   if (healthy && !full) return null
-  // One count per provider, however many ways it is failing, plus the config errors.
-  const failing = new Set([...status.providers.filter((p) => p.ok === false).map((p) => p.id), ...(status.circuit.providers ?? []).map((c) => c.id)]).size + status.configErrors.length
   if (!full && folded)
     return (
       <div className="px-2.5 h-7 border-t border-line-subtle bg-inset text-meta shrink-0 flex items-center gap-2" data-testid="provider-summary">

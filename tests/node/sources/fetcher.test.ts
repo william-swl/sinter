@@ -266,3 +266,10 @@ describe('batch link fetch', () => {
     expect(h.requests).toEqual(['https://a.example/1'])
   })
 })
+
+describe('link extraction', () => {
+  it('[R-SRC-05] an address inside a code block or between backticks is an example, not a reference', () => {
+    const text = 'See https://real.example/a for it.\n\n```sh\ncurl https://code.example/b\n```\n\nRun `curl https://inline.example/c` first.\n'
+    expect(extractLinks(text).map((l) => l.url)).toEqual(['https://real.example/a'])
+  })
+})

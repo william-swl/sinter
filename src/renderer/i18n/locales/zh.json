@@ -922,6 +922,8 @@
         "reference": "参考文献 {{index}}"
       },
       "fetchFailed": "没能抓取这些链接，什么都没改动，可以再试一次。",
+      "limit": "一次最多只能选 {{count}} 个链接。",
+      "cancelFailed": "无法停止抓取。",
       "refreshFailed": "无法刷新链接。",
       "tooLarge": "超过 {{mb}} MiB —— 请在浏览器里保存后导入原始资料",
       "state": {
