@@ -96,7 +96,7 @@ describe('CLI providers', () => {
     await expect(p).rejects.toEqual(new ProviderError('Request aborted', false))
   })
 
-  it('[R-PROV-08] an already-cancelled request never starts a process, and a process that ignores SIGTERM is killed', async () => {
+  it('[R-PROV-08] an already-cancelled request never starts a process, and a cancel settles at once even when the process ignores SIGTERM', async () => {
     const done = new AbortController()
     done.abort()
     await expect(provider('fake-claude.mjs').invoke(req({ signal: done.signal }))).rejects.toEqual(new ProviderError('Request aborted', false))
@@ -107,8 +107,8 @@ describe('CLI providers', () => {
     const p = provider('fake-claude.mjs').invoke(req({ signal: ctrl.signal }))
     setTimeout(() => ctrl.abort(), 200)
     await expect(p).rejects.toEqual(new ProviderError('Request aborted', false))
-    // The process only stops because of the SIGKILL fallback; the promise settles on close.
-    expect(Date.now() - started).toBeGreaterThanOrEqual(1000)
+    // The caller hears of the cancel at once; the process is stopped in the background (SIGTERM, then the SIGKILL fallback).
+    expect(Date.now() - started).toBeLessThan(1000)
   })
 
   it('[R-PROV-08] a very long system prompt goes through a private file, a short one stays on the command line', async () => {

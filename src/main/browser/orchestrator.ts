@@ -190,7 +190,7 @@ export class BrowserOrchestrator {
     const name = slugify(link ? new URL(url).pathname : wc.getTitle())
     let saved: string | undefined
     if (link || g.pdf || /\.(pdf|docx|xlsx|pptx)($|[?#])/i.test(url)) {
-      const { extension, bytes } = await fetchDocument(wc, url)
+      const { extension, bytes } = await fetchDocument(wc, url, undefined, link ? isPublicLink : undefined)
       // R-ING-23: a web page is stored as Markdown with its source; documents keep their own format.
       if (extension === '.html') {
         const page = webPageToRaw(decodeHtml(bytes), { url, fallbackTitle: name, retrievedAt: new Date().toISOString() })

@@ -98,7 +98,7 @@ function sourcePicks(value: unknown): { source: string; chunkId: string }[] {
 }
 
 function rawFile(value: unknown): string {
-  if (typeof value !== 'string' || !value.startsWith('raw/') || value.split('/').includes('..')) throw new Error('Invalid raw file')
+  if (typeof value !== 'string' || !value.startsWith('raw/') || value === 'raw/' || /[\\\0]/.test(value) || value.split('/').includes('..')) throw new Error('Invalid raw file')
   return value
 }
 

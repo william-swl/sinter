@@ -94,9 +94,14 @@ export class LedgerStore {
     let text: string
     try {
       text = await readFile(this.path, 'utf-8')
-    } catch {
-      this.entries = []
-      this.problem = null
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+        this.entries = []
+        this.problem = null
+      } else {
+        // Unreadable right now: the last valid ledger stays, and the problem is shown.
+        this.problem = { line: null, message: (e as Error).message.split('\n')[0]! }
+      }
       return this.emit()
     }
     const parsed = parseLedger(text)

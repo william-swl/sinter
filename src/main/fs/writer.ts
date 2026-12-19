@@ -103,7 +103,7 @@ export class Writer {
           })
         } else {
           this.internal.register(path, sha256(before))
-          await this.write(abs, before)
+          await this.write(abs, before, { tmpfileCreated: (tmp) => this.internal.markTransient(relative(this.root, tmp).split(sep).join('/')) })
         }
       } catch {
         continue
@@ -113,7 +113,6 @@ export class Writer {
 
   private async apply(changes: FileChange[], done: string[]): Promise<void> {
     for (const change of changes) {
-      done.push(change.path)
       const abs = join(this.root, change.path)
       if (change.content === null) {
         this.internal.register(change.path, DELETED)
@@ -128,6 +127,7 @@ export class Writer {
           tmpfileCreated: (tmp) => this.internal.markTransient(relative(this.root, tmp).split(sep).join('/'))
         })
       }
+      done.push(change.path)
     }
   }
 

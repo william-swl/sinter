@@ -226,6 +226,8 @@ function isUnsupportedImage(message: string): boolean {
 /** R-PROV-19: defaults for how long a CLI call may stay silent, and how long it may take in all. */
 export const DEFAULT_FIRST_OUTPUT_MS = 90_000
 export const DEFAULT_TOTAL_MS = 600_000
+/** One output line of the command may not be longer than this. */
+const MAX_LINE_CHARS = 8 * 1024 * 1024
 
 export function createCliProvider(opts: CliProviderOptions): ModelProvider {
   const dialect = cliDialect(opts.command)
@@ -354,11 +356,8 @@ export function createCliProvider(opts: CliProviderOptions): ModelProvider {
             settle({ result: result() })
           }
         }
-        // SIGTERM first; a process that ignores it is killed a second later.
-        const onAbort = () => {
-          child.kill('SIGTERM')
-          scheduleKill()
-        }
+        // The caller hears of the cancel at once; settle then stops the process (SIGTERM, and a second later SIGKILL).
+        const onAbort = () => settle({ error: new ProviderError('Request aborted', false) })
         req.signal?.addEventListener('abort', onAbort, { once: true })
 
         const handleLine = (line: string) => {
@@ -392,6 +391,8 @@ export function createCliProvider(opts: CliProviderOptions): ModelProvider {
         totalTimer?.unref()
         child.stdout!.setEncoding('utf8').on('data', (chunk: string) => {
           buffer += chunk
+          // A process that never ends its line cannot make the buffer grow without limit.
+          if (buffer.length > MAX_LINE_CHARS && !buffer.includes('\n')) return settle({ error: new ProviderError(`${basename(opts.command)} sent an output line that is too long`, false) })
           let nl: number
           while ((nl = buffer.indexOf('\n')) >= 0) {
             handleLine(buffer.slice(0, nl))

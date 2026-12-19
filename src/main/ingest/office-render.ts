@@ -46,6 +46,13 @@ export async function findSoffice(env: NodeJS.ProcessEnv = process.env, bundle =
   return null
 }
 
+/** Only what the converter needs; on Windows it also needs the system folders to start at all. */
+function childEnv(source: NodeJS.ProcessEnv, work: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { PATH: source.PATH ?? '', HOME: work, LANG: 'en_US.UTF-8' }
+  if (process.platform === 'win32') for (const key of ['SystemRoot', 'TEMP', 'TMP', 'APPDATA']) if (source[key]) env[key] = source[key]
+  return env
+}
+
 /**
  * R-ING-21: convert a PPTX to PDF with a headless LibreOffice that cannot see the user's profile or the project.
  * The input, a throw-away user profile and the output live in one private temp directory that is always removed.
@@ -59,9 +66,14 @@ export async function renderPptxToPdf(bytes: Buffer, options: { soffice: string 
     await writeFile(input, bytes, { mode: 0o600 })
     const args = [`-env:UserInstallation=${pathToFileURL(join(work, 'profile'))}`, '--headless', '--norestore', '--nolockcheck', '--convert-to', 'pdf', '--outdir', work, input]
     await new Promise<void>((resolve, reject) => {
-      const child = spawn(options.soffice!, args, { cwd: work, env: { PATH: (options.env ?? process.env).PATH ?? '', HOME: work, LANG: 'en_US.UTF-8' }, stdio: 'ignore', detached: true })
+      const child = spawn(options.soffice!, args, { cwd: work, env: childEnv(options.env ?? process.env, work), stdio: 'ignore', detached: true })
       // soffice starts soffice.bin; signal the whole group so no renderer outlives a timeout or a cancel.
       const kill = () => {
+        if (process.platform === 'win32') {
+          // No process groups on Windows: the tree is ended by the system tool.
+          spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' }).on('error', () => child.kill())
+          return
+        }
         try {
           process.kill(-child.pid!, 'SIGKILL')
         } catch {

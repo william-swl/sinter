@@ -30,10 +30,12 @@ export function parseCitations(text: string): ParsedAnchor[] {
  * R-ING-14: resolve anchors against the current cache and source bytes. A changed cache text,
  * missing chunk or changed source is reported as stale instead of silently pointing at new text.
  */
-export async function resolveCitations(root: string, text: string): Promise<Citation[]> {
+export async function resolveCitations(root: string, text: string, shared: { metas?: Awaited<ReturnType<typeof listMetas>>; texts?: Map<string, string> } = {}): Promise<Citation[]> {
   const anchors = parseCitations(text)
   if (!anchors.length) return []
-  const metas = await listMetas(root)
+  const metas = shared.metas ?? (await listMetas(root))
+  // One read per source however many anchors point into it.
+  const texts = shared.texts ?? new Map<string, string>()
   const sourceHashes = new Map<string, string | null>()
   const out: Citation[] = []
   for (const anchor of anchors) {
@@ -49,7 +51,9 @@ export async function resolveCitations(root: string, text: string): Promise<Cita
     }
     let cacheText: string
     try {
-      cacheText = await readCacheText(root, meta.id)
+      const cached = texts.get(meta.id)
+      cacheText = cached ?? (await readCacheText(root, meta.id))
+      texts.set(meta.id, cacheText)
     } catch {
       out.push({ ...anchor, page: chunk.page, status: 'chunk_missing' })
       continue
@@ -102,8 +106,9 @@ export async function readSourceOutline(root: string, source: string): Promise<S
 }
 
 export async function readSourcePassage(root: string, source: string, chunkId: string): Promise<SourcePassage> {
-  const resolution = (await resolveCitations(root, `[^${source}#${chunkId}]`))[0]
   const metas = await listMetas(root)
+  const texts = new Map<string, string>()
+  const resolution = (await resolveCitations(root, `[^${source}#${chunkId}]`, { metas, texts }))[0]
   const meta = metas.find((m) => m.source === source || m.aliases.includes(source))
   if (!meta) {
     return {
@@ -128,7 +133,7 @@ export async function readSourcePassage(root: string, source: string, chunkId: s
   const section = chunk ? meta.sections.find((s) => s.id === chunk.section_id) : undefined
   let text = ''
   try {
-    text = await readCacheText(root, meta.id)
+    text = texts.get(meta.id) ?? (await readCacheText(root, meta.id))
   } catch {
     // A missing text.md is reported as chunk_missing below.
   }

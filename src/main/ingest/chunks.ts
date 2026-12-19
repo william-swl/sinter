@@ -54,6 +54,7 @@ function splitParagraphs(text: string, start: number, end: number): { start: num
 export function buildChunks(text: string, sections: Section[], pageRanges: PageRange[] = []): RawChunk[] {
   const chunks: RawChunk[] = []
   const pageCount = new Map<number, number>()
+  const sectionCount = new Map<string, number>()
   for (const section of sections) {
     for (const paragraph of splitParagraphs(text, section.start, section.end)) {
       let start = paragraph.start
@@ -78,7 +79,8 @@ export function buildChunks(text: string, sections: Section[], pageRanges: PageR
             pageCount.set(page, n)
             id = `p${page}_chunk${n}`
           } else {
-            const n = chunks.filter((c) => c.section_id === section.id).length + 1
+            const n = (sectionCount.get(section.id) ?? 0) + 1
+            sectionCount.set(section.id, n)
             id = `${section.id}_chunk${n}`
           }
           chunks.push({

@@ -455,14 +455,20 @@ export function pdfLines(
   return { lines: source, pageStarts, pageRanges }
 }
 
-/** R-ING-07: render pages to PNG at 2x. */
+const MAX_RENDER_SIDE = 8000
+const MAX_RENDER_PIXELS = 40_000_000
+
+/** R-ING-07: render pages to PNG at 2x (smaller when the page is very large). */
 export async function renderPages(bytes: Uint8Array, numbers: number[], scale = 2): Promise<Map<number, Buffer>> {
   const { doc, close } = await open(bytes)
   const out = new Map<number, Buffer>()
   try {
     for (const n of numbers) {
       const page = await doc.getPage(n)
-      const viewport = page.getViewport({ scale })
+      // A huge page would ask for a canvas larger than memory: the scale is lowered until it fits.
+      const base = page.getViewport({ scale: 1 })
+      const fit = Math.min(scale, MAX_RENDER_SIDE / Math.max(base.width, base.height), Math.sqrt(MAX_RENDER_PIXELS / (base.width * base.height)))
+      const viewport = page.getViewport({ scale: fit > 0 ? fit : scale })
       const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height))
       const ctx = canvas.getContext('2d')
       ctx.fillStyle = 'white'

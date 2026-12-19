@@ -60,9 +60,25 @@ export async function readLimited(response: Response, maxBytes: number): Promise
   return Buffer.concat(chunks)
 }
 
-export async function fetchDocument(guest: WebContents, url: string, maxBytes = MAX_BYTES) {
+const MAX_REDIRECTS = 5
+
+/** `follow` is asked about every address before it is fetched, the first and each redirect, so a public link cannot lead into the local network. */
+export async function fetchDocument(guest: WebContents, url: string, maxBytes = MAX_BYTES, follow?: (url: string) => Promise<boolean>) {
   const signal = AbortSignal.timeout(DOCUMENT_TIMEOUT_MS)
-  const response = await guest.session.fetch(url, { signal })
+  let response = await guest.session.fetch(url, { signal, ...(follow ? { redirect: 'manual' as const } : {}) })
+  for (let hop = 0; follow && response.status >= 300 && response.status < 400; hop++) {
+    await response.body?.cancel().catch(() => {})
+    const location = response.headers.get('location')
+    let next: string | null
+    try {
+      next = location ? new URL(location, url).href : null
+    } catch {
+      next = null
+    }
+    if (!next || hop >= MAX_REDIRECTS || !(await follow(next))) throw new Error('Read failed')
+    url = next
+    response = await guest.session.fetch(url, { signal, redirect: 'manual' })
+  }
   if (!response.ok) {
     await response.body?.cancel().catch(() => {})
     throw new Error('Read failed')

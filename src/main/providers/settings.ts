@@ -12,6 +12,7 @@ import {
   type TestResult
 } from '../../shared/settings'
 import type { Writer } from '../fs/writer'
+import { readOptional } from '../fs/read'
 import { CONFIG_FILE } from '../workspace/config'
 import { createHttpProvider } from './http'
 import { commandExists } from './command'
@@ -99,7 +100,7 @@ export class SettingsService {
   async useSharedSettings(): Promise<void> {
     const project = this.deps.project()
     if (!project) throw new Error('No project is open')
-    const text = await readFile(join(project.root, CONFIG_FILE), 'utf-8').catch(() => '')
+    const text = (await readOptional(join(project.root, CONFIG_FILE))) ?? ''
     const doc = parseDocument(text)
     doc.deleteIn(['providers'])
     doc.deleteIn(['routing'])
@@ -138,7 +139,7 @@ export class SettingsService {
   private async saveProjectProvider(id: string, config: ProviderConfig): Promise<void> {
     const project = this.deps.project()
     if (!project) throw new Error('No project is open')
-    const text = await readFile(join(project.root, CONFIG_FILE), 'utf-8').catch(() => '')
+    const text = (await readOptional(join(project.root, CONFIG_FILE))) ?? ''
     const doc = parseDocument(text)
     const raw = ((await this.projectRaw())?.providers[id] ?? {}) as { api_key_env?: unknown }
     const keep = config.type === 'api_key' && typeof raw.api_key_env === 'string' ? { api_key_env: raw.api_key_env } : {}
@@ -195,7 +196,7 @@ export class SettingsService {
     } else {
       const project = this.deps.project()
       if (!project) throw new Error('No project is open')
-      const text = await readFile(join(project.root, CONFIG_FILE), 'utf-8').catch(() => '')
+      const text = (await readOptional(join(project.root, CONFIG_FILE))) ?? ''
       const doc = parseDocument(text)
       if (v.route) doc.setIn(['routing', v.task], doc.createNode(routeOf(v.route), { flow: true } as never))
       else doc.deleteIn(['routing', v.task])

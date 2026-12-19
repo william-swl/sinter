@@ -1,4 +1,4 @@
-import { readFile, appendFile, mkdir, open, readdir, stat, unlink } from 'node:fs/promises'
+import { appendFile, mkdir, open, readdir, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { LogEvent } from '../../shared/schema'
 import { sanitize } from './sanitizer'
@@ -108,6 +108,8 @@ export function createLogger(opts: LoggerOptions): Logger {
   }
 }
 
+const MAX_HISTORY_EVENTS = 20000
+
 /** The Activity view reads at most this much from the end of one day's file. */
 const TAIL_BYTES = 4 * 1024 * 1024
 
@@ -121,7 +123,9 @@ async function readTail(path: string): Promise<string> {
     await handle.read(buffer, 0, buffer.length, start)
     const text = buffer.toString('utf8')
     // A cut in the middle of a line leaves a fragment at the start; drop it.
-    return start > 0 ? text.slice(text.indexOf('\n') + 1) : text
+    if (start === 0) return text
+    const cut = text.indexOf('\n')
+    return cut < 0 ? '' : text.slice(cut + 1)
   } finally {
     await handle.close()
   }
@@ -140,18 +144,22 @@ export async function readLogs(root: string, todayOnly = true) {
     ? [-1, 0, 1].map((d) => logFileName(new Date(now.getTime() + d * DAY_MS)))
     : (await readdir(dir).catch(() => [] as string[])).filter((f) => FILE.test(f)).sort()
   const today = localDay(now)
-  const events: LogEvent[] = []
-  for (const name of names) {
-    const text = todayOnly ? await readTail(join(dir, name)) : await readFile(join(dir, name), 'utf8').catch(() => '')
+  let events: LogEvent[] = []
+  // The whole history is read from the newest file back and stops once it has enough: the newest events are the ones that matter.
+  for (const name of todayOnly ? names : [...names].reverse()) {
+    if (!todayOnly && events.length >= MAX_HISTORY_EVENTS) break
+    const text = await readTail(join(dir, name))
+    const found: LogEvent[] = []
     for (const line of text.split('\n')) {
       if (!line) continue
       try {
         const e = JSON.parse(line)
-        if (typeof e.ts === 'string' && typeof e.event === 'string' && typeof e.trace_id === 'string' && e.payload && (!todayOnly || localDay(new Date(e.ts)) === today)) events.push(e)
+        if (typeof e.ts === 'string' && typeof e.event === 'string' && typeof e.trace_id === 'string' && e.payload && (!todayOnly || localDay(new Date(e.ts)) === today)) found.push(e)
       } catch {
         continue
       }
     }
+    events = todayOnly ? [...events, ...found] : [...found, ...events]
   }
-  return events
+  return todayOnly ? events : events.slice(-MAX_HISTORY_EVENTS)
 }

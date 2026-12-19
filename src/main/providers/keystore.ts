@@ -48,7 +48,7 @@ export class KeyStore {
       const text = await readOptional(this.path)
       if (text === null) return { version: 1, keys: {} }
       const data = JSON.parse(text) as Partial<KeyFile> | null
-      if (!data || typeof data !== 'object' || (data.keys !== undefined && (typeof data.keys !== 'object' || data.keys === null))) throw new Error('bad shape')
+      if (!data || typeof data !== 'object' || Array.isArray(data) || (data.keys !== undefined && Array.isArray(data.keys)) || (data.keys !== undefined && (typeof data.keys !== 'object' || data.keys === null))) throw new Error('bad shape')
       return { version: 1, keys: data.keys ?? {} }
     } catch {
       throw new KeyStoreError('damaged')

@@ -51,7 +51,8 @@ describe('snapshots and the writer', () => {
     expect(await read('concepts/a.md')).toBe('old a')
     expect(await read('concepts/b.md')).toBe('old b')
     expect(await exists('concepts/c.md')).toBe(false)
-    expect(committed.at(-1)).toEqual(expect.arrayContaining(['concepts/a.md', 'concepts/c.md', 'concepts/b.md']))
+    // Only what was really written (and put back) is announced; the file that failed was never touched.
+    expect(committed.at(-1)).toEqual(['concepts/a.md', 'concepts/c.md'])
   })
 
   it('[R-SNAP-01] stores pre-change copies, records absent files and the trace id', async () => {

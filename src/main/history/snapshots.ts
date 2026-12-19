@@ -1,4 +1,4 @@
-import { appendFile, copyFile, mkdir, readFile } from 'node:fs/promises'
+import { appendFile, copyFile, mkdir, readFile, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { ulid } from 'ulid'
 import { TimelineEntrySchema, isRestorable, type TimelineEntry } from '../../shared/schema'
@@ -19,16 +19,22 @@ export async function createSnapshot(root: string, files: string[], meta: Snapsh
   const id = `snap_${ulid(now.getTime())}`
   const affected: string[] = []
   const absent: string[] = []
-  for (const rel of [...new Set(files)].sort()) {
-    const src = join(root, rel)
-    if (await existsStrict(src)) {
-      const dest = join(root, HISTORY_DIR, id, rel)
-      await mkdir(dirname(dest), { recursive: true })
-      await copyFile(src, dest)
-      affected.push(rel)
-    } else {
-      absent.push(rel)
+  try {
+    for (const rel of [...new Set(files)].sort()) {
+      const src = join(root, rel)
+      if (await existsStrict(src)) {
+        const dest = join(root, HISTORY_DIR, id, rel)
+        await mkdir(dirname(dest), { recursive: true })
+        await copyFile(src, dest)
+        affected.push(rel)
+      } else {
+        absent.push(rel)
+      }
     }
+  } catch (e) {
+    // A half-copied snapshot is not on the timeline and would only take space.
+    await rm(join(root, HISTORY_DIR, id), { recursive: true, force: true }).catch(() => undefined)
+    throw e
   }
   const entry: TimelineEntry = {
     snapshot_id: id,
@@ -75,7 +81,12 @@ export async function restoreChanges(root: string, entry: TimelineEntry): Promis
   )
     throw new Error('Invalid snapshot path')
   const restored = await Promise.all(
-    entry.affected_files.map(async (rel) => ({ path: rel, content: await readFile(join(root, HISTORY_DIR, entry.snapshot_id, rel)) }))
+    entry.affected_files.map(async (rel) => ({
+      path: rel,
+      content: await readFile(join(root, HISTORY_DIR, entry.snapshot_id, rel)).catch((e: Error) => {
+        throw new Error(`The saved copy of ${rel} could not be read: ${e.message}`)
+      })
+    }))
   )
   return [...restored, ...entry.absent.map((rel) => ({ path: rel, content: null }))]
 }

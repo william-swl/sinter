@@ -32,12 +32,19 @@ export class QueueStore {
 
   async load(): Promise<void> {
     let raw: unknown
+    this.damaged = null
     try {
       raw = JSON.parse(await readFile(join(this.root, QUEUE_FILE), 'utf-8'))
-    } catch {
+      if (!Array.isArray(raw)) throw new Error('queue.json is not a list')
+    } catch (e) {
+      // Only "no file yet" is an empty queue; a file that cannot be read or parsed is kept as it is and never rewritten.
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
+        this.damaged = (e as Error).message
+        this.logger?.log('error.caught', { where: 'queue.load', error: e as Error })
+      }
       raw = []
     }
-    const list = Array.isArray(raw) ? raw : []
+    const list = raw as unknown[]
     this.items = []
     for (const entry of list) {
       const parsed = QueueItemSchema.safeParse(entry)
@@ -45,6 +52,9 @@ export class QueueStore {
       else this.logger?.log('error.caught', { where: 'queue.load', id: (entry as { id?: unknown })?.id ?? null, issue: parsed.error.issues[0]?.message })
     }
   }
+
+  /** Why queue.json could not be used, when it could not; while set, nothing is written. */
+  private damaged: string | null = null
 
   all(): QueueItem[] {
     return this.items
@@ -57,6 +67,7 @@ export class QueueStore {
   /** Serialize mutations and persist after each one. */
   private mutate<T>(fn: () => T): Promise<T> {
     const run = async () => {
+      if (this.damaged !== null) throw new Error(`queue.json is damaged and was not changed: ${this.damaged}`)
       const result = fn()
       await this.writer.commit([{ path: QUEUE_FILE, content: `${JSON.stringify(this.items, null, 2)}\n` }], { actor: 'system', reason: 'queue' })
       this.onChange(this.items)

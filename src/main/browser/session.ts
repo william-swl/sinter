@@ -36,7 +36,8 @@ export class Downloads {
       try {
         await ws.writer.commit([{ path, content, expected: null }], { actor: 'user', reason: 'browser ingest' })
         // R-ING-23: where the page came from, for the source ledger (same record the link fetch makes).
-        if (origin) await patchJudgement(ws.writer, root, cacheIdFor(sha256(content)), { origin_url: origin })
+        // The file is already saved: a ledger that cannot take the note must not make the download be saved again under another name.
+        if (origin) await patchJudgement(ws.writer, root, cacheIdFor(sha256(content)), { origin_url: origin }).catch((e) => ws.logger.log('error.caught', { where: 'download.origin', error: e as Error }))
         if (ws === this.services.manager.current) this.services.learning().ingest(path)
         return path
       } catch (e) {

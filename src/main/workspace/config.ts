@@ -82,6 +82,7 @@ export function parseConfig(text: string, global: GlobalConfig = DEFAULT_GLOBAL)
   } catch (e) {
     return { config: defaultConfig(global), errors: [`config.yaml: invalid YAML (${(e as Error).message.split('\n')[0]})`] }
   }
+  if (typeof raw !== 'object' || Array.isArray(raw)) return { config: defaultConfig(global), errors: ['config.yaml: the top level must be a mapping'] }
   const p = (raw ?? {}) as { providers?: object; routing?: object }
   const result = ConfigSchema.safeParse({ ...(raw as object), providers: { ...global.providers, ...p.providers }, routing: { ...global.routing, ...p.routing } })
   if (result.success) return { config: result.data, errors: [] }
@@ -94,7 +95,9 @@ export function parseConfig(text: string, global: GlobalConfig = DEFAULT_GLOBAL)
 export async function loadConfig(root: string, global: GlobalConfig = DEFAULT_GLOBAL): Promise<LoadedConfig> {
   try {
     return parseConfig(await readFile(join(root, CONFIG_FILE), 'utf-8'), global)
-  } catch {
-    return { config: defaultConfig(global), errors: ['config.yaml: file is missing, using defaults'] }
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code
+    const why = code === 'ENOENT' ? 'file is missing, using defaults' : `cannot be read (${code ?? (e as Error).message}), using defaults`
+    return { config: defaultConfig(global), errors: [`config.yaml: ${why}`] }
   }
 }

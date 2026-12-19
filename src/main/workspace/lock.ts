@@ -43,7 +43,8 @@ export async function acquireLock(root: string, deps: LockDeps = {}): Promise<vo
   }
   let holder: { pid?: unknown; hostname?: unknown } = {}
   try {
-    holder = JSON.parse(await readFile(path, 'utf-8'))
+    const parsed: unknown = JSON.parse(await readFile(path, 'utf-8'))
+    if (parsed && typeof parsed === 'object') holder = parsed
   } catch {
     // Corrupt lock file: treat as stale.
   }
@@ -53,14 +54,24 @@ export async function acquireLock(root: string, deps: LockDeps = {}): Promise<vo
   // Replacing the file in one step means nobody ever reads half a lock.
   await writeFileAtomic(path, body)
   // Two instances may take over the same stale lock at once; the one whose write survived keeps it.
-  const now = await readFile(path, 'utf-8').then((t) => JSON.parse(t) as { pid?: unknown }, () => ({}) as { pid?: unknown })
+  const now = await readHolder(path)
   if (typeof now.pid === 'number' && now.pid !== pid) throw new WorkspaceLockedError(now.pid)
+}
+
+/** The lock's content, or an empty holder when it is missing or damaged. */
+async function readHolder(path: string): Promise<{ pid?: unknown }> {
+  try {
+    const parsed: unknown = JSON.parse(await readFile(path, 'utf-8'))
+    return parsed && typeof parsed === 'object' ? (parsed as { pid?: unknown }) : {}
+  } catch {
+    return {}
+  }
 }
 
 /** Only the holder removes the lock: a lock another live process has taken over since is left alone. */
 export async function releaseLock(root: string, deps: Pick<LockDeps, 'pid'> = {}): Promise<void> {
   const path = join(root, LOCK_FILE)
-  const holder = await readFile(path, 'utf-8').then((t) => JSON.parse(t) as { pid?: unknown }, () => null)
+  const holder = await readHolder(path)
   if (holder && typeof holder.pid === 'number' && holder.pid !== (deps.pid ?? process.pid)) return
   await unlink(path).catch(() => undefined)
 }

@@ -41,8 +41,11 @@ export class GlobalProviders {
     try {
       const result = GlobalConfigSchema.safeParse(parse(text) ?? {})
       if (result.success) return { config: result.data, errors: [] }
+      // A file that does not parse is the person's to fix: it is not overwritten with the defaults.
+      this.unreadable = true
       return { config: DEFAULT_GLOBAL, errors: result.error.issues.map((i) => `providers.yaml: ${i.path.join('.') || '(root)'}: ${i.message}`) }
     } catch (e) {
+      this.unreadable = true
       return { config: DEFAULT_GLOBAL, errors: [`providers.yaml: invalid YAML (${(e as Error).message.split('\n')[0]})`] }
     }
   }

@@ -1,4 +1,5 @@
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, stat } from 'node:fs/promises'
+import writeFileAtomic from 'write-file-atomic'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import type { LogEvent } from '../../shared/schema'
 import type { RecentWorkspace, WorkspaceView } from '../../shared/workspace'
@@ -50,7 +51,7 @@ export class WorkspaceManager {
   private async writeRecent(records: RecentRecord[]): Promise<void> {
     const path = join(this.opts.userDataDir, RECENT_FILE)
     await mkdir(dirname(path), { recursive: true })
-    await writeFile(path, `${JSON.stringify(records.slice(0, MAX_RECENT), null, 2)}\n`)
+    await writeFileAtomic(path, `${JSON.stringify(records.slice(0, MAX_RECENT), null, 2)}\n`)
   }
 
   async recent(): Promise<RecentWorkspace[]> {
@@ -64,7 +65,11 @@ export class WorkspaceManager {
   }
 
   async removeRecent(root: string): Promise<void> {
-    await this.writeRecent((await this.readRecent()).filter((r) => r.root !== root))
+    // Serialized with open(): both read the list, change it and write it back.
+    const run = async () => this.writeRecent((await this.readRecent()).filter((r) => r.root !== root))
+    const result = this.queue.then(run, run)
+    this.queue = result.catch(() => undefined)
+    await result
   }
 
   /**
