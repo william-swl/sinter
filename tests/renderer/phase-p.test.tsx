@@ -54,7 +54,21 @@ it('[R-PROV-19] a task named while the dialog is open switches to the routing ta
   useSettingsDialog.setState({ open: true, task: null })
   render(<SettingsDialog />)
   expect(await screen.findByRole('tab', { name: 'AI providers', selected: true })).toBeInTheDocument()
-  act(() => useSettingsDialog.setState({ task: 'chat_primary' }))
+  act(() => useSettingsDialog.getState().show('chat_primary'))
   await waitFor(() => expect(screen.getByRole('tab', { name: 'Task models', selected: true })).toBeInTheDocument())
   expect(screen.queryByTestId('discard-ask')).not.toBeInTheDocument()
+})
+
+it('[R-PROV-19] naming the same task again after leaving the routing tab switches back to it', async () => {
+  const view: SettingsView = { secure: true, providers: [], routing: {}, overrides: {}, tasks: ['chat_primary'], errors: [] }
+  vi.mocked(fake().settings.get).mockResolvedValue(view)
+  useSettingsDialog.setState({ open: true, task: null })
+  render(<SettingsDialog />)
+  await screen.findByRole('tab', { name: 'AI providers', selected: true })
+  act(() => useSettingsDialog.getState().show('chat_primary'))
+  await screen.findByRole('tab', { name: 'Task models', selected: true })
+  await userEvent.setup().click(screen.getByRole('tab', { name: 'AI providers' }))
+  expect(screen.getByRole('tab', { name: 'AI providers', selected: true })).toBeInTheDocument()
+  act(() => useSettingsDialog.getState().show('chat_primary'))
+  await waitFor(() => expect(screen.getByRole('tab', { name: 'Task models', selected: true })).toBeInTheDocument())
 })

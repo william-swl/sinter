@@ -63,7 +63,8 @@ export function Actions() {
   const [value, input] = useState('')
   const [tag, choose] = useState('slow')
   const [pos, highlight] = useState(0)
-  const [found, setFound] = useState<{ query: string; hits: SearchHit[] }>({ query: '', hits: [] })
+  const [found, setFound] = useState<{ query: string; hits: SearchHit[]; failed?: boolean }>({ query: '', hits: [] })
+  const [attempt, setAttempt] = useState(0)
   const [result, status] = useState('')
   const [anchor, capture] = useState<ReturnType<typeof currentAnchor>>()
   const label = (cmd: string) => t(cmd === 'compile' ? 'compiler.compileNow' : 'desk.' + cmd)
@@ -158,14 +159,14 @@ export function Actions() {
     const timer = setTimeout(() => {
       void window.sinter.workspace.search(query).then(
         (hits) => live && setFound({ query, hits }),
-        () => live && setFound({ query, hits: [] })
+        () => live && setFound({ query, hits: [], failed: true })
       )
     }, 150)
     return () => {
       live = false
       clearTimeout(timer)
     }
-  }, [mode, query])
+  }, [mode, query, attempt])
   // R-DESK-17: while the next answer is on its way the last one stays (faded) instead of the list blinking empty.
   const searching = mode === 'command' && searchable(query) && found.query !== query
   const body: Entry<Target>[] = mode === 'command' && searchable(query) ? found.hits.map((hit) => ({ group: 'body', label: hit.title, value: { kind: 'hit', hit } as Target })) : []
@@ -300,7 +301,15 @@ export function Actions() {
                       </button>
                     </div>
                   ))}
-                  {value.trim() && list.length === 0 && <p className="px-2 py-3 text-fg-3" role="status">{searching ? t('desk.searching') : t('desk.noResults')}</p>}
+                  {mode === 'command' && found.failed && found.query === query && (
+                    <p className="px-2 py-3 text-fg-3" role="alert">
+                      {t('desk.searchFailed')}{' '}
+                      <button type="button" className="l-btn l-btn-subtle h-6 px-2" onClick={() => (setFound({ query: '', hits: [] }), setAttempt((n) => n + 1))}>
+                        {t('desk.retry')}
+                      </button>
+                    </p>
+                  )}
+                  {value.trim() && list.length === 0 && !found.failed && <p className="px-2 py-3 text-fg-3" role="status">{searching ? t('desk.searching') : t('desk.noResults')}</p>}
                 </div>
               </>
             )}

@@ -231,15 +231,14 @@ export function GraphView() {
     // The map is brought into view once the nodes have moved.
     fitLater(250, () => void flow?.fitView({ duration: 300, padding: 0.15 }))
     // Tidying moves every node, so it can be taken back in one step.
-    // Only what tidy itself placed is taken back: a node dragged since stays where it was put.
-    const tidied = useWorkspace.getState().view?.graph
+    // Only what tidy itself placed (the layout just committed, not whatever the store holds by now) is taken back: a node dragged since stays where it was put.
     const undo = () => {
       const current = useWorkspace.getState().view?.graph
       if (!current) return
       const back = { ...current.nodes }
       for (const id of Object.keys(placed)) {
         const now = current.nodes[id]
-        if (now?.x !== tidied?.nodes[id]?.x || now?.y !== tidied?.nodes[id]?.y) continue
+        if (now?.x !== nodes[id]?.x || now?.y !== nodes[id]?.y) continue
         if (before.nodes[id]) back[id] = before.nodes[id]
         else delete back[id]
       }

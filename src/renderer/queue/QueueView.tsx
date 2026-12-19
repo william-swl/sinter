@@ -207,7 +207,7 @@ export function QueueView() {
     setDeletingBusy(true)
     try {
       await window.sinter.queue.delete(id)
-      setDeleting(null)
+      setDeleting((now) => (now === id ? null : now))
     } catch (e) {
       toast({ tone: 'warn', title: (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') })
     } finally {
@@ -350,7 +350,7 @@ export function QueueView() {
                             <button type="button" role="menuitem" className="l-row w-full text-left" disabled={!!editing && editing.id !== q.id} title={editing && editing.id !== q.id ? t('queue.finishEdit') : undefined} onClick={() => (close(), setEditing({ id: q.id, text: q.question }), setDeleting(null))}>
                               {t('queue.edit')}
                             </button>
-                            <button type="button" role="menuitem" className="l-row w-full text-left text-danger" onClick={() => (close(), setDeleting(q.id))}>
+                            <button type="button" role="menuitem" className="l-row w-full text-left text-danger" disabled={deletingBusy} onClick={() => (close(), setDeleting(q.id))}>
                               {t('queue.delete')}
                             </button>
                           </>

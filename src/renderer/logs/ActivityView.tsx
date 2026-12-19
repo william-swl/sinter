@@ -71,11 +71,15 @@ export function ActivityView() {
     let active = true
     // A burst of events (an import writes dozens) is one reload shortly after the last of them.
     let timer: ReturnType<typeof setTimeout> | undefined
-    const load = () =>
+    // Only the answer to the latest request is shown; a slow earlier one cannot cover a newer list.
+    let seq = 0
+    const load = () => {
+      const mine = ++seq
       void window.sinter.logs().then(
-        (rows) => active && (setEvents([...rows].reverse()), setState('ready')),
-        () => active && setState('error')
+        (rows) => active && mine === seq && (setEvents([...rows].reverse()), setState('ready')),
+        () => active && mine === seq && setState('error')
       )
+    }
     load()
     const soon = () => {
       clearTimeout(timer)

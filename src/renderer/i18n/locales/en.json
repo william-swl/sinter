@@ -666,6 +666,7 @@
     "searchTip": "Search and commands",
     "searchPlaceholder": "Search concepts, claims, files, sessions — or type a command…",
     "noResults": "Nothing matches.",
+    "searchFailed": "Search failed.",
     "group": {
         "diagnostics": "Diagnostics",
         "body": "Body matches",

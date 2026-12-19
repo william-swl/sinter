@@ -168,13 +168,13 @@ export function HistoryModal({ close }: { close: () => void }) {
         ) : (
           !entries.length && t('desk.empty')
         )}
-        <div className="max-h-[56vh] overflow-auto" role="list" aria-label={t('history.timeline')}>
+        <ul className="max-h-[56vh] overflow-auto m-0 p-0 list-none" aria-label={t('history.timeline')}>
           {(entries ?? []).map((e) => {
             const key = reasonKey(e.reason)
             return (
+              <li key={e.snapshot_id}>
               <button
                 className="block w-full text-left px-2 py-1.5 rounded aria-pressed:bg-[var(--bg-selected)] hover:bg-hover"
-                key={e.snapshot_id}
                 aria-pressed={id === e.snapshot_id}
                 title={e.reason}
                 onClick={() => {
@@ -191,9 +191,10 @@ export function HistoryModal({ close }: { close: () => void }) {
                   {when(e.ts)} · {who(e.actor)}
                 </span>
               </button>
+              </li>
             )
           })}
-        </div>
+        </ul>
       </div>
       <div className="min-w-0 space-y-2">
         {!id && !!entries?.length && <p className="text-fg-3">{t('history.pick')}</p>}

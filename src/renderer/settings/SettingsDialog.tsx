@@ -38,6 +38,7 @@ function Dialog() {
   const [discard, setDiscard] = useState<{ run: () => void } | null>(null)
   // R-PROV-19: providers and the routing of tasks are two tabs; a failure that names a task opens the second and lights that task's row.
   const focusTask = useSettingsDialog((s) => s.task)
+  const ask = useSettingsDialog((s) => s.ask)
   const [tab, setTab] = useState<'providers' | 'routing' | 'general'>(focusTask ? 'routing' : 'providers')
   const engine = useSearchEngine()
   // R-PROV-17: the routing tables register how to commit what is still being typed, so closing never drops it.
@@ -49,10 +50,10 @@ function Dialog() {
   }
   // A task named while the dialog is already open (a second failure's "Open settings") switches the tab too:
   // asking first only when the provider form holds changes, like a click on the tab does.
-  const seenTask = useRef(focusTask)
+  const seenAsk = useRef(ask)
   useEffect(() => {
-    if (focusTask === seenTask.current) return
-    seenTask.current = focusTask
+    if (ask === seenAsk.current) return
+    seenAsk.current = ask
     if (focusTask) confirmProvider(() => (setEditing(null), setTab('routing')))
   })
   const close = useCallback(async () => {
@@ -344,6 +345,12 @@ function ProviderForm({
   const [key, setKey] = useState('')
   const [shown, setShown] = useState(false)
   const [result, setResult] = useState<TestResult | null>(null)
+  // A test answers for the settings it was started with: editing a field while it runs makes its answer stale.
+  const testSeq = useRef(0)
+  const dropResult = () => {
+    testSeq.current++
+    setResult(null)
+  }
   const [message, setMessage] = useState('')
   const [testing, setTesting] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -359,11 +366,11 @@ function ProviderForm({
   // A result belongs to the settings it tested: change one and the old "Connected" is gone.
   const stale = <T,>(set: (v: T) => void) => (v: T) => {
     set(v)
-    setResult(null)
+    dropResult()
   }
   const onKey = (value: string) => {
     setKey(value)
-    setResult(null)
+    dropResult()
     const guess = guessProtocol(value.trim())
     if (guess && !touched) setProtocol(guess)
   }
@@ -374,7 +381,7 @@ function ProviderForm({
     setTouched(true)
     setUrl(p.url)
     setCommand(p.command)
-    setResult(null)
+    dropResult()
   }
   const idError = !entry && (!/^[a-z][a-z0-9_]{0,31}$/.test(id) ? t('settings.idRule') : existing.includes(id) ? t('settings.idTaken') : '')
   const needsUrl = type === 'gateway'
@@ -389,10 +396,12 @@ function ProviderForm({
   const test = async () => {
     setMessage('')
     setTesting(true)
+    const mine = ++testSeq.current
     try {
-      setResult(await window.sinter.settings.test({ id, type: type === 'gateway' ? 'gateway' : 'api_key', protocol, base_url: url.trim(), ...(key.trim() ? { api_key: key } : {}) }))
+      const outcome = await window.sinter.settings.test({ id, type: type === 'gateway' ? 'gateway' : 'api_key', protocol, base_url: url.trim(), ...(key.trim() ? { api_key: key } : {}) })
+      if (mine === testSeq.current) setResult(outcome)
     } catch (e) {
-      setMessage(clean(e as Error))
+      if (mine === testSeq.current) setMessage(clean(e as Error))
     } finally {
       setTesting(false)
     }
@@ -554,11 +563,12 @@ function Routing({ view, run, register, focusTask, visible }: { view: SettingsVi
   useEffect(() => () => void (savedTimer.current && clearTimeout(savedTimer.current)), [])
   const set = (task: TaskType, scope: 'global' | 'project', route: RouteEntry | null) =>
     run(() => window.sinter.settings.setRoute({ task, scope, route })).then((ok) => {
-      if (!ok) return
+      if (!ok) return false
       clearPending(`${scope}|${task}`)
       setSaved(`${scope}|${task}`)
       if (savedTimer.current) clearTimeout(savedTimer.current)
       savedTimer.current = setTimeout(() => setSaved(null), 1500)
+      return true
     })
   const commit = async (scope: 'global' | 'project', task: TaskType) => {
     const key = `${scope}|${task}`
@@ -572,9 +582,11 @@ function Routing({ view, run, register, focusTask, visible }: { view: SettingsVi
     const family = edit.family.trim()
     // The typed family waits with the row until a model is given: it is only let go once the row can be saved.
     if (!model) return lacks()
-    delete edits.current[key]
-    if (model === route.model && family === (route.family ?? '')) return
-    await set(task, scope, { provider: route.provider, model, ...(family ? { family } : {}) })
+    if (model === route.model && family === (route.family ?? '')) return void delete edits.current[key]
+    // The typed text is let go only once it was written; a failed save keeps it for another try, and text typed meanwhile is not dropped.
+    if (await set(task, scope, { provider: route.provider, model, ...(family ? { family } : {}) })) {
+      if (edits.current[key] === edit) delete edits.current[key]
+    }
   }
   useEffect(() => {
     register(async () => {
@@ -656,9 +668,10 @@ function RouteTable({
   const { t } = useTranslation()
   // A task named by the error that sent the person here is scrolled into view and lit for a moment.
   const lit = useRef<HTMLTableRowElement>(null)
+  const ask = useSettingsDialog((s) => s.ask)
   useEffect(() => {
     if (focusTask) lit.current?.scrollIntoView?.({ block: 'center' })
-  }, [focusTask])
+  }, [focusTask, ask])
   return (
     <table className="w-full border-collapse mt-1">
       <thead>

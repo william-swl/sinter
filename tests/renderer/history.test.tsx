@@ -110,6 +110,8 @@ it('[R-SNAP-08] the timeline is in plain words with who did it, the diff marks t
   vi.mocked(fake().preview).mockResolvedValue([{ file: 'concepts/a.md', before: 'The knob fits the cavity.\n', after: 'The knob fits the new cavity.\n' }] as never)
   render(<HistoryModal close={() => {}} />)
   const items = await screen.findAllByRole('button', { name: /ago/ })
+  // The timeline is a real list: three items, each holding its button.
+  expect(within(screen.getByRole('list', { name: 'Snapshots' })).getAllByRole('listitem')).toHaveLength(3)
   expect(items[0]).toHaveTextContent('Edited a concept')
   expect(items[0]).toHaveTextContent('You')
   expect(items[1]).toHaveTextContent('Updated notes')

@@ -666,6 +666,7 @@
     "searchTip": "搜索与命令",
     "searchPlaceholder": "搜索概念、论断、文件、会话，或输入命令…",
     "noResults": "没有匹配项。",
+    "searchFailed": "搜索失败。",
     "group": {
         "diagnostics": "诊断",
         "body": "正文匹配",

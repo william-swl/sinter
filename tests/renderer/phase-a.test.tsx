@@ -204,3 +204,17 @@ it('[R-OBS-08] the cache panel opens downward when asked to (the activity tab ha
   expect(panel.style.top).not.toBe('')
   expect(panel.style.bottom).toBe('')
 })
+
+it('[R-DESK-12] activity: a slow earlier answer does not cover the newer list', async () => {
+  const answers: ((rows: never) => void)[] = []
+  vi.mocked(fake().logs).mockImplementation(() => new Promise((resolve) => answers.push(resolve as never)))
+  useWorkspace.setState({ view: sampleView() })
+  render(<ActivityView />)
+  await waitFor(() => expect(answers).toHaveLength(1))
+  act(() => fake().emit('trace:changed', undefined as never))
+  await waitFor(() => expect(answers).toHaveLength(2), { timeout: 2000 })
+  const row = (event: string) => [{ ts: '2026-12-12T10:00:00Z', trace_id: 'tr_1', event, payload: {} }] as never
+  await act(async () => answers[1]!(row('ingest.done')))
+  await act(async () => answers[0]!(row('compile.done')))
+  expect(screen.queryByText(/compile/i)).not.toBeInTheDocument()
+})
