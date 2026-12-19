@@ -791,6 +791,8 @@
     "unreadable": "Cannot read this page. Select text or import a PDF.",
     "queued": "Selection queued",
     "link": "Link page",
+    "linking": "Reading…",
+    "linkNotReady": "The page is not ready to be read",
     "once": "This turn only",
     "retry": "Retry",
     "editAddress": "Edit address",

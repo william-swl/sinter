@@ -34,7 +34,8 @@ function Excerpt({ pick }: { pick: Pick }) {
         excerpts.set(key, short)
         if (live) setText(short)
       },
-      () => {}
+      // Remembered as unreadable (empty) so scrolling past the row again does not ask again; the cache is cleared with the workspace.
+      () => void excerpts.set(key, '')
     )
     return () => {
       live = false
@@ -86,7 +87,9 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
   const [chosen, setChosen] = useState<Map<string, Pick>>(() => new Map(attached.map((p) => [keyOf(p), p])))
   const [open, setOpen] = useState<string | null>(null)
   const [searchTry, setSearchTry] = useState(0)
-  const [found, setFound] = useState<{ query: string; hits: SearchHit[]; failed?: boolean }>({ query: '', hits: [] })
+  // The ingested files at the time of the search: a search made before a file came or went no longer describes the library.
+  const library = files.map((f) => f.file).join('|')
+  const [found, setFound] = useState<{ query: string; library: string; hits: SearchHit[]; failed?: boolean }>({ query: '', library: '', hits: [] })
   // R-CTX-16: a typed query looks through every source, or only through the file chosen above.
   const [scope, setScope] = useState<'all' | 'file'>('file')
   useEffect(() => {
@@ -102,18 +105,18 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
     let live = true
     const timer = setTimeout(() => {
       void window.sinter.workspace.search(query).then(
-        (hits) => live && setFound({ query, hits }),
-        () => live && setFound({ query, hits: [], failed: true })
+        (hits) => live && setFound({ query, library, hits }),
+        () => live && setFound({ query, library, hits: [], failed: true })
       )
     }, 150)
     return () => {
       live = false
       clearTimeout(timer)
     }
-  }, [query, scope, searchTry])
-  const hits = scope === 'all' && searchable(query) && found.query === query ? found.hits.filter((h): h is Extract<SearchHit, { kind: 'raw' }> => h.kind === 'raw') : null
-  const searching = scope === 'all' && searchable(query) && found.query !== query
-  const searchFailed = scope === 'all' && searchable(query) && found.query === query && !!found.failed
+  }, [query, scope, searchTry, library])
+  const hits = scope === 'all' && searchable(query) && found.query === query && found.library === library ? found.hits.filter((h): h is Extract<SearchHit, { kind: 'raw' }> => h.kind === 'raw') : null
+  const searching = scope === 'all' && searchable(query) && (found.query !== query || found.library !== library)
+  const searchFailed = scope === 'all' && searchable(query) && found.query === query && found.library === library && !!found.failed
   const loading = scope === 'file' && !!file && loaded?.file !== file
   const failed = scope === 'file' && !!file && loaded?.file === file && !loaded.outline
   const q = filter.trim().toLowerCase()
@@ -220,7 +223,7 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
             {searchFailed && (
               <p role="alert" className="px-2 py-3 text-danger">
                 {t('chat.searchFailed')}{' '}
-                <button type="button" className="underline" onClick={() => (setFound({ query: '', hits: [] }), setSearchTry((n) => n + 1))}>
+                <button type="button" className="underline" onClick={() => (setFound({ query: '', library: '', hits: [] }), setSearchTry((n) => n + 1))}>
                   {t('desk.retry')}
                 </button>
               </p>

@@ -49,13 +49,23 @@ export class KeyStore {
     await writeFileAtomic(this.path, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 })
   }
 
+  /** Changes run one after another: each reads the file the previous one wrote, so two quick saves cannot overwrite each other. */
+  private chain: Promise<unknown> = Promise.resolve()
+  private serial<T>(job: () => Promise<T>): Promise<T> {
+    const run = this.chain.then(job, job)
+    this.chain = run.catch(() => undefined)
+    return run
+  }
+
   async set(id: string, key: string): Promise<void> {
     const value = key.trim()
     if (!value) throw new KeyStoreError('empty')
     if (!this.available) throw new KeyStoreError('unavailable')
-    const file = await this.read()
-    file.keys[id] = this.cipher.encryptString(value).toString('base64')
-    await this.write(file)
+    await this.serial(async () => {
+      const file = await this.read()
+      file.keys[id] = this.cipher.encryptString(value).toString('base64')
+      await this.write(file)
+    })
   }
 
   /** Main process only: the plain key, or undefined when none is saved or it cannot be decrypted. */
@@ -75,9 +85,11 @@ export class KeyStore {
   }
 
   async remove(id: string): Promise<void> {
-    const file = await this.read()
-    if (!(id in file.keys)) return
-    delete file.keys[id]
-    await this.write(file)
+    await this.serial(async () => {
+      const file = await this.read()
+      if (!(id in file.keys)) return
+      delete file.keys[id]
+      await this.write(file)
+    })
   }
 }

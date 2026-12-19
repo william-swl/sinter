@@ -93,6 +93,18 @@ describe('ProviderRouter', () => {
     expect(sleeps).toEqual([500, 1000])
   })
 
+  it('[R-PROV-03] a cancel ends the wait between retries at once, and no further attempt is made', async () => {
+    const provider = fakeProvider(fail(true))
+    const router = new ProviderRouter({ config: config(), providers: new Map([['fake', provider]]), sleep: () => new Promise(() => {}) })
+    const controller = new AbortController()
+    const call = router.invoke('queue_resolver', { ...ask, signal: controller.signal })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(provider.calls).toHaveLength(1)
+    controller.abort()
+    await expect(call).rejects.toThrow()
+    expect(provider.calls).toHaveLength(1)
+  })
+
   it('[R-PROV-03] recovers when a retry succeeds; non-retryable errors fail at once', async () => {
     let n = 0
     const flaky = setup(() => (++n < 2 ? Promise.reject(new ProviderError('blip', true)) : Promise.resolve(ok())))

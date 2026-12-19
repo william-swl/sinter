@@ -509,6 +509,8 @@ export function ChatView({ session }: { session: SessionView }) {
       setReading(false)
     }
   }
+  // A page that is loading, or that failed to load, has nothing to read yet.
+  const pageNotReady = page.state === 'loading' || page.state === 'failed' || page.state === 'blocked'
   const isSlash = /^\/q(\s|$)/i.test(input.trimStart())
   const isClaim = /^\/claim(\s|$)/i.test(input.trimStart())
   // /q and /claim never go to the model, so they may be sent while a reply is still streaming.
@@ -555,7 +557,7 @@ export function ChatView({ session }: { session: SessionView }) {
       if (queued) toast({ tone: 'success', title: t('queue.added'), detail: queued.question })
     } catch {
       // R-CTX-10: a message that could not be sent is not lost; it goes back into the box unless something new was typed.
-      if (!useLearning.getState().drafts[session.id]) setInput(text)
+      if (!(useLearning.getState().drafts[session.id] ?? '').trim()) setInput(text)
       toast({ tone: 'warn', title: t('chat.sendFailed'), detail: text.slice(0, 80) })
     }
   }
@@ -721,8 +723,8 @@ export function ChatView({ session }: { session: SessionView }) {
           )}
           <div className="flex items-center gap-2">
             {page.url && !attachment && (
-              <button className="l-btn text-meta text-accent-soft" title={attachmentTitle} aria-pressed={false} disabled={reading} onClick={() => void link()}>
-                {t('desk.link')}
+              <button className="l-btn text-meta text-accent-soft" aria-pressed={false} aria-busy={reading} disabled={reading || pageNotReady} title={pageNotReady ? t('desk.linkNotReady') : attachmentTitle} onClick={() => void link()}>
+                {t(reading ? 'desk.linking' : 'desk.link')}
               </button>
             )}
             {isSlash && (
@@ -748,7 +750,7 @@ export function ChatView({ session }: { session: SessionView }) {
                     e.stopPropagation()
                     return setSlashOff(input)
                   }
-                  if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && input !== slashMatches[at]!.name)) {
+                  if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && typed !== slashMatches[at]!.name)) {
                     e.preventDefault()
                     return setInput(slashMatches[at]!.name + ' ')
                   }

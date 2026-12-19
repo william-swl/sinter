@@ -257,7 +257,18 @@ export function createCliProvider(opts: CliProviderOptions): ModelProvider {
       if (dialect === 'claude' && hasImages(req.messages)) throw new ProviderError('Claude CLI providers do not accept image input; route image tasks to Codex or an HTTP provider', false)
       if (req.signal?.aborted) throw new ProviderError('Request aborted', false)
       const prepared = await prepareImages(req, dialect)
-      const env = await opts.env()
+      let env
+      try {
+        env = await opts.env()
+      } catch (e) {
+        await prepared.cleanup()
+        throw e
+      }
+      // Cancelled while the environment was being read: no process is started, and the images are removed.
+      if (req.signal?.aborted) {
+        await prepared.cleanup()
+        throw new ProviderError('Request aborted', false)
+      }
       const started = clock.now()
       let ttft = 0
       const timings: ModelTimings = { spawnMs: null, handshakeMs: null, firstTextMs: null, completeMs: null, exitMs: null }

@@ -15,7 +15,7 @@ import { useLearning } from '../store/learning'
 import { toast } from '../store/toasts'
 import i18n from '../i18n'
 
-export const usePage = create<{ id: string; url: string }>(() => ({ id: '', url: '' }))
+export const usePage = create<{ id: string; url: string; state?: string }>(() => ({ id: '', url: '' }))
 const pending = new Map<string, string>()
 export function openWeb(url = '') {
   const id = 'web_' + crypto.randomUUID()
@@ -70,6 +70,10 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
       {(Object.keys(SEARCH_ENGINES) as SearchEngine[]).map(k => <option key={k} value={k}>{t(`settings.engine_${k}`)}</option>)}
     </select>
   )
+  // The chat's "link page" button follows this page's state.
+  useEffect(() => {
+    if (usePage.getState().id === id) usePage.setState({ state: info.state })
+  }, [id, info.state])
   const hidden = info.state === 'failed' || info.state === 'blocked'
   // What did not load: the address that failed, not the page that was showing before it.
   const failedTarget = info.state === 'failed' ? info.failedUrl || info.url : info.url
@@ -146,7 +150,7 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
     }
     return () => {
       off()
-      if (usePage.getState().id === id) usePage.setState({ id: '', url: '' })
+      if (usePage.getState().id === id) usePage.setState({ id: '', url: '', state: undefined })
       void request('close')
     }
   }, [id, root, i18n])
@@ -157,7 +161,7 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
       const { x, y, width, height } = el.getBoundingClientRect()
       const rect = { x, y, width, height }
       if (width && height && info.url && usePage.getState().id !== id && useLearning.getState().active?.id === id)
-        usePage.setState({ id, url: info.url })
+        usePage.setState({ id, url: info.url, state: info.state })
       // With no page yet the native view stays out of the way, so the hint under it can be read.
       // A modal dialog or a drag always covers it; a popup elsewhere (a status card, a menu on the other side) only when it overlaps the page's slot.
       const covered = [...document.querySelectorAll<HTMLElement>('[role=dialog],[role=menu],[aria-haspopup=menu][aria-expanded=true],[data-drop-indicator],[data-drag-preview]')].some((o) => {
@@ -185,9 +189,9 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
       mutations.disconnect()
       observer.disconnect()
     }
-  }, [id, root, hidden, info.url, i18n.language])
+  }, [id, root, hidden, info.url, info.state, i18n.language])
   return (
-    <div className="h-full flex flex-col text-ui" onFocusCapture={() => usePage.setState({ id, url: info.url ?? '' })}>
+    <div className="h-full flex flex-col text-ui" onFocusCapture={() => usePage.setState({ id, url: info.url ?? '', state: info.state })}>
       <form
         ref={bar}
         className="relative p-2 flex gap-1 items-center border-b border-line"

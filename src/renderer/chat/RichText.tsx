@@ -2,7 +2,7 @@ import { citationExcerpts } from './excerpts'
 import { isMod } from '../../shared/shortcuts'
 import 'katex/dist/katex.min.css'
 import rehypeHighlight from 'rehype-highlight'
-import { Children, createContext, isValidElement, memo, useContext, useDeferredValue, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { Children, createContext, isValidElement, memo, useContext, useDeferredValue, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
@@ -78,10 +78,14 @@ function CodeBlock({ children }: { children: ReactNode }) {
 const Cite = createContext<{ anchors: string[]; citations: Citation[]; onCitation?: (c: Citation) => void }>({ anchors: [], citations: [] })
 
 
+/** Passages being read right now, by cache key: a second chip for the same one waits for the first request. */
+const inflight = new Map<string, Promise<string>>()
+
 /** A citation as a readable chip — the document and where in it — with the passage and its check on hover. */
 function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: Citation) => void) | undefined }) {
   const { t } = useTranslation()
   const [tip, setTip] = useState(false)
+  const tipId = useId()
   const [excerpt, setExcerpt] = useState('')
   const [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle')
   const [offset, setOffset] = useState(0)
@@ -124,12 +128,22 @@ function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: C
     setExcerpt('')
     if (!stale) setState('loading')
     if (stale) return
-    void Promise.resolve(window.sinter.source.read(citation.source, citation.chunkId)).then(
-      (p) => {
-        const whole = (p?.text ?? '').replace(/\s+/g, ' ').trim()
-        // The three dots only appear when something was really cut off.
-        const text = whole.length > 220 ? `${whole.slice(0, 220)}…` : whole
-        excerpts.set(key, text)
+    // The same passage cited many times is read once; a failure is forgotten, so the next hover asks again.
+    let reading = inflight.get(key)
+    if (!reading) {
+      reading = Promise.resolve(window.sinter.source.read(citation.source, citation.chunkId))
+        .then((p) => {
+          const whole = (p?.text ?? '').replace(/\s+/g, ' ').trim()
+          // The three dots only appear when something was really cut off.
+          const text = whole.length > 220 ? `${whole.slice(0, 220)}…` : whole
+          excerpts.set(key, text)
+          return text
+        })
+        .finally(() => inflight.delete(key))
+      inflight.set(key, reading)
+    }
+    void reading.then(
+      (text) => {
         if (live.current && excerpts === citationExcerpts) {
           setExcerpt(text)
           setState('idle')
@@ -150,6 +164,7 @@ function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: C
         type="button"
         className={`inline-flex items-center max-w-[220px] px-1.5 mx-0.5 rounded-full border text-meta align-baseline ${stale ? 'border-review/50 bg-review/10 text-review' : 'border-accent/30 bg-accent/10 text-accent-fg hover:text-accent-soft'}`}
         aria-label={`${label} (${citation.raw})`}
+        aria-describedby={tip ? tipId : undefined}
         data-testid="citation"
         onClick={() => onOpen?.(citation)}
       >
@@ -157,7 +172,7 @@ function CitationChip({ citation, onOpen }: { citation: Citation; onOpen: ((c: C
       </button>
       {tip && (
         // The gap between chip and card is padding of the tooltip itself, so the pointer never leaves the chip's hover area on the way over.
-        <span role="tooltip" style={{ left: offset, width }} className={`absolute z-30 max-w-[calc(100vw-16px)] ${flip ? 'bottom-full pb-1' : 'top-full pt-1'} text-xs leading-snug text-fg-2 whitespace-normal`}>
+        <span role="tooltip" id={tipId} style={{ left: offset, width }} className={`absolute z-30 max-w-[calc(100vw-16px)] ${flip ? 'bottom-full pb-1' : 'top-full pt-1'} text-xs leading-snug text-fg-2 whitespace-normal`}>
           <span className="block p-2 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)]">
           <span className={`block font-medium ${stale ? 'text-review' : 'text-mastered'}`}>{stale ? t(`source.status.${citation.status}.title`) : t('source.verified')}</span>
           {excerpt ? <span className="block mt-1">{excerpt}</span> : state === 'loading' ? <span className="block mt-1 text-fg-3">{t('desk.loading')}</span> : state === 'failed' ? <span className="block mt-1 text-fg-3">{t('source.loadFailed')}</span> : null}
@@ -238,18 +253,33 @@ export function splitBlocks(text: string): string[] {
   const lines = text.split('\n')
   const blocks: string[] = []
   let current: string[] = []
-  let fence: string | null = null
+  // The fence in force: its character and exact length. Only a line of at least that many of the same character, with nothing after, closes it.
+  let fence: { ch: string; len: number } | null = null
   let math = false
   const continues = (line: string) => /^\s/.test(line) || /^([-*+]|\d+[.)])\s/.test(line) || line.startsWith('>') || line.startsWith('|')
+  // The next line with text after each line, found once from the end instead of by a fresh search at every blank line.
+  const nextText: (string | undefined)[] = new Array(lines.length)
+  let following: string | undefined
+  for (let i = lines.length - 1; i >= 0; i--) {
+    nextText[i] = following
+    if (lines[i]!.trim() !== '') following = lines[i]
+  }
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!
-    const mark = /^\s*(```+|~~~+)/.exec(line)
-    if (mark && !math) fence = fence === null ? mark[1]![0]!.repeat(3) : line.trim().startsWith(fence) ? null : fence
-    else if (!fence && line.trim() === '$$') math = !math
+    if (!math) {
+      if (fence) {
+        const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line)
+        if (close && close[1]![0] === fence.ch && close[1]!.length >= fence.len) fence = null
+      } else {
+        const open = /^\s*(`{3,}|~{3,})/.exec(line)
+        if (open) fence = { ch: open[1]![0]!, len: open[1]!.length }
+      }
+    }
+    if (!fence && line.trim() === '$$') math = !math
     current.push(line)
     if (fence || math || line.trim() !== '') continue
     // A blank line: the block ends here only when what follows starts something new.
-    const next = lines.slice(i + 1).find((l) => l.trim() !== '')
+    const next = nextText[i]
     if (next !== undefined && !continues(next)) {
       blocks.push(current.join('\n'))
       current = []

@@ -791,6 +791,8 @@
     "unreadable": "无法提取正文，请划词或摄入 PDF。",
     "queued": "选文已入队",
     "link": "关联页面",
+    "linking": "读取中…",
+    "linkNotReady": "页面尚未就绪，暂时无法读取",
     "once": "仅本轮",
     "retry": "重试",
     "editAddress": "修改地址",

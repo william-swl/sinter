@@ -69,6 +69,9 @@ export const COMPILE_DRAIN_MS = 20_000
 const sessionPath = (id: string) => `sessions/${id}.md`
 const contextPath = (id: string) => `${SESSION_CONTEXT_DIR}/${id}.json`
 
+/** How long deleting a session waits for its reply and background work to stop. */
+const DELETE_WAIT_MS = 30_000
+
 /** The learning loop for one workspace: ingest → kickoff → queue → sessions → resolve → compile. */
 export class LearningEngine {
   readonly queue: QueueStore
@@ -82,6 +85,11 @@ export class LearningEngine {
   private readonly backgroundBySession = new Map<string, Set<Promise<unknown>>>()
   /** The web page attached to the turn being answered, kept until that turn succeeds so a retry sends it again. */
   private readonly attachments = new Map<string, string>()
+  /** Sessions being deleted: nothing new starts on them. */
+  private readonly deleting = new Set<string>()
+  private notDeleting(id: string): void {
+    if (this.deleting.has(id)) throw new Error('This session is being deleted')
+  }
   /** R-CTX-09: one start per question at a time; later callers wait for the same session. */
   private readonly starting = new Map<string, Promise<SessionView>>()
 
@@ -533,6 +541,7 @@ export class LearningEngine {
   /** Composer input: `/q …` goes to the queue (R-Q-01), anything else to the model. */
   send(id: string, input: string, attachment?: string): Promise<{ queued?: QueueItem }> {
     return withTrace(async () => {
+      this.notDeleting(id)
       const file = await this.readSession(id)
       const slash = parseSlashQ(input)
       if (slash !== null) {
@@ -569,15 +578,30 @@ export class LearningEngine {
   /** R-DESK-15: stop the reply, delete the transcript and its stored context, release the cards that pointed at it. */
   async deleteSession(id: string): Promise<void> {
     await this.readSession(id)
-    this.cancel(id)
-    while (this.busy.has(id)) await new Promise((r) => setTimeout(r, 10))
-    // Only this session's own background work is waited for; another session streaming does not hold the delete.
-    while (this.backgroundBySession.get(id)?.size) await Promise.all([...this.backgroundBySession.get(id)!])
-    this.attachments.delete(id)
-    await this.deps.writer.commit([{ path: sessionPath(id), content: null }, { path: contextPath(id), content: null }], { actor: 'user', reason: `delete session ${id}` })
-    clearSearchCache(this.deps.root, sessionPath(id))
-    await this.queue.detachSession(id)
-    this.deps.logger?.log('ui.action', { action: 'session.delete', session_id: id }, { actor: 'user' })
+    if (this.deleting.has(id)) return
+    this.deleting.add(id)
+    try {
+      this.cancel(id)
+      // What is stopping is waited for, but not for ever: a reply that will not stop is an error to try again, not a frozen dialog.
+      const until = Date.now() + DELETE_WAIT_MS
+      while (this.busy.has(id)) {
+        if (Date.now() > until) throw new Error('The reply did not stop in time. Try again.')
+        await new Promise((r) => setTimeout(r, 10))
+      }
+      // Only this session's own background work is waited for; another session streaming does not hold the delete.
+      const background = this.backgroundBySession.get(id)
+      if (background?.size) {
+        const stopped = await Promise.race([Promise.allSettled([...background]).then(() => true), new Promise<false>((r) => setTimeout(() => r(false), DELETE_WAIT_MS))])
+        if (!stopped) throw new Error('Background work on this session did not finish in time. Try again.')
+      }
+      this.attachments.delete(id)
+      await this.deps.writer.commit([{ path: sessionPath(id), content: null }, { path: contextPath(id), content: null }], { actor: 'user', reason: `delete session ${id}` })
+      clearSearchCache(this.deps.root, sessionPath(id))
+      await this.queue.detachSession(id)
+      this.deps.logger?.log('ui.action', { action: 'session.delete', session_id: id }, { actor: 'user' })
+    } finally {
+      this.deleting.delete(id)
+    }
   }
 
   /** R-CTX-08: user cancellation stops the foreground call and keeps the partial answer. */
@@ -609,6 +633,7 @@ export class LearningEngine {
    */
   rewind(id: string, messageId: string, text?: string): Promise<void> {
     return withTrace(async () => {
+      this.notDeleting(id)
       if (this.busy.has(id)) throw new Error('A reply is already being generated')
       const edited = text?.trim()
       if (text !== undefined && !edited) throw new Error('The message is empty')
@@ -723,6 +748,7 @@ export class LearningEngine {
 
   /** R-Q-01: queue a blind-spot bubble and remember it was queued. */
   async queueBubble(sessionId: string, messageId: string, index: number): Promise<QueueItem> {
+    this.notDeleting(sessionId)
     const file = await this.readSession(sessionId)
     const message = file.messages.find((m) => m.id === messageId)
     const text = message?.bubbles?.[index]

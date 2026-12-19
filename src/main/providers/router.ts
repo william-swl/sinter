@@ -130,6 +130,18 @@ export class ProviderRouter {
     })
   }
 
+  private wait(ms: number, signal?: AbortSignal): Promise<void> {
+    if (!signal) return this.sleep(ms)
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        signal.removeEventListener('abort', done)
+        resolve()
+      }
+      signal.addEventListener('abort', done, { once: true })
+      void this.sleep(ms).then(done, done)
+    })
+  }
+
   private async attempt(providerId: string, provider: ModelProvider, req: ModelRequest, onChunk: ((delta: string) => void) | undefined, queueMs: number): Promise<ModelResult> {
     const { max_retries } = this.opts.config.execution
     for (let attempt = 0; ; attempt++) {
@@ -143,9 +155,9 @@ export class ProviderRouter {
         return result
       } catch (e) {
         const retryable = e instanceof ProviderError ? e.retryable : false
-        if (retryable && attempt < max_retries) {
-          // R-PROV-03: 500, 1000, 2000 … ms
-          await this.sleep(BACKOFF_BASE_MS * 2 ** attempt)
+        if (retryable && attempt < max_retries && !req.signal?.aborted) {
+          // R-PROV-03: 500, 1000, 2000 … ms. A cancel ends the wait at once; the next turn of the loop then stops on it.
+          await this.wait(BACKOFF_BASE_MS * 2 ** attempt, req.signal)
           continue
         }
         this.logCall(provider, req, attempt, { error: e as Error }, queueMs)

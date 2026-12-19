@@ -26,6 +26,15 @@ describe('key store', () => {
   beforeEach(async () => void ({ dir, cleanup } = await tempDir()))
   afterEach(() => cleanup())
 
+  it('[R-PROV-18] keys saved at the same moment all stay: each change starts from the file the previous one wrote', async () => {
+    const store = new KeyStore(join(dir, 'keys.json'), cipher())
+    await Promise.all(['a', 'b', 'c', 'd', 'e'].map((id) => store.set(id, `key-${id}-value`)))
+    expect(await Promise.all(['a', 'b', 'c', 'd', 'e'].map((id) => store.get(id)))).toEqual(['a', 'b', 'c', 'd', 'e'].map((id) => `key-${id}-value`))
+    await Promise.all([store.remove('a'), store.set('f', 'key-f-value'), store.remove('b')])
+    expect(await store.get('f')).toBe('key-f-value')
+    expect([await store.get('a'), await store.get('b'), await store.get('c')]).toEqual([undefined, undefined, 'key-c-value'])
+  })
+
   it('[R-PROV-18] stores keys encrypted, hands them back only to the main process, and removes them', async () => {
     const store = new KeyStore(join(dir, 'keys.json'), cipher())
     await store.set('direct_api', '  sk-ant-secret-value-1234  ')
