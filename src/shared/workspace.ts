@@ -193,6 +193,8 @@ export interface ContextInfo {
   indexChars: number
   parentSummary: 'none' | 'temp' | 'final'
   parentPreview: string
+  /** The whole parent summary (the preview is its first 200 characters); the dialog that opens from the chip shows this. */
+  parentFull?: string
   routed: {
     cacheId: string
     sectionId: string

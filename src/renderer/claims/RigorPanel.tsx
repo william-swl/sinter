@@ -1,3 +1,4 @@
+import { useDrafts } from '../editor/drafts'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { isMod } from '../../shared/shortcuts'
@@ -61,6 +62,7 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
   }
   // R-AUD-06: one decision at a time; a second press while the first is on its way would be sent with a hash that is already out of date.
   const [acting, setActing] = useState(false)
+  const hasDraft = useDrafts((s) => !!s.claims[doc.id])
   const guarded = async <T,>(job: () => Promise<T>): Promise<T | undefined> => {
     if (acting) return undefined
     setActing(true)
@@ -106,6 +108,7 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
 
   return (
     <section className="p-3 rounded-lg border border-line-subtle space-y-2" data-testid="rigor-panel" aria-label={t('claims.rigor.title')}>
+      {hasDraft && <p className="m-0 text-meta text-fg-3" data-testid="rigor-draft-note">{t('audit.draftNote')}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="inline-flex items-center gap-1 font-semibold text-ui" aria-expanded={expanded} onClick={() => setExpanded((e) => !e)}>
           {expanded ? <ChevronDown className="w-3.5 h-3.5 text-fg-3" aria-hidden /> : <ChevronRight className="w-3.5 h-3.5 text-fg-3" aria-hidden />}
@@ -146,6 +149,11 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
             <div className="flex items-center gap-2 text-meta">
               <b>{t(`claims.rigor.kind.${c.kind}`)}</b>
               <span className="px-1.5 rounded-full border border-line-subtle">{t(`claims.rigor.state.${c.state}`)}</span>
+            {c.state === 'queued' && (
+              <button type="button" className="underline text-meta" onClick={() => window.dispatchEvent(new Event('sinter:openQueue'))}>
+                {t('claims.rigor.viewQueue')}
+              </button>
+            )}
             </div>
             <div className="my-1">{c.text}</div>
             {c.note && <div className="text-meta text-fg-2">{t(c.state === 'open' ? 'claims.rigor.lastRebuttal' : 'claims.rigor.rebuttal')}: {c.note}</div>}

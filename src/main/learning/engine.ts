@@ -78,6 +78,10 @@ export class LearningEngine {
   private readonly busy = new Set<string>()
   private readonly controllers = new Map<string, AbortController>()
   private readonly background = new Set<Promise<unknown>>()
+  /** The same background work, by the session it belongs to: deleting a session waits for its own work only. */
+  private readonly backgroundBySession = new Map<string, Set<Promise<unknown>>>()
+  /** The web page attached to the turn being answered, kept until that turn succeeds so a retry sends it again. */
+  private readonly attachments = new Map<string, string>()
   /** R-CTX-09: one start per question at a time; later callers wait for the same session. */
   private readonly starting = new Map<string, Promise<SessionView>>()
 
@@ -142,11 +146,15 @@ export class LearningEngine {
   }
 
   /** Track fire-and-forget work so tests and shutdown can wait for it. */
-  private track(p: Promise<unknown>): void {
+  private track(p: Promise<unknown>, sessionId?: string): void {
     const tracked = p
       .catch((e) => this.deps.logger?.log('error.caught', { where: 'engine.background', error: e as Error }))
-      .finally(() => this.background.delete(tracked))
+      .finally(() => {
+        this.background.delete(tracked)
+        if (sessionId) this.backgroundBySession.get(sessionId)?.delete(tracked)
+      })
     this.background.add(tracked)
+    if (sessionId) this.backgroundBySession.set(sessionId, (this.backgroundBySession.get(sessionId) ?? new Set()).add(tracked))
   }
 
   async settle(): Promise<void> {
@@ -370,7 +378,7 @@ export class LearningEngine {
     const previous = this.active
     if (previous === id) return
     this.active = id
-    if (previous && !this.busy.has(previous)) this.track(withTrace(() => this.finalize(previous)))
+    if (previous && !this.busy.has(previous)) this.track(withTrace(() => this.finalize(previous)), previous)
   }
 
   /** R-CTX-04 */
@@ -538,8 +546,9 @@ export class LearningEngine {
       await this.updateSession(id, (current) => {
         current.messages.push({ id: `m_${ulid(this.now().getTime()).toLowerCase()}`, role: 'user', text: input.trim(), at: this.now().toISOString() })
       })
+      if (attachment) this.attachments.set(id, attachment)
       const reply = this.reply(id, attachment)
-      this.track(reply)
+      this.track(reply, id)
       await reply
       return {}
     })
@@ -552,6 +561,8 @@ export class LearningEngine {
     await this.updateSession(id, (file) => {
       file.meta = { ...file.meta, title: text }
     }, { actor: 'user', reason: `rename session ${id}` })
+    // The chat's header shows the title: it follows at once, not at the next turn.
+    await this.publish(id)
     this.deps.logger?.log('ui.action', { action: 'session.rename', session_id: id }, { actor: 'user' })
   }
 
@@ -560,7 +571,9 @@ export class LearningEngine {
     await this.readSession(id)
     this.cancel(id)
     while (this.busy.has(id)) await new Promise((r) => setTimeout(r, 10))
-    while (this.background.size) await Promise.all([...this.background])
+    // Only this session's own background work is waited for; another session streaming does not hold the delete.
+    while (this.backgroundBySession.get(id)?.size) await Promise.all([...this.backgroundBySession.get(id)!])
+    this.attachments.delete(id)
     await this.deps.writer.commit([{ path: sessionPath(id), content: null }, { path: contextPath(id), content: null }], { actor: 'user', reason: `delete session ${id}` })
     clearSearchCache(this.deps.root, sessionPath(id))
     await this.queue.detachSession(id)
@@ -583,8 +596,9 @@ export class LearningEngine {
         retry = true
       })
       if (!retry) return
-      const reply = this.reply(id)
-      this.track(reply)
+      // The page that was attached to the turn that failed goes with the retry (it is kept until a turn succeeds).
+      const reply = this.reply(id, this.attachments.get(id))
+      this.track(reply, id)
       await reply
     })
   }
@@ -609,9 +623,12 @@ export class LearningEngine {
           file.messages.length = at + 1
           if (edited) message.text = edited
         }
+        // A summary that stands on a reply which is now gone is not carried into the new branch.
+        const upto = file.meta.summary_upto
+        if (upto && !file.messages.some((m) => m.id === upto)) file.meta = { ...file.meta, summary: '', summary_final: false, summary_upto: null }
       })
       const reply = this.reply(id)
-      this.track(reply)
+      this.track(reply, id)
       await reply
     })
   }
@@ -676,14 +693,15 @@ export class LearningEngine {
       current.messages.push(message)
     })
     this.busy.delete(id)
-    if (this.active !== id) this.track(withTrace(() => this.finalize(id)))
+    if (!message.error) this.attachments.delete(id)
+    if (this.active !== id) this.track(withTrace(() => this.finalize(id)), id)
     await this.publish(id)
     if (message.error) return
 
     const userText = [...latest.messages].reverse().find((m) => m.role === 'user')?.text ?? ''
     const conceptId = latest.meta.concept_id
     if (conceptId) this.compiler.request({ sessionId: id, conceptId, turns: [{ id: messageId, question: userText, answer: message.text }] })
-    this.track(withTrace(() => this.resolve(id, userText, message.text)))
+    this.track(withTrace(() => this.resolve(id, userText, message.text)), id)
   }
 
   /** R-Q-05 */

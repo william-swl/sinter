@@ -38,6 +38,7 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
   const box = useRef<HTMLTextAreaElement>(null)
   const [preview, setPreview] = useState(readPreview)
   const raw = useWorkspace((s) => s.view?.raw) ?? []
+  const root = useWorkspace((s) => s.view?.root)
   const [caret, setCaret] = useState(0)
   const [pick, setPick] = useState(0)
   // Esc closes the completion for the `[^` it was open at; moving the caret out of it (or typing a new `[^`) allows it again.
@@ -53,18 +54,20 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
   const typed = open?.[1] ?? ''
   const hash = typed.indexOf('#')
   const file = hash >= 0 ? typed.slice(0, hash) : ''
+  // An outline is for one workspace, and a file that was empty when it was not indexed yet is asked again once it is.
+  const slot = `${root}\n${file}\n${raw.find((f) => f.file === file)?.indexed ?? ''}`
   useEffect(() => {
-    if (hash < 0 || !file || file in outlines) return
+    if (hash < 0 || !file || slot in outlines) return
     let live = true
     void Promise.resolve(window.sinter.source.outline(file)).then(
-      (o) => live && setOutlines((s) => ({ ...s, [file]: o ?? null })),
-      () => live && setOutlines((s) => ({ ...s, [file]: 'error' }))
+      (o) => live && setOutlines((s) => ({ ...s, [slot]: o ?? null })),
+      () => live && setOutlines((s) => ({ ...s, [slot]: 'error' }))
     )
     return () => {
       live = false
     }
-  }, [hash, file, outlines])
-  const loaded = outlines[file]
+  }, [hash, file, slot, outlines])
+  const loaded = outlines[slot]
   const outline = typeof loaded === 'object' ? loaded : null
   const outlineFailed = loaded === 'error'
   const suggestions: Suggestion[] = !open
@@ -102,7 +105,9 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
     if (!open) return
     const start = caret - typed.length
     const at = start + sug.insert.length
-    edit(start, caret, sug.insert, at, at)
+    // The `]` the insertion ends with may already be there (the editor closed the bracket): take it over instead of doubling it.
+    const eat = sug.insert.endsWith(']') && value[caret] === ']' ? 1 : 0
+    edit(start, caret + eat, sug.insert, at, at)
   }
   /** Wraps the selection (or inserts the markers around the caret). */
   const wrap = (before: string, after = before) => {
@@ -281,12 +286,12 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
               {!suggestions.length && outlineFailed && (
                 <li role="alert" className="p-2 text-danger">
                   {t('chat.outlineFailed')}{' '}
-                  <button type="button" className="underline" onMouseDown={(e) => e.preventDefault()} onClick={() => setOutlines((s) => Object.fromEntries(Object.entries(s).filter(([name]) => name !== file)))}>
+                  <button type="button" className="underline" onMouseDown={(e) => e.preventDefault()} onClick={() => setOutlines((s) => Object.fromEntries(Object.entries(s).filter(([name]) => name !== slot)))}>
                     {t('desk.retry')}
                   </button>
                 </li>
               )}
-              {!suggestions.length && !outlineFailed && <li role="status" className="p-2">{t(file && !(file in outlines) ? 'loadingSections' : 'noSections')}</li>}
+              {!suggestions.length && !outlineFailed && <li role="status" className="p-2">{t(file && !(slot in outlines) ? 'loadingSections' : 'noSections')}</li>}
               {suggestions.map((s, i) => (
                 <li key={s.key} role="option" aria-selected={i === Math.min(pick, suggestions.length - 1)}>
                   <button type="button" className="l-row w-full text-left aria-selected:bg-[var(--bg-selected)]" aria-selected={i === Math.min(pick, suggestions.length - 1)} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(s)}>

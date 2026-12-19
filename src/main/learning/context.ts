@@ -209,7 +209,8 @@ export async function assembleContext(
   const info: ContextInfo = {
     indexChars: index.length,
     parentSummary: input.parent?.source ?? 'none',
-    parentPreview: input.parent?.text.slice(0, 200) ?? '',
+    parentPreview: input.parent ? (input.parent.text.length > 200 ? `${input.parent.text.slice(0, 200)}…` : input.parent.text) : '',
+    ...(input.parent ? { parentFull: input.parent.text } : {}),
     routed,
     totalChars: system.length
   }

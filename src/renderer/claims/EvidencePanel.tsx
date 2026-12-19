@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useDrafts } from '../editor/drafts'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { EvidenceAudit, AuditOutcome } from '../../shared/audit'
 import { Lamp } from './Lamp'
@@ -35,14 +36,16 @@ function Evidence({ id }: { id: string }) {
   const [failed, setFailed] = useState(false)
   // R-AUD-10: the details stay folded under a one-line summary so the text keeps the screen.
   const [open, setOpen] = useState(false)
-  const load = useCallback(
-    () =>
-      window.sinter.audit.status(id).then(
-        (s) => (setStatus(s), setFailed(false), true),
-        () => (setFailed(true), false)
-      ),
-    [id]
-  )
+  // Answers can arrive out of order (another claim was opened meanwhile): only the newest request's answer is used.
+  const request = useRef(0)
+  const load = useCallback(() => {
+    const mine = ++request.current
+    return window.sinter.audit.status(id).then(
+      (s) => (mine === request.current ? (setStatus(s), setFailed(false), true) : false),
+      () => (mine === request.current ? (setFailed(true), false) : false)
+    )
+  }, [id])
+  const hasDraft = useDrafts((s) => !!s.claims[id] || !!s.notes[id])
   useEffect(() => {
     void load()
   }, [load, view])
@@ -76,6 +79,7 @@ function Evidence({ id }: { id: string }) {
   const Chevron = open ? ChevronDown : ChevronRight
   return (
     <section className="p-3 rounded-lg border border-line-subtle space-y-2" data-testid="evidence-panel" aria-label={t('audit.title')}>
+      {hasDraft && <p className="m-0 text-meta text-fg-3" data-testid="audit-draft-note">{t('audit.draftNote')}</p>}
       {failed && (
         <div role="alert" className="flex items-center gap-2 text-meta" data-testid="audit-load-failed">
           <span className="text-danger">{t('audit.loadFailed')}</span>

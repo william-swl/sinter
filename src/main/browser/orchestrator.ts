@@ -248,7 +248,8 @@ export class BrowserOrchestrator {
           g.pdf || /\.pdf($|[?#])/i.test(url)
             ? await pdfText((await fetchDocument(wc, url)).bytes)
             : await pageContent(wc).then((d) => d.selected || d.markdown_content)
-        return text.trim() ? url + '\n' + text.slice(0, 12000) : ''
+        // Address, page title and text, so the chat can say what was attached and how much of it.
+        return text.trim() ? JSON.stringify({ url, title: wc.getTitle() || '', text: text.slice(0, 12000) }) : ''
       }
     }
     return ''

@@ -2,7 +2,7 @@ import { citationExcerpts } from './excerpts'
 import { isMod } from '../../shared/shortcuts'
 import 'katex/dist/katex.min.css'
 import rehypeHighlight from 'rehype-highlight'
-import { Children, createContext, isValidElement, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { Children, createContext, isValidElement, memo, useContext, useDeferredValue, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
@@ -229,25 +229,73 @@ const components: Components = {
   }
 }
 
+/**
+ * Splits Markdown into top-level blocks at blank lines, so a block that is finished is not parsed (KaTeX, highlighting) again for every
+ * new piece of a streamed reply. Conservative on purpose: a blank line inside a code fence or `$$` formula, or one followed by an
+ * indented line, a list item, a quote or a table row, does not end the block, since those continue what came before.
+ */
+export function splitBlocks(text: string): string[] {
+  const lines = text.split('\n')
+  const blocks: string[] = []
+  let current: string[] = []
+  let fence: string | null = null
+  let math = false
+  const continues = (line: string) => /^\s/.test(line) || /^([-*+]|\d+[.)])\s/.test(line) || line.startsWith('>') || line.startsWith('|')
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!
+    const mark = /^\s*(```+|~~~+)/.exec(line)
+    if (mark && !math) fence = fence === null ? mark[1]![0]!.repeat(3) : line.trim().startsWith(fence) ? null : fence
+    else if (!fence && line.trim() === '$$') math = !math
+    current.push(line)
+    if (fence || math || line.trim() !== '') continue
+    // A blank line: the block ends here only when what follows starts something new.
+    const next = lines.slice(i + 1).find((l) => l.trim() !== '')
+    if (next !== undefined && !continues(next)) {
+      blocks.push(current.join('\n'))
+      current = []
+    }
+  }
+  if (current.length) blocks.push(current.join('\n'))
+  return blocks
+}
+
+const Block = memo(
+  function Block({ text, citations, onCitation }: { text: string; citations: Citation[]; onCitation: ((c: Citation) => void) | undefined }) {
+    const { text: marked, anchors } = markCitations(text)
+    return (
+      <Cite.Provider value={{ anchors, citations, ...(onCitation ? { onCitation } : {}) }}>
+        <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex, [rehypeHighlight, { detect: false, ignoreMissing: true }]]} components={components}>
+          {marked}
+        </ReactMarkdown>
+      </Cite.Provider>
+    )
+  },
+  // The handler is not compared: it only opens a citation and does not change what is drawn.
+  (a, b) => a.text === b.text && a.citations === b.citations
+)
+
 /** R-CTX-06 / R-ING-14: Markdown (GitHub flavour) with LaTeX and clickable citations, rendered as React nodes — no HTML is ever injected. */
 export function RichText({
   text,
-  citations = [],
+  citations = EMPTY,
   onCitation
 }: {
   text: string
   citations?: Citation[]
   onCitation?: (citation: Citation) => void
 }) {
-  const { text: marked, anchors } = markCitations(text)
+  // While text is arriving fast, the screen keeps the last drawn version and catches up when it can, instead of parsing every piece.
+  const shown = useDeferredValue(text)
   return (
-    <Cite.Provider value={{ anchors, citations, ...(onCitation ? { onCitation } : {}) }}>
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex, [rehypeHighlight, { detect: false, ignoreMissing: true }]]} components={components}>
-        {marked}
-      </ReactMarkdown>
-    </Cite.Provider>
+    <>
+      {splitBlocks(shown).map((block, i) => (
+        <Block key={i} text={block} citations={citations} onCitation={onCitation} />
+      ))}
+    </>
   )
 }
+
+const EMPTY: Citation[] = []
 
 function isBlock(className: string | undefined, children: ReactNode): boolean {
   if (className?.startsWith('language-') || className?.includes('math')) return true

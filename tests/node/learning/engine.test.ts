@@ -867,6 +867,23 @@ describe('learning engine', () => {
     await expect(e.rewind(view.id, 'm_00000000000000000000000000')).rejects.toThrow('gone')
   })
 
+  it('[R-CTX-13] a summary that stood on a reply which rewinding removed is not carried into the new branch', async () => {
+    const { e } = await engine({ chat_primary: () => 'Answer' })
+    const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })
+    const view = await e.startFromQuestion(item.id)
+    await e.send(view.id, 'First')
+    await e.send(view.id, 'Second')
+    await e.settle()
+    const path = join(dir, 'sessions', `${view.id}.md`)
+    const file = parseSession(await readFile(path, 'utf-8'))
+    file.meta = { ...file.meta, summary: 'Old', summary_final: true, summary_upto: file.messages.at(-1)!.id }
+    await writeFiles(dir, { [`sessions/${view.id}.md`]: serializeSession(file) })
+    await e.rewind(view.id, file.messages.at(-1)!.id)
+    await e.settle()
+    const after = parseSession(await readFile(path, 'utf-8'))
+    expect(after.meta).toMatchObject({ summary: '', summary_final: false, summary_upto: null })
+  })
+
   it('[R-ING-10] external changes queue only existing files under raw/', async () => {
     const { e } = await engine()
     await writeFiles(dir, { 'raw/new.md': '# New\nbody' })

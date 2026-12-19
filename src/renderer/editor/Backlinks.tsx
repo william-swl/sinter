@@ -93,7 +93,7 @@ export function Backlinks({ conceptId }: { conceptId: string }) {
             void useLearning
               .getState()
               .explore(q.id)
-              .catch(() => toast({ tone: 'warn', title: t('desk.addFailed') }))
+              .catch(() => toast({ tone: 'warn', title: t('exploreFailed') }))
               .finally(() =>
                 setStarting((s) => {
                   const next = new Set(s)

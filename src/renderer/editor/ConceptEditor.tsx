@@ -25,19 +25,20 @@ export function DraftPrompt() {
   const prompt = useDrafts((s) => s.confirm)
   const root = useWorkspace((s) => s.view?.root)
   const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState(0)
+  // Progress belongs to the prompt it was made in, and survives a retry after a failure.
+  const [progress, setProgress] = useState<{ prompt: typeof prompt; n: number }>()
   const [failure, setFailure] = useState<{ prompt: typeof prompt; id: string; reason: 'title' | 'write' }>()
   // What is still unsaved: an item that was saved before a later one failed is no longer listed.
   const notes = useDrafts((s) => s.notes)
   const claims = useDrafts((s) => s.claims)
   const unsaved = prompt ? prompt.ids.filter((id) => notes[id] || claims[id]) : []
   if (!prompt || !root) return null
+  const saved = progress?.prompt === prompt ? progress.n : 0
   const failed = failure?.prompt === prompt ? failure.id : undefined
   const save = async () => {
     if (saving) return
     setSaving(true)
-    setSaved(0)
-    let done = 0
+    let done = saved
     try {
       for (const id of prompt.ids) {
         const { notes, claims } = useDrafts.getState()
@@ -55,7 +56,7 @@ export function DraftPrompt() {
             }
           }
           discard([id])
-          setSaved(++done)
+          setProgress({ prompt, n: ++done })
         } catch {
           toast({ tone: 'warn', title: t('desk.saveFailedToast', { name: draftTitle(id) }) })
           return setFailure({ prompt, id, reason: 'write' })
@@ -214,7 +215,7 @@ export function ConceptEditor({ id }: { id: string }) {
   }
   const removeConcept = async () => {
     try {
-      const outcome = await window.sinter.change(view.root, { kind: 'remove', id, hash: note.hash })
+      const outcome = await window.sinter.change(view.root, { kind: 'remove', id, hash: (disk ?? note).hash })
       if (outcome !== 'ok') return void toast({ tone: 'warn', title: t(`desk.removeFailed_${outcome}`, { defaultValue: t("desk.deleteFailed") }) })
       discard([id])
       useLearning.getState().dropTabs({ id })
@@ -227,6 +228,13 @@ export function ConceptEditor({ id }: { id: string }) {
   /** The status capsule changes the concept at once, from reading as well as from editing. */
   const setStatus = (status: Note['status']) => {
     if (status === note.status) return
+    // Reading mode has no title field: an empty title is asked for in editing, as saving does.
+    if (!note.title.trim()) {
+      toast({ tone: 'warn', title: t('requiredTitle') })
+      setMode('edit')
+      requestAnimationFrame(() => titleField.current?.focus())
+      return
+    }
     if (draft) patch({ status })
     else void write({ ...note, status })
   }

@@ -467,6 +467,18 @@ function RoutedSources({ session }: { session: SessionView }) {
   )
 }
 
+/** What the browser returned for "read this page": `{ url, title, text }` as JSON; an older plain `url\ntext` string still reads. */
+export function parseRead(raw: string, fallbackUrl: string): { url: string; title: string; text: string } {
+  try {
+    const parsed = JSON.parse(raw) as { url?: unknown; title?: unknown; text?: unknown }
+    if (parsed && typeof parsed === 'object' && typeof parsed.text === 'string') return { url: typeof parsed.url === 'string' ? parsed.url : fallbackUrl, title: typeof parsed.title === 'string' ? parsed.title : '', text: parsed.text }
+  } catch {
+    // Not JSON: the plain form below.
+  }
+  const line = raw.split('\n', 1)[0]!
+  return /^https?:\/\//.test(line) ? { url: line, title: '', text: raw.slice(line.length + 1) } : { url: fallbackUrl, title: '', text: raw }
+}
+
 export function ChatView({ session }: { session: SessionView }) {
   const { t } = useTranslation()
   const streaming = useLearning((s) => s.streams[session.id])
@@ -479,17 +491,20 @@ export function ChatView({ session }: { session: SessionView }) {
   // R-CTX-10: follow the newest text only while the reader is at the bottom.
   const [following, setFollowing] = useState(true)
   const page = usePage()
-  const [attachment, attach] = useState('')
+  // The page linked for the next message: what is sent (its address and text), and what the chip says about it.
+  const [attached, setAttached] = useState<{ body: string; title: string; count: number } | null>(null)
+  const attachment = attached?.body ?? ''
   const root = useWorkspace((s) => s.view?.root)
   const [reading, setReading] = useState(false)
   async function link() {
-    if (attachment) return attach('')
+    if (attachment) return setAttached(null)
     if (!root || !page.id || reading) return
     setReading(true)
     try {
-      const text = await window.sinter.browser({ root, id: page.id, op: 'read' }).catch(() => '')
-      if (!text) return toast({ tone: 'warn', title: t('desk.unreadable') })
-      attach(text)
+      const raw = await window.sinter.browser({ root, id: page.id, op: 'read' }).catch(() => '')
+      if (!raw) return toast({ tone: 'warn', title: t('desk.unreadable') })
+      const read = parseRead(raw, page.url)
+      setAttached({ body: `${read.url}\n${read.text}`, title: read.title || read.text.split('\n').map((l) => l.replace(/^#+\s*/, '').trim()).find(Boolean)?.slice(0, 60) || read.url, count: read.text.length })
     } finally {
       setReading(false)
     }
@@ -498,7 +513,7 @@ export function ChatView({ session }: { session: SessionView }) {
   const isClaim = /^\/claim(\s|$)/i.test(input.trimStart())
   // /q and /claim never go to the model, so they may be sent while a reply is still streaming.
   const local = isSlash || /^\/claim(\s|$)/i.test(input.trimStart())
-  const attachmentTitle = attachment ? t('chat.attachmentTitle', { title: attachment.split('\n').map((l) => l.replace(/^#+\s*/, '').trim()).find(Boolean)?.slice(0, 60) || page.url, count: attachment.length }) : page.url
+  const attachmentTitle = attached ? t('chat.attachmentTitle', { title: attached.title, count: attached.count }) : page.url
   const live = streaming?.sessionId === session.id ? streaming : null
   // The model that wrote the latest reply names the one being written now.
   const model = [...session.messages].reverse().find((m) => m.role === 'assistant' && m.model)?.model
@@ -518,6 +533,12 @@ export function ChatView({ session }: { session: SessionView }) {
   const submit = async () => {
     const text = input.trim()
     if (!text || (session.busy && !local)) return
+    // A bare `/q` has nothing to queue: it says so and waits for the question instead of quietly emptying the box.
+    if (/^\/q$/i.test(text)) {
+      setInput('/q ')
+      composer.current?.focus()
+      return toast({ tone: 'warn', title: t('chat.qNeedsText') })
+    }
     const command = /^\/claim(?:\s+([\s\S]*))?$/i.exec(text)
     if (command) {
       // R-CLM-05: `/claim <text>` drafts from the text; `/claim` alone drafts from the latest answer.
@@ -530,7 +551,7 @@ export function ChatView({ session }: { session: SessionView }) {
     setFollowing(true)
     try {
       const queued = await send(session.id, text, isSlash ? undefined : attachment)
-      if (!isSlash) attach('')
+      if (!isSlash) setAttached(null)
       if (queued) toast({ tone: 'success', title: t('queue.added'), detail: queued.question })
     } catch {
       // R-CTX-10: a message that could not be sent is not lost; it goes back into the box unless something new was typed.
@@ -596,7 +617,8 @@ export function ChatView({ session }: { session: SessionView }) {
       .catch(() => toast({ tone: 'warn', title: t('chat.stopFailed') }))
       .finally(() => setStopping(false))
   }
-  const slashMatches = slashOff !== input && /^\/[a-z]*$/i.test(input) ? SLASH.filter((c) => c.name.startsWith(input.toLowerCase())) : []
+  const typed = input.trimStart()
+  const slashMatches = slashOff !== input && /^\/[a-z]*$/i.test(typed) ? SLASH.filter((c) => c.name.startsWith(typed.toLowerCase())) : []
   const ctx = session.context
   const [parentOpen, setParentOpen] = useState(false)
   return (
@@ -692,7 +714,7 @@ export function ChatView({ session }: { session: SessionView }) {
                 {attachmentTitle}
               </span>
               <span className="shrink-0 px-1.5 rounded bg-accent/15 text-accent-soft text-2xs">{t('desk.once')}</span>
-              <button type="button" className="ml-auto text-fg-3 hover:text-fg" aria-label={t('desk.removeAttachment')} onClick={() => attach('')}>
+              <button type="button" className="ml-auto text-fg-3 hover:text-fg" aria-label={t('desk.removeAttachment')} onClick={() => setAttached(null)}>
                 <X className="w-3 h-3" />
               </button>
             </div>
@@ -763,7 +785,7 @@ export function ChatView({ session }: { session: SessionView }) {
       {parentOpen && (
         <Modal title={t('chat.parentTitle')} width="w-[520px]" onClose={() => setParentOpen(false)}>
           <p className="m-0 whitespace-pre-wrap text-fg-body select-text max-h-[50vh] overflow-y-auto" data-testid="parent-summary">
-            {ctx.parentPreview}
+            {ctx.parentFull ?? ctx.parentPreview}
           </p>
           {session.parentSessionId && (
             <div className="flex justify-end mt-3">

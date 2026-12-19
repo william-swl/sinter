@@ -85,6 +85,7 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
   const [attempt, setAttempt] = useState(0)
   const [chosen, setChosen] = useState<Map<string, Pick>>(() => new Map(attached.map((p) => [keyOf(p), p])))
   const [open, setOpen] = useState<string | null>(null)
+  const [searchTry, setSearchTry] = useState(0)
   const [found, setFound] = useState<{ query: string; hits: SearchHit[]; failed?: boolean }>({ query: '', hits: [] })
   // R-CTX-16: a typed query looks through every source, or only through the file chosen above.
   const [scope, setScope] = useState<'all' | 'file'>('file')
@@ -109,7 +110,7 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
       live = false
       clearTimeout(timer)
     }
-  }, [query, scope])
+  }, [query, scope, searchTry])
   const hits = scope === 'all' && searchable(query) && found.query === query ? found.hits.filter((h): h is Extract<SearchHit, { kind: 'raw' }> => h.kind === 'raw') : null
   const searching = scope === 'all' && searchable(query) && found.query !== query
   const searchFailed = scope === 'all' && searchable(query) && found.query === query && !!found.failed
@@ -218,11 +219,15 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
             {searching && <p role="status" className="px-2 py-3 text-fg-3">{t('desk.searching')}</p>}
             {searchFailed && (
               <p role="alert" className="px-2 py-3 text-danger">
-                {t('chat.searchFailed')}
+                {t('chat.searchFailed')}{' '}
+                <button type="button" className="underline" onClick={() => (setFound({ query: '', hits: [] }), setSearchTry((n) => n + 1))}>
+                  {t('desk.retry')}
+                </button>
               </p>
             )}
+            {scope === 'all' && !searchable(query) && <p className="px-2 py-3 text-fg-3" data-testid="picker-hint">{t('chat.searchHint')}</p>}
             {hits && hits.length === 0 && !searchFailed && <p className="px-2 py-3 text-fg-3">{t('desk.noResults')}</p>}
-            {!hits && !searching && !searchFailed && rows.map(({ chunk, section }) => {
+            {scope === 'file' && !hits && !searching && !searchFailed && rows.map(({ chunk, section }) => {
               const pick = { source: file, chunkId: chunk.id }
               const key = keyOf(pick)
               return (
@@ -246,7 +251,7 @@ export function SourcePicker({ attached, onApply, onClose }: { attached: Pick[];
                 </div>
               )
             })}
-            {!hits && !searching && !searchFailed && outline && rows.length === 0 && <p className="px-2 py-3 text-fg-3">{t('desk.noResults')}</p>}
+            {scope === 'file' && !hits && !searching && !searchFailed && outline && rows.length === 0 && <p className="px-2 py-3 text-fg-3">{t('desk.noResults')}</p>}
           </div>
           <div className="flex items-center justify-between gap-2 border-t border-line-subtle pt-2">
             <span className={`text-meta ${over ? 'text-danger' : 'text-fg-3'}`} data-testid="picker-count">

@@ -148,12 +148,18 @@ export function ClaimEditor({ id }: { id: string }) {
   const setStatus = async (status: ClaimStatus) => {
     if (statusBusy) return
     setStatusBusy(true)
+    const startedIn = useWorkspace.getState().view?.root
     try {
       const outcome = await window.sinter.claims.setStatus({ id, hash: disk.hash, status })
-      if (outcome !== 'ok') toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
+      if (outcome !== 'ok') {
+        // A refused change says so and stops: moving the draft's version on here would hide that the file was changed elsewhere.
+        toast({ tone: 'warn', title: t(`claims.outcome.${outcome}`) })
+        return
+      }
       const before = disk
       const doc = await load()
-      if (!doc) return
+      // Another workspace was opened while this was on its way: its drafts are not this answer's to touch.
+      if (!doc || useWorkspace.getState().view?.root !== startedIn) return
       setDisk(doc)
       // Changing the status rewrites the file but not its words: a draft started from the old version is still on top of the same text, so it is not a conflict.
       useDrafts.setState((s) => {

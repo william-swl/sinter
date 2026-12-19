@@ -53,6 +53,11 @@ export function ImpactPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Prom
     const a = parseAnchor(anchor)
     if (a) useLearning.getState().show({ id: sourceTabId(a.source, a.chunkId), title: sourceTabTitle(a.source, null), data: 'source' })
   }
+  // A concept's paragraph is anchored as [[slug]]: it opens that concept.
+  const conceptOf = (anchor: string) => {
+    const slug = /^\[\[(.+)\]\]$/.exec(anchor)?.[1]
+    return slug ? view?.concepts.find((c) => c.slug === slug) : undefined
+  }
   return (
     <section className="p-3 rounded-lg border-l-[3px] border-danger bg-danger/5 space-y-2" role="alert" data-testid="impact-panel" aria-label={t('claims.impactPanel.title')}>
       <b className="text-ui text-danger">⚠ {t('claims.impactPanel.title')}</b>
@@ -75,6 +80,11 @@ export function ImpactPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Prom
             <span className="inline-flex max-w-full px-1.5 rounded-full border border-accent/30 bg-accent/10 text-meta text-accent-fg" title={r.anchor}>
               <span className="truncate">{anchorLabel(t, r.anchor)}</span>
             </span>
+            {conceptOf(r.anchor) && (
+              <button className="l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => { const c = conceptOf(r.anchor); if (c) useLearning.getState().show({ id: c.id, title: c.title, data: 'concept' }) }}>
+                {t('claims.impactPanel.open')}
+              </button>
+            )}
             {parseAnchor(r.anchor) && (
               <button className="l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => openEvidence(r.anchor)}>
                 {t('claims.impactPanel.open')}
