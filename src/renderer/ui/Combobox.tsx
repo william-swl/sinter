@@ -95,6 +95,7 @@ export function Combobox({ options, value, onChange, placeholder, label, disable
           onKeyDown={(e) => {
             if (disabled || e.nativeEvent.isComposing) return
             if (e.key === 'Escape' && open) {
+              e.preventDefault()
               e.stopPropagation()
               setOpen(false)
             } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -117,7 +118,7 @@ export function Combobox({ options, value, onChange, placeholder, label, disable
         />
       </div>
       {open && !disabled && createPortal(
-        <ul ref={list} id={listId} role="listbox" aria-multiselectable style={position} className="fixed z-[60] overflow-y-auto p-1 rounded-md border border-line bg-[var(--bg-toast)] shadow-[var(--shadow-toast)] m-0 list-none">
+        <ul ref={list} id={listId} role="listbox" aria-multiselectable onMouseDown={(e) => e.preventDefault()} style={position} className="fixed z-[60] overflow-y-auto p-1 rounded-md border border-line bg-[var(--bg-toast)] shadow-[var(--shadow-toast)] m-0 list-none">
           {shown.length === 0 && <li className="px-2 py-1 text-meta text-fg-3">{t('desk.comboEmpty')}</li>}
           {shown.map((o, i) => (
             <li key={o.value} id={`${listId}-${i}`} role="option" aria-selected={value.includes(o.value)}>

@@ -33,6 +33,10 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
   const running = !!status && status.state !== 'failed' && status.state !== 'queued'
   const step = status ? INGEST_STEP[status.state] : undefined
   const failed = status?.state === 'failed'
+  // While canceling the step is gone, but the bars stay (still, not pulsing) so the row does not shrink under the pointer.
+  const [lastStep, setLastStep] = useState(step)
+  if (step && step !== lastStep) setLastStep(step)
+  const shown = step ?? (status?.state === 'canceling' ? lastStep : undefined)
   const tone = failed ? 'bg-danger' : running ? 'bg-accent-fg' : !status && file.indexed ? 'bg-mastered' : 'bg-blind'
   const ingest = () => void window.sinter.ingest.file(file.file).catch(() => toast({ tone: 'warn', title: t('left.importFailed') }))
   const cancel = () => void window.sinter.ingest.cancel(file.file)
@@ -83,7 +87,7 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
           </span>
         )}
         {status && !failed && (
-          <button type="button" className="text-meta text-fg-3 hover:text-fg shrink-0 px-1" onClick={cancel} disabled={status.state === 'canceling'} title={t('ingest.cancel')} aria-label={t('ingest.cancel')} data-testid="raw-cancel">
+          <button type="button" className="text-meta text-fg-3 hover:text-fg shrink-0 px-1" onClick={cancel} disabled={status.state === 'canceling'} title={t('ingest.cancel')} aria-label={`${t('ingest.cancel')} · ${file.name}`} data-testid="raw-cancel">
             ✕
           </button>
         )}
@@ -120,7 +124,7 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
           {step && <span className="text-2xs text-fg-3"> · {t('ingest.step', { step })}</span>}
         </div>
       )}
-      {status && !failed && step && (
+      {status && !failed && shown && (
         <>
           {status.progress && status.progress.total > 0 && (
             <div className="h-[3px] rounded-sm bg-inset mt-1 ml-5 overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={status.progress.total} aria-valuenow={status.progress.done}>
@@ -129,7 +133,7 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
           )}
           <div className="flex gap-1 mt-1 ml-5" aria-hidden="true">
             {[1, 2, 3].map((i) => (
-              <span key={i} className={`h-[3px] flex-1 rounded-sm ${i < step ? 'bg-accent-fg' : i === step ? 'bg-accent-soft animate-pulse' : 'bg-inset'}`} />
+              <span key={i} className={`h-[3px] flex-1 rounded-sm ${i < shown ? 'bg-accent-fg' : i === shown ? `bg-accent-soft ${step ? 'animate-pulse' : ''}` : 'bg-inset'}`} />
             ))}
           </div>
         </>

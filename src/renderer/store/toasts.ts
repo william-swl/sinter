@@ -33,7 +33,7 @@ export const useToasts = create<ToastState>((set) => ({
       const same = s.toasts.find(t => t.title === toast.title && t.detail === toast.detail && t.tone === toast.tone && scope(t) === scope(toast))
       if (same) {
         id = same.id
-        return { toasts: s.toasts.map(t => (t.id === same.id ? { ...t, ...toast, id: t.id, count: (t.count ?? 1) + 1 } : t)) }
+        return { toasts: s.toasts.map(t => (t.id === same.id ? { ...t, ...toast, action: toast.action, id: t.id, count: (t.count ?? 1) + 1 } : t)) }
       }
       id = nextId++
       const toasts = [...s.toasts]
@@ -42,7 +42,10 @@ export const useToasts = create<ToastState>((set) => ({
         const calm = toasts.findIndex(t => !loud(t))
         const warn = toasts.findIndex(t => t.tone === 'warn')
         if (calm >= 0) toasts.splice(calm, 1)
-        else if (!loud(toast)) return s
+        else if (!loud(toast)) {
+          id = 0
+          return s
+        }
         else if (warn >= 0) toasts.splice(warn, 1)
         else if (toasts.length >= MAX_ERRORS) toasts.shift()
       }

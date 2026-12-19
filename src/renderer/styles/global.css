@@ -355,7 +355,8 @@
   .l-row.active .reveal-float { --float-tint: var(--bg-active); }
   .reveal-host:hover .reveal-float,
   .reveal-host:focus-within .reveal-float,
-  .reveal-host.active .reveal-float {
+  .reveal-host.active .reveal-float,
+  .l-row.active .reveal-float {
     opacity: 1;
     pointer-events: auto;
   }
@@ -369,7 +370,8 @@
   }
   .reveal-host:hover .reveal-float.reveal-inline,
   .reveal-host:focus-within .reveal-float.reveal-inline,
-  .reveal-host.active .reveal-float.reveal-inline {
+  .reveal-host.active .reveal-float.reveal-inline,
+  .l-row.active .reveal-float.reveal-inline {
     display: flex;
   }
   @media (hover: none) {
@@ -611,6 +613,20 @@
       animation: none;
       width: 100%;
       opacity: 0.5;
+    }
+    /* Entrances and pulses stop; sliding indicators and hover lifts settle at once instead of travelling. */
+    .animate-modal,
+    .animate-view-in,
+    .pulse-dot,
+    .animate-pulse {
+      animation: none;
+    }
+    .seg-indicator,
+    .soft-card,
+    .l-btn,
+    .l-switch::after {
+      transition-duration: 0.01ms;
+      transform: none;
     }
   }
 }

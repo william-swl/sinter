@@ -7,6 +7,8 @@ export const IMPORTED_EVENT = 'sinter:imported'
 export interface ImportedDetail { files: string[]; total: number }
 
 const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types?.includes('Files')
+/** A modal dialog owns the window while it is open: files dropped over it are not imports. */
+const modalOpen = () => !!document.querySelector('[role="dialog"][aria-modal="true"]')
 
 /** Files can be dropped anywhere in the window; they are copied into raw/ and queued. */
 export function GlobalDrop() {
@@ -14,8 +16,12 @@ export function GlobalDrop() {
   const [over, setOver] = useState(false)
   useEffect(() => {
     let depth = 0
+    const reset = () => {
+      depth = 0
+      setOver(false)
+    }
     const enter = (e: DragEvent) => {
-      if (!hasFiles(e)) return
+      if (!hasFiles(e) || modalOpen()) return
       depth++
       setOver(true)
     }
@@ -24,16 +30,20 @@ export function GlobalDrop() {
     }
     const leave = (e: DragEvent) => {
       if (!hasFiles(e)) return
+      // Leaving the window altogether has no related target; counting enters and leaves alone can drift and leave the veil stuck.
+      if (!e.relatedTarget) return reset()
       depth = Math.max(0, depth - 1)
       if (!depth) setOver(false)
+    }
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') reset()
     }
     const drop = (e: DragEvent) => {
       if (!hasFiles(e)) return
       e.preventDefault()
-      depth = 0
-      setOver(false)
+      reset()
       const files = Array.from(e.dataTransfer?.files ?? [])
-      if (!files.length) return
+      if (!files.length || modalOpen()) return
       window.sinter.ingest
         .importFiles(files)
         .then((done) => window.dispatchEvent(new CustomEvent<ImportedDetail>(IMPORTED_EVENT, { detail: { files: done, total: files.length } })))
@@ -43,7 +53,13 @@ export function GlobalDrop() {
     window.addEventListener('dragover', move)
     window.addEventListener('dragleave', leave)
     window.addEventListener('drop', drop)
+    window.addEventListener('dragend', reset)
+    window.addEventListener('blur', reset)
+    window.addEventListener('keydown', esc)
     return () => {
+      window.removeEventListener('dragend', reset)
+      window.removeEventListener('blur', reset)
+      window.removeEventListener('keydown', esc)
       window.removeEventListener('dragenter', enter)
       window.removeEventListener('dragover', move)
       window.removeEventListener('dragleave', leave)

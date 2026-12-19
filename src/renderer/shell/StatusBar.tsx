@@ -4,14 +4,16 @@ import { useTranslation } from 'react-i18next'
 import { useWorkspace } from '../store/workspace'
 import { useLearning } from '../store/learning'
 import { toast } from '../store/toasts'
+import { pathParts } from '../ui/path'
 
 /** `/Users/me/very/long/path/project` → `/Users/me/…/project`: the start and the workspace's own name stay. */
 export function middleEllipsis(path: string, max = 48): string {
   if (path.length <= max) return path
-  const parts = path.split('/')
-  const tail = parts.slice(-2).join('/')
-  const head = parts.slice(0, 3).join('/')
-  return `${head}/…/${tail}`.length < path.length ? `${head}/…/${tail}` : path
+  const sep = path.includes('\\') && !path.includes('/') ? '\\' : '/'
+  const parts = pathParts(path)
+  const tail = parts.slice(-2).join(sep)
+  const head = parts.slice(0, 3).join(sep)
+  return `${head}${sep}…${sep}${tail}`.length < path.length ? `${head}${sep}…${sep}${tail}` : path
 }
 
 export function StatusBar() {

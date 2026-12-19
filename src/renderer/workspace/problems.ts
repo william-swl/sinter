@@ -71,8 +71,12 @@ export function taskName(t: TFunction, task: string): string {
   return t(`settings.taskInfo.${task}.name`, { defaultValue: task })
 }
 
-/** A toast action for a failed task: a missing route or key is fixed in settings (at that task's row); anything else is retried. */
-export function problemAction(t: TFunction, p: TaskProblem, retry: () => void, task?: string): { label: string; run: () => void } {
-  const settings = p.kind === 'no_route' || (p.kind === 'provider' && p.health?.kind === 'key_missing')
+/**
+ * A toast action for a failed task: a missing route or key is fixed in settings (at that task's row), so is an open
+ * circuit; a file that cannot be read or a task the learner cancelled gets none, since trying again changes nothing.
+ */
+export function problemAction(t: TFunction, p: TaskProblem, retry: () => void, task?: string): { label: string; run: () => void } | undefined {
+  if (p.kind === 'unsupported' || p.kind === 'cancelled') return undefined
+  const settings = p.kind === 'no_route' || p.kind === 'circuit_open' || (p.kind === 'provider' && p.health?.kind === 'key_missing')
   return settings ? { label: t('providers.openSettings'), run: () => useSettingsDialog.getState().show(p.kind === 'no_route' ? p.task : task) } : { label: t('chat.retry'), run: retry }
 }

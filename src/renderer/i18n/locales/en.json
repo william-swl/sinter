@@ -682,6 +682,7 @@
     "addFailed": {"conflict": "A concept with this title already exists. Pick another title.", "invalid": "The parent concept is gone or the title is not allowed.", "fail": "The concept could not be created. Please try again."},
     "restoring": "Restoring…",
     "renameFailed": "Could not rename the session",
+    "tagRemoveFailed": "Could not remove the tag",
     "newClaimFailed": "Could not create the claim",
     "closeBusyTitle": "Close while it is still writing?",
     "closeBusy": "This session is still writing a reply. Closing it stops the reply and keeps what has arrived; the transcript stays in sessions/.",

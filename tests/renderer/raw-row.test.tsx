@@ -89,5 +89,5 @@ it('[R-ING-24] while ingesting, the file name keeps its own line with the cancel
   expect(first).toContainElement(screen.getByTestId('raw-cancel'))
   expect(first).not.toContainElement(screen.getByTestId('raw-state'))
   expect(screen.getByTestId('raw-state')).toHaveTextContent('Reading pages 3/12')
-  expect(screen.getByTestId('raw-cancel')).toHaveAccessibleName('Cancel')
+  expect(screen.getByTestId('raw-cancel')).toHaveAccessibleName('Cancel · a-very-long-file-name-that-would-be-squeezed.pdf')
 })

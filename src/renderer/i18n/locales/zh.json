@@ -682,6 +682,7 @@
     "addFailed": {"conflict": "已经有同名的概念了，换一个标题吧。", "invalid": "父概念已不存在，或标题不被允许。", "fail": "概念没有创建成功，请重试。"},
     "restoring": "正在恢复…",
     "renameFailed": "无法重命名这个会话",
+    "tagRemoveFailed": "无法移除这个标签",
     "newClaimFailed": "无法新建论断",
     "closeBusyTitle": "还在生成，仍要关闭？",
     "closeBusy": "这个会话还在生成回复。关闭会中止生成并保留已收到的部分，会话记录仍保留。",

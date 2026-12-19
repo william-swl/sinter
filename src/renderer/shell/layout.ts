@@ -79,7 +79,7 @@ export function usePaneShortcuts(onFocusPane: (pane: PaneId) => void, onToggleLe
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || document.querySelector('[role="dialog"][aria-modal="true"]')) return
       if (!isMod(e) || e.altKey) return
-      if (e.key.toLowerCase() === 'b' && e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest('input,textarea,[contenteditable="true"]'))) return
+      if (!e.shiftKey && e.key.toLowerCase() === 'b' && e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest('input,textarea,[contenteditable="true"]'))) return
       // ⌘⇧B folds the right pane the way ⌘B folds the left one.
       if (e.shiftKey) {
         if (e.key.toLowerCase() === 'b' && onToggleRight) {

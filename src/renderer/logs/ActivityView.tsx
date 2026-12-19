@@ -9,8 +9,9 @@ import { openRawFile } from '../source/open'
 import { toast } from '../store/toasts'
 import { useLearning } from '../store/learning'
 import { FilterPill } from '../ui/Switch'
+import { baseName } from '../ui/path'
 
-const base = (path: unknown) => String(path ?? '').split('/').pop() ?? ''
+const base = (path: unknown) => baseName(String(path ?? ''))
 const count = (v: unknown) => (Array.isArray(v) ? v.length : Number(v ?? 0))
 
 /** The sentence a learner reads for an event; null for the events that only matter to a developer. */

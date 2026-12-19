@@ -7,6 +7,7 @@ import { toast } from '../store/toasts'
 import i18n from '../i18n'
 import { openInEdit } from '../claims/new'
 import { ConfirmDelete } from '../ui/ConfirmDelete'
+import { baseName } from '../ui/path'
 import { BookMarked, BookOpen, ChevronDown, ChevronRight, File, Pencil, Plus, Trash2, FileCode, FileSpreadsheet, FileText, Globe, MessageSquare, Presentation, Scale, TriangleAlert, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -121,7 +122,11 @@ function SessionRow({ session: s, active }: { session: { id: string; file: strin
             // The row comes back in the next frame; hand it the focus so the keyboard is not lost.
             requestAnimationFrame(() => row.current?.querySelector<HTMLElement>('[data-nav]')?.focus())
           }
-          if (e.key === 'Enter' && !e.nativeEvent.isComposing) void commit(renaming)
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            void commit(renaming)
+            // Enter hands the focus back to the row (a blur commit does not: the learner went elsewhere on purpose).
+            requestAnimationFrame(() => row.current?.querySelector<HTMLElement>('[data-nav]')?.focus())
+          }
         }}
       />
     )
@@ -201,7 +206,7 @@ export function LeftPane() {
   const onImported = useRef<(d: ImportedDetail) => void>(() => {})
   useEffect(() => { onImported.current = ({ files, total }) => {
     if (folded['raw']) fold('raw')
-    const hidden = !!q && files.some((f) => !hit(f.split('/').pop() ?? f, f))
+    const hidden = !!q && files.some((f) => !hit(baseName(f), f))
     toast({
       tone: files.length === total ? 'success' : 'warn',
       title: t('left.imported', { done: files.length, total }),
@@ -246,7 +251,7 @@ export function LeftPane() {
             if (!rows.length) return
             e.preventDefault()
             const at = rows.indexOf(document.activeElement as HTMLElement)
-            const next = e.key === 'ArrowDown' ? (at < 0 ? 0 : Math.min(rows.length - 1, at + 1)) : Math.max(0, at - 1)
+            const next = e.key === 'ArrowDown' ? (at < 0 ? 0 : Math.min(rows.length - 1, at + 1)) : at < 0 ? rows.length - 1 : Math.max(0, at - 1)
             rows[next]!.focus()
           }}
         >
@@ -260,7 +265,10 @@ export function LeftPane() {
               onChange={(e) => setFilter(e.target.value)}
             />
             {filter && (
-              <button type="button" className="absolute right-1.5 top-1/2 -translate-y-1/2 text-fg-3 hover:text-fg" aria-label={t('left.clearFilter')} title={t('left.clearFilter')} onClick={() => setFilter('')}>
+              <button type="button" className="absolute right-1.5 top-1/2 -translate-y-1/2 text-fg-3 hover:text-fg" aria-label={t('left.clearFilter')} title={t('left.clearFilter')} onClick={() => {
+                  setFilter('')
+                  document.querySelector<HTMLElement>('[data-filter]')?.focus()
+                }}>
                 ×
               </button>
             )}

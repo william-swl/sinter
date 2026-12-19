@@ -98,7 +98,9 @@ export function App() {
   const toggleLeft = useCallback(() => toggleSide('left'), [toggleSide])
   const toggleRight = useCallback(() => toggleSide('right'), [toggleSide])
   useEffect(() => window.sinter.on('desktop:menuCommand', command => {
-    if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+    // A dialog owns the window: the menu does not act behind it, but it brings the dialog back under the keyboard.
+    const modal = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')).at(-1)
+    if (modal) return modal.contains(document.activeElement) ? undefined : modal.focus()
     if (command === 'open') void useWorkspace.getState().openFolder()
     else if (command === 'create') void useWorkspace.getState().newWorkspace()
     else if (command === 'settings') useSettingsDialog.getState().show()

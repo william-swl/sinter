@@ -19,7 +19,9 @@ export function CacheStatus({ placement = 'top' }: { placement?: 'top' | 'bottom
   const { t } = useTranslation()
   const [stats, setStats] = useState<CacheStats | null>(null)
   const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState<React.CSSProperties>({})
   const root = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
   const active = useLearning((s) => s.active)
   const sessionId = active?.data === 'chat' ? active.id : null
 
@@ -46,7 +48,12 @@ export function CacheStatus({ placement = 'top' }: { placement?: 'top' | 'bottom
     }
     const offs = [window.sinter.on('compiler:changed', soon), window.sinter.on('ingest:changed', soon)]
     const close = (e: KeyboardEvent | MouseEvent) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !root.current?.contains(e.target as Node)) setOpen(false)
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== 'Escape') return
+        e.stopPropagation()
+        setOpen(false)
+        trigger.current?.focus()
+      } else if (!root.current?.contains(e.target as Node)) setOpen(false)
     }
     document.addEventListener('keydown', close)
     document.addEventListener('mousedown', close)
@@ -70,7 +77,17 @@ export function CacheStatus({ placement = 'top' }: { placement?: 'top' | 'bottom
         aria-expanded={open}
         title={t('cache.tip')}
         className="inline-flex items-center gap-1.5 px-1.5 rounded hover:bg-ink/[0.06] aria-expanded:bg-ink/[0.06]"
-        onClick={() => setOpen((o) => !o)}
+        ref={trigger}
+        onClick={() => {
+          // Placed against the viewport, not the button: the right pane is narrower than the card and would clip its left edge.
+          const r = trigger.current?.getBoundingClientRect()
+          if (r) {
+            const width = Math.min(380, window.innerWidth - 16)
+            const left = Math.min(Math.max(8, r.right - width), window.innerWidth - width - 8)
+            setPos(placement === 'top' ? { left, width, bottom: window.innerHeight - r.top + 4 } : { left, width, top: r.bottom + 4 })
+          }
+          setOpen((o) => !o)
+        }}
       >
         <span className={`w-1.5 h-1.5 rounded-full ${DOT[level]}`} data-level={level} />
         <span>{t('cache.label')}</span>
@@ -79,7 +96,7 @@ export function CacheStatus({ placement = 'top' }: { placement?: 'top' | 'bottom
         </span>
       </button>
       {open && (
-        <div role="dialog" aria-label={t('cache.title')} className={`absolute right-0 ${placement === 'top' ? 'bottom-7' : 'top-7'} w-[380px] max-w-[90vw] max-h-[70vh] overflow-y-auto z-50 p-3 rounded-[10px] border border-line bg-elevated shadow-[var(--shadow-modal)] text-fg-body text-dense`}>
+        <div role="dialog" aria-label={t('cache.title')} style={pos} className="fixed max-h-[70vh] overflow-y-auto z-50 p-3 rounded-[10px] border border-line bg-elevated shadow-[var(--shadow-modal)] text-fg-body text-dense">
           <h3 className="m-0 mb-1.5 text-xs font-semibold text-fg">{t('cache.title')}</h3>
           <section>
             <Row head a={t('cache.current')} b={t('cache.overall')} c={t('cache.last')} />

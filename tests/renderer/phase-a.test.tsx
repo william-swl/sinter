@@ -200,6 +200,7 @@ it('[R-OBS-08] the cache panel opens downward when asked to (the activity tab ha
   render(<CacheStatus placement="bottom" />)
   fireEvent.click(screen.getByRole('button', { name: /Prompt cache|Cache/ }))
   const panel = await screen.findByRole('dialog')
-  expect(panel).toHaveClass('top-7')
-  expect(panel).not.toHaveClass('bottom-7')
+  // Placed against the viewport: below the button when asked to, above it otherwise.
+  expect(panel.style.top).not.toBe('')
+  expect(panel.style.bottom).toBe('')
 })

@@ -107,8 +107,8 @@ it('[R-DESK-24] an error toast is an alert that stays longer, and a missing rout
 it('[R-DESK-24] a retryable failure offers Retry; model tasks use the learner’s names', () => {
   const retry = vi.fn()
   const action = problemAction(i18n.t, { kind: 'invalid_output', message: 'x' }, retry)
-  expect(action.label).toBe('Retry')
-  action.run()
+  expect(action?.label).toBe('Retry')
+  action?.run()
   expect(retry).toHaveBeenCalled()
   expect(taskName(i18n.t, 'adversarial_auditor')).toBe(i18n.t('settings.taskInfo.adversarial_auditor.name'))
   expect(taskName(i18n.t, 'unknown_task')).toBe('unknown_task')

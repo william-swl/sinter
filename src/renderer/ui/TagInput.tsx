@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from '../store/toasts'
 
 /**
  * A list of short tags: Enter, a comma (also pasted, in either script) or leaving the box adds what was typed, × or Backspace on an empty box removes one.
@@ -14,6 +15,11 @@ export function TagInput({ value, onChange, label, placeholder }: { value: strin
   const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(flashTimer.current), [])
   const input = useRef<HTMLInputElement>(null)
+  /** × and Backspace take one tag out; a refused or failed save is said out loud, since the tag simply stays. */
+  const remove = async (tag: string) => {
+    const ok = await Promise.resolve(onChange(value.filter((x) => x !== tag))).then((r) => r !== false, () => false)
+    if (!ok) toast({ tone: 'warn', title: t('desk.tagRemoveFailed'), detail: tag })
+  }
   /** Adds the tags in `raw`; resolves false when the change was refused. It never touches the box, so text typed after a pasted comma stays. */
   const add = async (raw: string): Promise<boolean> => {
     const parts = raw.split(/[,，]+/).map((x) => x.trim()).filter(Boolean)
@@ -55,7 +61,7 @@ export function TagInput({ value, onChange, label, placeholder }: { value: strin
       {value.map((tag) => (
         <span key={tag} className={`inline-flex items-center gap-1 px-1.5 h-5 rounded text-meta ${flash === tag ? 'bg-accent/40' : 'bg-ink/10'}`} data-flash={flash === tag || undefined}>
           {tag}
-          <button type="button" className="text-fg-3 hover:text-fg" aria-label={`${t('desk.comboRemove')} ${tag}`} onClick={() => void onChange(value.filter((x) => x !== tag))}>
+          <button type="button" className="text-fg-3 hover:text-fg" aria-label={`${t('desk.comboRemove')} ${tag}`} onClick={() => void remove(tag)}>
             ×
           </button>
         </span>
@@ -76,9 +82,10 @@ export function TagInput({ value, onChange, label, placeholder }: { value: strin
           if (e.key === 'Enter') {
             e.preventDefault()
             void addBuffer()
-          } else if (e.key === 'Backspace' && !buffer && value.length) void onChange(value.slice(0, -1))
+          } else if (e.key === 'Backspace' && !buffer && value.length) void remove(value[value.length - 1]!)
           else if (e.key === 'Escape' && buffer) {
             setBuffer('')
+            e.preventDefault()
             e.stopPropagation()
           }
         }}

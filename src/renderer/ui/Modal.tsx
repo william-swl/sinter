@@ -56,7 +56,8 @@ export function Modal({
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (stack.at(-1) !== token.current || e.isComposing) return
+        // A control inside (a combobox list, a tag box) that used the key to close itself has already said so.
+        if (e.defaultPrevented || stack.at(-1) !== token.current || e.isComposing) return
         e.stopImmediatePropagation()
         return onClose()
       }
