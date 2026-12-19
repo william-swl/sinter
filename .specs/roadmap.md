@@ -133,6 +133,7 @@ v0.1.x 不引入 Python Sidecar、浏览器插件、独立文档解析服务或�
   - 与来源文档的差异：首次启动按系统语言选界面语言未做（`AGENTS.md` 规定默认英文）；`⌘⇧Z` 保留为「历史」，只在输入区内放行原生重做；概念文件被外部删除时只提供「复制文字 / 放弃」，不提供原地重建；主题按钮切到与系统一致时回到「跟随系统」；下载来源地址存在待处理文件旁的 `.origin` 小文件里；置顶的问题始终排最上，即使它是某个问题的后续。
   - 已知限制：Windows 仍只有代码与单测，没有 Windows CI；浏览器空白页时原生视图让位以显示提示；多数新增界面状态沿用现有样式，没有单独出新原型。
 - [x] N · v0.1.14 性能回归止血、桌面交互与组件精修（WP1 桌面主进程与外壳性能、WP2 通用基础组件与通知与活动日志、WP3 浏览器与来源台账与外链、WP4 对话确认态与会话隔离与选源、WP5 草稿拦截与编辑器与主张审计与队列、WP6 图谱与弹窗与设置页；共 50 项）。来源：`~/Downloads/0_1_14_ergonomics_and_regression_polish_plan.md`，基线 `6c92d06`；计划见 `.specs/plans/0.1.14-ergonomics-and-regression-polish.md`。 完成：`pnpm check`（102 文件 916 用例）、`pnpm build`、`pnpm test:e2e` 通过。偏离/限制：菜单 ⌘B/⇧⌘B 仅作提示（`registerAccelerator:false`）；“关闭标签”置灰依赖新增 IPC `desktop:can-close-tab`；空模型提示在失焦与回车时出现而非关闭对话框时；未做 Windows/Linux 真机验证；`ledger.test.ts` 的“外部编辑拾取”用例在并行高负载下偶发超时，单跑通过。
+- [ ] O · v0.1.15 拖放防卡死、编辑器性能与弹层交互精修（WP1 全局拖放与外壳交互与跨平台路径、WP2 基础原语与弹窗 `Esc` 隔离与动效降级、WP3 Markdown 编辑器与草稿删除守卫、WP4 浏览器与来源台账外链、WP5 对话确认态与首页直提与选源、WP6 主张审计与队列图谱简报历史设置；共 50 项）。来源：`~/Downloads/0_1_15_drag_editor_and_modal_polish_plan.md`，基线 `96cf3be`；计划见 `.specs/plans/0.1.15-drag-editor-and-modal-polish.md`。
 - [ ] v0.2 实现 L1.5 共驾、标签休眠、问题去重与聚类、快照可视化 Diff，范围见 §7.4。
 
 ## 1. 系统总览与 Electron 进程拓扑
@@ -551,6 +552,7 @@ A/B 增加 `parser.route`、`parser.fallback`、`parser.warning`，记录实际�
 | K · v0.1.11 | 浏览器地址栏补全与搜索、下载开关统一控件；分屏边界清晰；Raw 阅读居中排版、导航语义清楚且可直接建概念/入对话；左下不再常驻 Provider 面板；对话可重生成、编辑重发、原地停止；概念与论断可预览与自动保存；队列、脑图、简报、历史、设置更易用 | 地址解析已知答案、分屏与控件对比截图（深浅）、转化链路用例、焦点与键盘流用例 |
 | L · v0.1.12 | 停止加载立即恢复；`nas:8080` 补 `http://`、`react.js`/`3.5版本` 走搜索；工具栏撤销不丢、补全按 Esc 不复现；弹窗内 Toast 在遮罩之上；检测中不亮红灯；队列、脑图、审计面板各处细节 | 已知答案的地址用例、停止/重试用例、撤销与光标用例、旧缓存与全选隔离用例 |
 | N · v0.1.14 | 关窗确认期 `⌘Q` 真退出、全屏/最小化后恢复正常窗口边界；流式输出不再整树重排；`RawRow` 取消/重试可点；Toast 不被下拉遮住；`TagInput` IME 结束即拆分；切会话不泄漏附件；`DraftPrompt` 空标题明确提示；图谱撤销移动完整还原；设置切 Tab 拦截未保存提供商 | 窗口边界与观察者收敛用例、`Combobox` 滚出关闭、IME 拆分、会话隔离、草稿残余项与设置切 Tab 守卫用例 |
+| O · v0.1.15 | `GlobalDrop` 取消拖拽/失焦/弹窗打开时不残留遮罩；`Combobox`/`TagInput` 在弹窗内按 `Esc` 只收起控件；长文滚动不再每帧建镜像 DOM、跨段加粗不破坏文本；网页加载失败重试准确重试失败 URL；`ImpactPanel` 拉取失败无幽灵红警；`HistoryModal` 重复点击失败快照可重载；设置切任务与关窗不丢未保存/空模型配置 | `GlobalDrop` 失焦与弹窗拦截、弹窗内 `Esc`、`MarkdownEditor` 滚动门控与跨段 `wrap`、`ChatView` 弹窗 `Esc`、`did-fail-load` URL、`GraphView` 判空、`HistoryModal` 重点击用例 |
 
 ### 7.4 v0.2 后续范围
 
