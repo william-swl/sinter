@@ -55,6 +55,12 @@ export function Modal({
   }, [from])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      // Focus that has left the dialog (clicked on the backdrop, or on nothing) comes back in with Tab instead of walking the page behind.
+      if (e.key === 'Tab' && stack.at(-1) === token.current && dialog.current && !dialog.current.contains(document.activeElement)) {
+        e.preventDefault()
+        const items = [...dialog.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => shown(el, dialog.current))
+        return void (e.shiftKey ? items.at(-1) : items[0] ?? dialog.current)?.focus()
+      }
       if (e.key === 'Escape') {
         // A control inside (a combobox list, a tag box) that used the key to close itself has already said so.
         if (e.defaultPrevented || stack.at(-1) !== token.current || e.isComposing) return
@@ -107,7 +113,7 @@ export function Modal({
             <h2 className="m-0 text-title font-semibold text-fg">{title}</h2>
             {subtitle && <p className="m-0 mt-0.5 text-meta text-fg-3">{subtitle}</p>}
           </div>
-          <button className="l-btn l-btn-sm" aria-label={t('desk.close')} onClick={onClose}>
+          <button type="button" className="l-btn l-btn-sm" aria-label={t('desk.close')} onClick={onClose}>
             ×
           </button>
         </div>

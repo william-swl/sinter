@@ -15,16 +15,27 @@ export function TagInput({ value, onChange, label, placeholder }: { value: strin
   const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(flashTimer.current), [])
   const input = useRef<HTMLInputElement>(null)
+  // The list a change in flight is turning the tags into: a second change before the first lands starts from it, not from the old tags (which would bring a just-removed one back).
+  const pending = useRef<string[] | null>(null)
+  const change = async (next: string[]) => {
+    pending.current = next
+    try {
+      return await onChange(next)
+    } finally {
+      if (pending.current === next) pending.current = null
+    }
+  }
   /** × and Backspace take one tag out; a refused or failed save is said out loud, since the tag simply stays. */
   const remove = async (tag: string) => {
-    const ok = await Promise.resolve(onChange(value.filter((x) => x !== tag))).then((r) => r !== false, () => false)
+    const ok = await change((pending.current ?? value).filter((x) => x !== tag)).then((r) => r !== false, () => false)
     if (!ok) toast({ tone: 'warn', title: t('desk.tagRemoveFailed'), detail: tag })
   }
   /** Adds the tags in `raw`; resolves false when the change was refused. It never touches the box, so text typed after a pasted comma stays. */
   const add = async (raw: string): Promise<boolean> => {
     const parts = raw.split(/[,，]+/).map((x) => x.trim()).filter(Boolean)
     if (!parts.length) return true
-    const next = [...value]
+    const base = pending.current ?? value
+    const next = [...base]
     for (const tag of parts) {
       const same = next.find((x) => x.toLowerCase() === tag.toLowerCase())
       if (same) {
@@ -33,9 +44,9 @@ export function TagInput({ value, onChange, label, placeholder }: { value: strin
         flashTimer.current = setTimeout(() => setFlash(null), 900)
       } else next.push(tag)
     }
-    if (next.length === value.length) return true
+    if (next.length === base.length) return true
     try {
-      return (await onChange(next)) !== false
+      return (await change(next)) !== false
     } catch {
       return false
     }

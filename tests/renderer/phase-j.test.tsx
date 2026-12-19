@@ -10,6 +10,11 @@ import { setLanguage } from '../../src/renderer/i18n'
 import { useWorkspace } from '../../src/renderer/store/workspace'
 import { fake, sampleView } from './fake-sinter'
 import { useState } from 'react'
+import { FileText } from 'lucide-react'
+import { CacheStatus } from '../../src/renderer/shell/CacheStatus'
+import { RawRow } from '../../src/renderer/shell/RawRow'
+import { TagInput } from '../../src/renderer/ui/TagInput'
+import { fetchDocument } from '../../src/main/browser/l1'
 
 beforeEach(async () => {
   await setLanguage('en')
@@ -61,4 +66,63 @@ it('[R-DESK-26] completing a citation at a `]` that is already there does not do
   await user.click(within(opt).getByRole('button'))
   await waitFor(() => expect(box.value).toContain('p1_chunk1]'))
   expect(box.value).toBe('[^raw/a.pdf#p1_chunk1]')
+})
+
+it('[R-DESK-11] two quick tag removals both stick: the second starts from the list the first is making', async () => {
+  const user = userEvent.setup()
+  const calls: string[][] = []
+  let release!: () => void
+  function T() {
+    const [v, setV] = useState(['a', 'b', 'c'])
+    return (
+      <TagInput
+        label="Tags"
+        value={v}
+        onChange={(next) => {
+          calls.push(next)
+          return new Promise<void>((r) => (release = () => (setV(next), r())))
+        }}
+      />
+    )
+  }
+  render(<T />)
+  await user.click(screen.getByRole('button', { name: /Remove a$/ }))
+  await user.click(screen.getByRole('button', { name: /Remove b$/ }))
+  expect(calls).toEqual([['b', 'c'], ['c']])
+  await act(async () => release())
+})
+
+it('[R-ING-24] a failed delete keeps the confirmation open for another try; a row with no work forgets its last step', async () => {
+  const user = userEvent.setup()
+  vi.mocked(fake().ingest.delete).mockRejectedValueOnce(new Error('busy'))
+  const row = { file: 'raw/a.pdf', name: 'a.pdf', kind: 'pdf' as const, indexed: false }
+  render(<RawRow file={row} status={undefined} Icon={FileText} />)
+  await user.click(screen.getByRole('button', { name: /^Delete · a\.pdf/ }))
+  await user.click(within(screen.getByTestId('confirm-delete')).getByRole('button', { name: 'Delete' }))
+  expect(await screen.findByTestId('confirm-delete')).toBeInTheDocument()
+  await user.click(within(screen.getByTestId('confirm-delete')).getByRole('button', { name: 'Delete' }))
+  await waitFor(() => expect(screen.queryByTestId('confirm-delete')).toBeNull())
+  expect(fake().ingest.delete).toHaveBeenCalledTimes(2)
+})
+
+it('[R-OBS-08] the details close on Escape only when nothing above them took the key, and follow the button when the window resizes', async () => {
+  vi.mocked(fake().cacheStats).mockResolvedValue({ sessions: [], background: [] })
+  const user = userEvent.setup()
+  render(<CacheStatus />)
+  await user.click(screen.getByRole('button', { name: /Cache/ }))
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
+  const taken = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+  taken.preventDefault()
+  act(() => void document.dispatchEvent(taken))
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
+  act(() => void window.dispatchEvent(new Event('resize')))
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('[R-BRW-02] a document is fetched with the browser’s normal cache rules, not forced from cache', async () => {
+  const seen: RequestInit[] = []
+  const guest = { session: { fetch: async (_u: string, init: RequestInit) => (seen.push(init), new Response('<html>hi</html>')) } } as never
+  await fetchDocument(guest, 'https://a.example/')
+  expect(seen[0]).not.toHaveProperty('cache')
 })

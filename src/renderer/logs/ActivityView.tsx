@@ -37,7 +37,7 @@ export function describe(t: TFunction, e: LogEvent): string | null {
     case 'circuit.resumed':
       return t('right.actResumed')
     case 'error.caught':
-      return t('right.actError', { where: String(p.where ?? '') })
+      return t('right.actError', { where: t(`right.actWhere_${String(p.where ?? '').split('.')[0]}`, { defaultValue: String(p.where ?? '') }) })
     default:
       return null
   }
@@ -67,15 +67,22 @@ export function ActivityView() {
     )
   useEffect(() => {
     let active = true
+    // A burst of events (an import writes dozens) is one reload shortly after the last of them.
+    let timer: ReturnType<typeof setTimeout> | undefined
     const load = () =>
       void window.sinter.logs().then(
         (rows) => active && (setEvents([...rows].reverse()), setState('ready')),
         () => active && setState('error')
       )
     load()
-    const off = window.sinter.on('trace:changed', load)
+    const soon = () => {
+      clearTimeout(timer)
+      timer = setTimeout(load, 400)
+    }
+    const off = window.sinter.on('trace:changed', soon)
     return () => {
       active = false
+      clearTimeout(timer)
       off()
     }
   }, [attempt, root])

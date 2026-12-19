@@ -440,14 +440,17 @@ export function SourceView({ id }: { id: string }) {
     const target = chat ? useLearning.getState().sessions[chat] : undefined
     if (!chat || !target) {
       // No conversation to add to: one is started for this passage, with it already attached.
+      let made: { id: string; title: string } | undefined
       try {
         const item = await window.sinter.queue.add(passage.title || displayName)
-        const made = await window.sinter.queue.explore(item.id)
+        made = await window.sinter.queue.explore(item.id)
         await window.sinter.session.setSources(made.id, [{ source: passage.source, chunkId: passage.chunkId }], false)
         await useLearning.getState().openSession(made.id)
         toast({ tone: 'success', title: t('source.addedToChat', { chat: made.title }) })
-      } catch {
-        toast({ tone: 'warn', title: t('source.newChatFailed') })
+      } catch (e) {
+        // The conversation exists even when the passage could not be attached: it is opened, and the toast says what is missing.
+        if (made) void useLearning.getState().openSession(made.id).catch(() => {})
+        toast({ tone: 'warn', title: t(made ? 'chat.sourcesFailed' : 'source.newChatFailed'), detail: (e as Error).message?.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') })
       }
       return
     }

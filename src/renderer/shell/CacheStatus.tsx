@@ -25,6 +25,16 @@ export function CacheStatus({ placement = 'top' }: { placement?: 'top' | 'bottom
   const active = useLearning((s) => s.active)
   const sessionId = active?.data === 'chat' ? active.id : null
 
+  /** Placed against the viewport, not the button: the right pane is narrower than the card and would clip its left edge. False when the button is out of view. */
+  const place = useCallback(() => {
+    const r = trigger.current?.getBoundingClientRect()
+    if (!r) return true
+    if (r.bottom < 0 || r.top > window.innerHeight || r.right < 0 || r.left > window.innerWidth) return false
+    const width = Math.min(380, window.innerWidth - 16)
+    const left = Math.min(Math.max(8, r.right - width), window.innerWidth - width - 8)
+    setPos(placement === 'top' ? { left, width, bottom: window.innerHeight - r.top + 4 } : { left, width, top: r.bottom + 4 })
+    return true
+  }, [placement])
   const load = useCallback(() => {
     void window.sinter.cacheStats().then(setStats, () => {})
   }, [])
@@ -49,21 +59,31 @@ export function CacheStatus({ placement = 'top' }: { placement?: 'top' | 'bottom
     const offs = [window.sinter.on('compiler:changed', soon), window.sinter.on('ingest:changed', soon)]
     const close = (e: KeyboardEvent | MouseEvent) => {
       if (e instanceof KeyboardEvent) {
-        if (e.key !== 'Escape') return
+        // Another layer (a dialog, a menu) already took this Esc.
+        if (e.key !== 'Escape' || e.defaultPrevented) return
+        e.preventDefault()
         e.stopPropagation()
         setOpen(false)
         trigger.current?.focus()
       } else if (!root.current?.contains(e.target as Node)) setOpen(false)
     }
+    // The window or any scrolling ancestor moving the button moves the card with it; out of sight, it closes.
+    const follow = () => {
+      if (!place()) setOpen(false)
+    }
     document.addEventListener('keydown', close)
     document.addEventListener('mousedown', close)
+    window.addEventListener('resize', follow)
+    window.addEventListener('scroll', follow, true)
     return () => {
+      window.removeEventListener('resize', follow)
+      window.removeEventListener('scroll', follow, true)
       offs.forEach((off) => off())
       if (timer) clearTimeout(timer)
       document.removeEventListener('keydown', close)
       document.removeEventListener('mousedown', close)
     }
-  }, [open, load])
+  }, [open, load, place])
 
   const current = stats?.sessions.find((s) => s.id === sessionId) ?? null
   const hit = current ? rate(current.cacheRead, current.input) : null
@@ -79,13 +99,7 @@ export function CacheStatus({ placement = 'top' }: { placement?: 'top' | 'bottom
         className="inline-flex items-center gap-1.5 px-1.5 rounded hover:bg-ink/[0.06] aria-expanded:bg-ink/[0.06]"
         ref={trigger}
         onClick={() => {
-          // Placed against the viewport, not the button: the right pane is narrower than the card and would clip its left edge.
-          const r = trigger.current?.getBoundingClientRect()
-          if (r) {
-            const width = Math.min(380, window.innerWidth - 16)
-            const left = Math.min(Math.max(8, r.right - width), window.innerWidth - width - 8)
-            setPos(placement === 'top' ? { left, width, bottom: window.innerHeight - r.top + 4 } : { left, width, top: r.bottom + 4 })
-          }
+          place()
           setOpen((o) => !o)
         }}
       >

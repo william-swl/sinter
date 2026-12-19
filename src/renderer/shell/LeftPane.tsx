@@ -153,10 +153,10 @@ function SessionRow({ session: s, active }: { session: { id: string; file: strin
             try {
               await window.sinter.session.delete(s.id)
               useLearning.getState().dropTabs({ id: s.id })
-            } catch (e) {
-              fail(e)
-            } finally {
               setDeleting(false)
+            } catch (e) {
+              // The confirmation stays open, so another press tries again.
+              fail(e)
             }
           }}
         >

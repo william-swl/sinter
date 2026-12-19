@@ -61,8 +61,11 @@ export function SourcePanel({ file }: { file: string }) {
     setInfo(null)
     setFailed(false)
   }
+  // The file the panel shows now: a save started for another one must not write its answer (or its patch) into this one.
+  const fileNow = useRef(file)
   useEffect(() => {
     dirty.current = { domain: false, note: false }
+    fileNow.current = file
   }, [file])
   useEffect(() => {
     let live = true
@@ -87,7 +90,9 @@ export function SourcePanel({ file }: { file: string }) {
   const r = info.resolved
   // A save that fails says so, and the controls go back to what is really stored.
   const save = (make: JudgementPatchInput | ((current: SourceInfo['resolved']) => JudgementPatchInput | null), clears?: 'domain' | 'note') => {
+    const target = file
     chain.current = chain.current.then(() => {
+      if (fileNow.current !== target) return
       const patch = typeof make === 'function' ? make(latest.current?.resolved ?? r) : make
       // Nothing to write (Enter and the blur after it both ask): skip.
       if (!patch) {
@@ -95,12 +100,16 @@ export function SourcePanel({ file }: { file: string }) {
         return
       }
       // The typed text counts as unsaved until the save is in: a refresh that lands meanwhile must not put the old value back.
-      return window.sinter.sources.setJudgement(file, patch).then((next) => {
+      return window.sinter.sources.setJudgement(target, patch).then((next) => {
+        if (fileNow.current !== target) return
         if (clears) dirty.current[clears] = false
+        // Newer than any refresh still on its way, which may have read the file before this save.
+        request.current++
         apply(next)
         flashSaved()
       }, () => {
         toast({ tone: 'warn', title: t('sources.panel.saveFailed') })
+        if (fileNow.current !== target) return
         dirty.current = { domain: false, note: false }
         return load()
       })

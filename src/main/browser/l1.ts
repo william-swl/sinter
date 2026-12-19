@@ -54,7 +54,7 @@ export async function readLimited(response: Response, maxBytes: number): Promise
 
 export async function fetchDocument(guest: WebContents, url: string, maxBytes = MAX_BYTES) {
   const signal = AbortSignal.timeout(DOCUMENT_TIMEOUT_MS)
-  const response = await guest.session.fetch(url, { cache: 'force-cache', signal })
+  const response = await guest.session.fetch(url, { signal })
   if (!response.ok) {
     await response.body?.cancel().catch(() => {})
     throw new Error('Read failed')

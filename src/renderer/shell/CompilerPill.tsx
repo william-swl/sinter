@@ -21,12 +21,18 @@ export function CompilerPill() {
   useEffect(() => {
     if (!open) return
     const away = (e: MouseEvent | KeyboardEvent) => {
-      if (e instanceof KeyboardEvent && e.key === 'Escape' && confirming) {
+      // Another layer (a dialog, a menu) already took this Esc.
+      if (e instanceof KeyboardEvent && (e.key !== 'Escape' || e.defaultPrevented)) return
+      if (e instanceof KeyboardEvent) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
+      if (e instanceof KeyboardEvent && confirming) {
         // Escape first backs out of "skip all?", and only then closes the list.
         setConfirming(false)
         return
       }
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) {
+      if (e instanceof KeyboardEvent || !box.current?.contains(e.target as Node)) {
         setOpen(false)
         setConfirming(false)
         // Escape hands the focus back to the pill.

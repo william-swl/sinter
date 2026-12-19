@@ -1,6 +1,6 @@
 import { browserShortcut } from '../../shared/shortcuts'
 import { decodeHtml, webPageToRaw, withProvenance } from '../ingest/html'
-import { WebContentsView, session, Menu, shell, type BrowserWindow } from 'electron'
+import { WebContentsView, session, Menu, clipboard, shell, type BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { bounds, BrowserAction, webUrl, type BrowserUpdate } from '../../shared/browser'
@@ -139,7 +139,22 @@ export class BrowserOrchestrator {
         label: url ? (g.zh ? '摄入目标链接' : 'Ingest link') : g.zh ? '摄入当前页面' : 'Ingest current page',
         click: () => void this.ingest(g, url).catch(() => this.emit(g, { notice: 'unreadable' }))
       })
-      Menu.buildFromTemplate([item(), ...(webUrl(params.linkURL) ? [item(params.linkURL)] : []), { role: 'copy' }]).popup()
+      const link = webUrl(params.linkURL)
+      Menu.buildFromTemplate([
+        item(),
+        ...(link
+          ? [
+              item(link),
+              { label: g.zh ? '在新标签页打开链接' : 'Open link in new tab', click: () => this.emit(g, { open: link }) },
+              { label: g.zh ? '复制链接地址' : 'Copy link address', click: () => clipboard.writeText(link) }
+            ]
+          : []),
+        { type: 'separator' },
+        ...(params.isEditable ? [{ role: 'cut' as const }] : []),
+        { role: 'copy' },
+        ...(params.isEditable ? [{ role: 'paste' as const }] : []),
+        { role: 'selectAll' }
+      ]).popup()
     })
     const saved = this.pages[id]
     if (saved && webUrl(saved.url)) {
@@ -176,7 +191,8 @@ export class BrowserOrchestrator {
       // R-ING-23: a web page is stored as Markdown with its source; documents keep their own format.
       if (extension === '.html') {
         const page = webPageToRaw(decodeHtml(bytes), { url, fallbackTitle: name, retrievedAt: new Date().toISOString() })
-        saved = await this.downloads.save(g.ws.root, name + '.md', Buffer.from(page.markdown), url)
+        // The page's own title names the file; the address only when it has none.
+        saved = await this.downloads.save(g.ws.root, (slugify(page.title) || name) + '.md', Buffer.from(page.markdown), url)
       } else saved = await this.downloads.save(g.ws.root, name + extension, bytes, url)
     } else {
       const doc = await pageContent(wc)

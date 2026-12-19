@@ -42,8 +42,12 @@ export function SelectionBar({ scrollRef, region, actions }: { scrollRef: React.
       setPos({ x, y: below ? rect.bottom : rect.top, text: hit.text, below })
     }
     const onKey = (e: KeyboardEvent) => {
+      // A key another layer (a dialog, a menu, an input method) already took is not for the bar.
+      if (e.defaultPrevented || e.isComposing) return
       if (e.key === 'Escape') return setPos(null)
       if (!isMod(e)) return
+      // Behind an open dialog the selection is not what the shortcut would act on.
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
       const action = current.current.find((a) => a.shortcut && a.shortcut.key === e.key.toLowerCase())
       const hit = action && selectedText()
       if (!action || !hit) return

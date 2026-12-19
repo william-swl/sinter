@@ -36,6 +36,8 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
   // While canceling the step is gone, but the bars stay (still, not pulsing) so the row does not shrink under the pointer.
   const [lastStep, setLastStep] = useState(step)
   if (step && step !== lastStep) setLastStep(step)
+  // A row with no work (none, queued, failed) forgets its last step, so a later cancel does not show a stale one.
+  else if ((!status || status.state === 'queued' || failed) && lastStep !== undefined) setLastStep(undefined)
   const shown = step ?? (status?.state === 'canceling' ? lastStep : undefined)
   const tone = failed ? 'bg-danger' : running ? 'bg-accent-fg' : !status && file.indexed ? 'bg-mastered' : 'bg-blind'
   const ingest = () => void window.sinter.ingest.file(file.file).catch(() => toast({ tone: 'warn', title: t('left.importFailed') }))
@@ -46,10 +48,10 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
     try {
       await window.sinter.ingest.delete(file.file)
       useLearning.getState().dropTabs({ file: file.file })
-    } catch (e) {
-      toast({ tone: 'warn', title: t('desk.deleteFailed'), detail: (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') })
-    } finally {
       setDeleting(false)
+    } catch (e) {
+      // The confirmation stays open, so another press tries again.
+      toast({ tone: 'warn', title: t('desk.deleteFailed'), detail: (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') })
     }
   }
 
