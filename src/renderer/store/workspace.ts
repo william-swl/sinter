@@ -5,6 +5,9 @@ import { create } from 'zustand'
 import type { OpenResult } from '../../shared/ipc'
 import type { ProviderStatus, RecentWorkspace, WorkspaceView } from '../../shared/workspace'
 
+/** Where the left list remembers which of its sections are folded, per workspace. */
+export const foldedKey = (root: string) => 'sinter.left.folded:' + root
+
 interface WorkspaceState {
   /** False until the first fetch from main completes. */
   ready: boolean
@@ -68,6 +71,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
         : window.sinter.workspace.openRecent(root).then(notify('left.opened')),
     async removeRecent(root) {
       await window.sinter.workspace.removeRecent(root)
+      try { localStorage.removeItem(foldedKey(root)) } catch { /* nothing remembered to forget */ }
       await refreshRecent()
     },
     resume: (providerId) => window.sinter.providers.resume(providerId)

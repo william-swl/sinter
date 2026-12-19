@@ -25,21 +25,32 @@ export function readWindow(file: string, workArea: (bounds: Rectangle) => Rectan
 
 export function trackWindow(win: BrowserWindow, file: string) {
   let timer: ReturnType<typeof setTimeout> | undefined
-  const save = () => {
+  const write = () => {
     clearTimeout(timer)
     timer = undefined
-    if (win.isDestroyed() || win.isFullScreen() || win.isMinimized()) return
+    if (win.isDestroyed()) return
     try {
       writeFileSync(file, JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() }))
     } catch {
       // A read-only profile must not prevent closing the window.
     }
   }
+  const save = () => {
+    if (win.isDestroyed() || win.isFullScreen() || win.isMinimized()) {
+      clearTimeout(timer)
+      timer = undefined
+      return
+    }
+    write()
+  }
   const schedule = () => { timer ??= setTimeout(save, 300) }
   win.on('resize', schedule)
   win.on('move', schedule)
   win.on('maximize', schedule)
   win.on('unmaximize', schedule)
+  // Entering full screen or minimizing: keep the normal bounds from just before, as the window is about to stop reporting them.
+  win.on('enter-full-screen', write)
+  win.on('minimize', write)
   win.on('close', save)
   win.on('closed', () => clearTimeout(timer))
 }

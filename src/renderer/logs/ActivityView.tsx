@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import type { LogEvent } from '../../shared/schema'
@@ -53,6 +53,17 @@ export function ActivityView() {
   const root = useWorkspace(s => s.view?.root)
   const traceId = useWorkspace((s) => s.traceId)
   const [copied, setCopied] = useState(false)
+  const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(copiedTimer.current), [])
+  const copyTrace = (id: string) =>
+    navigator.clipboard.writeText(id).then(
+      () => {
+        setCopied(true)
+        clearTimeout(copiedTimer.current)
+        copiedTimer.current = setTimeout(() => setCopied(false), 1500)
+      },
+      () => toast({ tone: 'warn', title: t('chat.copyFailed') })
+    )
   useEffect(() => {
     let active = true
     const load = () =>
@@ -68,13 +79,18 @@ export function ActivityView() {
     }
   }, [attempt, root])
   const problem = (e: LogEvent) => e.event === 'error.caught' || e.event === 'circuit.tripped' || e.event === 'ingest.degraded'
-  const rows = events.flatMap((e) => {
+  // A row's key is the event itself (time, name, text), told apart from an identical one only by how many came before it — so it survives new events arriving at the top.
+  const seen = new Map<string, number>()
+  const rows = [...events].reverse().flatMap((e) => {
     const text = describe(t, e)
     if (!text) return []
+    const base = `${e.ts}|${e.event}|${text}`
+    const n = seen.get(base) ?? 0
+    seen.set(base, n + 1)
     if (only === 'problems' && !problem(e)) return []
     if (only === 'sources' && !/^(ingest|kickoff)\./.test(e.event)) return []
-    return [{ e, text }]
-  })
+    return [{ e, text, key: `${base}#${n}` }]
+  }).reverse()
   // The raw file an event is about, when it has one — a click opens it.
   const fileOf = (e: LogEvent): string | null => {
     const f = e.payload.file ?? e.payload.source
@@ -103,7 +119,7 @@ export function ActivityView() {
             className="font-mono-num text-xs text-fg-3 hover:text-fg"
             title={t('status.copyTrace')}
             data-testid="trace-id"
-            onClick={() => void navigator.clipboard.writeText(traceId).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))}
+            onClick={() => void copyTrace(traceId)}
           >
             {copied ? t('chat.copied') : traceId}
           </button>
@@ -111,7 +127,7 @@ export function ActivityView() {
       </div>
       {tech ? (
         <>
-          <CacheStatus />
+          <CacheStatus placement="bottom" />
           <LogsView />
         </>
       ) : state === 'loading' ? (
@@ -135,13 +151,22 @@ export function ActivityView() {
             ))}
           </div>
           {rows.length === 0 ? (
-            <p className="text-fg-3">{t('right.actEmpty')}</p>
+            only === 'all' ? (
+              <p className="text-fg-3">{t('right.actEmpty')}</p>
+            ) : (
+              <p className="text-fg-3" data-testid="activity-nomatch">
+                {t('right.actNoMatch')}{' '}
+                <button type="button" className="underline" onClick={() => setOnly('all')}>
+                  {t('right.actShowAll')}
+                </button>
+              </p>
+            )
           ) : (
             <ul className="m-0 p-0 list-none space-y-1" data-testid="activity-list">
-              {rows.map(({ e, text }, i) => {
+              {rows.map(({ e, text, key }) => {
                 const file = fileOf(e)
                 return (
-                  <li key={`${e.ts}|${e.event}|${i}`} className={`flex gap-2 py-1 ${problem(e) ? 'text-danger' : 'text-fg-2'}`}>
+                  <li key={key} className={`flex gap-2 py-1 ${problem(e) ? 'text-danger' : 'text-fg-2'}`}>
                     <small className="shrink-0 text-fg-3" title={e.ts}>
                       {stamp(e.ts)}
                     </small>

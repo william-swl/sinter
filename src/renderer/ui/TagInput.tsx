@@ -35,7 +35,20 @@ export function TagInput({ value, onChange, label, placeholder }: { value: strin
     }
   }
   const addBuffer = async () => {
-    if (!composing.current && await add(buffer)) setBuffer(current => current === buffer ? '' : current)
+    if (composing.current) return
+    const sent = buffer
+    // Only what was sent is taken out: text typed while the save was slow stays, and is not sent a second time.
+    if (await add(sent)) setBuffer(current => current.startsWith(sent) ? current.slice(sent.length) : current)
+  }
+  /** A comma, typed or pasted, closes the tags before it; what follows the last one stays in the box. */
+  const takeText = (text: string) => {
+    const last = Math.max(text.lastIndexOf(','), text.lastIndexOf('，'))
+    if (!composing.current && last >= 0) {
+      setBuffer(text.slice(last + 1))
+      void add(text.slice(0, last)).then(ok => {
+        if (!ok) setBuffer(current => text.slice(0, last + 1) + current)
+      })
+    } else setBuffer(text)
   }
   return (
     <div className="l-input !mt-0 flex flex-wrap items-center gap-1 min-h-[30px]" onClick={() => input.current?.focus()}>
@@ -54,18 +67,9 @@ export function TagInput({ value, onChange, label, placeholder }: { value: strin
         placeholder={value.length ? '' : placeholder}
         value={buffer}
         onCompositionStart={() => { composing.current = true }}
-        onCompositionEnd={() => { composing.current = false }}
-        onChange={(e) => {
-          const text = e.target.value
-          // A comma, typed or pasted, closes the tags before it; what follows the last one stays in the box.
-          const last = Math.max(text.lastIndexOf(','), text.lastIndexOf('，'))
-          if (!composing.current && last >= 0) {
-            setBuffer(text.slice(last + 1))
-            void add(text.slice(0, last)).then(ok => {
-              if (!ok) setBuffer(current => text.slice(0, last + 1) + current)
-            })
-          } else setBuffer(text)
-        }}
+        // A comma typed through an IME arrives while composing; it is split as soon as the composition ends.
+        onCompositionEnd={(e) => { composing.current = false; takeText(e.currentTarget.value) }}
+        onChange={(e) => takeText(e.target.value)}
         onBlur={() => void addBuffer()}
         onKeyDown={(e) => {
           if (composing.current || e.nativeEvent.isComposing) return

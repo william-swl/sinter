@@ -21,6 +21,11 @@ export function CompilerPill() {
   useEffect(() => {
     if (!open) return
     const away = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent && e.key === 'Escape' && confirming) {
+        // Escape first backs out of "skip all?", and only then closes the list.
+        setConfirming(false)
+        return
+      }
       if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) {
         setOpen(false)
         setConfirming(false)
@@ -34,7 +39,7 @@ export function CompilerPill() {
       document.removeEventListener('mousedown', away)
       document.removeEventListener('keydown', away)
     }
-  }, [open])
+  }, [open, confirming])
 
   useEffect(() => {
     if (compiler.state !== 'debouncing') return
@@ -48,14 +53,20 @@ export function CompilerPill() {
   }, [compiler.state])
 
   // The detail panel is nudged back inside the window when the pill sits near an edge.
+  // It is measured when it opens, when the panel's kind changes and when the window is resized — not on every countdown tick.
   useLayoutEffect(() => {
     const el = panel.current
     if (!open || !el) return
-    el.style.marginLeft = ''
-    const r = el.getBoundingClientRect()
-    const dx = r.left < 8 ? 8 - r.left : r.right > window.innerWidth - 8 ? window.innerWidth - 8 - r.right : 0
-    if (dx) el.style.marginLeft = `${dx}px`
-  })
+    const place = () => {
+      el.style.marginLeft = ''
+      const r = el.getBoundingClientRect()
+      const dx = r.left < 8 ? 8 - r.left : r.right > window.innerWidth - 8 ? window.innerWidth - 8 - r.right : 0
+      if (dx) el.style.marginLeft = `${dx}px`
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [open, compiler.state])
 
   const seconds = compiler.state === 'debouncing' ? Math.max(0, Math.ceil((Date.parse(compiler.nextAt) - now) / 1000)) : 0
   const dot = compiler.state === 'idle' ? 'bg-mastered' : compiler.state === 'error' ? 'bg-danger' : 'bg-exploring'
@@ -84,17 +95,17 @@ export function CompilerPill() {
 
   return (
     <div ref={box} className="relative flex shrink-0 items-center gap-2 px-2.5 h-6 rounded-full text-meta border border-line-subtle bg-ink/[0.025]" data-testid="compiler-pill">
-      <button ref={trigger} type="button" aria-expanded={open} aria-haspopup="dialog" className={`flex items-center gap-2 h-6 -ml-2.5 pl-2.5 pr-1 ${compiler.state === 'error' ? 'text-danger' : 'text-fg-2'}`} onClick={() => setOpen((o) => !o)}>
+      <button ref={trigger} type="button" aria-expanded={open} aria-haspopup="dialog" aria-controls={open ? 'compiler-detail' : undefined} className={`flex items-center whitespace-nowrap gap-2 h-6 -ml-2.5 pl-2.5 pr-1 ${compiler.state === 'error' ? 'text-danger' : 'text-fg-2'}`} onClick={() => setOpen((o) => !o)}>
         <span className={`w-1.5 h-1.5 rounded-full ${dot} ${compiler.state === 'running' ? 'pulse-dot' : ''}`} />
         {label}
       </button>
       {open && !detail && (
-        <div ref={panel} role="dialog" aria-label={t('compiler.detailTitle')} className="absolute left-1/2 -translate-x-1/2 top-7 z-30 w-[260px] max-w-[80vw] p-2.5 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] text-dense text-fg-2" data-testid="compiler-detail">
+        <div ref={panel} id="compiler-detail" role="dialog" aria-label={t('compiler.detailTitle')} className="absolute left-1/2 -translate-x-1/2 top-7 z-30 w-[260px] max-w-[80vw] p-2.5 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] text-dense text-fg-2" data-testid="compiler-detail">
           {t(compiler.state === 'running' ? 'compiler.runningDetail' : 'compiler.idleDetail')}
         </div>
       )}
       {open && detail && (
-        <div ref={panel} role="dialog" aria-label={t('compiler.detailTitle')} className="absolute left-1/2 -translate-x-1/2 top-7 z-30 w-[320px] max-w-[80vw] max-h-[60vh] overflow-y-auto p-2.5 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] space-y-1.5 text-dense" data-testid="compiler-detail">
+        <div ref={panel} id="compiler-detail" role="dialog" aria-label={t('compiler.detailTitle')} className="absolute left-1/2 -translate-x-1/2 top-7 z-30 w-[320px] max-w-[80vw] max-h-[60vh] overflow-y-auto p-2.5 rounded-lg border border-line bg-elevated shadow-[var(--shadow-modal)] space-y-1.5 text-dense" data-testid="compiler-detail">
           <div className="text-xs text-fg-3">{t('compiler.waiting', { count: detail.pending })}</div>
           <ul className="space-y-0.5">
             {detail.concepts.map((id) => (

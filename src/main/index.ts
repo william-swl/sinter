@@ -1,5 +1,6 @@
 import { readWindow, trackWindow } from './window-state'
 import { BrowserOrchestrator } from './browser/orchestrator'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, safeStorage, screen, shell } from 'electron'
@@ -22,7 +23,7 @@ function deferExit(event: Electron.Event, action: 'quit' | 'close') {
   if (!pendingExit) {
     pendingExit = action
     mainWindow.webContents.send('desktop:confirm-exit')
-  }
+  } else if (action === 'quit') pendingExit = 'quit' // ⌘Q during a close prompt: discarding must quit, not leave the app running
   return true
 }
 ipcMain.on('desktop:dirty', (e, value: unknown) => {
@@ -157,22 +158,38 @@ const services = new AppServices({
   }
 })
 
+let menuZh = false
+let canCloseTab = false
+const languageFile = () => join(app.getPath('userData'), 'language.json')
 function installMenu(zh: boolean) {
+  menuZh = zh
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(
-      menuTemplate({ zh, command: command => send(IpcEvent.menuCommand, command), isMac: process.platform === 'darwin', name: app.name, dev: !app.isPackaged, closeTab: () => mainWindow?.webContents.send(CLOSE_TAB_EVENT) })
+      menuTemplate({ zh, canCloseTab, command: command => send(IpcEvent.menuCommand, command), isMac: process.platform === 'darwin', name: app.name, dev: !app.isPackaged, closeTab: () => mainWindow?.webContents.send(CLOSE_TAB_EVENT) })
     )
   )
 }
 
+ipcMain.on('desktop:can-close-tab', (e, value: unknown) => {
+  if (e.sender !== mainWindow?.webContents || e.senderFrame !== e.sender.mainFrame || (value === true) === canCloseTab) return
+  canCloseTab = value === true
+  installMenu(menuZh)
+})
+
 void app.whenReady().then(async () => {
-  installMenu(false)
+  // The menu is built before the page can say which language it uses, so it starts in the last one used.
+  let lastZh = false
+  try { lastZh = JSON.parse(readFileSync(languageFile(), 'utf8')).zh === true } catch { /* first run: English */ }
+  installMenu(lastZh)
   browser = new BrowserOrchestrator(services, () => mainWindow)
   registerIpcHandlers(
     ipcMain,
     createIpcHandlers({
       desktopState: zh => {
-        installMenu(zh)
+        if (zh !== menuZh) {
+          installMenu(zh)
+          try { writeFileSync(languageFile(), JSON.stringify({ zh })) } catch { /* the menu language is a convenience only */ }
+        }
         return mainWindow?.isFullScreen() ?? false
       },
       version: app.getVersion(),

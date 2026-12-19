@@ -15,7 +15,7 @@ function ToastCard({ toast }: { toast: Toast }) {
     if (paused) return
     const timer = setTimeout(() => dismiss(toast.id), toast.tone === 'error' ? 8000 : toast.action ? 8000 : 3200)
     return () => clearTimeout(timer)
-  }, [toast.id, toast.action, toast.tone, dismiss, paused])
+  }, [toast.id, toast.action, toast.tone, toast.count, dismiss, paused])
 
   return (
     <div
@@ -31,7 +31,10 @@ function ToastCard({ toast }: { toast: Toast }) {
       </button>
       <span className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${DOT[toast.tone]}`} />
       <div className="min-w-0">
-        <div className="text-ui font-medium text-fg leading-snug">{toast.title}</div>
+        <div className="text-ui font-medium text-fg leading-snug">
+          {toast.title}
+          {(toast.count ?? 1) > 1 && <span className="ml-1.5 rounded-full bg-ink/10 px-1.5 text-2xs font-mono-num text-fg-2" data-testid="toast-count">×{toast.count}</span>}
+        </div>
         {toast.detail && <div className="text-meta text-fg-2 mt-0.5 leading-snug">{toast.detail}</div>}
         {toast.action && (
           <button
@@ -53,7 +56,7 @@ function ToastCard({ toast }: { toast: Toast }) {
 export function Toasts() {
   const toasts = useToasts((s) => s.toasts)
   return (
-    <div className="fixed bottom-9 right-4 z-[60] flex flex-col-reverse gap-2 pointer-events-none" aria-live="polite">
+    <div className="fixed bottom-9 right-4 z-[70] flex flex-col-reverse gap-2 pointer-events-none" aria-live="polite">
       {toasts.map((t) => (
         <ToastCard key={t.id} toast={t} />
       ))}

@@ -1,5 +1,6 @@
 import { createPortal } from 'react-dom'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Check } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 export interface Option {
@@ -34,9 +35,13 @@ export function Combobox({ options, value, onChange, placeholder, label, disable
     const anchor = box.current
     const place = () => {
       const rect = anchor.getBoundingClientRect()
+      // The box scrolled out of sight: the list goes with it.
+      if (rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth) return setOpen(false)
       const below = window.innerHeight - rect.bottom
+      const width = Math.min(rect.width, window.innerWidth - 8)
+      const left = Math.max(4, Math.min(rect.left, window.innerWidth - width - 4))
       const up = below < 220 && rect.top > below
-      setPosition({ left: rect.left, width: rect.width, maxHeight: Math.max(0, Math.min(192, (up ? rect.top : below) - 8)),
+      setPosition({ left, width, maxHeight: Math.max(0, Math.min(192, (up ? rect.top : below) - 8)),
         ...(up ? { bottom: window.innerHeight - rect.top + 4 } : { top: rect.bottom + 4 }) })
     }
     place()
@@ -117,7 +122,9 @@ export function Combobox({ options, value, onChange, placeholder, label, disable
           {shown.map((o, i) => (
             <li key={o.value} id={`${listId}-${i}`} role="option" aria-selected={value.includes(o.value)}>
               <button type="button" tabIndex={-1} onMouseDown={e => e.preventDefault()} className={`l-row w-full text-left ${i === at ? 'bg-[var(--bg-selected)]' : ''}`} onMouseMove={() => i !== at && setActive(i)} onClick={() => toggle(o.value)}>
-                <input type="checkbox" className="l-check" tabIndex={-1} readOnly checked={value.includes(o.value)} />
+                <span aria-hidden className={`inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[4px] border ${value.includes(o.value) ? 'border-accent bg-accent text-white' : 'border-line'}`}>
+                  {value.includes(o.value) && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                </span>
                 <span className="truncate">{o.label}</span>
               </button>
             </li>

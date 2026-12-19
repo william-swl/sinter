@@ -157,6 +157,8 @@ export type IpcEventName = keyof IpcEventPayloads
 
 export interface SinterApi {
   dirty(value: boolean): void
+  /** Whether there is a tab for ⌘W to close; the native menu greys the item otherwise. */
+  canCloseTab(value: boolean): void
   exitDecision(ok: boolean): void
   getAppInfo(): Promise<AppInfo>
   /** Sync the native window chrome (title bar, background) with the renderer theme. */

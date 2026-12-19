@@ -7,6 +7,7 @@ import { ClaimDraftDialog } from './claims/ClaimDraftDialog'
 import { DraftPrompt } from './editor/ConceptEditor'
 import { useLearning } from './store/learning'
 import { Toasts } from './shell/Toasts'
+import { GlobalDrop } from './shell/GlobalDrop'
 import { CompilerPill } from './shell/CompilerPill'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels'
@@ -92,6 +93,8 @@ export function App() {
     return () => window.removeEventListener('sinter:openQueue', open)
   }, [focusPane])
   const { toggle: toggleSide } = layout
+  const hasTab = useLearning((s) => !!s.active)
+  useEffect(() => window.sinter.canCloseTab(hasWorkspace && hasTab), [hasWorkspace, hasTab])
   const toggleLeft = useCallback(() => toggleSide('left'), [toggleSide])
   const toggleRight = useCallback(() => toggleSide('right'), [toggleSide])
   useEffect(() => window.sinter.on('desktop:menuCommand', command => {
@@ -129,6 +132,7 @@ export function App() {
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden select-none">
       <Toasts />
+      {hasWorkspace && <GlobalDrop />}
       <SettingsDialog />
       <DraftPrompt />
       <NewConceptDialog />

@@ -57,7 +57,7 @@ export function RawRow({ file, status, Icon, active }: { file: RawFile; status: 
         <button type="button" data-nav className="truncate flex-1 text-ui text-left" onClick={() => void open()}>
           {file.name}
         </button>
-        <span className="reveal-float">
+        <span className={`reveal-float ${status || !file.indexed ? 'reveal-inline' : ''}`}>
         <button className="text-fg-3 hover:text-fg shrink-0 p-0.5 disabled:opacity-40" disabled={!!status && !failed} title={t('desk.delete')} aria-label={`${t('desk.delete')} · ${file.name}`} onClick={() => setDeleting(true)}>
           <Trash2 className="w-3 h-3" />
         </button>

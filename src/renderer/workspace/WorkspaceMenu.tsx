@@ -29,17 +29,21 @@ export function WorkspaceMenu() {
     }
     // Tabbing out of the menu closes it, so focus never lands behind an open list.
     // Judged after the focus has settled: it must be on something real outside the menu, not merely between two of its buttons.
-    const onFocusOut = () =>
-      setTimeout(() => {
+    let settle: ReturnType<typeof setTimeout> | undefined
+    const onFocusOut = () => {
+      clearTimeout(settle)
+      settle = setTimeout(() => {
         const now = document.activeElement
         if (now && now !== document.body && !ref.current?.contains(now)) setOpen(false)
       }, 0)
+    }
     const el = ref.current
     el?.addEventListener('focusout', onFocusOut)
     
     window.addEventListener('mousedown', onDown)
     window.addEventListener('keydown', onKey)
     return () => {
+      clearTimeout(settle)
       el?.removeEventListener('focusout', onFocusOut)
       window.removeEventListener('mousedown', onDown)
       window.removeEventListener('keydown', onKey)

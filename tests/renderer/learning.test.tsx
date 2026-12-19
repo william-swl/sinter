@@ -91,7 +91,7 @@ it('[R-COMP-02] flushes the countdown and shows progress', () => {
 
 it('[R-ING-10] imports files dropped on the vault and retries failed ingestion', () => {
   const file = new File(['abc'], 'doc.txt')
-  fireEvent.drop(screen.getByTestId('left-tree'), { dataTransfer: { files: [file] } })
+  fireEvent.drop(document.body, { dataTransfer: { types: ['Files'], files: [file] } })
   expect(fake().ingest.importFiles).toHaveBeenCalledWith([file])
   act(() => fake().emit('ingest:changed', [{ file: 'raw/paper_2025.pdf', state: 'failed', problem: { kind: 'invalid_output', message: 'invalid' } }]))
   fireEvent.click(screen.getByText('Failed · Retry'))

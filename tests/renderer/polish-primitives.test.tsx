@@ -89,7 +89,7 @@ it('[R-DESK-29] a disabled Switch is dimmed and cannot be flipped; a dialog says
   expect(dialog).toHaveClass('flex-col', 'overflow-hidden')
   expect(within(dialog).getByText('Body').parentElement).toHaveClass('overflow-y-auto')
   act(() => void toast({ tone: 'error', title: 'Failed' }))
-  expect(screen.getByRole('alert').parentElement).toHaveClass('z-[60]')
+  expect(screen.getByRole('alert').parentElement).toHaveClass('z-[70]')
 })
 
 it('[R-BRW-06] retrying a page that never loaded goes to the address that was asked for, not a blank one', async () => {
@@ -126,7 +126,10 @@ it('[R-DESK-08] composition and refused tag saves preserve the input', async () 
   fireEvent.compositionStart(box)
   fireEvent.change(box, { target: { value: '测试，' } })
   expect(save).not.toHaveBeenCalled()
-  fireEvent.compositionEnd(box)
+  // The comma typed during composition is split as soon as the composition ends; a refused save puts the text back.
+  await act(async () => { fireEvent.compositionEnd(box) })
+  expect(save).toHaveBeenCalledWith(['测试'])
+  expect(box).toHaveValue('测试，')
   await act(async () => { fireEvent.change(box, { target: { value: '测试，abc' } }) })
   expect(box).toHaveValue('测试，abc')
 })

@@ -6,6 +6,7 @@ const EVENTS = new Set<string>(Object.values(IpcEvent))
 
 const api: SinterApi = {
   dirty: (value) => ipcRenderer.send('desktop:dirty', value),
+  canCloseTab: (value) => ipcRenderer.send('desktop:can-close-tab', value),
   exitDecision: (ok) => ipcRenderer.send('desktop:exit-decision', ok),
   getAppInfo: () => invoke(IpcChannel.getAppInfo),
   setTheme: (source) => invoke(IpcChannel.setTheme, source),

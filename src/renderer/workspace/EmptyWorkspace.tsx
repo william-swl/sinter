@@ -63,7 +63,7 @@ export function EmptyWorkspace() {
               <div className="space-y-0.5">
                 {recent.map((r) =>
                   r.exists ? (
-                    <button key={r.root} type="button" className="l-row justify-between h-auto py-1.5" onClick={() => void openRecent(r.root)}>
+                    <button key={r.root} type="button" disabled={busy} className="l-row justify-between h-auto py-1.5 disabled:opacity-60" onClick={() => void openRecent(r.root)}>
                       <span className="flex items-center gap-2 min-w-0">
                         <Folder className="w-3.5 h-3.5 text-fg-3 shrink-0" />
                         <span className="min-w-0">
@@ -84,7 +84,7 @@ export function EmptyWorkspace() {
                       </span>
                       <span className="flex items-center gap-1.5 shrink-0">
                         <span className="text-xs text-danger">{t('empty.missing')}</span>
-                        <button type="button" className="l-btn h-6 px-1.5 text-meta" onClick={() => void removeRecent(r.root)}>
+                        <button type="button" disabled={busy} className="l-btn h-6 px-1.5 text-meta" onClick={() => void removeRecent(r.root)}>
                           {t('empty.remove')}
                         </button>
                       </span>

@@ -17,6 +17,7 @@ export function createFakeSinter(): FakeSinter {
   return {
     state,
     dirty: vi.fn(),
+    canCloseTab: vi.fn(),
     exitDecision: vi.fn(),
     getAppInfo: vi.fn().mockResolvedValue({ version: '0.0.1', platform: 'darwin' }),
     setTheme: vi.fn().mockResolvedValue(undefined),

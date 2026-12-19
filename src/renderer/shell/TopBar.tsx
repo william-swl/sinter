@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { formatShortcut, isMacPlatform, modLabel } from '../../shared/shortcuts'
 import { useOverlayRequest } from '../store/overlay'
 import { useSettingsDialog } from '../store/settings'
@@ -26,11 +26,14 @@ export function TopBar({ compiler, theme, onToggleTheme, showLeftToggle, showRig
   const { t } = useTranslation()
   const [fullscreen, setFullscreen] = useState(false)
   const language = currentLanguage()
+  // The full-screen listener is registered once; a language change only tells the main process (menu language) again.
+  const settled = useRef(false)
   useEffect(() => {
-    let initial = true
-    const off = window.sinter.on('desktop:fullscreen', value => { initial = false; setFullscreen(value) })
-    void window.sinter.desktopState(language).then(value => { if (initial) setFullscreen(value) })
-    return () => { initial = false; off() }
+    const off = window.sinter.on('desktop:fullscreen', value => { settled.current = true; setFullscreen(value) })
+    return off
+  }, [])
+  useEffect(() => {
+    void window.sinter.desktopState(language).then(value => { if (!settled.current) setFullscreen(value) })
   }, [language])
   const ThemeIcon = theme === 'dark' ? Sun : Moon
 
@@ -56,7 +59,7 @@ export function TopBar({ compiler, theme, onToggleTheme, showLeftToggle, showRig
         )}
       </div>
 
-      <div className="flex min-w-0 flex-1 items-center justify-center gap-2 px-2">{compiler}</div>
+      <div className="flex min-w-0 flex-1 items-center justify-center gap-2 overflow-x-clip px-2">{compiler}</div>
       <div className="flex items-center gap-1 shrink-0">
         <button type="button" className="l-btn px-2" title={`${t('settings.open')} (${modLabel(',')})`} aria-label={t('settings.open')} onClick={() => useSettingsDialog.getState().show()}>
           <Settings className="w-3.5 h-3.5" />

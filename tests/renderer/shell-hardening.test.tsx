@@ -10,6 +10,7 @@ import { LogsView } from '../../src/renderer/logs/LogsView'
 import { CompilerPill } from '../../src/renderer/shell/CompilerPill'
 import { usePaneShortcuts, useShellLayout } from '../../src/renderer/shell/layout'
 import { LeftPane } from '../../src/renderer/shell/LeftPane'
+import { GlobalDrop } from '../../src/renderer/shell/GlobalDrop'
 import { RawRow } from '../../src/renderer/shell/RawRow'
 import { useLearning } from '../../src/renderer/store/learning'
 import { useToasts } from '../../src/renderer/store/toasts'
@@ -39,16 +40,22 @@ it('[R-DESK-10] the filter shows how many match in each section, says so when no
   expect(screen.queryByTestId('left-no-match')).not.toBeInTheDocument()
 })
 
-it('[R-DESK-10] only files dragged over the list light it up, and a failed import says so', async () => {
-  const { container } = render(<LeftPane />)
-  const pane = container.firstElementChild as HTMLElement
-  fireEvent.dragOver(pane, { dataTransfer: { types: ['text/plain'] } })
-  expect(pane.className).not.toMatch(/ring-2/)
-  fireEvent.dragOver(pane, { dataTransfer: { types: ['Files'] } })
-  expect(pane.className).toMatch(/ring-2/)
+it('[R-DESK-10] only files dragged over the window light it up, a drop is reported, and a failed import says so', async () => {
+  render(<><GlobalDrop /><LeftPane /></>)
+  fireEvent.dragEnter(document.body, { dataTransfer: { types: ['text/plain'] } })
+  expect(screen.queryByTestId('drop-overlay')).toBeNull()
+  fireEvent.dragEnter(document.body, { dataTransfer: { types: ['Files'] } })
+  expect(screen.getByTestId('drop-overlay')).toBeInTheDocument()
+  vi.mocked(fake().ingest.importFiles).mockResolvedValueOnce(['raw/a.pdf'])
+  fireEvent.drop(document.body, { dataTransfer: { types: ['Files'], files: [new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')] } })
+  expect(screen.queryByTestId('drop-overlay')).toBeNull()
+  await waitFor(() => expect(useToasts.getState().toasts.at(-1)?.title).toBe('Imported 1 of 2 files'))
+  vi.mocked(fake().ingest.importFiles).mockRejectedValueOnce(new Error('nope'))
+  fireEvent.drop(document.body, { dataTransfer: { types: ['Files'], files: [new File(['a'], 'a.pdf')] } })
+  await waitFor(() => expect(useToasts.getState().toasts.at(-1)?.title).toBe('Could not import the files.'))
   vi.mocked(fake().ingest.pick).mockRejectedValueOnce(new Error('nope'))
   fireEvent.click(screen.getByRole('button', { name: /Import|Ingest/ }))
-  await waitFor(() => expect(useToasts.getState().toasts[0]?.title).toBe('Could not import the files.'))
+  await waitFor(() => expect(useToasts.getState().toasts.at(-1)?.title).toBe('Could not import the files.'))
 })
 
 it('[R-DESK-10] each concept row tells its mastery in words, not only in colour', () => {

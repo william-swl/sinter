@@ -14,7 +14,8 @@ const pct = (hit: number | null) => (hit === null ? '—' : `${Math.round(hit * 
 const rate = (read: number, input: number) => (input > 0 ? read / input : null)
 
 /** Status-bar item and detail popover for prompt-cache use (prototype `cache-status`). */
-export function CacheStatus() {
+/** `placement` is the side the detail opens on: `top` above the button (default), `bottom` below it when there is no room above. */
+export function CacheStatus({ placement = 'top' }: { placement?: 'top' | 'bottom' } = {}) {
   const { t } = useTranslation()
   const [stats, setStats] = useState<CacheStats | null>(null)
   const [open, setOpen] = useState(false)
@@ -78,7 +79,7 @@ export function CacheStatus() {
         </span>
       </button>
       {open && (
-        <div role="dialog" aria-label={t('cache.title')} className="absolute right-0 bottom-7 w-[380px] max-w-[90vw] max-h-[70vh] overflow-y-auto z-50 p-3 rounded-[10px] border border-line bg-elevated shadow-[var(--shadow-modal)] text-fg-body text-dense">
+        <div role="dialog" aria-label={t('cache.title')} className={`absolute right-0 ${placement === 'top' ? 'bottom-7' : 'top-7'} w-[380px] max-w-[90vw] max-h-[70vh] overflow-y-auto z-50 p-3 rounded-[10px] border border-line bg-elevated shadow-[var(--shadow-modal)] text-fg-body text-dense`}>
           <h3 className="m-0 mb-1.5 text-xs font-semibold text-fg">{t('cache.title')}</h3>
           <section>
             <Row head a={t('cache.current')} b={t('cache.overall')} c={t('cache.last')} />

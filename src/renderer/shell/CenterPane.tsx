@@ -1,7 +1,7 @@
 import { BrowserTab } from '../browser/BrowserTab'
 import { ConceptEditor } from '../editor/ConceptEditor'
 import { discard, guard, useDrafts } from '../editor/drafts'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BookOpen, Globe, FileText, Link2, MessageSquare, Scale, StickyNote, BookMarked, Loader2, X, type LucideIcon } from 'lucide-react'
 import { Workspace, useWorkspaceRef, type TabNode } from 'react-resizable-panels'
 import { useTranslation } from 'react-i18next'
@@ -101,20 +101,34 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
   useEffect(() => {
     const el = host.current
     if (!el) return
+    let frame = 0
+    const bound = new Set<HTMLElement>()
     const update = () => {
+      frame = 0
       el.querySelectorAll<HTMLElement>('.tab-scroll').forEach(bar => {
         bar.toggleAttribute('data-overflow-start', bar.scrollLeft > 0)
         bar.toggleAttribute('data-overflow-end', bar.scrollWidth > bar.scrollLeft + bar.clientWidth + 1)
       })
     }
+    const schedule = () => { frame ||= requestAnimationFrame(update) }
+    // Only the tab bars scroll, so only they are listened to; the page body (streaming text, long scrolls) never reaches here.
+    const bind = () => {
+      const bars = new Set(el.querySelectorAll<HTMLElement>('.tab-scroll'))
+      for (const bar of bound) if (!bars.has(bar)) { bar.removeEventListener('scroll', schedule); bound.delete(bar) }
+      for (const bar of bars) if (!bound.has(bar)) { bar.addEventListener('scroll', schedule, { passive: true }); bound.add(bar) }
+    }
+    const inBar = (n: Node) => !!(n instanceof Element ? n : n.parentElement)?.closest('.tab-scroll')
+    const holdsBar = (n: Node) => n instanceof Element && (n.matches('.tab-scroll') || !!n.querySelector('.tab-scroll'))
+    const observer = new MutationObserver(records => {
+      if (records.some(m => inBar(m.target) || [...m.addedNodes, ...m.removedNodes].some(holdsBar))) { bind(); schedule() }
+    })
+    observer.observe(el, { childList: true, subtree: true })
     Array.from(el.querySelectorAll<HTMLElement>('[data-dock-id]')).find(button => button.dataset.dockId === activeId)?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
-    const observer = new MutationObserver(update)
-    observer.observe(el, { childList: true, subtree: true, characterData: true })
-    const size = new ResizeObserver(update)
+    const size = new ResizeObserver(schedule)
     size.observe(el)
-    el.addEventListener('scroll', update, true)
+    bind()
     update()
-    return () => { size.disconnect(); observer.disconnect(); el.removeEventListener('scroll', update, true) }
+    return () => { size.disconnect(); observer.disconnect(); cancelAnimationFrame(frame); for (const bar of bound) bar.removeEventListener('scroll', schedule) }
   }, [activeId])
   const focused = useRef<string | null>(null)
   const [closing, setClosing] = useState<string>()
@@ -226,17 +240,32 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
   }, [menu])
   useEffect(() => {
     if (!menu) return
+    // Escape hands focus back; a click elsewhere keeps the focus where that click put it.
     const away = (e: Event) => {
-      if (e instanceof KeyboardEvent && e.key !== 'Escape') return
-      menuFrom.current?.focus()
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== 'Escape') return
+        menuFrom.current?.focus()
+      }
       setMenu(null)
     }
+    const leave = () => setMenu(null)
     document.addEventListener('pointerdown', away)
     document.addEventListener('keydown', away)
+    window.addEventListener('blur', leave)
+    window.addEventListener('resize', leave)
     return () => {
       document.removeEventListener('pointerdown', away)
       document.removeEventListener('keydown', away)
+      window.removeEventListener('blur', leave)
+      window.removeEventListener('resize', leave)
     }
+  }, [menu])
+  // Keep the menu inside the window by its real size.
+  useLayoutEffect(() => {
+    const el = menuEl.current
+    if (!menu || !el) return
+    el.style.left = `${Math.max(4, Math.min(menu.x, window.innerWidth - el.offsetWidth - 4))}px`
+    el.style.top = `${Math.max(4, Math.min(menu.y, window.innerHeight - el.offsetHeight - 4))}px`
   }, [menu])
   function closeTab(id: string) {
     // A conversation that is closed is no longer where "add to chat" goes.
@@ -369,7 +398,7 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
             e.preventDefault()
             items[(items.indexOf(document.activeElement as HTMLElement) + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]!.focus()
           }}
-          className="fixed z-50 min-w-40 p-1 rounded-lg soft-modal border border-line" style={{ left: Math.min(menu.x, window.innerWidth - 180), top: Math.min(menu.y, window.innerHeight - 110) }} onPointerDown={(e) => e.stopPropagation()}>
+          className="fixed z-50 min-w-40 p-1 rounded-lg soft-modal border border-line" style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
           {[
             { key: 'close', run: () => requestClose({ id: menu.id, data: leaves(ref.current!.getModel().root).flatMap((l) => l.tabs).find((x) => x.id === menu.id)?.data }) },
             { key: 'closeOthers', run: () => void closeMany(allTabIds(menu.id)) },

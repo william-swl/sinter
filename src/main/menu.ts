@@ -10,7 +10,7 @@ export const CLOSE_TAB_EVENT = 'desktop:closeTab'
  * (through the page, so unsaved text is asked about first) and ⇧⌘W closes the window. The accelerators live in the
  * menu because the menu sees the key before the page does.
  */
-export function menuTemplate(opts: { isMac: boolean; name: string; dev: boolean; closeTab: () => void; zh?: boolean; command?: (command: IpcEventPayloads['desktop:menuCommand']) => void }): MenuItemConstructorOptions[] {
+export function menuTemplate(opts: { isMac: boolean; name: string; dev: boolean; closeTab: () => void; canCloseTab?: boolean; zh?: boolean; command?: (command: IpcEventPayloads['desktop:menuCommand']) => void }): MenuItemConstructorOptions[] {
   const t = (opts.zh ? zh : en).nativeMenu
   const file: MenuItemConstructorOptions = {
     label: t.file,
@@ -19,7 +19,7 @@ export function menuTemplate(opts: { isMac: boolean; name: string; dev: boolean;
       { label: t.create, click: () => opts.command?.('create') },
       { label: t.settings, accelerator: 'CmdOrCtrl+,', click: () => opts.command?.('settings') },
       { type: 'separator' },
-      { label: t.tab, accelerator: 'CmdOrCtrl+W', click: opts.closeTab },
+      { label: t.tab, accelerator: 'CmdOrCtrl+W', enabled: opts.canCloseTab !== false, click: opts.closeTab },
       { label: t.window, accelerator: 'Shift+CmdOrCtrl+W', role: 'close' },
       ...(opts.isMac ? [] : ([{ type: 'separator' }, { role: 'quit' }] as MenuItemConstructorOptions[]))
     ]
@@ -29,8 +29,9 @@ export function menuTemplate(opts: { isMac: boolean; name: string; dev: boolean;
     file,
     { role: 'editMenu' },
     { label: t.view, submenu: [
-      { label: t.left, click: () => opts.command?.('left') },
-      { label: t.right, click: () => opts.command?.('right') },
+      // Hint only: the page keeps ⌘B for bold inside text fields, so the menu must not claim the key.
+      { label: t.left, accelerator: 'CmdOrCtrl+B', registerAccelerator: false, click: () => opts.command?.('left') },
+      { label: t.right, accelerator: 'Shift+CmdOrCtrl+B', registerAccelerator: false, click: () => opts.command?.('right') },
       { type: 'separator' },
       { label: t.zoomIn, role: 'zoomIn' },
       { label: t.zoomOut, role: 'zoomOut' },

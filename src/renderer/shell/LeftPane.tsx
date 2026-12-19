@@ -1,5 +1,6 @@
 import { modLabel } from '../../shared/shortcuts'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { IMPORTED_EVENT, type ImportedDetail } from './GlobalDrop'
 import { useLearning } from '../store/learning'
 import { useNewConcept } from '../store/newConcept'
 import { toast } from '../store/toasts'
@@ -12,7 +13,7 @@ import { useTranslation } from 'react-i18next'
 import type { RawKind, WorkspaceView } from '../../shared/workspace'
 import { LEDGER_TAB_ID, parseLinksTabId, parseSourceTabId } from '../source/tab'
 import { RawRow } from './RawRow'
-import { useWorkspace } from '../store/workspace'
+import { foldedKey, useWorkspace } from '../store/workspace'
 import { fileProblemText } from '../workspace/problems'
 import { ProviderPanel } from '../workspace/ProviderPanel'
 import { StatusIcon } from '../workspace/StatusIcon'
@@ -96,6 +97,7 @@ function SessionRow({ session: s, active }: { session: { id: string; file: strin
   const fail = (e: unknown) => toast({ tone: 'warn', title: t('desk.deleteFailed'), detail: why(e) })
   // R-DESK-15: Enter and the blur that follows it are one commit, not two.
   const committed = useRef(false)
+  const row = useRef<HTMLDivElement>(null)
   const commit = async (title: string) => {
     if (committed.current) return
     committed.current = true
@@ -113,13 +115,18 @@ function SessionRow({ session: s, active }: { session: { id: string; file: strin
         onChange={(e) => setRenaming(e.target.value)}
         onBlur={() => void commit(renaming)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') setRenaming(null)
+          if (e.key === 'Escape') {
+            committed.current = true
+            setRenaming(null)
+            // The row comes back in the next frame; hand it the focus so the keyboard is not lost.
+            requestAnimationFrame(() => row.current?.querySelector<HTMLElement>('[data-nav]')?.focus())
+          }
           if (e.key === 'Enter' && !e.nativeEvent.isComposing) void commit(renaming)
         }}
       />
     )
   return (
-    <div className={`l-row reveal-host ${active ? 'active' : ''}`} title={s.file}>
+    <div ref={row} className={`l-row reveal-host ${active ? 'active' : ''}`} title={s.file}>
       <button type="button" data-nav className="flex flex-1 min-w-0 items-center gap-2 text-left" onClick={() => void useLearning.getState().openSession(s.id)}>
         <MessageSquare className="w-3.5 h-3.5 text-accent-fg shrink-0" />
         <span className="truncate flex-1 text-ui">{s.title}</span>
@@ -156,13 +163,12 @@ function SessionRow({ session: s, active }: { session: { id: string; file: strin
 
 export function LeftPane() {
   const { t } = useTranslation()
-  const [drag, setDrag] = useState(false)
   const ingest = useLearning((s) => s.ingest)
   const view = useWorkspace((s) => s.view)
   const active = activeTarget(useLearning((s) => s.active))
   const [filter, setFilter] = useState('')
   const [attention, setAttention] = useState<ClaimAttention | null>(null)
-  const foldKey = 'sinter.left.folded:' + view?.root
+  const foldKey = foldedKey(view?.root ?? '')
   const [folded, setFolded] = useState(() => readFolded(foldKey))
   const tree = useRef<HTMLDivElement>(null)
   const fold = (id: string) =>
@@ -191,25 +197,27 @@ export function LeftPane() {
   const sessions = (view?.sessions ?? []).filter((s) => hit(s.title, s.id))
   const none = !!q && !concepts.length && !invalid.length && !raws.length && !claims.length && !sessions.length
   const shown = (hits: number, total: number) => (q ? `${hits}/${total}` : total)
+  // A drop anywhere in the window lands here: show where the files went, even when Sources is folded or the filter hides them.
+  const onImported = useRef<(d: ImportedDetail) => void>(() => {})
+  useEffect(() => { onImported.current = ({ files, total }) => {
+    if (folded['raw']) fold('raw')
+    const hidden = !!q && files.some((f) => !hit(f.split('/').pop() ?? f, f))
+    toast({
+      tone: files.length === total ? 'success' : 'warn',
+      title: t('left.imported', { done: files.length, total }),
+      ...(hidden ? { action: { label: t('left.clearFilter'), run: () => setFilter('') } } : {})
+    })
+  } })
+  useEffect(() => {
+    const on = (e: Event) => onImported.current((e as CustomEvent<ImportedDetail>).detail)
+    window.addEventListener(IMPORTED_EVENT, on)
+    return () => window.removeEventListener(IMPORTED_EVENT, on)
+  }, [])
   const importFailed = () => toast({ tone: 'warn', title: t('left.importFailed') })
 
   return (
     <div
-      className={`h-full flex flex-col bg-sidebar ${drag ? 'ring-2 ring-inset ring-accent bg-accent/10' : ''}`}
-      onDragOver={(e) => {
-        // Only files are dropped here; dragging text or a tab over the list does not light it up.
-        if (!e.dataTransfer.types.includes('Files')) return
-        e.preventDefault()
-        setDrag(true)
-      }}
-      onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrag(false)
-      }}
-      onDrop={(e) => {
-        e.preventDefault()
-        setDrag(false)
-        if (view && e.dataTransfer.files.length) void window.sinter.ingest.importFiles(Array.from(e.dataTransfer.files)).catch(importFailed)
-      }}
+      className="h-full flex flex-col bg-sidebar"
     >
       <div className="h-9 px-2.5 flex items-center border-b border-line-subtle shrink-0">
         <span className="text-meta font-medium text-fg-2" title={t('left.titleTip', { key: modLabel('1') })}>

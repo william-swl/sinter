@@ -6,6 +6,13 @@ const stack: symbol[] = []
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
+/** Whether the element can take focus right now: not hidden, not `display: none` itself or in any ancestor up to the dialog, not `visibility: hidden`. */
+function shown(el: HTMLElement, root: HTMLElement | null): boolean {
+  if (getComputedStyle(el).visibility === 'hidden') return false
+  for (let n: HTMLElement | null = el; n && n !== root?.parentElement; n = n.parentElement) if (n.hidden || getComputedStyle(n).display === 'none') return false
+  return true
+}
+
 /**
  * R-DESK-08: the one dialog shell. A dimmed backdrop, `.soft-modal`, a header with the title and a close button.
  * Escape and a click on the backdrop close it; with `onConfirm`, Enter (outside text boxes) confirms.
@@ -57,7 +64,7 @@ export function Modal({
       if (e.key !== 'Enter' || !onConfirm || e.isComposing) return
       // Enter inside a text box or on a button keeps its own meaning.
       const target = e.target as HTMLElement | null
-      if (e.defaultPrevented || (target instanceof HTMLElement && (target.isContentEditable || target.closest('input,textarea,select,button,a,[contenteditable="true"]')))) return
+      if (e.defaultPrevented || (target instanceof HTMLElement && (target.isContentEditable || target.closest('input,textarea,select,button,a,[contenteditable="true"],[role="combobox"],[role="option"],[role="menuitem"],[role="tab"],[role="switch"]')))) return
       e.preventDefault()
       onConfirm()
     }
@@ -76,7 +83,7 @@ export function Modal({
         onKeyDown={(e) => {
           // Tab and Shift+Tab go round inside the dialog.
           if (stack.at(-1) !== token.current || e.key !== 'Tab') return
-          const items = [...(dialog.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter((el) => !el.closest('[hidden]'))
+          const items = [...(dialog.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter((el) => shown(el, dialog.current))
           if (!items.length) return e.preventDefault()
           const first = items[0]!
           const last = items.at(-1)!
