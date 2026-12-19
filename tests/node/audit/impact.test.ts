@@ -19,6 +19,11 @@ describe('failure conditions and passages', () => {
     expect(failureConditions('## Claim\n\nA.\n')).toEqual([])
   })
 
+  it('[R-AUD-07] a single Chinese character and Chinese written next to Latin text still match', () => {
+    expect(topPassages('酶 活性', [{ text: '酶 is key' }, { text: 'other' }]).map((p) => p.text)).toEqual(['酶 is key'])
+    expect(topPassages('AI模型 performance', [{ text: '模型 is large' }, { text: 'nothing' }]).map((p) => p.text)).toEqual(['模型 is large'])
+  })
+
   it('[R-AUD-07] picks the passages that share the most words with the condition and drops the rest', () => {
     const passages = [{ text: 'Unrelated weather report.' }, { text: 'Homodimer reached 34% under matched expression.' }, { text: 'Matched study.' }]
     expect(topPassages('A matched study shows homodimer above 30%', passages).map((p) => p.text)).toEqual(['Homodimer reached 34% under matched expression.', 'Matched study.'])

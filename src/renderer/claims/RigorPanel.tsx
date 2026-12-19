@@ -14,6 +14,9 @@ import { Lamp } from './Lamp'
 type Block = 'no_route' | 'family_missing' | 'compiler_family_unknown' | 'same_family'
 
 /** R-AUD-06: the adversarial check of a claim, run by hand, with each challenge for you to decide. */
+/** The server accepts a rebuttal of at most this many characters. */
+const REBUTTAL_MAX = 500
+
 export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promise<unknown> }) {
   const { t } = useTranslation()
   // R-AUD-10: folded to one summary line; the challenges that still need a decision come first, the decided ones fold again below.
@@ -172,6 +175,8 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
                   aria-label={t('claims.rigor.rebuttalPrompt')}
                   placeholder={t('claims.rigor.rebuttalPrompt')}
                   value={rebuttal}
+                  maxLength={REBUTTAL_MAX}
+                  aria-describedby={`rebuttal-count-${c.id}`}
                   onChange={(e) => setRebuttal(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') {
@@ -189,7 +194,8 @@ export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promi
                     }
                   }}
                 />
-                <div className="flex justify-end gap-1.5">
+                <div className="flex justify-end items-center gap-1.5">
+                  <span id={`rebuttal-count-${c.id}`} className="mr-auto text-meta text-fg-3 font-mono-num">{rebuttal.length}/{REBUTTAL_MAX}</span>
                   <button className="l-btn l-btn-subtle l-btn-sm" onClick={() => setArchiving(null)}>
                     {t('settings.cancel')}
                   </button>

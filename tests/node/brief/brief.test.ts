@@ -40,6 +40,16 @@ describe('research brief', () => {
   })
   afterEach(() => cleanup())
 
+  it('[R-BRIEF-01] a scope written as 适用范围 is found, and a contested claim counts as one to verify', async () => {
+    const file = (await readClaimFiles(dir)).claims.find((c) => c.id === claimId)!.file
+    const text = await readFile(join(dir, file), 'utf-8')
+    await writeFile(join(dir, file), text.replace('Scope:', '适用范围：'))
+    const b = await brief()
+    const stakes = b.markdown.split(/^## /m).find((x) => x.startsWith('Stakes'))!
+    expect(stakes).toContain('IgG1 with CH3 mutations only.')
+    expect(b.markdown.split(/^## /m).find((x) => x.startsWith('Core claims'))!).not.toContain('IgG1 with CH3')
+  })
+
   it('[R-BRIEF-01] orders the sections, titles a single claim by its statement and shows the status as your ruling', async () => {
     const b = await brief()
     expect(b.title).toBe('Knob mutations are the main reason heavy chains pair correctly.')

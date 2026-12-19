@@ -85,7 +85,9 @@ async function prepare(deps: AuditDeps, target: AuditTarget): Promise<Prepared> 
   for (const c of resolved) {
     let passage = ''
     if (c.status === 'valid') {
-      passage = (await readSourcePassage(deps.root, c.source, c.chunkId)).text.slice(0, PASSAGE_CHARS)
+      const full = (await readSourcePassage(deps.root, c.source, c.chunkId)).text
+      // A cut passage says so: the model must not read the cut as the end of what the source says.
+      passage = full.length > PASSAGE_CHARS ? `${full.slice(0, PASSAGE_CHARS)} […passage cut here]` : full
       if (!sources.has(c.source)) {
         const meta = metas.find((m) => m.source === c.source || m.aliases.includes(c.source))
         sources.set(c.source, resolveSource({ judgement: meta ? (judgements[meta.id] ?? null) : null, ledger: deps.ledger, identities: [meta?.title ?? '', c.source] }))
@@ -111,7 +113,8 @@ export async function auditKey(deps: AuditDeps, target: AuditTarget): Promise<st
 }
 
 function factsOf(prepared: Prepared, statements: readonly AuditStatement[]): SourceFacts {
-  const validPairs = statements.flatMap((s) => s.pairs).filter((p) => p.status === 'valid')
+  // Only a citation the auditor judged to support its statement counts toward independence and the like; a valid anchor that merely sits next to a claim does not.
+  const validPairs = statements.flatMap((s) => s.pairs).filter((p) => p.status === 'valid' && p.supports)
   const sourceOf = (anchor: string) => prepared.sources.get(prepared.anchors.find((a) => a.raw === anchor)?.source ?? '')
   const cited = [...new Set(validPairs.map((p) => prepared.anchors.find((a) => a.raw === p.anchor)?.source).filter((s): s is string => !!s))]
   const citedResolved = cited.map((file) => ({ id: file, resolved: prepared.sources.get(file)! }))
@@ -147,7 +150,7 @@ export async function runEvidenceAudit(deps: AuditDeps, target: AuditTarget): Pr
     const pairs = anchors.map((anchor) => ({ anchor, status: known.get(anchor)!.status, supports: s.supporting.includes(anchor) }))
     // A statement is only "supported" if at least one valid citation really backs it.
     const backed = pairs.some((p) => p.status === 'valid' && p.supports)
-    return { text: s.text, verdict: s.verdict === 'supported' && !backed ? 'unsupported' : s.verdict, reason: s.reason, pairs }
+    return { text: s.text, verdict: (s.verdict === 'supported' || s.verdict === 'partial') && !backed ? 'unsupported' : s.verdict, reason: s.reason, pairs }
   })
   return buildAudit(target, prepared, statements, deps.router.modelOf('evidence_auditor') ?? '', (deps.now?.() ?? new Date()).toISOString())
 }

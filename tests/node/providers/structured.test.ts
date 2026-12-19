@@ -10,6 +10,10 @@ import { ProviderError, type ModelProvider, type ModelRequest } from '../../../s
 const Out = z.object({ ids: z.array(z.string()).max(2) })
 
 describe('structured output', () => {
+  it('[R-PROV-13] a code sample inside a string value keeps its fences', () => {
+    expect(extractJson('```json\n{"reason": "use ```js\\nx()\\n``` here", "n": 1}\n```')).toEqual({ reason: 'use ```js\nx()\n``` here', n: 1 })
+  })
+
   it('[R-PROV-13] extracts the first balanced object, ignoring fences and braces in strings', () => {
     expect(extractJson('Sure!\n```json\n{"a": "x}y", "b": {"c": 1}}\n```\ntrailing {"no": 1}')).toEqual({ a: 'x}y', b: { c: 1 } })
     expect(() => extractJson('no json here')).toThrow('No JSON object')

@@ -14,9 +14,10 @@ export function schemaInstruction(jsonSchema: Record<string, unknown>): string {
   return `\n\nRespond with only a JSON object that matches this JSON Schema. No prose, no code fences.\n${JSON.stringify(jsonSchema)}`
 }
 
-/** The first brace-balanced `{…}` in `text`, ignoring braces inside strings and code fences. */
+/** The first brace-balanced `{…}` in `text`, ignoring braces inside strings; a code fence around it is simply skipped. */
 export function extractJson(text: string): unknown {
-  const unfenced = text.replace(/```(?:json)?/gi, '')
+  // Fences are outside the object and never reached; backticks inside a string value (a code sample) are part of it.
+  const unfenced = text
   const start = unfenced.indexOf('{')
   if (start < 0) throw new SyntaxError('No JSON object found in the reply')
   let depth = 0

@@ -121,6 +121,9 @@ const sentence = (text: string) => (/^(.+?[.!?。！？])(\s|$)/s.exec(text.trim
  * R-BRIEF-01: a Markdown research brief of the chosen concepts and claims, built only from what the project holds:
  * no model, no new citations. A citation that cannot be located says so instead of being filled in.
  */
+/** The line a claim's scope is written on, in either language. */
+const SCOPE_LINE = /^(?:Scope|适用范围|范围)[:：]\s*(.+)$/m
+
 export async function buildBrief(deps: { root: string; ledger: readonly LedgerEntry[] }, request: unknown): Promise<Brief> {
   const req = BriefRequestSchema.parse(request)
   const l = req.zh ? L.zh : L.en
@@ -164,7 +167,7 @@ export async function buildBrief(deps: { root: string; ledger: readonly LedgerEn
 
   const background = concepts.length ? concepts.map((c) => `- **${c.title}** (${l.conceptStatus[c.status] ?? c.status}) — ${firstParagraph(c.body) || l.notRecorded}`).join('\n') : l.none
   const stakes = claims.length
-    ? claims.map((c) => `- **${c.title}** — ${/^Scope:\s*(.+)$/m.exec(claimSections(c.body).Claim)?.[1]?.trim() ?? l.notRecorded}`).join('\n')
+    ? claims.map((c) => `- **${c.title}** — ${SCOPE_LINE.exec(claimSections(c.body).Claim)?.[1]?.trim() ?? l.notRecorded}`).join('\n')
     : l.none
 
   const core: string[] = []
@@ -173,7 +176,7 @@ export async function buildBrief(deps: { root: string; ledger: readonly LedgerEn
   const disputes: string[] = []
   for (const c of claims as Claim[]) {
     const s = claimSections(c.body)
-    const statement = s.Claim.replace(/\n*Scope:.*$/m, '').trim()
+    const statement = s.Claim.replace(/\n*(?:Scope|适用范围|范围)[:：].*$/m, '').trim()
     core.push(`- **${c.title}**: ${statement}\n  - ${l.statusLine(l.status[c.status] ?? c.status)}\n  - ${l.lights(l.light[c.evidence_light]!, l.light[c.rigor_light]!)}`)
 
     const resolved = await resolveCitations(deps.root, s.Evidence)
@@ -185,7 +188,10 @@ export async function buildBrief(deps: { root: string; ledger: readonly LedgerEn
     const conditions = s['Failure conditions'].split('\n').filter((x) => x.trim())
     limits.push(`### ${c.title}\n\n${conditions.length ? conditions.join('\n') : l.noCondition}`)
 
-    if (c.status === 'contested' || c.status === 'falsified') disputes.push(`- **${c.title}**: ${l.statusLine(l.status[c.status]!)}`)
+    if (c.status === 'contested' || c.status === 'falsified') {
+      disputes.push(`- **${c.title}**: ${l.statusLine(l.status[c.status]!)}`)
+      flagged++
+    }
     if (c.evidence_light === 'pending') {
       disputes.push(`- **${c.title}**: ${l.uncheckedClaim}`)
       flagged++
@@ -201,7 +207,10 @@ export async function buildBrief(deps: { root: string; ledger: readonly LedgerEn
       flagged++
     }
     const open = parseChallenges(s['Pending challenges']).filter((x) => x.state === 'open')
-    if (open.length) disputes.push(`- **${c.title}**: ${l.openChallenges}\n${open.map((x) => `  - ${x.text}`).join('\n')}`)
+    if (open.length) {
+      disputes.push(`- **${c.title}**: ${l.openChallenges}\n${open.map((x) => `  - ${x.text}`).join('\n')}`)
+      flagged++
+    }
     const read = await readImpacts(deps.root, c.id).then((r) => r, () => null)
     if (!read) {
       disputes.push(`- **${c.title}**: ${l.impactUnreadable}`)

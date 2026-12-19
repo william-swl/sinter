@@ -41,10 +41,15 @@ export function failureConditions(body: string): string[] {
 
 const tokens = (s: string) => {
   const out = new Set<string>()
-  for (const w of s.toLowerCase().split(/[^\p{L}\p{N}]+/u)) {
-    if (!w) continue
-    if (/^[\p{Script=Han}]+$/u.test(w)) for (let i = 0; i < w.length - 1; i++) out.add(w.slice(i, i + 2))
-    else if (w.length >= 3) out.add(w)
+  for (const word of s.toLowerCase().split(/[^\p{L}\p{N}]+/u)) {
+    // Chinese and Latin text written together ("AI模型2024") are different words: split where the script changes.
+    for (const w of word.match(/\p{Script=Han}+|[^\p{Script=Han}]+/gu) ?? []) {
+      if (/^\p{Script=Han}+$/u.test(w)) {
+        // A single character is a word of its own; longer runs are matched in pairs.
+        if (w.length === 1) out.add(w)
+        else for (let i = 0; i < w.length - 1; i++) out.add(w.slice(i, i + 2))
+      } else if (w.length >= 3) out.add(w)
+    }
   }
   return out
 }
@@ -198,7 +203,8 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
         if (!hit) continue
         const condition_id = sha256(condition).slice(0, 12)
         // The same condition triggered by the same passage is reported once, even after it was acknowledged.
-        if (records.some((r) => r.condition_id === condition_id && r.anchor === hit.anchor)) continue
+        // A concept has one anchor for all its paragraphs, so a new paragraph is a new passage.
+        if (records.some((r) => r.condition_id === condition_id && r.anchor === hit.anchor && r.excerpt === hit.text)) continue
         records.push({ condition_id, condition, anchor: hit.anchor, excerpt: hit.text, detected_at: now, acknowledged: false })
         raised = true
         alerts++

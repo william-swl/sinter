@@ -21,6 +21,13 @@ describe('evidence audit', () => {
   const target = (text: string) => ({ kind: 'claim' as const, id: 'cl_1', text })
   const model = (statements: unknown[]): Script => () => JSON.stringify({ statements })
 
+  it('[R-AUD-03] a valid citation the model did not call supporting adds nothing to independence, and a partial verdict without support is unsupported', async () => {
+    const { router } = fakeRouter({ evidence_auditor: model([{ text: 'Fact.', citations: [anchor], verdict: 'partial', supporting: [], reason: 'unrelated' }]) })
+    const audit = (await runEvidenceAudit({ root: dir, router, ledger: primary }, target(`Fact. ${anchor}`))) as Exclude<Awaited<ReturnType<typeof runEvidenceAudit>>, 'unavailable'>
+    expect(audit.statements[0]!.verdict).toBe('unsupported')
+    expect(audit.risks).not.toContain('primary_support')
+  })
+
   it('[R-AUD-03] derives metrics, risks and the light locally from the model’s per-statement judgements', async () => {
     const { router, calls } = fakeRouter({
       evidence_auditor: model([{ text: 'The CH3 interface forms a knob and a cavity.', citations: [anchor], verdict: 'supported', supporting: [anchor], reason: 'quoted' }])

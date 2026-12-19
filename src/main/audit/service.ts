@@ -10,6 +10,7 @@ import { sha256 } from '../fs/internal-writes'
 import { VersionConflict, type Writer } from '../fs/writer'
 import type { Logger } from '../observability/logger'
 import type { ProviderRouter } from '../providers/router'
+import { ProviderError } from '../providers/types'
 import { scanImpacts } from './impact'
 import { auditChange, auditKey, readAudit, reuseEvidenceAudit, runEvidenceAudit, writeAudit, type AuditTarget } from './evidence'
 
@@ -36,6 +37,8 @@ export function claimAuditText(body: string): string {
 export const AUDIT_DEBOUNCE_MS = 60_000
 /** After a manual check, the rest of the sweep resumes soon rather than a full debounce later. */
 const MANUAL_RESUME_MS = 2_000
+/** A failing check is tried again after one debounce, then two, four… up to this long. */
+const MAX_BACKOFF_MS = 30 * 60_000
 
 /**
  * R-AUD-05: keeps evidence lights honest. It re-checks only what changed (by version key), never loops on its
@@ -45,8 +48,12 @@ export class AuditService {
   private chain: Promise<unknown> = Promise.resolve()
   private timer: NodeJS.Timeout | null = null
   private disposed = false
-  /** Keys that already failed this session; retried only on an explicit run. */
-  private readonly failed = new Set<string>()
+  /** Keys that failed, with when they may be tried again: a network or rate-limit error soon (backing off), anything else only on an explicit run. */
+  private readonly failed = new Map<string, { until: number; tries: number }>()
+  private clock = () => (this.deps.now?.() ?? new Date()).getTime()
+  private blocked(key: string) {
+    return (this.failed.get(key)?.until ?? 0) > this.clock()
+  }
 
   constructor(private readonly deps: AuditServiceDeps) {}
 
@@ -107,12 +114,16 @@ export class AuditService {
     // A damaged audit file counts as no audit: running again replaces it.
     const stored = await readAudit(this.deps.root, target.id).catch(() => null)
     if (!force && stored?.key === key) return 'unchanged'
-    if (!force && this.failed.has(key)) return 'failed'
+    if (!force && this.blocked(key)) return 'failed'
     let result
     try {
       result = (!force && stored ? await reuseEvidenceAudit(deps, target, stored) : null) ?? (await runEvidenceAudit(deps, target))
     } catch (e) {
-      this.failed.add(key)
+      const tries = (this.failed.get(key)?.tries ?? 0) + 1
+      const retryable = e instanceof ProviderError && e.retryable
+      const wait = Math.min(AUDIT_DEBOUNCE_MS * 2 ** (tries - 1), MAX_BACKOFF_MS)
+      this.failed.set(key, { until: retryable ? this.clock() + wait : Infinity, tries })
+      if (retryable) this.schedule(wait)
       this.deps.logger?.log('error.caught', { where: 'audit.evidence', id: target.id, error: e as Error })
       return 'failed'
     }
@@ -153,7 +164,7 @@ export class AuditService {
         if (target.kind === 'concept' && !stored) continue
         const key = await auditKey(this.auditDeps(router), target)
         if (stored?.key === key) continue
-        if (router.hasRoute('evidence_auditor') && !this.failed.has(key)) {
+        if (router.hasRoute('evidence_auditor') && !this.blocked(key)) {
           const outcome = await this.auditEntry(router, entry, false)
           // The first failure: the old lamp must not go on showing as current.
           if (outcome === 'failed' && target.kind === 'claim') await this.setClaimLight(file, 'pending', sha256(await readFile(join(this.deps.root, file), 'utf-8')))
