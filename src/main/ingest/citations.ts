@@ -3,7 +3,7 @@ import { basename, join } from 'node:path'
 import { CITATION_ANCHOR as ANCHOR } from '../../shared/citations'
 import type { Citation, SourceOutline, SourcePassage } from '../../shared/workspace'
 import { sha256 } from '../fs/internal-writes'
-import { listMetas, readCacheText } from './cache'
+import { listMetas, metaFor, readCacheText } from './cache'
 import { chunkAnchor } from './chunks'
 
 export interface ParsedAnchor {
@@ -39,7 +39,7 @@ export async function resolveCitations(root: string, text: string, shared: { met
   const sourceHashes = new Map<string, string | null>()
   const out: Citation[] = []
   for (const anchor of anchors) {
-    const meta = metas.find((m) => m.source === anchor.source || m.aliases.includes(anchor.source))
+    const meta = metaFor(metas, anchor.source)
     if (!meta) {
       out.push({ ...anchor, page: null, status: 'source_missing' })
       continue
@@ -96,7 +96,7 @@ function formatRisk(mode: string, chunkText: string): string[] {
 /** R-ING-14: read-only passage for the side-by-side source view; never reads an arbitrary model-supplied path. */
 /** R-ING-26: sections and chunks of an ingested file in reading order, or null when it is not ingested. */
 export async function readSourceOutline(root: string, source: string): Promise<SourceOutline | null> {
-  const meta = (await listMetas(root)).find((m) => m.source === source || m.aliases.includes(source))
+  const meta = metaFor(await listMetas(root), source)
   if (!meta) return null
   return {
     source: meta.source,
@@ -110,7 +110,7 @@ export async function readSourcePassage(root: string, source: string, chunkId: s
   const metas = await listMetas(root)
   const texts = new Map<string, string>()
   const resolution = (await resolveCitations(root, `[^${source}#${chunkId}]`, { metas, texts }))[0]
-  const meta = metas.find((m) => m.source === source || m.aliases.includes(source))
+  const meta = metaFor(metas, source)
   if (!meta) {
     return {
       source,

@@ -54,7 +54,8 @@ async function cached(root: string, rel: string, read: () => Promise<string>): P
 const fold = (s: string) => s.normalize('NFKC').toLowerCase()
 
 /** The first match of `q` in `text`, with some text around it on one line; null when it is not there. */
-export function snippet(text: string, q: string): { before: string; match: string; after: string; at: number } | null {
+export function snippet(text: string, q: string): { before: string; match: string; after: string; at: number; from: number } | null {
+  // `at` is where it is in the folded text; `from` is where it is in the original, which is what chunk and section offsets refer to.
   // Folding can change the length (e.g. ligatures), so look in the folded text and cut the original at the same offsets only when they agree.
   const lower = fold(text)
   const at = lower.indexOf(q)
@@ -82,7 +83,7 @@ export function snippet(text: string, q: string): { before: string; match: strin
     }
   }
   const flat = (s: string) => s.replace(/\s+/g, ' ')
-  return { before: flat(text.slice(Math.max(0, from - CONTEXT), from)), match: flat(text.slice(from, to)), after: flat(text.slice(to, to + CONTEXT)), at }
+  return { before: flat(text.slice(Math.max(0, from - CONTEXT), from)), match: flat(text.slice(from, to)), after: flat(text.slice(to, to + CONTEXT)), at, from }
 }
 
 /**
@@ -130,8 +131,8 @@ export async function searchWorkspace(root: string, query: string): Promise<Sear
     const s = inText ?? snippet(meta.title, q)
     if (!s) continue
     // Offsets only mean something inside the text: a title-only hit points at no chunk.
-    const chunk = inText && meta.chunks.find((c) => inText.at >= c.start && inText.at < c.end)
-    const section = inText && meta.sections.find((x) => inText.at >= x.start && inText.at < x.end)
+    const chunk = inText && meta.chunks.find((c) => inText.from >= c.start && inText.from < c.end)
+    const section = inText && meta.sections.find((x) => inText.from >= x.start && inText.from < x.end)
     add({ kind: 'raw', id: meta.source, title: meta.title, source: meta.source, chunkId: chunk?.id ?? section?.id ?? '', page: chunk?.page ?? null, ...s })
   }
   return hits

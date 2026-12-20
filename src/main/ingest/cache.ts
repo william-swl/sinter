@@ -23,6 +23,11 @@ export async function readCacheText(root: string, id: string): Promise<string> {
 }
 
 /** Every valid cache entry, keyed by id. */
+/** The cache entry that stands for `file` (its source or an alias): the newest one, since a source changed in place leaves its older caches next to the new one. `metas` is oldest first, as `listMetas` returns it. */
+export function metaFor(metas: readonly RawCacheMeta[], file: string): RawCacheMeta | undefined {
+  return metas.findLast((m) => m.source === file || m.aliases.includes(file))
+}
+
 export async function listMetas(root: string): Promise<RawCacheMeta[]> {
   let ids: string[]
   try {

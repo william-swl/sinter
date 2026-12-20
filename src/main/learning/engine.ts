@@ -18,7 +18,7 @@ import { runKickoff } from './kickoff'
 import { shouldMaster } from './mastery'
 import { deleteRaw } from './entities'
 import { clearSearchCache } from '../workspace/search'
-import { listMetas } from '../ingest/cache'
+import { listMetas, metaFor } from '../ingest/cache'
 import { TaskError, toTaskProblem } from './problems'
 import { parseSlashQ } from './queue-machine'
 import { QueueStore, TransitionError } from './queue-store'
@@ -359,7 +359,7 @@ export class LearningEngine {
     }
     const wanted = picks.filter((p, i) => picks.findIndex((q) => q.source === p.source && q.chunkId === p.chunkId) === i)
     if (wanted.length > MAX_MANUAL) throw new Error(`At most ${MAX_MANUAL} passages can be attached`)
-    const manual = wanted.map((p) => candidate((m) => m.source === p.source || m.aliases.includes(p.source), p.chunkId))
+    const manual = wanted.map((p) => candidate((m) => m === metaFor(metas, p.source), p.chunkId))
     let auto: RouteCandidate[]
     if (reroute) {
       const item = file.meta.question_id ? this.queue.get(file.meta.question_id) : undefined

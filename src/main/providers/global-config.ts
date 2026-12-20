@@ -50,10 +50,30 @@ export class GlobalProviders {
     }
   }
 
-  async save(config: GlobalConfig): Promise<void> {
+  /** Changes run one after another: each reads the file the previous one wrote, so two quick changes cannot overwrite each other. */
+  private chain: Promise<unknown> = Promise.resolve()
+  private serial<T>(job: () => Promise<T>): Promise<T> {
+    const run = this.chain.then(job, job)
+    this.chain = run.catch(() => undefined)
+    return run
+  }
+
+  private async write(config: GlobalConfig): Promise<void> {
     if (this.unreadable) throw new Error('providers.yaml could not be read, so it was not overwritten; fix the file and try again')
     const valid = GlobalConfigSchema.parse(config)
     await mkdir(dirname(this.path), { recursive: true })
     await writeFileAtomic(this.path, stringify(valid))
+  }
+
+  async save(config: GlobalConfig): Promise<void> {
+    await this.serial(() => this.write(config))
+  }
+
+  /** Reads the file as it is now, lets `change` make the new settings from it, and writes them: nothing can come in between. */
+  async update(change: (current: GlobalConfig) => GlobalConfig): Promise<void> {
+    await this.serial(async () => {
+      const { config } = await this.load()
+      await this.write(change(config))
+    })
   }
 }

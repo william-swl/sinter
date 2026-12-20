@@ -122,11 +122,12 @@ export class SettingsService {
     try {
       if (v.scope === 'project') await this.saveProjectProvider(v.id, config)
       else {
-        const { config: global } = await this.deps.globals.load()
-        const existing = global.providers[v.id]
-        // An environment variable name set by hand in the file survives an edit made here.
-        const keep = config.type === 'api_key' && existing?.type === 'api_key' && existing.api_key_env ? { api_key_env: existing.api_key_env } : {}
-        await this.deps.globals.save({ ...global, providers: { ...global.providers, [v.id]: { ...config, ...keep } as ProviderConfig } })
+        await this.deps.globals.update((global) => {
+          const existing = global.providers[v.id]
+          // An environment variable name set by hand in the file survives an edit made here.
+          const keep = config.type === 'api_key' && existing?.type === 'api_key' && existing.api_key_env ? { api_key_env: existing.api_key_env } : {}
+          return { ...global, providers: { ...global.providers, [v.id]: { ...config, ...keep } as ProviderConfig } }
+        })
       }
     } catch (e) {
       await undoKey?.().catch(() => undefined)
@@ -167,20 +168,21 @@ export class SettingsService {
       if (globalNow.errors.length === 0 && !globalNow.config.providers[id]) await this.deps.keys.remove(id)
       return this.deps.changed()
     }
-    const { config } = await this.deps.globals.load()
     const own = (await this.projectRaw())?.routing ?? {}
-    const used = [
-      ...Object.entries(config.routing)
-        .filter(([, r]) => r?.provider === id)
-        .map(([t]) => t),
-      ...Object.entries(own)
-        .filter(([, r]) => (r as { provider?: unknown } | null)?.provider === id)
-        .map(([t]) => `${t} (this project)`)
-    ]
-    if (used.length) throw new Error(`"${id}" is still used by ${used.join(', ')}; route those tasks elsewhere first`)
-    const providers = { ...config.providers }
-    delete providers[id]
-    await this.deps.globals.save({ ...config, providers })
+    await this.deps.globals.update((config) => {
+      const used = [
+        ...Object.entries(config.routing)
+          .filter(([, r]) => r?.provider === id)
+          .map(([t]) => t),
+        ...Object.entries(own)
+          .filter(([, r]) => (r as { provider?: unknown } | null)?.provider === id)
+          .map(([t]) => `${t} (this project)`)
+      ]
+      if (used.length) throw new Error(`"${id}" is still used by ${used.join(', ')}; route those tasks elsewhere first`)
+      const providers = { ...config.providers }
+      delete providers[id]
+      return { ...config, providers }
+    })
     await this.deps.keys.remove(id)
     await this.deps.changed()
   }
@@ -191,10 +193,12 @@ export class SettingsService {
     const own = v.scope === 'project' ? ((await this.projectRaw())?.providers ?? {}) : {}
     if (v.route && !(v.route.provider in config.providers) && !(v.route.provider in own)) throw new Error(`Unknown provider "${v.route.provider}"`)
     if (v.scope === 'global') {
-      const routing = { ...config.routing }
-      if (v.route) routing[v.task] = routeOf(v.route)
-      else delete routing[v.task]
-      await this.deps.globals.save({ ...config, routing })
+      await this.deps.globals.update((current) => {
+        const routing = { ...current.routing }
+        if (v.route) routing[v.task] = routeOf(v.route)
+        else delete routing[v.task]
+        return { ...current, routing }
+      })
     } else {
       const project = this.deps.project()
       if (!project) throw new Error('No project is open')

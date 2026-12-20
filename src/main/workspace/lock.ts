@@ -59,10 +59,11 @@ export async function acquireLock(root: string, deps: LockDeps = {}): Promise<vo
   } catch {
     // Corrupt lock file: treat as stale.
   }
+  // A lock from before host names were written is taken to be this computer's: its process is looked for here.
   if (typeof holder.hostname === 'string' && holder.hostname !== host) {
     throw new WorkspaceLockedElsewhereError(holder.hostname, typeof holder.started_at === 'string' ? holder.started_at : null)
   }
-  if (typeof holder.pid === 'number' && holder.pid !== pid && holder.hostname === host && isAlive(holder.pid)) {
+  if (typeof holder.pid === 'number' && holder.pid !== pid && (holder.hostname === host || holder.hostname === undefined) && isAlive(holder.pid)) {
     throw new WorkspaceLockedError(holder.pid)
   }
   // Replacing the file in one step means nobody ever reads half a lock.

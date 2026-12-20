@@ -5,7 +5,7 @@ import type { LedgerEntry, ResolvedSource } from '../../shared/sources'
 import { sha256 } from '../fs/internal-writes'
 import { readOptional } from '../fs/read'
 import type { Writer } from '../fs/writer'
-import { listMetas } from '../ingest/cache'
+import { listMetas, metaFor } from '../ingest/cache'
 import { readSourcePassage, resolveCitations } from '../ingest/citations'
 import { invokeJson } from '../learning/structured'
 import type { ProviderRouter } from '../providers/router'
@@ -99,7 +99,7 @@ async function prepare(deps: AuditDeps, target: AuditTarget): Promise<Prepared> 
       // A cut passage says so: the model must not read the cut as the end of what the source says.
       passage = full.length > PASSAGE_CHARS ? `${full.slice(0, PASSAGE_CHARS)} […passage cut here]` : full
       if (!sources.has(c.source)) {
-        const meta = metas.find((m) => m.source === c.source || m.aliases.includes(c.source))
+        const meta = metaFor(metas, c.source)
         sources.set(c.source, resolveSource({ judgement: meta ? (judgements[meta.id] ?? null) : null, ledger: deps.ledger, identities: [meta?.title ?? '', c.source] }))
       }
     }

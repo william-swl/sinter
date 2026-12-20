@@ -7,7 +7,7 @@ import { readAudit } from '../audit/evidence'
 import { readClaimFiles, type Claim } from '../fs/claims'
 import { loadConceptTree } from '../fs/concepts'
 import { sha256 } from '../fs/internal-writes'
-import { listMetas } from '../ingest/cache'
+import { listMetas, metaFor } from '../ingest/cache'
 import { CITATION_ANCHOR as ANCHOR } from '../../shared/citations'
 import { readSourcePassage, resolveCitations } from '../ingest/citations'
 import { readJudgements, resolveSource } from '../sources/judgements'
@@ -139,7 +139,7 @@ export async function buildBrief(deps: { root: string; ledger: readonly LedgerEn
   const sourceRows = new Map<string, string>()
 
   const describeSource = (file: string) => {
-    const meta = metas.find((m) => m.source === file || m.aliases.includes(file))
+    const meta = metaFor(metas, file)
     const resolved = resolveSource({ judgement: meta ? (judgements[meta.id] ?? null) : null, ledger: deps.ledger, identities: [meta?.title ?? '', file] })
     const tier = resolved.tier ? l.tier[resolved.tier]! : l.undecided
     const where = resolved.judgement?.origin_url ?? file

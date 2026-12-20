@@ -81,8 +81,10 @@ interface SheetCell {
   kind: 'value' | 'error' | 'no_cache' | 'empty'
 }
 
+/** At most this long: with the `_A1-XX1048576` range after it the chunk id stays within the 80 characters an id may have. */
+const SLUG_MAX = 52
 function sheetSlug(name: string): string {
-  return name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'sheet'
+  return name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, SLUG_MAX).replace(/-+$/, '') || 'sheet'
 }
 const cellText = (s: string, limit: number) => {
   const flat = s.replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|')
@@ -212,7 +214,8 @@ export async function xlsxToIndex(bytes: Buffer, options: XlsxOptions = {}): Pro
     }
 
     let slug = sheetSlug(name)
-    for (let i = 2; usedSlugs.has(slug); i++) slug = `${sheetSlug(name)}-${i}`
+    // The number goes after a cut slug, so it still tells two long names apart.
+    for (let i = 2; usedSlugs.has(slug); i++) slug = `${sheetSlug(name).slice(0, SLUG_MAX - String(i).length - 1)}-${i}`
     usedSlugs.add(slug)
     const sectionId = `s${sections.length + 1}`
     const lastLetters = columnLetters(columns)

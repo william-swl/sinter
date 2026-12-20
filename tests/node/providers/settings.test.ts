@@ -195,7 +195,7 @@ describe('settings service', () => {
 
   it('[R-PROV-18] a provider whose settings fail to save gets its previous key back, and removing a project-only provider removes its key', async () => {
     await service.saveProvider({ id: 'openai', type: 'api_key', protocol: 'openai_compatible', base_url: base, api_key: 'sk-old-1111' })
-    const failing = { ...globals, load: globals.load.bind(globals), save: async () => Promise.reject(new Error('disk full')), path: globals.path } as unknown as GlobalProviders
+    const failing = { ...globals, load: globals.load.bind(globals), save: async () => Promise.reject(new Error('disk full')), update: async () => Promise.reject(new Error('disk full')), path: globals.path } as unknown as GlobalProviders
     const broken = new SettingsService({ globals: failing, keys, env: async () => env, project: () => null, changed: async () => undefined })
     await expect(broken.saveProvider({ id: 'openai', type: 'api_key', protocol: 'openai_compatible', base_url: base, api_key: 'sk-new-2222' })).rejects.toThrow('disk full')
     expect(await keys.get('openai')).toBe('sk-old-1111')

@@ -1,4 +1,4 @@
-import { listMetas, readCacheText } from '../ingest/cache'
+import { listMetas, metaFor, readCacheText } from '../ingest/cache'
 import { uniqueRawName } from '../ingest/pipeline'
 import { cacheIdFor } from '../ingest/cache'
 import { sha256 } from '../fs/internal-writes'
@@ -65,7 +65,7 @@ export class SourcesService {
   }
 
   private async metaFor(file: string) {
-    const meta = (await listMetas(this.deps.root)).find((m) => m.source === file || m.aliases.includes(file))
+    const meta = metaFor(await listMetas(this.deps.root), file)
     if (!meta) throw new Error('This file has not been indexed yet')
     return meta
   }

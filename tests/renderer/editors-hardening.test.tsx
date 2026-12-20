@@ -149,6 +149,36 @@ it('[R-DESK-07] a save from the leave prompt that throws is reported and the pro
   expect(useToasts.getState().toasts.length).toBeGreaterThan(0)
 })
 
+it('[R-DESK-07] text typed into a draft while the leave prompt saves it is not thrown away, and the person stays', async () => {
+  let release!: (v: 'ok') => void
+  vi.mocked(fake().claims.update).mockImplementation(() => new Promise((r) => (release = r)))
+  useDrafts.setState({ claims: { cl_1: { id: 'cl_1', hash: 'h1', title: 'Knobs', body: 'edited', related_concepts: [], related_raw: [] } } })
+  render(<DraftPrompt />)
+  let answer: boolean | undefined
+  const asked = guard().then((ok) => (answer = ok))
+  fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(fake().claims.update).toHaveBeenCalled())
+  act(() => useDrafts.setState((st) => ({ claims: { cl_1: { ...st.claims.cl_1!, body: 'edited again' } } })))
+  await act(async () => release('ok'))
+  await asked
+  expect(answer).toBe(false)
+  expect(useDrafts.getState().claims.cl_1?.body).toBe('edited again')
+})
+
+it('[R-DESK-07] a workspace switch while the leave prompt saves ends the question instead of holding every later guard', async () => {
+  let release!: (v: 'ok') => void
+  vi.mocked(fake().claims.update).mockImplementation(() => new Promise((r) => (release = r)))
+  useDrafts.setState({ claims: { cl_1: { id: 'cl_1', hash: 'h1', title: 'Knobs', body: 'edited', related_concepts: [], related_raw: [] } } })
+  render(<DraftPrompt />)
+  const asked = guard()
+  fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(fake().claims.update).toHaveBeenCalled())
+  act(() => useWorkspace.setState({ view: sampleView({ root: '/other' }) }))
+  await act(async () => release('ok'))
+  expect(await asked).toBe(false)
+  expect(useDrafts.getState().confirm).toBeUndefined()
+})
+
 it('[R-DESK-06] the conflict view signs every line, lists the other fields that differ, and asks before dropping my version', async () => {
   const user = userEvent.setup()
   vi.mocked(fake().note).mockResolvedValue({ ...note, hash: 'n2', title: 'Renamed on disk', body: 'one\ntwo\nthree\n' })

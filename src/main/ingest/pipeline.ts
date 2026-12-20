@@ -238,14 +238,16 @@ export class IngestPipeline {
       let meta = existing
       let text: string
       let kickoffOutput: KickoffOutput | null = null
-      if (meta && !reingest) {
+      // A cache whose text is gone (cleaned by hand, or never finished) cannot be reused: the file is parsed again.
+      const cachedText = meta && !reingest ? await readFile(join(root, cachePath(id, 'text.md')), 'utf-8').catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e))) : null
+      if (meta && cachedText !== null) {
         // R-ING-02: same content already indexed; remember the alias, skip parsing.
         if (meta.source !== file && !meta.aliases.includes(file)) {
           meta = { ...meta, aliases: [...meta.aliases, file] }
           job.controller.signal.throwIfAborted()
           await this.writeMeta(meta)
         }
-        text = await readFile(join(root, cachePath(id, 'text.md')), 'utf-8')
+        text = cachedText
       } else {
         const parsed = await this.parse(file, bytes, id)
         meta = {

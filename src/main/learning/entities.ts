@@ -8,7 +8,7 @@ import { IMPACT_DIR } from '../audit/impact'
 import { readClaimFiles } from '../fs/claims'
 import { sha256 } from '../fs/internal-writes'
 import { VersionConflict, type FileChange, type Writer } from '../fs/writer'
-import { cachePath, listMetas } from '../ingest/cache'
+import { cachePath, listMetas, metaFor } from '../ingest/cache'
 import { forgetJudgement } from '../sources/judgements'
 import type { QueueStore } from './queue-store'
 import { clearSearchCache } from '../workspace/search'
@@ -63,7 +63,7 @@ export async function deleteRaw(deps: { root: string; writer: Writer; trash?: (a
   let dropDir: string | null
   // A cache shared with another file is rewritten only if it is still what was read; when another name was added meanwhile it is read again.
   for (let attempt = 0; ; attempt++) {
-    meta = (await listMetas(deps.root)).find((m) => m.source === file || m.aliases.includes(file))
+    meta = metaFor(await listMetas(deps.root), file)
     const changes: FileChange[] = [{ path: file, content: null }]
     dropDir = null
     if (meta) {

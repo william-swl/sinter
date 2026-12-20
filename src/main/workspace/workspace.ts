@@ -6,7 +6,7 @@ import { basename, isAbsolute, join, relative, sep } from 'node:path'
 import type { Config, GlobalConfig, LogEvent } from '../../shared/schema'
 import type { WorkspaceView } from '../../shared/workspace'
 import { loadConceptTree, type ConceptTree } from '../fs/concepts'
-import { listMetas } from '../ingest/cache'
+import { listMetas, metaFor } from '../ingest/cache'
 import { rawKind } from '../ingest/detect'
 import { splitFrontmatter } from '../fs/frontmatter'
 import { readClaimFiles, type Claim } from '../fs/claims'
@@ -186,8 +186,14 @@ export class Workspace {
     )
     const metas = await listMetas(this.root)
     const indexed = new Set(metas.flatMap((m) => [m.source, ...m.aliases]))
-    const sectionCounts = new Map(metas.flatMap((m) => [m.source, ...m.aliases].map((f) => [f, m.sections.length] as const)))
-    const renderProblems = new Map(metas.flatMap((m) => (m.render_problem ? [m.source, ...m.aliases].map((f) => [f, m.render_problem!] as const) : [])))
+    const sectionCounts = new Map([...indexed].map((f) => [f, metaFor(metas, f)!.sections.length] as const))
+    // A file ingested again has an older cache beside the new one: what is shown is the newest cache's, so a render problem that the new one no longer has is gone.
+    const renderProblems = new Map(
+      [...indexed].flatMap((f) => {
+        const problem = metaFor(metas, f)?.render_problem
+        return problem ? [[f, problem] as const] : []
+      })
+    )
     return {
       root: this.root,
       graph: await readGraph(this.root),

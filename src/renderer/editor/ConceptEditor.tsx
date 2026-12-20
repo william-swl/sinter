@@ -58,7 +58,8 @@ export function DraftPrompt() {
               return setFailure({ prompt, id, reason: 'write' })
             }
           }
-          if (!here()) return
+          // Another workspace is open now: the question about this one's drafts is over, and must not hold every later guard.
+          if (!here()) return void (useDrafts.getState().confirm === prompt && prompt.done(false))
           // Only the text that was written is let go; a draft typed into meanwhile is still unsaved.
           const now = useDrafts.getState()
           if (now.notes[id] === note && now.claims[id] === claim) discard([id])
@@ -68,7 +69,9 @@ export function DraftPrompt() {
           return setFailure({ prompt, id, reason: 'write' })
         }
       }
-      prompt.done(true)
+      // Text typed into a draft while it was being saved is unsaved: the person stays where they are instead of losing it.
+      const left = useDrafts.getState()
+      prompt.done(!prompt.ids.some((id) => left.notes[id] || left.claims[id]))
     } finally {
       setSaving(false)
     }
