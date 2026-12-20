@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
-import type { Protocol, ProviderEntry, RouteEntry, SettingsView, TestResult } from '../../shared/settings'
+import type { DetectedCli, Protocol, ProviderEntry, RouteEntry, SettingsView, TestResult } from '../../shared/settings'
 import type { TaskType } from '../../shared/schema'
 import { useSettingsDialog } from '../store/settings'
 import { useWorkspace } from '../store/workspace'
@@ -14,6 +14,7 @@ import { useSearchEngine, setSearchEngine } from '../browser/engine'
 import { healthProblemText } from '../workspace/problems'
 import { ModelFlowGraph, LIGHT_TASKS } from './ModelFlowGraph'
 import { NodeConfigPopover } from './NodeConfigPopover'
+import { ModelPicker, modelGroups } from './ModelPicker'
 import type { CacheStats } from '../../shared/workspace'
 
 /** R-PROV-17 / R-PROV-18: providers, API keys and routing (prototype `settings-providers`). */
@@ -28,6 +29,8 @@ export const guessProtocol = (key: string): Protocol | null => (key.startsWith('
 const clean = (e: Error) => e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
 const MODEL_REQUIRED = 'model_required'
+/** A route that could not be written: the error is already on show, and the dialog stays open on what was typed. */
+const SAVE_FAILED = 'save_failed'
 
 function Dialog() {
   const { t } = useTranslation()
@@ -40,7 +43,15 @@ function Dialog() {
   const [confirmShared, setConfirmShared] = useState(false)
   const [discard, setDiscard] = useState<{ run: () => void } | null>(null)
   // R-PROV-23: one list refresh at a time; its answer is dropped once the dialog is gone.
-  const [refreshing, setRefreshing] = useState<string | null>(null)
+  const [refreshing, setRefreshing] = useState<ReadonlySet<string>>(new Set())
+  // R-PROV-27: what was found on this machine; one search at a time, and an answer that is no longer the newest is dropped.
+  const [detected, setDetected] = useState<DetectedCli[] | null>(null)
+  const [detecting, setDetecting] = useState(true)
+  const detectSeq = useRef(0)
+  // These outlive the routes' remounts: a change that went through must not send the person back to the shared view or fold the flow.
+  const [scope, setScope] = useState<'global' | 'project'>('global')
+  const [affinity, setAffinity] = useState(true)
+  const [flowOpen, setFlowOpen] = useState(() => !!useSettingsDialog.getState().task)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -65,22 +76,26 @@ function Dialog() {
   useEffect(() => {
     if (ask === seenAsk.current) return
     seenAsk.current = ask
-    if (focusTask || wantsPipeline) confirmProvider(() => (setEditing(null), setTab('pipeline')))
+    if (focusTask || wantsPipeline) confirmProvider(() => (setEditing(null), setTab('pipeline'), setFlowOpen(true)))
   })
   const close = useCallback(async () => {
     try {
       await flush.current()
     } catch (e) {
-      if ((e as Error).message === MODEL_REQUIRED) return setTab('pipeline')
+      // Whatever stopped the save keeps the dialog open on it: closing would drop what was typed without a word.
+      if ((e as Error).message === MODEL_REQUIRED) return (setTab('pipeline'), setFlowOpen(true))
+      if ((e as Error).message === SAVE_FAILED) return setFlowOpen(true)
+      return setError(clean(e as Error))
     }
     hide()
   }, [hide])
 
+  /** Resolves false when the settings could not be read; that error is then what the dialog shows. */
   const load = useCallback(
     () =>
       window.sinter.settings.get().then(
-        (v) => (setView(v), setError('')),
-        (e: Error) => setError(clean(e))
+        (v) => (setView(v), setError(''), true),
+        (e: Error) => (setError(clean(e)), false)
       ),
     []
   )
@@ -88,9 +103,31 @@ function Dialog() {
     void load()
   }, [load])
 
+  const detect = useCallback(async (fresh = false) => {
+    const mine = ++detectSeq.current
+    setDetecting(true)
+    try {
+      const found = await window.sinter.settings.detectClis(fresh)
+      if (mine === detectSeq.current && mounted.current) setDetected(found)
+    } catch {
+      if (mine === detectSeq.current && mounted.current) setDetected((prev) => prev ?? [])
+    } finally {
+      if (mine === detectSeq.current && mounted.current) setDetecting(false)
+    }
+  }, [])
+  // The first look runs as the dialog opens (the login shell is read afresh, so a tool installed a moment ago is seen).
+  useEffect(() => {
+    const mine = ++detectSeq.current
+    const done = () => mine === detectSeq.current && mounted.current
+    window.sinter.settings.detectClis(true).then(
+      (found) => done() && (setDetected(found), setDetecting(false)),
+      () => done() && (setDetected((prev) => prev ?? []), setDetecting(false))
+    )
+  }, [])
+
   const refresh = async (id: string) => {
-    if (refreshing) return
-    setRefreshing(id)
+    if (refreshing.has(id)) return
+    setRefreshing((prev) => new Set(prev).add(id))
     try {
       const r = await window.sinter.settings.refreshModels(id)
       if (!mounted.current) return
@@ -100,7 +137,7 @@ function Dialog() {
     } catch (e) {
       if (mounted.current) toast({ tone: 'error', title: t('settings.refreshFailed'), detail: clean(e as Error) })
     } finally {
-      if (mounted.current) setRefreshing(null)
+      if (mounted.current) setRefreshing((prev) => new Set([...prev].filter((x) => x !== id)))
     }
   }
 
@@ -112,9 +149,8 @@ function Dialog() {
       await load()
       return true
     } catch (e) {
-      // What was written before the failure is on disk: show it, then say what went wrong.
-      await load()
-      setError(clean(e as Error))
+      // What was written before the failure is on disk: show it, then say what went wrong. If it cannot even be read, that is the newer news and stays.
+      if (await load()) setError(clean(e as Error))
       return false
     }
   }
@@ -128,12 +164,117 @@ function Dialog() {
     setBusy(true)
     try {
       // A route still missing its model stops the change and shows that row, as closing does.
-      const blocked = await flush.current().then(() => false, (e: Error) => e.message === MODEL_REQUIRED)
+      const blocked = await flush.current().then(
+        () => false,
+        (e: Error) => (e.message !== MODEL_REQUIRED && e.message !== SAVE_FAILED && setError(clean(e)), true)
+      )
       if (blocked) return setTab('pipeline')
       if (await run(job)) setEpoch((n) => n + 1)
     } finally {
       setBusy(false)
     }
+  }
+
+  const cliIds: string[] = detected?.map((d) => d.id) ?? []
+  const [moreModels, setMoreModels] = useState<ReadonlySet<string>>(new Set())
+  const recheck = async () => {
+    // One look at everything: the shell's environment is read again, the providers are probed, and the tools are searched for.
+    await Promise.allSettled([window.sinter.providers.recheck(), detect(true)])
+  }
+  /** A provider that failed its check says why; when the check gave no reason its own detail is shown, so the card is never silent. */
+  const failure = (h: { ok: boolean | null; problem?: Parameters<typeof healthProblemText>[1]; detail?: string } | undefined) =>
+    h?.ok === false && <div className="text-xs text-danger">{h.problem ? healthProblemText(t, h.problem) : h.detail || t('settings.providerFailed')}</div>
+  const removeNote = (p: ProviderEntry) =>
+    removing === p.id && (
+      <div className="mt-1.5 text-xs text-danger" role="alert" data-testid="remove-confirm">
+        {p.type === 'api_key' && p.key === 'saved' ? t('settings.removeAndKey', { id: p.id }) : t('settings.removeAsk', { id: p.id })}
+      </div>
+    )
+  const actions = (p: ProviderEntry) =>
+    removing === p.id ? (
+      <>
+        <button
+          className="l-btn px-2 border-danger text-danger"
+          disabled={busy}
+          aria-busy={busy}
+          onClick={() => {
+            setRemoving(null)
+            void change(() => window.sinter.settings.removeProvider(p.id))
+          }}
+        >
+          {t('settings.confirmRemove')}
+        </button>
+        <button key="cancel-remove" className="l-btn l-btn-subtle px-2" autoFocus onClick={() => setRemoving(null)}>
+          {t('settings.cancel')}
+        </button>
+      </>
+    ) : (
+      <>
+        <button className="l-btn l-btn-subtle px-2" aria-label={`${t('settings.refreshModels')} · ${p.id}`} aria-busy={refreshing.has(p.id)} disabled={refreshing.has(p.id)} onClick={() => void refresh(p.id)}>
+          ↻
+        </button>
+        <button className="l-btn l-btn-subtle px-2" onClick={() => confirmProvider(() => setEditing(p))}>
+          {t('settings.edit')}
+        </button>
+        <button className="l-btn l-btn-subtle px-2 text-fg-3 hover:text-danger" onClick={() => setRemoving(p.id)}>
+          {t('settings.remove')}
+        </button>
+      </>
+    )
+  /** R-PROV-27: one tool found (or not) on this machine, with its state, its models and what can be done with it. */
+  const cliCard = (tool: DetectedCli) => {
+    const p = view?.providers.find((x) => x.id === tool.id)
+    const h = health?.providers.find((x) => x.id === tool.id)
+    const name = tool.dialect === 'claude' ? 'Claude Code CLI' : 'Codex CLI'
+    const dot = !tool.installed ? 'bg-blind' : h?.ok === false ? 'bg-danger' : tool.authStatus === 'unauthenticated' ? 'bg-exploring' : 'bg-mastered'
+    const state = !tool.installed
+      ? t('settings.cliNotInstalled', { command: tool.dialect })
+      : tool.authStatus === 'ready'
+        ? t('settings.cliReady')
+        : tool.authStatus === 'unauthenticated'
+          ? t('settings.cliUnauth')
+          : t('settings.cliUnknown')
+    const all = moreModels.has(tool.id)
+    const shown = all ? tool.models : tool.models.slice(0, 4)
+    return (
+      <div key={tool.id} className={`p-2.5 rounded-lg border ${tool.installed ? 'border-line-subtle' : 'border-dashed border-line-subtle opacity-80'}`} data-testid="cli-card" data-cli={tool.id} onKeyDown={removing === tool.id ? onEscape(() => setRemoving(null)) : undefined}>
+        <div className="flex items-center gap-1.5">
+          <span className={`inline-block w-1.5 h-1.5 rounded-full ${dot}`} />
+          <b className="text-fg">{name}</b>
+          {tool.version && <span className="ml-auto font-mono-num text-2xs text-fg-3 truncate">{tool.version}</span>}
+        </div>
+        <div className="mt-1 text-xs text-fg-2" data-testid="cli-state">{state}</div>
+        {failure(h)}
+        {tool.installed && shown.length > 0 && (
+          <div className="mt-1.5 flex flex-wrap gap-1" data-testid="cli-models">
+            {shown.map((m) => (
+              <span key={m.id} className={`px-2 rounded-full border text-2xs font-mono-num ${m.isDefault ? 'border-line-accent text-accent-soft' : 'border-line-subtle text-fg-2'}`}>
+                {m.id}
+                {m.isDefault ? ` · ${t('settings.cliDefault')}` : ''}
+              </span>
+            ))}
+            {tool.models.length > 4 && (
+              <button type="button" className="px-2 rounded-full border border-line-subtle text-2xs text-fg-2 hover:text-fg" aria-expanded={all} onClick={() => setMoreModels((prev) => (all ? new Set([...prev].filter((x) => x !== tool.id)) : new Set(prev).add(tool.id)))}>
+                {all ? t('settings.cliLess') : `+${tool.models.length - 4}`}
+              </button>
+            )}
+          </div>
+        )}
+        {tool.installed && tool.cacheMissing && <div className="mt-1.5 text-xs text-exploring" data-testid="cli-cache-missing">{t('settings.cliCacheMissing', { command: tool.dialect })}</div>}
+        {removeNote(p ?? ({ id: tool.id, type: 'cli', key: 'not_needed', scope: 'global' } as ProviderEntry))}
+        <div className="mt-2 flex items-center gap-1">
+          {p ? (
+            actions(p)
+          ) : (
+            tool.installed && (
+              <button type="button" className="l-btn l-btn-primary px-2" disabled={busy} aria-busy={busy} onClick={() => void change(() => window.sinter.settings.saveProvider({ type: 'cli', id: tool.id, scope: 'global', command: tool.dialect }))}>
+                {t('settings.cliEnable')}
+              </button>
+            )
+          )}
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -224,69 +365,44 @@ function Dialog() {
           ))}
         </div>
         <div role="tabpanel" id="settings-panel-pipeline" aria-labelledby="settings-tab-pipeline" hidden={tab !== 'pipeline'}>
-        <div className="mt-3">
-          <ProviderPanel full />
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="m-0 text-xs font-semibold text-fg-2">{t('settings.connections')}</h3>
+          <span className="flex items-center gap-1.5">
+            <button type="button" className="l-btn l-btn-sm" disabled={detecting} aria-busy={detecting} onClick={() => void recheck()}>
+              {t('settings.redetect')}
+            </button>
+            {!editing && (
+              <button type="button" className="l-btn l-btn-sm" onClick={() => setEditing('new')}>
+                + {t('settings.add')}
+              </button>
+            )}
+          </span>
         </div>
-        <h3 className="mt-4 mb-1.5 text-xs font-semibold text-fg-2">{t('settings.providers')}</h3>
-        <div className="grid grid-cols-2 gap-x-2">
-        {view?.providers.map((p) => {
-          const h = health?.providers.find((x) => x.id === p.id)
-          const dot = h?.ok === true ? 'bg-mastered' : h?.ok === false ? 'bg-danger' : 'bg-blind'
-          const confirming = removing === p.id
-          return (
-            <div key={p.id} className="mt-1.5 p-2.5 rounded-lg border border-line-subtle flex items-start justify-between gap-3" data-testid="provider-card" onKeyDown={confirming ? onEscape(() => setRemoving(null)) : undefined}>
-              <div className="min-w-0">
-                <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1.5 ${dot}`} />
-                <b className="text-fg">{p.id}</b>
-                {p.scope === 'project' && <span className="ml-1.5 px-1.5 rounded text-2xs bg-exploring/20 text-exploring">{t('settings.projectOnly')}</span>}{' '}
-                <span className="font-mono-num text-xs text-fg-2">{describe(p, t)}</span>
-                {h?.ok === false && h.problem && <div className="text-xs text-danger">{healthProblemText(t, h.problem)}</div>}
-                <div className="text-2xs text-fg-3" data-testid="model-count">{t('settings.modelCount', { n: p.models?.length ?? 0 })}</div>
-                {p.key === 'env' && <div className="text-xs text-fg-3">{t('settings.usingEnv', { env: p.api_key_env })}</div>}
-                {p.key === 'none' && p.type === 'api_key' && <div className="text-xs text-exploring">{t('settings.noKey')}</div>}
-                {confirming && (
-                  <div className="mt-1.5 text-xs text-danger" role="alert" data-testid="remove-confirm">
-                    {p.type === 'api_key' && p.key === 'saved' ? t('settings.removeAndKey', { id: p.id }) : t('settings.removeAsk', { id: p.id })}
-                  </div>
-                )}
+        <ProviderPanel full compact />
+        <div className="grid grid-cols-2 max-[760px]:grid-cols-1 gap-2 mt-2" data-testid="provider-cards">
+          {detected?.map((tool) => cliCard(tool))}
+          {view?.providers.filter((p) => !cliIds.includes(p.id)).map((p) => {
+            const h = health?.providers.find((x) => x.id === p.id)
+            const dot = h?.ok === true ? 'bg-mastered' : h?.ok === false ? 'bg-danger' : 'bg-blind'
+            return (
+              <div key={p.id} className="p-2.5 rounded-lg border border-line-subtle flex items-start justify-between gap-3" data-testid="provider-card" onKeyDown={removing === p.id ? onEscape(() => setRemoving(null)) : undefined}>
+                <div className="min-w-0">
+                  <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1.5 ${dot}`} />
+                  <b className="text-fg">{p.id}</b>
+                  {p.scope === 'project' && <span className="ml-1.5 px-1.5 rounded text-2xs bg-exploring/20 text-exploring">{t('settings.projectOnly')}</span>}{' '}
+                  <span className="font-mono-num text-xs text-fg-2">{describe(p, t)}</span>
+                  {failure(h)}
+                  <div className="text-2xs text-fg-3" data-testid="model-count">{t('settings.modelCount', { n: p.models?.length ?? 0 })}</div>
+                  {p.key === 'env' && <div className="text-xs text-fg-3">{t('settings.usingEnv', { env: p.api_key_env })}</div>}
+                  {p.key === 'none' && p.type === 'api_key' && <div className="text-xs text-exploring">{t('settings.noKey')}</div>}
+                  {removeNote(p)}
+                </div>
+                <div className="shrink-0 flex items-center gap-1">{actions(p)}</div>
               </div>
-              <div className="shrink-0 flex items-center gap-1">
-                {confirming ? (
-                  <>
-                    <button
-                      className="l-btn px-2 border-danger text-danger"
-                      disabled={busy}
-                      aria-busy={busy}
-                      onClick={() => {
-                        setRemoving(null)
-                        void change(() => window.sinter.settings.removeProvider(p.id))
-                      }}
-                    >
-                      {t('settings.confirmRemove')}
-                    </button>
-                    <button key="cancel-remove" className="l-btn l-btn-subtle px-2" autoFocus onClick={() => setRemoving(null)}>
-                      {t('settings.cancel')}
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button className="l-btn l-btn-subtle px-2" aria-label={`${t('settings.refreshModels')} · ${p.id}`} aria-busy={refreshing === p.id} disabled={!!refreshing} onClick={() => void refresh(p.id)}>
-                      ↻
-                    </button>
-                    <button className="l-btn l-btn-subtle px-2" onClick={() => confirmProvider(() => setEditing(p))}>
-                      {t('settings.edit')}
-                    </button>
-                    <button className="l-btn l-btn-subtle px-2 text-fg-3 hover:text-danger" onClick={() => setRemoving(p.id)}>
-                      {t('settings.remove')}
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          )
-        })}
+            )
+          })}
         </div>
-        {editing ? (
+        {editing && (
           <ProviderForm
             key={editing === 'new' ? 'new' : `${editing.scope}:${editing.id}`}
             entry={editing === 'new' ? null : editing}
@@ -298,15 +414,31 @@ function Dialog() {
             onSaved={() => {
               setEditing(null)
               void load()
+              void detect()
             }}
           />
-        ) : (
-          <button className="l-btn mt-2 px-3" onClick={() => setEditing('new')}>
-            + {t('settings.add')}
-          </button>
         )}
 
-          {view && <Routing key={`${epoch}:${root}`} view={view} run={run} change={change} busy={busy} register={(fn) => (flush.current = fn)} focusTask={focusTask} refreshing={refreshing} onRefresh={(id) => void refresh(id)} />}
+          {view && (
+            <Routing
+              key={`${epoch}:${root}`}
+              view={view}
+              detected={detected}
+              run={run}
+              change={change}
+              busy={busy}
+              register={(fn) => (flush.current = fn)}
+              focusTask={focusTask}
+              refreshing={refreshing}
+              onRefresh={(id) => void refresh(id)}
+              scope={scope}
+              setScope={setScope}
+              affinity={affinity}
+              setAffinity={setAffinity}
+              flowOpen={flowOpen}
+              setFlowOpen={setFlowOpen}
+            />
+          )}
         </div>
         <div role="tabpanel" id="settings-panel-general" aria-labelledby="settings-tab-general" hidden={tab !== 'general'}>
         <h3 className="mt-5 mb-1.5 text-xs font-semibold text-fg-2">{t('settings.browser')}</h3>
@@ -581,14 +713,33 @@ function ProviderForm({
 
 type Edits = Record<string, { model?: string; family?: string }>
 
-function Routing({ view, run, change, busy, register, focusTask, refreshing, onRefresh }: { view: SettingsView; run: (job: () => Promise<unknown>) => Promise<boolean>; change: (job: () => Promise<unknown>) => Promise<void>; busy: boolean; register: (flush: () => Promise<void>) => void; focusTask: string | null; refreshing: string | null; onRefresh: (id: string) => void }) {
+/** The tasks a single main model covers when nothing is routed yet: the ones every project needs (the rigor check's two stay for the person to choose). */
+const MAIN_TASKS: TaskType[] = ['chat_primary', 'queue_resolver', 'wiki_compiler', 'session_summarizer', 'raw_router', 'pdf_vision']
+
+interface RoutingProps {
+  view: SettingsView
+  detected: DetectedCli[] | null
+  run: (job: () => Promise<unknown>) => Promise<boolean>
+  change: (job: () => Promise<unknown>) => Promise<void>
+  busy: boolean
+  register: (flush: () => Promise<void>) => void
+  focusTask: string | null
+  refreshing: ReadonlySet<string>
+  onRefresh: (id: string) => void
+  scope: 'global' | 'project'
+  setScope: (scope: 'global' | 'project') => void
+  affinity: boolean
+  setAffinity: (on: boolean) => void
+  flowOpen: boolean
+  setFlowOpen: (open: boolean) => void
+}
+
+function Routing({ view, detected, run, change, busy, register, focusTask, refreshing, onRefresh, scope, setScope, affinity, setAffinity, flowOpen, setFlowOpen }: RoutingProps) {
   const { t } = useTranslation()
   const ids = view.providers.map((p) => p.id)
-  const [scope, setScope] = useState<'global' | 'project'>('global')
   // The project view only exists while the project has overrides to show.
   const shown = view.overrides ? scope : 'global'
   const [selected, setSelected] = useState<TaskType | null>((focusTask as TaskType | null) ?? null)
-  const [affinity, setAffinity] = useState(true)
   const [stats, setStats] = useState<CacheStats | null>(null)
   const [running, setRunning] = useState<ReadonlySet<TaskType>>(new Set())
   const root = useRef<HTMLDivElement>(null)
@@ -663,7 +814,7 @@ function Routing({ view, run, change, busy, register, focusTask, refreshing, onR
     const edit = edits.current[key]
     const route = pending[key] ?? stored(sc, task)
     // A provider of another kind was chosen and no model was given yet: say so beside the node instead of leaving it unsaved without a word.
-    const lacks = () => (setMissing(prev => new Set(prev).add(key)), setSelected(task), setScope(sc), 'missing' as const)
+    const lacks = () => (setMissing(prev => new Set(prev).add(key)), setSelected(task), setScope(sc), setFlowOpen(true), 'missing' as const)
     if (route && !route.model && !edit?.model?.trim()) return lacks()
     if (!edit || !route) return void delete edits.current[key]
     const model = edit.model?.trim() || route.model
@@ -674,18 +825,24 @@ function Routing({ view, run, change, busy, register, focusTask, refreshing, onR
     // The typed text is let go only once it was written; a failed save keeps it for another try, and text typed meanwhile is not dropped.
     if (await set(task, sc, { provider: route.provider, model, ...(family ? { family } : {}) })) {
       if (edits.current[key] === edit) delete edits.current[key]
+      return
     }
+    return 'failed' as const
   }
   useEffect(() => {
     register(async () => {
       let blocked = false
+      let failed = false
       // A provider picked with no model typed yet has no edit, but is just as unfinished.
       for (const key of new Set([...Object.keys(edits.current), ...Object.keys(pending)])) {
         const [sc, task] = key.split('|') as ['global' | 'project', TaskType]
-        if ((await commit(sc, task)) === 'missing') blocked = true
+        const outcome = await commit(sc, task)
+        if (outcome === 'missing') blocked = true
+        if (outcome === 'failed') failed = true
       }
       // A route that still has no model is not saved; the dialog stays open on it instead of closing over a node that was never written.
       if (blocked) throw new Error(MODEL_REQUIRED)
+      if (failed) throw new Error(SAVE_FAILED)
     })
   })
 
@@ -710,14 +867,14 @@ function Routing({ view, run, change, busy, register, focusTask, refreshing, onR
   // R-PROV-24: presets only rearrange routes the person already has; no model name is made up.
   const effective = (task: TaskType) => entries[task] ?? (shown === 'project' ? view.routing[task] : undefined)
   // One change at a time, like removing a provider: what is typed is saved first, a failure half-way reloads what was written, and a success starts the routes afresh.
-  const applyAll = async (tasks: TaskType[], source: RouteEntry | undefined, title: string) => {
+  const applyAll = async (tasks: TaskType[], source: RouteEntry | undefined, title: string | null) => {
     if (!source || busy) return
     let done = false
     await change(async () => {
       for (const task of tasks) await window.sinter.settings.setRoute({ task, scope: shown, route: source })
       done = true
     })
-    if (done) toast({ tone: 'success', title })
+    if (done && title) toast({ tone: 'success', title })
   }
   const tiered = () => {
     const light = LIGHT_TASKS.filter((x) => view.tasks.includes(x))
@@ -725,12 +882,33 @@ function Routing({ view, run, change, busy, register, focusTask, refreshing, onR
   }
   const unified = () => applyAll(view.tasks.filter((x) => x !== 'chat_primary'), effective('chat_primary'), t('settings.presetUnifiedDone'))
   const canPreset = !!effective('chat_primary') || LIGHT_TASKS.some((x) => effective(x))
+  // R-PROV-28: "single" is when every routed task goes through the main model; the picker then moves them all, otherwise it moves the main model alone.
+  const main = effective('chat_primary')
+  const routed = view.tasks.filter((x) => effective(x))
+  const single = !!main && routed.every((x) => effective(x)?.provider === main.provider && effective(x)?.model === main.model)
+  const groups = modelGroups(view, detected, main)
+  const pickMain = (provider: string, model: string) => {
+    const next: RouteEntry = { provider, model }
+    const tasks = single || !main ? [...new Set([...MAIN_TASKS.filter((x) => view.tasks.includes(x)), ...routed])] : (['chat_primary'] as TaskType[])
+    void applyAll(tasks, next, null)
+  }
+  const cancelNode = () => {
+    if (!open) return
+    delete edits.current[key]
+    clearPending(key)
+    setSelected(null)
+  }
+  const followMain = () => {
+    if (!open || !main || open === 'chat_primary') return
+    delete edits.current[key]
+    void set(open, shown, { provider: main.provider, model: main.model, ...(route?.family ? { family: route.family } : {}) }).then((ok) => ok && setSelected(null))
+  }
 
   return (
     <div ref={root}>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <h3 className="m-0 text-xs font-semibold text-fg-2">{t('settings.pipeline')}</h3>
+          <h3 className="m-0 text-xs font-semibold text-fg-2">{t('settings.mainModel')}</h3>
           {view.overrides && (
             <span className="inline-flex rounded-lg border border-line-subtle p-0.5" role="group" aria-label={t('settings.scopeSwitch')}>
               {(['global', 'project'] as const).map((sc) => (
@@ -741,34 +919,58 @@ function Routing({ view, run, change, busy, register, focusTask, refreshing, onR
             </span>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-2xs text-fg-3">{t('settings.presets')}</span>
-          <button type="button" className="l-btn l-btn-sm" disabled={!canPreset || busy} onClick={() => void tiered()}>{t('settings.presetTiered')}</button>
-          <button type="button" className="l-btn l-btn-sm" disabled={!effective('chat_primary') || busy} onClick={() => void unified()}>{t('settings.presetUnified')}</button>
-          <button type="button" className="l-pill" aria-pressed={affinity} onClick={() => setAffinity((a) => !a)}>{t('settings.affinity')}</button>
-        </div>
       </div>
       {shown === 'project' && <p className="m-0 mt-1 text-meta text-fg-3">{t('settings.projectNote')}</p>}
-      <ModelFlowGraph view={view} scope={shown} entries={entries} selected={open} lit={focusTask} running={running} affinity={affinity} stats={stats} onSelect={(task) => setSelected(task)} />
-      {open && (
-        <NodeConfigPopover
-          key={`${shown}|${open}`}
-          task={open}
-          scope={shown}
-          route={route}
-          inherited={view.routing[open]}
-          missing={missing.has(key)}
-          saved={saved === key}
-          refreshing={!!route && refreshing === route.provider}
-          choices={ids}
-          options={suggestions(view, route?.provider)}
-          onProvider={(next, previous, row) => pick(open, next, previous, row)}
-          onEdit={(edit) => (edits.current[key] = { ...edits.current[key], ...edit })}
-          onCommit={() => void commit(shown, open)}
-          onRefresh={() => route && onRefresh(route.provider)}
-          onClose={() => void commit(shown, open).then((r) => r !== 'missing' && setSelected(null))}
-        />
-      )}
+      <div className="mt-1.5">
+        <ModelPicker groups={groups} value={main} ariaLabel={t('settings.mainModel')} disabled={busy} onPick={pickMain} />
+        <p className="m-0 mt-1 text-2xs text-fg-3">{t('settings.pickHint')}</p>
+      </div>
+      <div className="mt-2 grid grid-cols-2 max-[760px]:grid-cols-1 gap-2" role="group" aria-label={t('settings.presets')}>
+        <button type="button" className={`text-left rounded-lg border p-2.5 ${single ? 'border-line-accent bg-accent/10' : 'border-line-subtle hover:border-line-accent'}`} aria-pressed={single} disabled={!effective('chat_primary') || busy || single} onClick={() => void unified()}>
+          <b className="block text-fg text-ui">{t('settings.presetUnified')}</b>
+          <span className="text-xs text-fg-2">{stats?.summary.hitRate != null ? t('settings.presetUnifiedRate', { rate: Math.round(Math.min(1, stats.summary.hitRate) * 100) }) : t('settings.presetUnifiedHint')}</span>
+        </button>
+        <button type="button" className={`text-left rounded-lg border p-2.5 ${!single && main ? 'border-line-accent bg-accent/10' : 'border-line-subtle hover:border-line-accent'}`} aria-pressed={!single && !!main} disabled={!canPreset || busy} onClick={() => void tiered()}>
+          <b className="block text-fg text-ui">{t('settings.presetTiered')}</b>
+          <span className="text-xs text-fg-2">{t('settings.presetTieredHint')}</span>
+        </button>
+      </div>
+      <div className="mt-3 rounded-lg border border-line-subtle">
+        <button type="button" className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-ui text-fg" aria-expanded={flowOpen} aria-controls="settings-flow" onClick={() => setFlowOpen(!flowOpen)}>
+          <span>{t('settings.advancedFlow', { mode: t(single ? 'settings.modeSingle' : 'settings.modeTiered') })}</span>
+          <span aria-hidden="true" className="text-fg-3">{flowOpen ? '▾' : '▸'}</span>
+        </button>
+        {flowOpen && (
+          <div id="settings-flow" className="relative p-2 border-t border-line-subtle">
+            <div className="flex justify-end">
+              <button type="button" className="l-pill" aria-pressed={affinity} onClick={() => setAffinity(!affinity)}>{t('settings.affinity')}</button>
+            </div>
+            <ModelFlowGraph view={view} scope={shown} entries={entries} selected={open} lit={focusTask} running={running} affinity={affinity} stats={stats} onSelect={(task) => setSelected(task)} />
+            {open && (
+              <NodeConfigPopover
+                key={`${shown}|${open}`}
+                task={open}
+                scope={shown}
+                route={route}
+                inherited={view.routing[open]}
+                missing={missing.has(key)}
+                saved={saved === key}
+                refreshing={!!route && refreshing.has(route.provider)}
+                choices={ids}
+                options={suggestions(view, route?.provider)}
+                canFollow={!!main && open !== 'chat_primary'}
+                onProvider={(next, previous, row) => pick(open, next, previous, row)}
+                onEdit={(edit) => (edits.current[key] = { ...edits.current[key], ...edit })}
+                onCommit={() => void commit(shown, open)}
+                onRefresh={() => route && onRefresh(route.provider)}
+                onFollow={followMain}
+                onCancel={cancelNode}
+                onClose={() => void commit(shown, open).then((r) => r !== 'missing' && setSelected(null))}
+              />
+            )}
+          </div>
+        )}
+      </div>
     </div>
   )
 }

@@ -5,7 +5,7 @@ import { setLanguage } from '../../src/renderer/i18n'
 import { guessProtocol, SettingsDialog } from '../../src/renderer/settings/SettingsDialog'
 import { useSettingsDialog } from '../../src/renderer/store/settings'
 import type { SettingsView } from '../../src/shared/settings'
-import { fake } from './fake-sinter'
+import { fake, openFlow } from './fake-sinter'
 
 const view = (over: Partial<SettingsView> = {}): SettingsView => ({
   secure: true,
@@ -89,6 +89,7 @@ describe('settings dialog', () => {
   it('[R-PROV-21] switching to a CLI of another dialect clears the model, the same dialect keeps it, and the suggestions are the tool’s own', async () => {
     const user = userEvent.setup()
     render(<SettingsDialog />)
+    await openFlow(user)
     await screen.findAllByTestId('provider-card')
     await user.click(node('Chat answers'))
     await user.click(screen.getByLabelText('Chat answers · Model'))
@@ -104,6 +105,7 @@ describe('settings dialog', () => {
   it('[R-PROV-17] the default route and this project’s override are saved separately; “Use default” clears the override', async () => {
     const user = userEvent.setup()
     render(<SettingsDialog />)
+    await openFlow(user)
     await screen.findAllByTestId('provider-card')
     vi.mocked(fake().settings.setRoute).mockClear()
     await user.click(node('Chat answers'))
@@ -150,6 +152,7 @@ describe('settings dialog', () => {
     vi.mocked(fake().settings.useShared).mockImplementation(() => new Promise<void>((r) => (finish = r)))
     vi.mocked(fake().settings.setRoute).mockClear()
     render(<SettingsDialog />)
+    await openFlow(user)
     const banner = await screen.findByTestId('project-banner')
     await project(user)
     await user.click(node('Source routing'))
@@ -276,6 +279,7 @@ describe('settings dialog', () => {
     const user = userEvent.setup()
     vi.mocked(fake().settings.get).mockResolvedValue(view({ tasks: ['chat_primary', 'wiki_compiler'], routing: { chat_primary: { provider: 'claude_cli', model: 'a' }, wiki_compiler: { provider: 'claude_cli', model: 'b' } }, overrides: null }))
     render(<SettingsDialog />)
+    await openFlow(user)
     await screen.findAllByTestId('provider-card')
     expect(node('Chat answers')).toBeInTheDocument()
     expect(screen.queryByText('chat_primary')).not.toBeInTheDocument()
@@ -290,6 +294,7 @@ describe('settings dialog', () => {
     const user = userEvent.setup()
     vi.mocked(fake().settings.get).mockResolvedValue(view({ tasks: ['chat_primary', 'wiki_compiler'], routing: { chat_primary: { provider: 'claude_cli', model: 'claude-opus-4-6' }, wiki_compiler: { provider: 'claude_cli', model: 'sonnet' } }, overrides: null }))
     render(<SettingsDialog />)
+    await openFlow(user)
     await screen.findAllByTestId('provider-card')
     await user.click(node('Chat answers'))
     const model = screen.getByLabelText('Chat answers · Model')
@@ -322,6 +327,7 @@ describe('settings dialog', () => {
       current = { ...current, routing: { chat_primary: route } }
     })
     render(<SettingsDialog />)
+    await openFlow(user)
     await screen.findAllByTestId('provider-card')
     await user.click(node('Chat answers'))
     const model = screen.getByLabelText('Chat answers · Model')
@@ -378,6 +384,7 @@ describe('settings dialog tabs, templates and focus', () => {
   it('[R-PROV-20] providers and the task graph share one pipeline tab; General holds the browser search engine', async () => {
     const user = userEvent.setup()
     render(<SettingsDialog />)
+    await openFlow(user)
     await screen.findAllByTestId('provider-card')
     expect(screen.getByRole('tab', { name: 'AI pipeline' })).toHaveAttribute('aria-selected', 'true')
     expect(document.getElementById('settings-panel-pipeline')).toBeVisible()
@@ -421,6 +428,7 @@ describe('settings dialog tabs, templates and focus', () => {
   it('[R-PROV-20] a saved route says so beside its node, and the model list offers the models already used and the ones the provider lists', async () => {
     const user = userEvent.setup()
     render(<SettingsDialog />)
+    await openFlow(user)
     await screen.findAllByTestId('provider-card')
     await user.click(node('Chat answers'))
     await user.click(screen.getByLabelText('Chat answers · Model'))

@@ -18,10 +18,13 @@ export function NodeConfigPopover({
   refreshing,
   choices,
   options,
+  canFollow,
   onProvider,
   onEdit,
   onCommit,
   onRefresh,
+  onFollow,
+  onCancel,
   onClose
 }: {
   task: TaskType
@@ -33,26 +36,31 @@ export function NodeConfigPopover({
   refreshing: boolean
   choices: string[]
   options: string[]
+  /** The main model exists and this is not the main task itself. */
+  canFollow: boolean
   onProvider: (route: RouteEntry | null, previous: RouteEntry | undefined, row: HTMLElement | null) => void
   onEdit: (edit: { model?: string; family?: string }) => void
   onCommit: () => void
   onRefresh: () => void
+  /** Route this task through the main model. */
+  onFollow: () => void
+  /** Leave without saving what was typed here. */
+  onCancel: () => void
   onClose: () => void
 }) {
   const { t } = useTranslation()
   const name = t(`settings.taskInfo.${task}.name`)
   const project = scope === 'project'
   return (
-    <section role="group" aria-label={name} data-testid="node-config" className="mt-3 p-3 rounded-lg border border-line-accent">
+    <section role="group" aria-label={name} data-testid="node-config" className="absolute right-3 top-12 z-20 w-[340px] max-w-[92%] p-3 rounded-lg border border-line-accent bg-elevated shadow-lg">
       <div className="flex items-start justify-between gap-3">
         <div>
           <b className="text-fg">{name}</b>
           <div className="text-2xs text-fg-3">{t(`settings.taskInfo.${task}.desc`)}</div>
           {saved && <div className="text-2xs text-mastered" role="status">{t('settings.routeSaved')}</div>}
         </div>
-        <button type="button" className="l-btn l-btn-subtle px-2" onClick={onClose}>{t('settings.closeNode')}</button>
       </div>
-      <div className="grid grid-cols-2 gap-2.5 mt-2" data-row>
+      <div className="grid grid-cols-1 gap-2.5 mt-2" data-row>
         <label className="block text-xs text-fg-2">
           {t('settings.prov')}
           <select
@@ -112,6 +120,11 @@ export function NodeConfigPopover({
       {project && route && (
         <button type="button" className="l-btn mt-2 px-3" onClick={() => onProvider(null, route, null)}>{t('settings.restoreInherit')}</button>
       )}
+      <div className="mt-3 flex flex-wrap justify-end gap-1.5">
+        {canFollow && <button type="button" className="l-btn px-3" onClick={onFollow}>{t('settings.followMain')}</button>}
+        <button type="button" className="l-btn l-btn-subtle px-3" onMouseDown={(e) => e.preventDefault()} onClick={onCancel}>{t('settings.cancel')}</button>
+        <button type="button" className="l-btn l-btn-primary px-3" onClick={onClose}>{t('settings.closeNode')}</button>
+      </div>
     </section>
   )
 }

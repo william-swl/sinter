@@ -13,7 +13,7 @@ import { useToasts } from '../../src/renderer/store/toasts'
 import { useWorkspace } from '../../src/renderer/store/workspace'
 import type { ClaimDoc, ClaimDraft } from '../../src/shared/claims'
 import type { SettingsView } from '../../src/shared/settings'
-import { fake, sampleView } from './fake-sinter'
+import { fake, openFlow, sampleView } from './fake-sinter'
 
 beforeEach(async () => {
   await setLanguage('en')
@@ -103,6 +103,7 @@ it('[R-PROV-19] closing while a task still has a provider but no model keeps the
   useSettingsDialog.setState({ open: true })
   vi.mocked(fake().settings.get).mockResolvedValue(view())
   render(<SettingsDialog />)
+  await openFlow(user)
   await user.click(await screen.findByRole('button', { name: 'Chat answers' }))
   await user.selectOptions(screen.getByLabelText(/Provider/), 'direct_api')
   await user.click(screen.getByRole('combobox', { name: /Model/ }))

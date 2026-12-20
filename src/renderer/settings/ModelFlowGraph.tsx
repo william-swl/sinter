@@ -6,7 +6,7 @@ import { savedTokens, type CacheStats } from '../../shared/workspace'
 /** R-PROV-24: where each task sits in the three stages (intake · exploring · verifying). */
 const NODE_W = 212
 const NODE_H = 84
-const COL_X = [0, 330, 660]
+const COL_X = [0, 310, 620]
 const SPOT: Record<TaskType, { col: 0 | 1 | 2; y: number }> = {
   pdf_vision: { col: 0, y: 0 },
   raw_router: { col: 0, y: 130 },
@@ -58,7 +58,7 @@ function taskCache(stats: CacheStats | null, task: TaskType): { rate: number | n
     task === 'chat_primary'
       ? stats.sessions.reduce<[number, number]>((a, s) => [a[0] + s.input, a[1] + s.cacheRead], [0, 0])
       : (([b]) => [b?.input ?? 0, b?.cacheRead ?? 0] as [number, number])(stats.background.filter((b) => b.task === task))
-  return input > 0 ? { rate: read / input, saved: savedTokens(read) } : null
+  return input > 0 ? { rate: Math.min(1, read / input), saved: savedTokens(read) } : null
 }
 
 export function ModelFlowGraph({
@@ -114,7 +114,7 @@ export function ModelFlowGraph({
     return `M ${x1} ${y1} C ${x1 + mid} ${y1}, ${b.x - mid} ${y2}, ${b.x} ${y2}`
   }
   return (
-    <div className="overflow-x-auto" data-testid="flow-graph">
+    <div className="overflow-x-auto p-2" data-testid="flow-graph">
       <div className="relative mt-2" style={{ width, height: height + 24 }}>
         {(['stageIntake', 'stageExplore', 'stageVerify'] as const).map((s, i) => (
           <div key={s} className="absolute top-0 text-2xs font-semibold uppercase tracking-wide text-fg-3" style={{ left: COL_X[i] }}>
@@ -160,10 +160,10 @@ export function ModelFlowGraph({
                 <span className="mt-1 block truncate text-xs font-mono-num text-fg-body" title={route ? `${route.provider} · ${route.model}` : undefined}>
                   {route ? `${route.provider} · ${route.model || t('chooseModel')}` : t('settings.unrouted')}
                 </span>
-                <span className="mt-1 flex items-center justify-between gap-1 text-2xs text-fg-3">
-                  <span data-testid={`cache-${task}`}>{cache ? `${Math.round((cache.rate ?? 0) * 100)}% · ${t('settings.cacheSaved', { n: k(cache.saved) })}` : t('settings.noCacheYet')}</span>
-                  {affinity && pool.has(task) && <span className="text-mastered">{t('settings.cachePool')}</span>}
-                  {slow && <span className="text-exploring" data-testid="cli-latency">{t('settings.cliSlow')}</span>}
+                <span className="mt-1 flex items-center justify-between gap-1 text-2xs text-fg-3 min-w-0">
+                  <span className="truncate min-w-0" data-testid={`cache-${task}`}>{cache ? `${Math.round((cache.rate ?? 0) * 100)}% · ${t('settings.cacheSaved', { n: k(cache.saved) })}` : t('settings.noCacheYet')}</span>
+                  {affinity && pool.has(task) && <span className="text-mastered shrink-0">{t('settings.cachePool')}</span>}
+                  {slow && <span className="text-exploring shrink-0" data-testid="cli-latency">{t('settings.cliSlow')}</span>}
                 </span>
               </button>
             )

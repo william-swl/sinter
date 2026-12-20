@@ -8,7 +8,7 @@ import { SettingsDialog } from '../../src/renderer/settings/SettingsDialog'
 import { useSettingsDialog } from '../../src/renderer/store/settings'
 import { useWorkspace } from '../../src/renderer/store/workspace'
 import type { SettingsView } from '../../src/shared/settings'
-import { fake, sampleView } from './fake-sinter'
+import { fake, openFlow, sampleView } from './fake-sinter'
 
 beforeEach(async () => {
   await setLanguage('en')
@@ -113,6 +113,7 @@ it('[R-PROV-19] choosing a provider of another kind and leaving the model empty 
   useSettingsDialog.setState({ open: true })
   vi.mocked(fake().settings.get).mockResolvedValue(view())
   render(<SettingsDialog />)
+  await openFlow(user)
   await user.click(await screen.findByRole('button', { name: 'Chat answers' }))
   await user.selectOptions(screen.getByLabelText(/Provider/), 'direct_api')
   const model = screen.getByRole('combobox', { name: /Model/ })
@@ -154,6 +155,7 @@ it('[R-PROV-19] removing a provider while a route still has no model stops, and 
   useSettingsDialog.setState({ open: true })
   vi.mocked(fake().settings.get).mockResolvedValue(view())
   render(<SettingsDialog />)
+  await openFlow(user)
   await user.click(await screen.findByRole('button', { name: 'Chat answers' }))
   await user.selectOptions(screen.getByLabelText(/Provider/), 'direct_api')
   const cards = await screen.findAllByTestId('provider-card')

@@ -107,3 +107,10 @@ export function sampleView(over: Partial<WorkspaceView> = {}): WorkspaceView {
     ...over
   }
 }
+
+/** The staged flow starts folded (R-PROV-28); tests that work on its nodes open it first. */
+export async function openFlow(user: { click: (el: Element) => Promise<void> }): Promise<void> {
+  const { screen } = await import('@testing-library/react')
+  const toggle = await screen.findByRole('button', { name: /Advanced: staged flow/ })
+  if (toggle.getAttribute('aria-expanded') === 'false') await user.click(toggle)
+}

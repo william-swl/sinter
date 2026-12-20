@@ -9,9 +9,9 @@ import { circuitCauseText, healthProblemText } from './problems'
 /**
  * Provider health, config errors and the circuit breaker (R-PROV-06/07, R-FS-10).
  * Without `full` this is the alert strip at the bottom of the left pane: it shows only while something is wrong and can fold to one line.
- * With `full` (the settings dialog) every provider is listed, healthy or not.
+ * With `full` (the settings dialog) every provider is listed, healthy or not; with `compact` as well, only what needs action is shown (pauses and config errors) and the providers themselves are left to the cards beside it.
  */
-export function ProviderPanel({ full = false }: { full?: boolean }) {
+export function ProviderPanel({ full = false, compact = false }: { full?: boolean; compact?: boolean }) {
   const { t } = useTranslation()
   const status = useWorkspace((s) => s.providers)
   const resume = useWorkspace((s) => s.resume)
@@ -43,7 +43,8 @@ export function ProviderPanel({ full = false }: { full?: boolean }) {
   const open = status.circuit.open
   // R-PROV-07: when everything works there is one quiet line; any problem opens the details by itself.
   const healthy = !open && status.configErrors.length === 0 && status.providers.every((p) => p.ok !== false)
-  if (healthy && !full) return null
+  if (healthy && (!full || compact)) return null
+  if (compact && !status.circuit.providers?.length && status.circuit.cause?.kind !== 'tokens' && status.configErrors.length === 0) return null
   if (!full && folded)
     return (
       <div className="px-2.5 h-7 border-t border-line-subtle bg-inset text-meta shrink-0 flex items-center gap-2" data-testid="provider-summary">
@@ -87,9 +88,11 @@ export function ProviderPanel({ full = false }: { full?: boolean }) {
             <ChevronDown className="w-3 h-3" />
           </button>
         )}
-        <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" disabled={busy} onClick={() => void act(() => window.sinter.providers.recheck())}>
-          {t('providers.recheck')}
-        </button>
+        {!compact && (
+          <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" disabled={busy} onClick={() => void act(() => window.sinter.providers.recheck())}>
+            {t('providers.recheck')}
+          </button>
+        )}
         {/* Inside the settings dialog the person is already there. */}
         {!full && (
           <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => useSettingsDialog.getState().show()}>
@@ -98,7 +101,7 @@ export function ProviderPanel({ full = false }: { full?: boolean }) {
         )}
       </div>
 
-      {status.providers.filter((p) => full || p.ok === false).map((p) => {
+      {status.providers.filter((p) => !compact && (full || p.ok === false)).map((p) => {
         const problem = p.ok === false ? (p.problem ? healthProblemText(t, p.problem) : (p.detail ?? '')) : ''
         // Amber only for a provider that is itself paused, or for all of them while the shared token budget is spent.
         const paused = open && ((status.circuit.providers ?? []).some((c) => c.id === p.id) || status.circuit.cause?.kind === 'tokens')

@@ -8,7 +8,7 @@ import { useWorkspace } from '../../src/renderer/store/workspace'
 import { useToasts } from '../../src/renderer/store/toasts'
 import { useSettingsDialog } from '../../src/renderer/store/settings'
 import type { SettingsView } from '../../src/shared/settings'
-import { fake, sampleView } from './fake-sinter'
+import { fake, openFlow, sampleView } from './fake-sinter'
 
 const TASKS = ['chat_primary', 'queue_resolver', 'wiki_compiler', 'session_summarizer', 'raw_router', 'pdf_vision', 'evidence_auditor', 'adversarial_auditor'] as const
 const r = (provider: string, model: string, family?: string) => ({ provider, model, ...(family ? { family } : {}) })
@@ -50,7 +50,9 @@ describe('pipeline graph', () => {
   })
 
   it('[R-PROV-24] all eight tasks are nodes with their route and cache numbers; same-family rigor and compiler draw a warning; a CLI on a frequent task is flagged', async () => {
+    const user = userEvent.setup()
     render(<SettingsDialog />)
+    await openFlow(user)
     const graph = await screen.findByTestId('flow-graph')
     expect(within(graph).getAllByRole('button')).toHaveLength(8)
     expect(screen.getByRole('button', { name: 'Chat answers' })).toHaveTextContent('api · x-1')
@@ -70,7 +72,9 @@ describe('pipeline graph', () => {
 
   it('[R-PROV-24] different declared families draw no warning', async () => {
     vi.mocked(fake().settings.get).mockResolvedValue(view({ routing: { ...view().routing, adversarial_auditor: r('api', 'x-2', 'claude') } }))
+    const user = userEvent.setup()
     render(<SettingsDialog />)
+    await openFlow(user)
     await screen.findByTestId('flow-graph')
     expect(screen.queryByTestId('family-warning')).not.toBeInTheDocument()
   })
@@ -78,6 +82,7 @@ describe('pipeline graph', () => {
   it('[R-PROV-24] the project view shows inherited and overridden nodes, saves an override apart from the default, and “Use the shared default” clears it', async () => {
     const user = userEvent.setup()
     render(<SettingsDialog />)
+    await openFlow(user)
     await screen.findByTestId('flow-graph')
     await user.click(screen.getByRole('button', { name: 'This project only' }))
     expect(screen.getByRole('button', { name: 'Source routing' })).toHaveTextContent('Overridden')
@@ -96,15 +101,16 @@ describe('pipeline graph', () => {
   it('[R-PROV-24] the presets only reuse routes that exist: “Single model” copies the chat route to every task, “Cost tiered” puts the light tasks on one model', async () => {
     const user = userEvent.setup()
     render(<SettingsDialog />)
+    await openFlow(user)
     await screen.findByTestId('flow-graph')
     vi.mocked(fake().settings.setRoute).mockClear()
-    await user.click(screen.getByRole('button', { name: 'Cost tiered' }))
+    await user.click(screen.getByRole('button', { name: /^Tiered by role/ }))
     const calls = vi.mocked(fake().settings.setRoute).mock.calls.map(([c]) => c)
     expect(calls.map((c) => c.task).sort()).toEqual(['queue_resolver', 'raw_router', 'session_summarizer'])
     expect(new Set(calls.map((c) => JSON.stringify(c.route))).size).toBe(1)
     expect(calls[0]!.route).toEqual(r('claude_cli', 'm-small'))
     vi.mocked(fake().settings.setRoute).mockClear()
-    await user.click(screen.getByRole('button', { name: 'Single model' }))
+    await user.click(screen.getByRole('button', { name: /^One model for the whole flow/ }))
     const all = vi.mocked(fake().settings.setRoute).mock.calls.map(([c]) => c)
     expect(all).toHaveLength(7)
     expect(all.every((c) => JSON.stringify(c.route) === JSON.stringify(r('api', 'x-1')) && c.scope === 'global')).toBe(true)
@@ -123,7 +129,9 @@ describe('pipeline graph', () => {
   })
 
   it('[R-PROV-24] the lines meet the cards’ centres and nothing is cut off on the right', async () => {
+    const user = userEvent.setup()
     render(<SettingsDialog />)
+    await openFlow(user)
     const graph = await screen.findByTestId('flow-graph')
     // raw_router sits at y 130 and is 84 tall: its line leaves at 172; the card itself starts at 130.
     expect(screen.getByRole('button', { name: 'Source routing' })).toHaveStyle({ top: '130px', height: '84px' })
@@ -132,15 +140,16 @@ describe('pipeline graph', () => {
     expect(d.endsWith(' 212 172')).toBe(true)
     // The drawing is wider than the last column of cards, so the curves out of it are whole.
     const svg = graph.querySelector('svg')!
-    expect(Number(svg.getAttribute('width'))).toBeGreaterThanOrEqual(660 + 212 + 56)
+    expect(Number(svg.getAttribute('width'))).toBeGreaterThanOrEqual(620 + 212 + 56)
     // The amber line sits level with the two cards it joins.
-    expect(screen.getByTestId('family-warning-line').getAttribute('d')).toMatch(/^M 542 \d+ L 660 \d+$/)
+    expect(screen.getByTestId('family-warning-line').getAttribute('d')).toMatch(/^M 522 \d+ L 620 \d+$/)
   })
 
   it('[R-PROV-24] seen from the shared default, a clash the project’s own routes create is pointed out', async () => {
     const user = userEvent.setup()
     vi.mocked(fake().settings.get).mockResolvedValue(view({ routing: { ...view().routing, adversarial_auditor: r('api', 'x-2', 'claude') }, overrides: { adversarial_auditor: r('api', 'x-2', 'gpt') } }))
     render(<SettingsDialog />)
+    await openFlow(user)
     await screen.findByTestId('flow-graph')
     expect(screen.queryByTestId('family-warning')).not.toBeInTheDocument()
     expect(screen.getByTestId('family-warning-project')).toBeInTheDocument()
@@ -152,6 +161,7 @@ describe('pipeline graph', () => {
   it('[R-PROV-24] Done does not close a node whose model is still missing', async () => {
     const user = userEvent.setup()
     render(<SettingsDialog />)
+    await openFlow(user)
     await screen.findByTestId('flow-graph')
     await user.click(screen.getByRole('button', { name: 'Chat answers' }))
     await user.selectOptions(screen.getByLabelText('Chat answers · Provider'), 'claude_cli')
@@ -167,26 +177,29 @@ describe('pipeline graph', () => {
     vi.mocked(fake().settings.setRoute).mockReset()
     vi.mocked(fake().settings.setRoute).mockImplementationOnce(() => new Promise<void>((r) => (finish = r)))
     render(<SettingsDialog />)
+    await openFlow(user)
     await screen.findByTestId('flow-graph')
     await user.click(screen.getByRole('button', { name: 'Chat answers' }))
     expect(screen.getByTestId('node-config')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Cost tiered' }))
-    expect(screen.getByRole('button', { name: 'Cost tiered' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Single model' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: /^Tiered by role/ }))
+    expect(screen.getByRole('button', { name: /^Tiered by role/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /^One model for the whole flow/ })).toBeDisabled()
     finish()
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Cost tiered' })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Tiered by role/ })).toBeEnabled())
     expect(screen.queryByTestId('node-config')).not.toBeInTheDocument()
     // A failure after the first write: the error is shown and the settings are read again.
     vi.mocked(fake().settings.setRoute).mockReset()
     vi.mocked(fake().settings.setRoute).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('disk full'))
     vi.mocked(fake().settings.get).mockClear()
-    await user.click(screen.getByRole('button', { name: 'Cost tiered' }))
+    await user.click(screen.getByRole('button', { name: /^Tiered by role/ }))
     await waitFor(() => expect(screen.getByText(/disk full/)).toBeInTheDocument())
     expect(fake().settings.get).toHaveBeenCalled()
   })
 
   it('[R-PROV-24] switching workspace reads the cache numbers again', async () => {
+    const user = userEvent.setup()
     render(<SettingsDialog />)
+    await openFlow(user)
     await screen.findByTestId('flow-graph')
     const before = vi.mocked(fake().cacheStats).mock.calls.length
     act(() => useWorkspace.setState({ view: { ...sampleView(), root: '/another/workspace' } }))
@@ -196,6 +209,7 @@ describe('pipeline graph', () => {
   it('[R-PROV-24] asking for the pipeline page brings it back from General', async () => {
     const user = userEvent.setup()
     render(<SettingsDialog />)
+    await openFlow(user)
     await screen.findByTestId('flow-graph')
     await user.click(screen.getByRole('tab', { name: 'General' }))
     expect(screen.getByRole('tab', { name: 'General', selected: true })).toBeInTheDocument()
