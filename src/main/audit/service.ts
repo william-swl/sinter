@@ -39,6 +39,8 @@ export const AUDIT_DEBOUNCE_MS = 60_000
 const MANUAL_RESUME_MS = 2_000
 /** A failing check is tried again after one debounce, then two, four… up to this long. */
 const MAX_BACKOFF_MS = 30 * 60_000
+const UNRETRYABLE_MS = 30 * 60_000
+const MAX_FAILED = 200
 
 /**
  * R-AUD-05: keeps evidence lights honest. It re-checks only what changed (by version key), never loops on its
@@ -51,6 +53,12 @@ export class AuditService {
   /** Keys that failed, with when they may be tried again: a network or rate-limit error soon (backing off), anything else only on an explicit run. */
   private readonly failed = new Map<string, { until: number; tries: number }>()
   private clock = () => (this.deps.now?.() ?? new Date()).getTime()
+  /** Providers or keys changed: what failed before may work now. */
+  forgetFailures(): void {
+    this.failed.clear()
+    this.schedule()
+  }
+
   private blocked(key: string) {
     return (this.failed.get(key)?.until ?? 0) > this.clock()
   }
@@ -122,7 +130,9 @@ export class AuditService {
       const tries = (this.failed.get(key)?.tries ?? 0) + 1
       const retryable = e instanceof ProviderError && e.retryable
       const wait = Math.min(AUDIT_DEBOUNCE_MS * 2 ** (tries - 1), MAX_BACKOFF_MS)
-      this.failed.set(key, { until: retryable ? this.clock() + wait : Infinity, tries })
+      // A failure that retrying will not fix is still tried again after a while (a key may have been added meanwhile); the list stays short.
+      this.failed.set(key, { until: this.clock() + (retryable ? wait : UNRETRYABLE_MS), tries })
+      while (this.failed.size > MAX_FAILED) this.failed.delete(this.failed.keys().next().value!)
       if (retryable) this.schedule(wait, true)
       this.deps.logger?.log('error.caught', { where: 'audit.evidence', id: target.id, error: e as Error })
       return 'failed'

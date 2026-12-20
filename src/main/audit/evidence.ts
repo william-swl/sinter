@@ -82,10 +82,14 @@ async function prepare(deps: AuditDeps, target: AuditTarget): Promise<Prepared> 
   const judgements = (await readJudgements(deps.root)).items
   const sources = new Map<string, ResolvedSource>()
   const anchors: Prepared['anchors'] = []
+  // The key follows the whole passage, so a change after the part the model sees still counts as a change.
+  const wholeHash: string[] = []
   for (const c of resolved) {
     let passage = ''
+    let whole = ''
     if (c.status === 'valid') {
       const full = (await readSourcePassage(deps.root, c.source, c.chunkId)).text
+      whole = full
       // A cut passage says so: the model must not read the cut as the end of what the source says.
       passage = full.length > PASSAGE_CHARS ? `${full.slice(0, PASSAGE_CHARS)} […passage cut here]` : full
       if (!sources.has(c.source)) {
@@ -94,13 +98,14 @@ async function prepare(deps: AuditDeps, target: AuditTarget): Promise<Prepared> 
       }
     }
     anchors.push({ raw: c.raw, source: c.source, chunkId: c.chunkId, status: c.status, passage })
+    wholeHash.push(sha256(whole).slice(0, 16))
   }
   // What the model sees. Source ratings are deliberately absent: they only matter to the local light.
   const seen = {
     v: EVIDENCE_PROMPT_VERSION,
     model: deps.router.modelOf('evidence_auditor') ?? null,
     text: target.text,
-    anchors: anchors.map((a) => [a.raw, a.status, sha256(a.passage).slice(0, 16)])
+    anchors: anchors.map((a, i) => [a.raw, a.status, wholeHash[i]])
   }
   const llmKey = sha256(JSON.stringify(seen))
   const ratings = [...sources.entries()].map(([file, r]) => [file, r.tier, r.tier_by, r.doubts, r.out_of_domain, r.needs_verification])

@@ -254,7 +254,7 @@ export interface SinterApi {
     /** Your decision on one challenge: turn it into a question, archive a rebuttal, or ignore it. */
     handleChallenge(input: { id: string; hash: string; challenge_id: string; action: 'question' | 'archive' | 'ignore' | 'reopen'; note?: string }): Promise<'ok' | 'conflict' | 'invalid'>
     /** Mark the rigor check finished; only possible when no challenge is open. */
-    markVerified(input: { id: string; hash: string }): Promise<'ok' | 'conflict' | 'open_challenges' | 'invalid'>
+    markVerified(input: { id: string; hash: string }): Promise<'ok' | 'conflict' | 'open_challenges' | 'no_challenges' | 'invalid'>
     /** Passages that met a failure condition you confirmed (R-AUD-07). */
     impacts(id: string): Promise<{ condition_id: string; condition: string; anchor: string; excerpt: string; detected_at: string; acknowledged: boolean }[]>
     /** You have seen the alert: clears it without changing status or lights. */

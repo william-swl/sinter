@@ -41,6 +41,8 @@ export function BriefDialog() {
   const zh = i18n.language.startsWith('zh')
   const request = { concepts: [...concepts].sort(), claims: [...claims].sort(), zh }
   const key = JSON.stringify(request) + view.root
+  // What the preview is built from: the chosen concepts and claims only, so an audit light elsewhere or a map zoom does not ask again.
+  const chosen = JSON.stringify([view.concepts.filter((c) => concepts.has(c.id)), view.claims.filter((c) => claims.has(c.id))])
   const preview = made.key === key ? made.preview : null
   const nothing = concepts.size === 0 && claims.size === 0
   // Nothing chosen has no brief to build: no request is made, and nothing is waited for.
@@ -71,7 +73,7 @@ export function BriefDialog() {
       live = false
       clearTimeout(timer)
     }
-  }, [concepts, claims, zh, view, t, key, nothing])
+  }, [concepts, claims, zh, chosen, t, key, nothing])
 
   const toggle = (set: Set<string>, id: string, apply: (next: Set<string>) => void) => {
     const next = new Set(set)

@@ -44,6 +44,8 @@ export function failureConditions(body: string): string[] {
     .filter(Boolean)
 }
 
+/** Two-letter words that say nothing about what a passage is about; other short words ("AI", "US", "Q1") do. */
+const SHORT_STOP = new Set(['of', 'to', 'in', 'is', 'it', 'on', 'at', 'by', 'as', 'an', 'or', 'if', 'be', 'we', 'he', 'me', 'my', 'no', 'so', 'up', 'do', 'go', 'am', 'the'])
 const tokens = (s: string) => {
   const out = new Set<string>()
   for (const word of s.toLowerCase().split(/[^\p{L}\p{N}]+/u)) {
@@ -53,7 +55,7 @@ const tokens = (s: string) => {
         // A single character is a word of its own; longer runs are matched in pairs.
         if (w.length === 1) out.add(w)
         else for (let i = 0; i < w.length - 1; i++) out.add(w.slice(i, i + 2))
-      } else if (w.length >= 3) out.add(w)
+      } else if (w.length >= 3 || (w.length === 2 && !SHORT_STOP.has(w))) out.add(w)
     }
   }
   return out
@@ -204,7 +206,9 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
         const picks = topPassages(condition, candidates)
         if (!picks.length) continue
         checked++
-        const listing = picks.map((p) => `${p.anchor}\n${p.text}`).join('\n\n')
+        // Paragraphs of one concept share its anchor: each gets its own number for the model to name, and the record keeps the real anchor.
+        const labelled = picks.map((p, i) => ({ ...p, label: picks.filter((q) => q.anchor === p.anchor).length > 1 ? `${p.anchor}#p${i + 1}` : p.anchor }))
+        const listing = labelled.map((p) => `${p.label}\n${p.text}`).join('\n\n')
         let out
         try {
           out = await invokeJson(router, 'evidence_auditor', { systemPrompt: SYSTEM, messages: [{ role: 'user', content: `PASSAGES:\n${listing}\n\nCONDITION: ${condition}` }] }, OutputSchema)
@@ -213,7 +217,7 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
           owe(item.id, claim.id)
           continue
         }
-        const hit = out.hit ? picks.find((p) => p.anchor === out.anchor) : undefined
+        const hit = out.hit ? labelled.find((p) => p.label === out.anchor) : undefined
         if (!hit) continue
         const condition_id = sha256(condition).slice(0, 12)
         // The same condition triggered by the same passage is reported once, even after it was acknowledged.
@@ -226,7 +230,14 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
       if (raised) {
         // One commit for the records and the alert, like acknowledging: they can never disagree. A conflict leaves this material unmarked, so the next scan tries again.
         await mkdir(join(root, IMPACT_DIR), { recursive: true })
-        const raw = await readFile(join(root, claim.file), 'utf-8')
+        let raw: string
+        try {
+          raw = await readFile(join(root, claim.file), 'utf-8')
+        } catch (e) {
+          // The claim was deleted or moved while the scan ran: that claim is skipped, the rest of the scan is kept.
+          deps.logger?.log('error.caught', { where: 'audit.impact.claim', id: claim.id, error: e as Error })
+          continue
+        }
         try {
           await writer.commit(
             [

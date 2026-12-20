@@ -129,6 +129,10 @@ describe('rigor check', () => {
     expect(parseChallenges(claimSections((await readClaim(dir, claimId)).body)['Pending challenges'])).toEqual([])
   })
 
+  it('[R-AUD-06] a claim with no challenge at all is told so, not that some are still open', async () => {
+    expect(await markRigorVerified({ root: dir, writer }, { id: claimId, hash: (await readClaim(dir, claimId)).hash })).toBe('no_challenges')
+  })
+
   it('[R-AUD-06] triage: turn into a question once, archive with a rebuttal, ignore; verification only when none is open', async () => {
     await runRigor(deps(router()), claimId)
     const queue = new QueueStore(dir, writer)

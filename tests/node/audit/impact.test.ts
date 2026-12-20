@@ -13,6 +13,11 @@ const CONDITION = 'A matched-expression study shows at least 30% homodimer.'
 const PASSAGE = 'Under matched expression the homodimer reached 34%, above the 30% homodimer threshold.'
 
 describe('failure conditions and passages', () => {
+  it('[R-AUD-07] short abbreviations and numbers are matched; two-letter filler words are not', () => {
+    expect(topPassages('AI adoption in Q1', [{ text: 'AI is used' }, { text: 'in the end' }]).map((p) => p.text)).toEqual(['AI is used'])
+    expect(topPassages('of to in', [{ text: 'of to in' }])).toEqual([])
+  })
+
   it('[R-AUD-07] reads numbered and bulleted conditions from their section only', () => {
     const body = '## Claim\n\n1. not me\n\n## Failure conditions\n\n1. First.\n2) Second.\n- Third.\n\n## Pending challenges\n\n- [ ] ch_aaaaaaaa · alternative · no\n'
     expect(failureConditions(body)).toEqual(['First.', 'Second.', 'Third.'])

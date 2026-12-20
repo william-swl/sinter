@@ -208,8 +208,11 @@ it('[R-BRIEF-02] with nothing chosen export and copy are off, and a background r
   await waitFor(() => expect(screen.getByRole('button', { name: 'Export Markdown' })).toBeEnabled())
   fireEvent.click(screen.getByRole('button', { name: 'Export Markdown' }))
   expect(await screen.findByText('Saved to /tmp/b.md')).toBeVisible()
-  // The workspace is refreshed in the background (a new view object, same content): the note stays.
-  const refreshed = { ...useWorkspace.getState().view! }
+  // A refresh that changes nothing chosen (a new view object, same content) asks for no new preview; one that changes the chosen claim does, and the note stays.
+  const same = { ...useWorkspace.getState().view! }
+  await act(async () => useWorkspace.setState({ view: same }))
+  expect(fake().brief.preview).toHaveBeenCalledTimes(1)
+  const refreshed = { ...same, claims: same.claims.map((c) => ({ ...c, evidence_light: 'green' as const })) }
   await act(async () => useWorkspace.setState({ view: refreshed }))
   await waitFor(() => expect(fake().brief.preview).toHaveBeenCalledTimes(2))
   expect(screen.getByText('Saved to /tmp/b.md')).toBeVisible()

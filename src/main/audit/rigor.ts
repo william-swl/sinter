@@ -167,11 +167,16 @@ export async function handleChallenge(
     // The file may move on while this is happening, so it is read again and tried a few times; a last failure is logged.
     let restored = false
     for (let attempt = 0; attempt < 3 && !restored; attempt++) {
-      const now = await readFile(join(deps.root, claim.file), 'utf-8')
-      const parsedNow = parseClaimFile(now)
-      if (!parsedNow.ok) break
-      const reopened = parseChallenges(claimSections(parsedNow.body)['Pending challenges']).map((c) => (c.id === target.id ? { ...c, state: 'open' as const } : c))
-      restored = (await writeChallenges(deps.writer, claim.file, now, parsedNow.body, reopened)) === 'ok'
+      try {
+        const now = await readFile(join(deps.root, claim.file), 'utf-8')
+        const parsedNow = parseClaimFile(now)
+        if (!parsedNow.ok) break
+        const reopened = parseChallenges(claimSections(parsedNow.body)['Pending challenges']).map((c) => (c.id === target.id ? { ...c, state: 'open' as const } : c))
+        restored = (await writeChallenges(deps.writer, claim.file, now, parsedNow.body, reopened)) === 'ok'
+      } catch {
+        // The claim file is gone or cannot be read: there is nothing to put back, and the error that matters is the queue's.
+        break
+      }
     }
     if (!restored) deps.logger?.log('error.caught', { where: 'audit.rigor.rollback', id: claim.id, challenge: target.id, error: e as Error })
     throw e
@@ -195,7 +200,7 @@ async function writeChallenges(writer: Writer, path: string, current: string, bo
 }
 
 /** R-AUD-06: only a person marks a claim's rigor check as finished, and only when no challenge is still open. */
-export async function markRigorVerified(deps: { root: string; writer: Writer; now?: () => Date }, input: { id: string; hash: string }): Promise<'ok' | 'conflict' | 'open_challenges' | 'invalid'> {
+export async function markRigorVerified(deps: { root: string; writer: Writer; now?: () => Date }, input: { id: string; hash: string }): Promise<'ok' | 'conflict' | 'open_challenges' | 'no_challenges' | 'invalid'> {
   if (!/^cl_[0-9A-Za-z]+$/.test(input.id)) return 'invalid'
   const claim = (await readClaimFiles(deps.root)).claims.find((c) => c.id === input.id)
   if (!claim) return 'conflict'
@@ -204,7 +209,8 @@ export async function markRigorVerified(deps: { root: string; writer: Writer; no
   const file = parseClaimFile(current)
   if (!file.ok) return 'conflict'
   const challenges = parseChallenges(claimSections(file.body)['Pending challenges'])
-  if (challenges.length === 0 || challenges.some((c) => c.state === 'open')) return 'open_challenges'
+  if (challenges.length === 0) return 'no_challenges'
+  if (challenges.some((c) => c.state === 'open')) return 'open_challenges'
   try {
     await deps.writer.commit([{ path: claim.file, content: updateFrontmatter(current, { rigor_light: 'verified', rigor_basis: rigorBasis(file.body) }), expected: input.hash }], { actor: 'user', reason: 'rigor verified' })
     return 'ok'

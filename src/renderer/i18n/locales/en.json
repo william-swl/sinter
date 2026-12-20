@@ -1007,6 +1007,7 @@
         "discarded": "The claim changed while checking; the result was dropped.",
         "missing": "This claim no longer exists.",
         "open_challenges": "Handle every open challenge first.",
+        "no_challenges": "Run the stress test first; there is nothing to confirm yet.",
         "conflict": "The file changed. Reload before saving.",
         "invalid": "That change is not allowed"
       }

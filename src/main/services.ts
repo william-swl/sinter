@@ -420,6 +420,8 @@ export class AppServices {
     const seq = ++this.recheckSeq
     const results = await router.healthCheckAll()
     if (router !== this.router || seq !== this.recheckSeq) return
+    // A provider that was down (or newly added) and now answers: audits that failed for lack of one are tried again.
+    if (this.status.providers.some((p) => !p.ok && results.get(p.id)?.ok)) this.auditService?.forgetFailures()
     this.setStatus({
       ...this.status,
       providers: this.status.providers.map((p) => {

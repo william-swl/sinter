@@ -122,8 +122,8 @@ const sentence = (text: string) => (/^(.+?[.!?。！？])(\s|$)/s.exec(text.trim
  * no model, no new citations. A citation that cannot be located says so instead of being filled in.
  */
 /** The line a claim's scope is written on, in either language. */
-/** The scope line with the line break before it, to cut it off the statement. */
-const SCOPE_TAIL = /\n*(?:Scope|适用范围|范围)[:：].*$/m
+/** The scope line itself (it must start a line), to cut it off the statement; the lines around it keep their own breaks. */
+const SCOPE_TAIL = /^[ \t]*(?:Scope|适用范围|范围)[:：].*(?:\n|$)/m
 const SCOPE_LINE = /^(?:Scope|适用范围|范围)[:：]\s*(.+)$/m
 
 export async function buildBrief(deps: { root: string; ledger: readonly LedgerEntry[] }, request: unknown): Promise<Brief> {

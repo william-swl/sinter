@@ -45,8 +45,10 @@ export function risksOf(statements: readonly AuditStatement[], facts: SourceFact
   }
   const cited = statements.some((s) => s.pairs.some((p) => p.status === 'valid'))
   if (cited && facts.doubtful) risks.add('doubtful_source')
-  if (cited && facts.onlySynthetic) risks.add('synthetic_only')
-  if (cited && !facts.onlySynthetic && facts.singleNonPrimary) risks.add('single_chain')
+  // How many sources stand behind the claim is judged only on citations that really support it: a valid citation that does not support says nothing about the chain.
+  const supporting = statements.some((s) => s.pairs.some((p) => p.status === 'valid' && p.supports))
+  if (supporting && facts.onlySynthetic) risks.add('synthetic_only')
+  if (supporting && !facts.onlySynthetic && facts.singleNonPrimary) risks.add('single_chain')
   return [...risks]
 }
 

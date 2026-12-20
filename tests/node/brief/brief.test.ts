@@ -51,6 +51,15 @@ describe('research brief', () => {
     expect(b.markdown.split(/^## /m).find((x) => x.startsWith('Core claims'))!).not.toContain('IgG1 with CH3')
   })
 
+  it('[R-BRIEF-01] only a line that starts with Scope is cut off; the words in a sentence and the lines around it stay', async () => {
+    const file = (await readClaimFiles(dir)).claims.find((c) => c.id === claimId)!.file
+    const text = await readFile(join(dir, file), 'utf-8')
+    await writeFile(join(dir, file), text.replace('Scope:', 'The Scope: of this is wide.\n\nScope:'))
+    const core = (await brief()).markdown.split(/^## /m).find((x) => x.startsWith('Core claims'))!
+    expect(core).toContain('The Scope: of this is wide.')
+    expect(core).not.toContain('IgG1 with CH3 mutations only.')
+  })
+
   it('[R-BRIEF-01] orders the sections, titles a single claim by its statement and shows the status as your ruling', async () => {
     const b = await brief()
     expect(b.title).toBe('Knob mutations are the main reason heavy chains pair correctly.')

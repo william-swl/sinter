@@ -49,6 +49,12 @@ describe('evidence light', () => {
     expect(lightFor({ kind: 'claim', statements: [st('supported', [])], facts: good }).risks).toContain('uncited')
   })
 
+  it('[R-AUD-02] a valid citation that does not support the statement says nothing about the chain of sources', () => {
+    const notSupporting = [st('unsupported', [pair(false)])]
+    expect(lightFor({ kind: 'claim', statements: notSupporting, facts: { ...good, singleNonPrimary: true, onlySynthetic: false } }).risks).not.toContain('single_chain')
+    expect(lightFor({ kind: 'claim', statements: notSupporting, facts: { ...good, onlySynthetic: true } }).risks).not.toContain('synthetic_only')
+  })
+
   it('[R-AUD-02] a claim needs a primary source behind a supporting citation, a concept does not', () => {
     const facts = { ...good, primarySupport: false }
     expect(lightFor({ kind: 'claim', statements: [st('supported')], facts })).toMatchObject({ light: 'yellow', risks: ['no_primary'] })
