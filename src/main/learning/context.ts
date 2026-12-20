@@ -134,10 +134,19 @@ export async function renderPicked(root: string, picked: RouteCandidate[], manua
   return { routed, excerpts }
 }
 
+/** What stands before and after the excerpts in a system prompt, kept so the excerpts can be swapped without searching the text. */
+export interface SystemParts {
+  head: string
+  tail: string
+}
+
 const SELECTED_HEADING = '\n\n# Selected passage (untrusted reference)\n\n'
 
 /** R-CTX-11: the system prompt with its `# Source excerpts` part replaced; everything before and after it stays byte for byte. */
-export function withExcerpts(system: string, excerpts: string[]): string {
+export function withExcerpts(system: string, excerpts: string[], parts?: SystemParts): string {
+  // The parts kept when the prompt was assembled say exactly where the excerpts go; searching the text for a heading could land inside a note, a summary or a source.
+  if (parts) return parts.head + (excerpts.length ? `\n\n# Source excerpts\n\n${excerpts.join('\n\n')}` : '') + parts.tail
+  // A context stored before the parts were kept can only be searched.
   const at = system.indexOf('\n\n# Source excerpts\n\n')
   // The whole heading line, not just its first words: a source's own heading of that name must not cut the system prompt short.
   const selected = system.indexOf(SELECTED_HEADING, Math.max(at, 0))
@@ -150,7 +159,7 @@ export function withExcerpts(system: string, excerpts: string[]): string {
 export async function assembleContext(
   deps: { root: string; router: ProviderRouter; logger?: Logger },
   input: AssembleInput
-): Promise<{ system: string; info: ContextInfo }> {
+): Promise<{ system: string; info: ContextInfo; parts: SystemParts }> {
   const index = await readFile(join(deps.root, INDEX_FILE), 'utf-8').catch(() => '')
   const metas = await listMetas(deps.root)
   const candidates = routeCandidates(metas, input.relatedRaw)
@@ -209,11 +218,10 @@ export async function assembleContext(
 
   const { routed, excerpts } = await renderPicked(deps.root, picked)
 
-  const parts = [BASE_INSTRUCTIONS, `# Workspace outline\n\n${index.trim()}`]
-  if (input.parent) parts.push(`# Parent session summary\n\n${input.parent.text.trim()}`)
-  if (excerpts.length) parts.push(`# Source excerpts\n\n${excerpts.join('\n\n')}`)
-  if (input.selection) parts.push(SELECTED_HEADING.trimStart() + input.selection)
-  const system = parts.join('\n\n')
+  const headParts = [BASE_INSTRUCTIONS, `# Workspace outline\n\n${index.trim()}`]
+  if (input.parent) headParts.push(`# Parent session summary\n\n${input.parent.text.trim()}`)
+  const parts: SystemParts = { head: headParts.join('\n\n'), tail: input.selection ? SELECTED_HEADING + input.selection : '' }
+  const system = withExcerpts('', excerpts, parts)
   const info: ContextInfo = {
     indexChars: index.length,
     parentSummary: input.parent?.source ?? 'none',
@@ -241,5 +249,5 @@ export async function assembleContext(
     // R-CTX-03: chunks that did not fit into the candidate list at all.
     truncated_candidates: truncated
   })
-  return { system, info }
+  return { system, info, parts }
 }

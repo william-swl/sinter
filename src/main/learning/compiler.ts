@@ -6,7 +6,7 @@ import type { CompilerState, TaskProblem } from '../../shared/workspace'
 import { readConceptFiles } from '../fs/concepts'
 import { splitFrontmatter, updateFrontmatter } from '../fs/frontmatter'
 import { sha256 } from '../fs/internal-writes'
-import type { Writer } from '../fs/writer'
+import { VersionConflict, type Writer } from '../fs/writer'
 import type { Logger } from '../observability/logger'
 import { withTrace } from '../observability/trace'
 import type { ProviderRouter } from '../providers/router'
@@ -261,17 +261,25 @@ export class Compiler {
     // A job queued before shutdown must not write into a workspace that is closing.
     if (this.shutdown.signal.aborted) return
     try {
-      const { concepts } = await readConceptFiles(root)
-      const concept = concepts.find((c) => c.id === job.conceptId)
-      if (!concept || concept.status === job.status || (job.requires && concept.status !== job.requires)) return
-      const current = await readFile(join(root, concept.file), 'utf-8')
-      await writer.commit(
-        [{ path: concept.file, content: updateFrontmatter(current, { status: job.status, updated_at: this.now().toISOString() }) }],
-        {
-          actor: 'system',
-          reason: `status ${job.conceptId} → ${job.status}`
+      // The note is written only if it is still what was read; when the person saved it meanwhile, everything is judged again on the new text.
+      for (let attempt = 0; ; attempt++) {
+        const { concepts } = await readConceptFiles(root)
+        const concept = concepts.find((c) => c.id === job.conceptId)
+        if (!concept || concept.status === job.status || (job.requires && concept.status !== job.requires)) return
+        const current = await readFile(join(root, concept.file), 'utf-8')
+        try {
+          await writer.commit(
+            [{ path: concept.file, content: updateFrontmatter(current, { status: job.status, updated_at: this.now().toISOString() }), expected: sha256(current) }],
+            {
+              actor: 'system',
+              reason: `status ${job.conceptId} → ${job.status}`
+            }
+          )
+          return
+        } catch (e) {
+          if (!(e instanceof VersionConflict) || attempt >= 2) throw e
         }
-      )
+      }
     } catch (e) {
       logger?.log('error.caught', { where: 'compiler.status', concept_id: job.conceptId, error: e as Error })
     }

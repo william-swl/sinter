@@ -14,22 +14,31 @@ export function schemaInstruction(jsonSchema: Record<string, unknown>): string {
   return `\n\nRespond with only a JSON object that matches this JSON Schema. No prose, no code fences.\n${JSON.stringify(jsonSchema)}`
 }
 
-/** The first brace-balanced `{…}` in `text` that is valid JSON, ignoring braces inside strings; a code fence around it is simply skipped. */
-export function extractJson(text: string): unknown {
+/**
+ * Every brace-balanced `{…}` in `text` that is valid JSON, in order, ignoring braces inside strings; a code fence around one is simply skipped.
+ * `failure` is what the last unparsable candidate said, for when there is none.
+ */
+function jsonCandidates(text: string): { found: unknown[]; failure: unknown } {
   // Fences are outside the object and never reached; backticks inside a string value (a code sample) are part of it.
-  let start = text.indexOf('{')
-  if (start < 0) throw new SyntaxError('No JSON object found in the reply')
-  let failure: unknown = new SyntaxError('Unbalanced JSON object in the reply')
+  const found: unknown[] = []
+  let failure: unknown = new SyntaxError(text.includes('{') ? 'Unbalanced JSON object in the reply' : 'No JSON object found in the reply')
   // A `{x}` in the introduction is not the answer: each opening brace is tried in turn.
-  for (; start >= 0; start = text.indexOf('{', start + 1)) {
+  for (let start = text.indexOf('{'); start >= 0; start = text.indexOf('{', start + 1)) {
     const end = balancedEnd(text, start)
     if (end < 0) continue
     try {
-      return JSON.parse(text.slice(start, end + 1))
+      found.push(JSON.parse(text.slice(start, end + 1)))
     } catch (e) {
       failure = e
     }
   }
+  return { found, failure }
+}
+
+/** The first brace-balanced `{…}` in `text` that is valid JSON. */
+export function extractJson(text: string): unknown {
+  const { found, failure } = jsonCandidates(text)
+  if (found.length) return found[0]
   throw failure
 }
 
@@ -54,18 +63,17 @@ function balancedEnd(text: string, start: number): number {
 }
 
 export function parseStructured<T>(text: string, schema: z.ZodType<T>): T {
-  let raw: unknown
-  try {
-    raw = extractJson(text)
-  } catch (e) {
-    throw new ProviderError(`Model reply is not valid JSON: ${(e as Error).message}`, true)
+  const { found, failure } = jsonCandidates(text)
+  if (!found.length) throw new ProviderError(`Model reply is not valid JSON: ${(failure as Error).message}`, true)
+  // A valid object in the introduction (an example, a quoted `{"a":1}`) is not the answer when a later one fits the schema.
+  let first: ReturnType<typeof schema.safeParse> | null = null
+  for (const raw of found) {
+    const result = schema.safeParse(raw)
+    if (result.success) return result.data
+    first ??= result
   }
-  const result = schema.safeParse(raw)
-  if (!result.success) {
-    const issue = result.error.issues[0]!
-    throw new ProviderError(`Model reply does not match the schema: ${issue.path.join('.') || '(root)'}: ${issue.message}`, true)
-  }
-  return result.data
+  const issue = first!.error!.issues[0]!
+  throw new ProviderError(`Model reply does not match the schema: ${issue.path.join('.') || '(root)'}: ${issue.message}`, true)
 }
 
 /** Invoke `task` and return validated JSON; one extra attempt when the reply is malformed. */

@@ -161,8 +161,9 @@ export async function runKickoff(deps: KickoffDeps, meta: RawCacheMeta, text: st
     const changes: FileChange[] = [...plan.creates]
     for (const link of plan.links) {
       const current = await readFile(join(deps.root, link.file), 'utf-8')
-      const parsed = attempt ? parseConceptFile(current) : null
-      const related = parsed?.ok ? [...new Set([...(parsed.frontmatter.related_raw ?? []), ...link.related_raw])] : link.related_raw
+      // Only this source is added to what the note lists now: the list read when the plan was made may hold a link the person has removed since.
+      const parsed = parseConceptFile(current)
+      const related = parsed.ok ? [...new Set([...(parsed.frontmatter.related_raw ?? []), meta.source])] : link.related_raw
       changes.push({ path: link.file, content: updateFrontmatter(current, { related_raw: related }), expected: sha256(current) })
     }
     if (!changes.length) break

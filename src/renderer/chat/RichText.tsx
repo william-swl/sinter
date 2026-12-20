@@ -9,6 +9,7 @@ import rehypeKatex from 'rehype-katex'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import { CITATION_ANCHOR as CITATION } from '../../shared/citations'
+import { splitInlineCode } from '../../shared/inline-code'
 import type { Citation } from '../../shared/workspace'
 import { openWeb } from '../browser/BrowserTab'
 import { toast } from '../store/toasts'
@@ -16,8 +17,6 @@ import { useTimer } from '../ui/timer'
 
 const MARK = '#sinter-cite-'
 
-// `inline` code spans are left exactly as written.
-const INLINE_CODE = /(`[^`\n]+`)/g
 
 /** The fence in force: its character, its exact length and how far it was indented. */
 type Fence = { ch: string; len: number; indent: number } | null
@@ -55,8 +54,8 @@ export function markCitations(text: string): { text: string; anchors: string[] }
         return line
       }
       if (math) return line
-      return line
-        .split(INLINE_CODE)
+      // `inline` code spans (any run of backticks, closed by an equal run) are left exactly as written.
+      return splitInlineCode(line)
         .map((part, i) => (i % 2 === 1 ? part : part.replace(CITATION, (raw) => `[cite](${MARK}${anchors.push(raw) - 1})`)))
         .join('')
     })

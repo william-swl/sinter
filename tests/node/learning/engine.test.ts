@@ -895,6 +895,20 @@ describe('learning engine', () => {
     await expect(e.rewind(view.id, 'm_00000000000000000000000000')).rejects.toThrow('gone')
   })
 
+  it('[R-CTX-13] two rewinds at once start one reply: the session is taken in the step it is checked, and free again afterwards', async () => {
+    let n = 0
+    const { e } = await engine({ chat_primary: () => `Answer ${++n}` })
+    const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })
+    const view = await e.startFromQuestion(item.id)
+    await e.send(view.id, 'First')
+    const last = sessions.at(-1)!.messages.at(-1)!
+    const results = await Promise.allSettled([e.rewind(view.id, last.id), e.rewind(view.id, last.id)])
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+    expect(sessions.at(-1)!.messages.map((m) => m.text)).toEqual(['First', 'Answer 2'])
+    await e.send(view.id, 'Again')
+    expect(sessions.at(-1)!.messages.map((m) => m.text)).toEqual(['First', 'Answer 2', 'Again', 'Answer 3'])
+  })
+
   it('[R-CTX-13] a summary that stood on a reply which rewinding removed is not carried into the new branch', async () => {
     const { e } = await engine({ chat_primary: () => 'Answer' })
     const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })

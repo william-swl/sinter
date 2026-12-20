@@ -52,7 +52,19 @@ export function serializeSession({ meta, messages }: SessionFile): string {
  */
 function realHeaders(body: string): RegExpExecArray[] {
   const found: RegExpExecArray[] = []
-  const closed = (from: number, fence: string) => new RegExp(`^ {0,3}${fence[0] === '`' ? '`' : '~'}{${fence.length},}\\s*$`, 'm').test(body.slice(from))
+  // Where the closing fence lines are, read once: asking "is there one after here" per header would rescan the body each time.
+  const closers = [...body.matchAll(/^ {0,3}(`{3,}|~{3,})[ \t]*$/gm)].map((m) => ({ at: m.index!, ch: m[1]![0]!, len: m[1]!.length }))
+  const lastCloser = new Map<string, number>()
+  const closed = (from: number, fence: string) => {
+    const key = `${fence[0]}${fence.length}`
+    let last = lastCloser.get(key)
+    if (last === undefined) {
+      last = -1
+      for (const c of closers) if (c.ch === fence[0] && c.len >= fence.length) last = c.at
+      lastCloser.set(key, last)
+    }
+    return last >= from
+  }
   let fence = ''
   let scanned = 0
   for (const h of body.matchAll(HEADER)) {

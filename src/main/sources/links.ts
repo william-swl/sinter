@@ -1,5 +1,6 @@
 import { splitFrontmatter } from '../fs/frontmatter'
 import type { LinkCandidate, LinkPlace } from '../../shared/sources'
+import { splitInlineCode } from '../../shared/inline-code'
 
 const REFERENCE_HEADING = /^#{1,6}\s*(references?|sources?|bibliography|citations?|works cited|参考文献|参考资料|引用|来源)\s*:?\s*$/i
 const FOOTNOTE_DEFINITION = /^\[\^([^\]]+)\]:\s*(.*)$/
@@ -70,9 +71,10 @@ export function extractLinks(rawText: string): LinkCandidate[] {
   let fence = ''
   for (const raw of text.split('\n')) {
     // Code is not prose: an address in a fenced block or between backticks is an example, not a reference.
-    const marker = /^\s*(`{3,}|~{3,})/.exec(raw)?.[1]
+    // CommonMark: a fence is indented at most three spaces, and the line that closes it has nothing after the marker.
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(raw)?.[1]
     if (fence) {
-      if (marker && marker[0] === fence[0] && marker.length >= fence.length) fence = ''
+      if (marker && marker[0] === fence[0] && marker.length >= fence.length && !raw.slice(raw.indexOf(marker) + marker.length).trim()) fence = ''
       continue
     }
     // ```text``` on one line is an inline span, not the start of a block that would swallow the rest.
@@ -80,7 +82,7 @@ export function extractLinks(rawText: string): LinkCandidate[] {
       fence = marker
       continue
     }
-    const line = raw.replace(/`[^`\n]*`/g, '')
+    const line = splitInlineCode(raw).filter((_, i) => i % 2 === 0).join('')
     if (!line.trim()) {
       previousBlank = true
       continue

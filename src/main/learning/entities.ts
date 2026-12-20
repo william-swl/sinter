@@ -2,6 +2,7 @@ import { readdir, readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { ClaimOutcome } from '../../shared/claims'
+import type { RawCacheMeta } from '../../shared/schema'
 import { AUDIT_DIR } from '../audit/evidence'
 import { IMPACT_DIR } from '../audit/impact'
 import { readClaimFiles } from '../fs/claims'
@@ -51,18 +52,6 @@ async function filesUnder(root: string, dir: string): Promise<string[]> {
 export async function deleteRaw(deps: { root: string; writer: Writer; trash?: (absPath: string) => Promise<void> }, file: string): Promise<void> {
   if (!/^raw\/[^/].*$/.test(file) || file.split('/').includes('..')) throw new Error('Only files inside raw/ can be deleted')
   if (!(await stat(join(deps.root, file)).then((s) => s.isFile(), () => false))) throw new Error('The file is already gone')
-  const meta = (await listMetas(deps.root)).find((m) => m.source === file || m.aliases.includes(file))
-  const changes: FileChange[] = [{ path: file, content: null }]
-  let dropDir: string | null = null
-  if (meta) {
-    const names = [meta.source, ...meta.aliases].filter((n) => n !== file)
-    if (names.length) {
-      changes.push({ path: cachePath(meta.id, 'meta.json'), content: `${JSON.stringify({ ...meta, source: names[0], aliases: names.slice(1) }, null, 2)}\n` })
-    } else {
-      dropDir = cachePath(meta.id)
-      for (const p of await filesUnder(deps.root, dropDir)) changes.push({ path: p, content: null })
-    }
-  }
   // R-DESK-15: the original goes to the system Trash first; if that cannot be done nothing at all is removed.
   if (!deps.trash) throw new Error('The system Trash is not available, so the file was not deleted')
   try {
@@ -70,7 +59,30 @@ export async function deleteRaw(deps: { root: string; writer: Writer; trash?: (a
   } catch (e) {
     throw new Error(`Could not move the file to the Trash, so nothing was deleted: ${(e as Error).message}`, { cause: e })
   }
-  await deps.writer.commit(changes, { actor: 'user', reason: `delete ${file}` })
+  let meta: RawCacheMeta | undefined
+  let dropDir: string | null
+  // A cache shared with another file is rewritten only if it is still what was read; when another name was added meanwhile it is read again.
+  for (let attempt = 0; ; attempt++) {
+    meta = (await listMetas(deps.root)).find((m) => m.source === file || m.aliases.includes(file))
+    const changes: FileChange[] = [{ path: file, content: null }]
+    dropDir = null
+    if (meta) {
+      const names = [meta.source, ...meta.aliases].filter((n) => n !== file)
+      if (names.length) {
+        const raw = await readFile(join(deps.root, cachePath(meta.id, 'meta.json')), 'utf-8')
+        changes.push({ path: cachePath(meta.id, 'meta.json'), content: `${JSON.stringify({ ...meta, source: names[0], aliases: names.slice(1) }, null, 2)}\n`, expected: sha256(raw) })
+      } else {
+        dropDir = cachePath(meta.id)
+        for (const p of await filesUnder(deps.root, dropDir)) changes.push({ path: p, content: null })
+      }
+    }
+    try {
+      await deps.writer.commit(changes, { actor: 'user', reason: `delete ${file}` })
+      break
+    } catch (e) {
+      if (!(e instanceof VersionConflict) || attempt >= 2) throw e
+    }
+  }
   if (dropDir && meta) await forgetJudgement(deps.writer, deps.root, meta.id).catch(() => undefined) // an orphaned judgement is keyed by a cache id that no longer exists: harmless
   if (dropDir) {
     await rm(join(deps.root, dropDir), { recursive: true, force: true })

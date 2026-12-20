@@ -198,13 +198,15 @@ export class BrowserOrchestrator {
     const name = slugify(link ? new URL(url).pathname : wc.getTitle())
     let saved: string | undefined
     if (link || g.pdf || /\.(pdf|docx|xlsx|pptx)($|[?#])/i.test(url)) {
-      const { extension, bytes, contentType } = await fetchDocument(wc, url, undefined, link ? isPublicLink : undefined)
-      // R-ING-23: a web page is stored as Markdown with its source; documents keep their own format.
+      // The page in front of the person is fetched again here, with the browser's session: it gets the same public-address check as a link, redirects included.
+      if (!link && !(await isPublicLink(url))) throw new Error('Private address')
+      const { extension, bytes, contentType, url: finalUrl } = await fetchDocument(wc, url, undefined, isPublicLink)
+      // R-ING-23: a web page is stored as Markdown with its source; documents keep their own format. The address recorded is where the bytes came from, after redirects.
       if (extension === '.html') {
-        const page = webPageToRaw(decodeHtml(bytes, contentType), { url, fallbackTitle: name, retrievedAt: new Date().toISOString() })
+        const page = webPageToRaw(decodeHtml(bytes, contentType), { url: finalUrl, fallbackTitle: name, retrievedAt: new Date().toISOString() })
         // The page's own title names the file; the address only when it has none.
-        saved = await this.downloads.save(g.ws.root, (slugify(page.title) || name) + '.md', Buffer.from(page.markdown), url)
-      } else saved = await this.downloads.save(g.ws.root, name + extension, bytes, url)
+        saved = await this.downloads.save(g.ws.root, (slugify(page.title) || name) + '.md', Buffer.from(page.markdown), finalUrl)
+      } else saved = await this.downloads.save(g.ws.root, name + extension, bytes, finalUrl)
     } else {
       const doc = await pageContent(wc)
       if (!doc.markdown_content.trim()) throw new Error('Empty page')

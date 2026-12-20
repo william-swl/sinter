@@ -152,7 +152,11 @@ export class LinkFetcher {
     const batch = new AbortController()
     if (this.disposed) batch.abort()
     this.batches.add(batch)
-    const queue = [...new Set(urls.map((u) => normalizeUrl(u)).filter((u): u is string => !!u))]
+    // An address another batch is already waiting for or fetching is left to that batch: it is neither reset nor requested twice.
+    const queue = [...new Set(urls.map((u) => normalizeUrl(u)).filter((u): u is string => !!u))].filter((u) => {
+      const state = this.results.get(u)?.state
+      return state !== 'queued' && state !== 'fetching'
+    })
     for (const url of queue) this.set({ url, state: 'queued' })
     const workers = Array.from({ length: Math.min(this.deps.concurrency, queue.length) }, async () => {
       for (let url = queue.shift(); url !== undefined; url = queue.shift()) {

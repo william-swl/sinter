@@ -13,7 +13,7 @@ import type { ProviderRouter } from '../providers/router'
 import { cacheHitRate } from '../providers/types'
 import { BlindSpotStreamFilter, parseBlindSpots } from './blind-spots'
 import { Compiler } from './compiler'
-import { EXCERPT_BUDGET, MAX_MANUAL, assembleContext, candidatesOf, renderPicked, withExcerpts, type ParentSummary, type RouteCandidate } from './context'
+import { EXCERPT_BUDGET, MAX_MANUAL, assembleContext, candidatesOf, renderPicked, withExcerpts, type ParentSummary, type SystemParts, type RouteCandidate } from './context'
 import { runKickoff } from './kickoff'
 import { shouldMaster } from './mastery'
 import { deleteRaw } from './entities'
@@ -61,6 +61,7 @@ export interface EngineDeps {
 interface StoredContext {
   system: string
   info: ContextInfo
+  parts?: SystemParts
 }
 
 /** How long closing a workspace waits for waiting compile batches before it stops them (R-COMP-09). */
@@ -385,12 +386,12 @@ export class LearningEngine {
     const manualPart = await renderPicked(this.deps.root, manual, true)
     const total = [...autoPart.routed, ...manualPart.routed].reduce((n, r) => n + r.chars, 0)
     if (total > EXCERPT_BUDGET) throw new Error(`Over the source budget: ${total} of ${EXCERPT_BUDGET} characters`)
-    const system = withExcerpts(stored.system, [...autoPart.excerpts, ...manualPart.excerpts])
+    const system = withExcerpts(stored.system, [...autoPart.excerpts, ...manualPart.excerpts], stored.parts)
     const info = { ...stored.info, routed: [...autoPart.routed, ...manualPart.routed], totalChars: system.length }
     // Choosing the passages can take a while; a session deleted meanwhile must not get a context file back.
     this.notDeleting(id)
     await this.readSession(id)
-    await this.deps.writer.commit([{ path: contextPath(id), content: `${JSON.stringify({ system, info } satisfies StoredContext, null, 2)}\n` }], { actor: 'user', reason: `sources of ${id}` })
+    await this.deps.writer.commit([{ path: contextPath(id), content: `${JSON.stringify({ system, info, ...(stored.parts ? { parts: stored.parts } : {}) } satisfies StoredContext, null, 2)}\n` }], { actor: 'user', reason: `sources of ${id}` })
     this.deps.logger?.log('ui.action', { action: 'session.sources', session_id: id, manual: manualPart.routed.length, reroute }, { actor: 'user' })
   }
 
@@ -441,7 +442,7 @@ export class LearningEngine {
     if (concept?.status === 'blind_spot') this.compiler.setStatus(concept.id, 'exploring', 'blind_spot')
 
     const parent = await this.parentSummary(item)
-    const { system, info } = await assembleContext(
+    const { system, info, parts } = await assembleContext(
       { root: this.deps.root, router: this.requireRouter('raw_router'), ...(this.deps.logger ? { logger: this.deps.logger } : {}) },
       {
         question: item.question,
@@ -464,7 +465,7 @@ export class LearningEngine {
     }
     await this.deps.writer.commit(
       [
-        { path: contextPath(id), content: `${JSON.stringify({ system, info } satisfies StoredContext, null, 2)}\n` },
+        { path: contextPath(id), content: `${JSON.stringify({ system, info, parts } satisfies StoredContext, null, 2)}\n` },
         { path: sessionPath(id), content: serializeSession({ meta, messages: [] }) }
       ],
       { actor: 'system', reason: `start session ${id}` }
@@ -673,24 +674,32 @@ export class LearningEngine {
       if (this.busy.has(id)) throw new Error('A reply is already being generated')
       const edited = text?.trim()
       if (text !== undefined && !edited) throw new Error('The message is empty')
-      await this.updateSession(id, (file) => {
-        const at = file.messages.findIndex((m) => m.id === messageId)
-        const message = file.messages[at]
-        if (!message) throw new Error('That message is gone')
-        if (message.role === 'assistant') {
-          if (at !== file.messages.length - 1) throw new Error('Only the last reply can be written again')
-          file.messages.pop()
-        } else {
-          file.messages.length = at + 1
-          if (edited) message.text = edited
-        }
-        // A summary that stands on a reply which is now gone is not carried into the new branch.
-        const upto = file.meta.summary_upto
-        if (upto && !file.messages.some((m) => m.id === upto)) file.meta = { ...file.meta, summary: '', summary_final: false, summary_upto: null }
-      })
-      const reply = this.reply(id)
-      this.track(reply, id)
-      await reply
+      // Taken in the same step it is checked, like send() and retry(): nothing can truncate or answer the session meanwhile.
+      this.busy.add(id)
+      let handedOver = false
+      try {
+        await this.updateSession(id, (file) => {
+          const at = file.messages.findIndex((m) => m.id === messageId)
+          const message = file.messages[at]
+          if (!message) throw new Error('That message is gone')
+          if (message.role === 'assistant') {
+            if (at !== file.messages.length - 1) throw new Error('Only the last reply can be written again')
+            file.messages.pop()
+          } else {
+            file.messages.length = at + 1
+            if (edited) message.text = edited
+          }
+          // A summary that stands on a reply which is now gone is not carried into the new branch.
+          const upto = file.meta.summary_upto
+          if (upto && !file.messages.some((m) => m.id === upto)) file.meta = { ...file.meta, summary: '', summary_final: false, summary_upto: null }
+        })
+        handedOver = true
+        const reply = this.reply(id)
+        this.track(reply, id)
+        await reply
+      } finally {
+        if (!handedOver) this.busy.delete(id)
+      }
     })
   }
 
@@ -758,7 +767,7 @@ export class LearningEngine {
     const latest = await this.updateSession(id, (current) => {
       current.messages.push(message)
     })
-    this.busy.delete(id)
+    // The session stays taken until `reply()` lets go: freeing it here would let a new turn start and then have its state cleared by this one's cleanup.
     if (!message.error) this.attachments.delete(id)
     if (this.active !== id) this.track(withTrace(() => this.finalize(id)), id)
     await this.publish(id)
@@ -810,6 +819,7 @@ export class LearningEngine {
 
   /** R-Q-01: ⌘J on selected text in a session. */
   async queueSelection(sessionId: string, text: string): Promise<QueueItem | null> {
+    this.notDeleting(sessionId)
     const excerpt = text.trim()
     if (!excerpt) return null
     const file = await this.readSession(sessionId)

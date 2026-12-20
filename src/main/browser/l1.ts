@@ -84,7 +84,7 @@ export async function fetchDocument(guest: WebContents, url: string, maxBytes = 
     throw new Error('Read failed')
   }
   const bytes = await readLimited(response, maxBytes)
-  return { bytes, extension: await documentExtension(bytes), contentType: response.headers.get('content-type') }
+  return { bytes, extension: await documentExtension(bytes), contentType: response.headers.get('content-type'), url }
 }
 export async function pdfText(bytes: Buffer) {
   const document = await extractPdf(new Uint8Array(bytes))

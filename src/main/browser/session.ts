@@ -105,7 +105,8 @@ export class Downloads {
         .then(() => rename(route.temp, route.pending))
         .then(() => this.finish(root, route.pending))
         .then(
-          (file) => notify(true, file),
+          // Nothing saved (the workspace changed, or the start-up scan holds this file) is no success to announce.
+          (file) => void (file && notify(true, file)),
           () => notify(false)
         )
     })
