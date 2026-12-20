@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<!-- 状态：待确认原型。范围：AB · v0.1.28 设置页三层重塑（本机 CLI 卡片 → 一步式分组模型选择器与策略 → 可折叠的 8 节点流程图）+ 主界面状态栏模型胶囊；CLI 三态（就绪/未登录/未安装）、缓存缺失引导、独立刷新、节点编辑浮层（跟随主力模型/取消）；深浅主题、中英文。配色取自 src/renderer/styles/tokens.css。 -->
+<html lang="zh" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sinter · 设置页重塑（v0.1.28 原型）</title>
+<style>
+  :root {
+    --c-fg: 245 246 249;
+    --c-fg-body: 209 213 219;
+    --c-fg-2: 149 153 166;
+    --c-fg-3: 130 135 150;
+    --c-accent: 94 106 210;
+    --c-accent-fg: 129 140 248;
+    --c-accent-soft: 165 180 252;
+    --c-mastered: 52 211 153;
+    --c-exploring: 245 158 11;
+    --c-review: 167 139 250;
+    --c-blind: 107 114 128;
+    --c-error: 248 113 113;
+    --c-ink: 255 255 255;
+
+    --bg-app: #0C0D10;
+    --bg-sidebar: #101116;
+    --bg-canvas: #131419;
+    --bg-surface: #181A21;
+    --bg-elevated: #1E2028;
+    --bg-sunken: #0E0F12;
+    --bg-inset: rgba(0, 0, 0, 0.2);
+    --bg-hover: rgba(255, 255, 255, 0.055);
+    --bg-active: rgba(255, 255, 255, 0.09);
+    --bg-selected: rgba(108, 120, 232, 0.16);
+    --bg-modal-top: #21232C;
+    --bg-modal-bottom: #1A1C23;
+    --bg-toast: rgba(28, 30, 38, 0.94);
+    --bg-graph: #0F1015;
+    --backdrop: rgba(0, 0, 0, 0.58);
+
+    --border-subtle: rgba(255, 255, 255, 0.065);
+    --border-default: rgba(255, 255, 255, 0.105);
+    --border-strong: rgba(255, 255, 255, 0.17);
+    --border-accent: rgba(114, 126, 240, 0.48);
+
+    --shadow-soft: 0 2px 10px -2px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    --shadow-card: 0 4px 16px -4px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+    --shadow-card-hover: 0 10px 26px -6px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+    --shadow-modal: 0 24px 64px -12px rgba(0, 0, 0, 0.68), 0 8px 24px -6px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    --shadow-toast: 0 14px 36px -8px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+
+    
+  --text-primary: rgb(var(--c-fg)); --text-body: rgb(var(--c-fg-body)); --text-secondary: rgb(var(--c-fg-2)); --text-tertiary: rgb(var(--c-fg-3)); --text-accent: rgb(var(--c-accent-fg)); --accent: rgb(var(--c-accent));
+  }
+  [data-theme="light"] { --c-fg: 24 26 33; --c-fg-body: 52 56 68; --c-fg-2: 96 101 116; --c-fg-3: 110 115 130; --c-accent: 79 91 200; --c-accent-fg: 63 74 180; --bg-app:#F4F5F8; --bg-canvas:#FFFFFF; --bg-surface:#F8F9FB; --bg-elevated:#FFFFFF; --bg-sunken:#EEF0F4; --bg-modal-top:#FFFFFF; --bg-modal-bottom:#FAFBFC; --border-subtle: rgba(0,0,0,.07); --border-default: rgba(0,0,0,.12); --border-strong: rgba(0,0,0,.2); --bg-hover: rgba(0,0,0,.05); --bg-selected: rgba(79,91,200,.12); }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.5 system-ui, sans-serif; background: var(--bg-app); color: var(--text-body); padding: 24px; }
+  h2 { font-size: 12px; letter-spacing: .08em; color: var(--text-tertiary); margin: 28px 0 10px; }
+  .bar { display: flex; gap: 8px; margin-bottom: 8px; }
+  button { font: inherit; color: var(--text-body); background: var(--bg-elevated); border: 1px solid var(--border-default); border-radius: 8px; padding: 5px 10px; cursor: pointer; }
+  button:hover { background: var(--bg-hover); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .modal { width: 880px; max-width: 100%; background: linear-gradient(var(--bg-modal-top), var(--bg-modal-bottom)); border: 1px solid var(--border-default); border-radius: 14px; box-shadow: var(--shadow-modal); padding: 18px 20px 22px; }
+  .modal h1 { font-size: 15px; margin: 0 0 14px; color: var(--text-primary); display: flex; justify-content: space-between; }
+  .sec { margin-top: 18px; }
+  .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .head b { color: var(--text-primary); font-size: 13px; }
+  .tag { font-size: 11px; color: var(--text-tertiary); }
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .card { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 12px; box-shadow: var(--shadow-soft); }
+  .top { display: flex; align-items: center; gap: 8px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .ready { background: rgb(var(--c-mastered)); } .unauth { background: rgb(var(--c-exploring)); } .none { background: rgb(var(--c-blind)); }
+  .name { color: var(--text-primary); font-weight: 600; }
+  .ver { color: var(--text-tertiary); font-size: 11px; margin-left: auto; }
+  .state { font-size: 12px; margin: 6px 0; color: var(--text-secondary); }
+  .pills { display: flex; flex-wrap: wrap; gap: 5px; }
+  .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border-default); background: var(--bg-inset); }
+  .pill.def { border-color: var(--border-accent); color: var(--text-accent); }
+  .hint { font-size: 12px; color: rgb(var(--c-exploring)); margin-top: 6px; }
+  .card.off { opacity: .85; border-style: dashed; }
+  .row { display: flex; gap: 6px; margin-top: 10px; }
+  .scope { display: inline-flex; border: 1px solid var(--border-default); border-radius: 8px; overflow: hidden; }
+  .scope span { padding: 4px 12px; cursor: pointer; } .scope .on { background: var(--bg-selected); color: var(--text-accent); }
+  .picker { position: relative; width: 420px; max-width: 100%; }
+  .field { display: flex; justify-content: space-between; border: 1px solid var(--border-accent); border-radius: 8px; padding: 7px 10px; background: var(--bg-sunken); }
+  .menu { margin-top: 4px; background: var(--bg-elevated); border: 1px solid var(--border-default); border-radius: 10px; box-shadow: var(--shadow-card); max-height: 260px; overflow: auto; }
+  .grp { padding: 6px 10px 3px; font-size: 11px; color: var(--text-tertiary); letter-spacing: .06em; }
+  .opt { padding: 5px 12px; display: flex; justify-content: space-between; }
+  .opt.sel { background: var(--bg-selected); } .opt:hover { background: var(--bg-hover); }
+  .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  .mode { border: 1px solid var(--border-default); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+  .mode.on { border-color: var(--border-accent); background: var(--bg-selected); }
+  .mode b { display: block; color: var(--text-primary); } .mode small { color: var(--text-secondary); }
+  .fold { border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-surface); }
+  .fold > .head { padding: 10px 12px; margin: 0; cursor: pointer; }
+  .fold .body { padding: 8px 12px 14px; border-top: 1px solid var(--border-subtle); position: relative; }
+  .flow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .node { border: 1px solid var(--border-default); border-radius: 8px; padding: 6px 8px; background: var(--bg-canvas); font-size: 12px; }
+  .node.act { outline: 2px solid var(--border-accent); outline-offset: 1px; }
+  .node small { display: block; color: var(--text-tertiary); }
+  .pop { position: absolute; right: 12px; top: 64px; width: 300px; background: var(--bg-elevated); border: 1px solid var(--border-accent); border-radius: 10px; box-shadow: var(--shadow-card-hover); padding: 12px; z-index: 2; }
+  .pop .row { justify-content: flex-end; }
+  .status { display: flex; justify-content: flex-end; gap: 10px; align-items: center; background: var(--bg-sidebar); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 6px 12px; width: 520px; position: relative; }
+  .cap { border-radius: 999px; padding: 2px 10px; border: 1px solid var(--border-default); background: var(--bg-elevated); font-size: 12px; }
+  .capmenu { position: absolute; right: 150px; bottom: 36px; width: 300px; }
+  .narrow { width: 360px; } .narrow .cards, .narrow .modes { grid-template-columns: 1fr; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <button onclick="document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'">深 / 浅 · Dark / Light</button>
+  <button onclick="lang()">中 / EN</button>
+</div>
+
+<h2 data-i="s1">状态 1 · 设置弹窗：三层结构（已检测到两个 CLI，Claude 已登录、Codex 无模型缓存）</h2>
+<div class="modal">
+  <h1><span data-i="title">设置 · 模型与连接</span><span class="tag">✕</span></h1>
+  <div class="sec">
+    <div class="head"><b data-i="l1">① 连接与本地工具</b><span><button data-i="redetect">重新检测</button> <button data-i="addapi">+ 添加 API</button></span></div>
+    <div class="cards">
+      <div class="card">
+        <div class="top"><span class="dot ready"></span><span class="name">Claude Code CLI</span><span class="ver">v2.1.4</span></div>
+        <div class="state" data-i="ready">已就绪 · 最近检测 刚刚</div>
+        <div class="pills"><span class="pill def">claude-opus-4-6 · CLI</span><span class="pill">claude-sonnet-4-6</span><span class="pill">claude-haiku-4-5</span><span class="pill">+2</span></div>
+        <div class="row"><button data-i="refresh">↻ 刷新</button></div>
+      </div>
+      <div class="card">
+        <div class="top"><span class="dot unauth"></span><span class="name">Codex CLI</span><span class="ver">v0.43.0</span></div>
+        <div class="state" data-i="unauth">未登录</div>
+        <div class="hint" data-i="cache">还没有模型列表：请先在终端运行一次 codex 并登录，再点刷新。</div>
+        <div class="row"><button data-i="refresh">↻ 刷新</button></div>
+      </div>
+    </div>
+    <div class="cards" style="margin-top:10px">
+      <div class="card off">
+        <div class="top"><span class="dot none"></span><span class="name">Codex CLI</span></div>
+        <div class="state" data-i="none">未安装（PATH 中找不到 codex）</div>
+        <div class="row"><button class="primary" data-i="enable">启用</button></div>
+      </div>
+    </div>
+    <div class="tag" style="margin-top:4px" data-i="note1">↑ 第三张卡片是“未安装”的示意状态；同一时刻每个 CLI 只出现一张卡片。已检测到但未注册的 CLI 显示「启用」。</div>
+  </div>
+
+  <div class="sec">
+    <div class="head"><b data-i="l2">② 主力模型</b><span class="scope"><span class="on" data-i="global">全局默认</span><span data-i="project">仅当前项目</span></span></div>
+    <div class="picker">
+      <div class="field"><span>Claude CLI · claude-opus-4-6</span><span>▾</span></div>
+      <div class="menu">
+        <div class="grp">Claude CLI</div>
+        <div class="opt sel"><span>claude-opus-4-6</span><span class="tag" data-i="clidef">CLI 默认</span></div>
+        <div class="opt"><span>claude-sonnet-4-6</span></div>
+        <div class="grp">Codex CLI</div>
+        <div class="opt"><span>gpt-5-codex</span></div>
+        <div class="grp">api.example.com</div>
+        <div class="opt"><span>claude-opus-4-6</span><span class="tag">👁 缓存</span></div>
+      </div>
+    </div>
+    <div class="tag" style="margin-top:4px" data-i="pickhint">选中任一项即刻生效（同时写入服务商与模型），没有“完成”按钮。</div>
+    <div class="modes">
+      <div class="mode on"><b data-i="m1">全流程单模型（最高缓存命中）</b><small data-i="m1d">8 个节点都用上面的主力模型 · 当前缓存命中 82%</small></div>
+      <div class="mode"><b data-i="m2">按角色分层（省 Token）</b><small data-i="m2d">按任务选不同模型；后台任务用更便宜的模型</small></div>
+    </div>
+  </div>
+
+  <div class="sec">
+    <div class="fold"><div class="head"><b data-i="l3">高级：分阶段流程图（8 个节点，当前：单模型）</b><span>▸</span></div></div>
+  </div>
+</div>
+
+<h2 data-i="s2">状态 2 · 展开高级流程图，点击底部节点：编辑浮层贴在节点旁（不被裁切），带“跟随主力模型 / 取消”</h2>
+<div class="modal">
+  <div class="fold">
+    <div class="head"><b data-i="l3b">高级：分阶段流程图（8 个节点，当前：分层）</b><span>▾</span></div>
+    <div class="body">
+      <div class="flow">
+        <div class="node">raw_router<small>claude-haiku-4-5 · 64%</small></div>
+        <div class="node">chat_primary<small>claude-opus-4-6 · 82%</small></div>
+        <div class="node act">evidence_auditor<small>gpt-5-codex · 100%</small></div>
+      </div>
+      <div class="pop">
+        <b>evidence_auditor</b>
+        <div class="picker" style="width:100%;margin-top:8px"><div class="field"><span>Codex CLI · gpt-5-codex</span><span>▾</span></div></div>
+        <div class="row"><button data-i="follow">跟随主力模型</button><button data-i="cancel">取消</button></div>
+      </div>
+      <div style="height:110px"></div>
+    </div>
+  </div>
+</div>
+
+<h2 data-i="s3">状态 3 · 主界面状态栏：模型胶囊（点开同一套分组选择器，直接切换当前工作区主力模型）</h2>
+<div class="status">
+  <span class="cap">claude_cli · claude-opus-4-6 ▾</span>
+  <span class="cap">● 82%</span>
+  <div class="capmenu"><div class="menu">
+    <div class="grp">Claude CLI</div><div class="opt sel"><span>claude-opus-4-6</span></div><div class="opt"><span>claude-sonnet-4-6</span></div>
+    <div class="grp">Codex CLI</div><div class="opt"><span>gpt-5-codex</span></div>
+  </div></div>
+</div>
+<div style="height:130px"></div>
+
+<h2 data-i="s4">状态 4 · 窄屏（卡片与模式单列）与空态（两个 CLI 都没装）</h2>
+<div style="display:flex; gap:16px; flex-wrap:wrap; align-items:flex-start">
+  <div class="modal narrow"><div class="cards"><div class="card"><div class="top"><span class="dot ready"></span><span class="name">Claude Code CLI</span></div><div class="pills" style="margin-top:6px"><span class="pill def">opus · CLI</span></div></div></div><div class="modes"><div class="mode on"><b data-i="m1s">全流程单模型</b></div><div class="mode"><b data-i="m2s">按角色分层</b></div></div></div>
+  <div class="modal" style="width:420px"><div class="card off"><b data-i="empty">没有检测到 claude 或 codex。</b><div class="state" data-i="emptyd">安装并登录其中一个后点“重新检测”，或点“+ 添加 API”使用自己的服务。</div><div class="row"><button class="primary" data-i="redetect">重新检测</button></div></div></div>
+</div>
+
+<script>
+const D = {
+  zh: {},
+  en: {s1:'State 1 · Settings dialog: three layers (two CLIs found; Claude signed in, Codex has no model cache)',title:'Settings · Models & connections',l1:'① Connections & local tools',redetect:'Re-detect',addapi:'+ Add API',ready:'Ready · checked just now',refresh:'↻ Refresh',unauth:'Not signed in',cache:'No model list yet: run codex once in a terminal and sign in, then refresh.',none:'Not installed (codex not found on PATH)',enable:'Enable',note1:'↑ The third card shows the "not installed" state; each CLI shows one card at a time. A CLI that is found but not registered shows "Enable".',l2:'② Main model',global:'Global default',project:'This project only',clidef:'CLI default',pickhint:'Picking an entry applies at once (provider and model together); there is no Done button.',m1:'One model for the whole flow (best cache hits)',m1d:'All 8 nodes use the main model above · cache hit 82%',m2:'Tiered by role (saves tokens)',m2d:'Pick models per task; background tasks use cheaper ones',l3:'Advanced: staged flow (8 nodes, now: single model)',l3b:'Advanced: staged flow (8 nodes, now: tiered)',s2:'State 2 · Advanced flow open; clicking a bottom node: the editor sits next to it (not clipped) with "Follow main model / Cancel"',follow:'Follow main model',cancel:'Cancel',s3:'State 3 · Main window status bar: model capsule (same grouped picker, switches this workspace\'s main model)',s4:'State 4 · Narrow window (single column) and empty state (no CLI installed)',m1s:'One model for the whole flow',m2s:'Tiered by role',empty:'Neither claude nor codex was found.',emptyd:'Install and sign in to one, then Re-detect, or use "+ Add API" for your own service.'}
+};
+document.querySelectorAll('[data-i]').forEach(e => D.zh[e.dataset.i] = e.textContent);
+let cur = 'zh';
+function lang() { cur = cur === 'zh' ? 'en' : 'zh'; document.documentElement.lang = cur; document.querySelectorAll('[data-i]').forEach(e => e.textContent = D[cur][e.dataset.i]); }
+</script>
+</body>
+</html>
