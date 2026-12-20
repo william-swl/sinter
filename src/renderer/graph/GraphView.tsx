@@ -274,8 +274,10 @@ export function GraphView() {
     setJumped(true)
     setHitAt(hits.indexOf(target))
     // A match inside a folded branch opens the branch first.
-    const folds = Object.entries(graph?.nodes ?? {}).filter(([id, p]) => p.collapsed && ancestorsOf(target.id).includes(id))
-    if (folds.length && graph) void commit(view.root, { kind: 'graph', graph: { ...graph, nodes: { ...graph.nodes, ...Object.fromEntries(folds.map(([id, p]) => [id, { ...p, collapsed: false }])) } } })
+    // The map as it is now, not as this render drew it: a node moved since is not put back.
+    const latest = useWorkspace.getState().view?.graph
+    const folds = Object.entries(latest?.nodes ?? {}).filter(([id, p]) => p.collapsed && ancestorsOf(target.id).includes(id))
+    if (folds.length && latest) void commit(view.root, { kind: 'graph', graph: { ...latest, nodes: { ...latest.nodes, ...Object.fromEntries(folds.map(([id, p]) => [id, { ...p, collapsed: false }])) } } })
     fitLater(folds.length ? 250 : 0, () => void flow?.fitView({ nodes: [{ id: target.id }], duration: 300, maxZoom: 1.2 }))
   }
   async function busy(job: Promise<unknown>) {
@@ -296,7 +298,8 @@ export function GraphView() {
     // R-GRAPH-03: only a move that was saved is announced; a refused one has already said so.
     if (!(await edit(id, { parent_id: parent }))) return
     if (useWorkspace.getState().view?.root !== view.root) return
-    const point = graph?.nodes[parent]
+    // Read from the store now: the node may have been dragged while the move was being saved.
+    const point = useWorkspace.getState().view?.graph?.nodes[parent]
     // Where the moved node sits once the move is done: if it is somewhere else when undo is pressed, it was dragged again since, and stays there.
     const placed = useWorkspace.getState().view?.graph?.nodes[id]
     if (point?.collapsed) position(parent, point, false)

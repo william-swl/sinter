@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLearning } from '../store/learning'
 import { useNewConcept } from '../store/newConcept'
@@ -20,6 +20,13 @@ function Form({ root, concepts }: { root: string; concepts: { id: string; title:
   const [title, setTitle] = useState(preset.title ?? '')
   const [parent, setParent] = useState(() => (concepts.some((c) => c.id === useNewConcept.getState().parent) ? useNewConcept.getState().parent : 'root'))
   const [busy, setBusy] = useState(false)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   // R-DESK-14: the dialog closes only when the concept exists; otherwise it says what was wrong and keeps what was typed.
   const [problem, setProblem] = useState<string | null>(null)
   const submit = async () => {
@@ -28,10 +35,13 @@ function Form({ root, concepts }: { root: string; concepts: { id: string; title:
     setProblem(null)
     const result = await window.sinter.change(root, { kind: 'add', title: title.trim(), parent, ...(preset.related?.length ? { related_raw: preset.related } : {}) }).catch(() => 'fail' as const)
     if (result === 'ok') {
+      // The dialog was closed (and maybe another opened) or another workspace was opened while this was saved: that is not this answer's to close or open.
+      if (!mounted.current || useWorkspace.getState().view?.root !== root) return
       close()
       openWhenListed(root, parent, title.trim(), new Set(concepts.map(c => c.id)))
       return
     }
+    if (!mounted.current) return
     setProblem(t(`desk.addFailed.${result === 'conflict' || result === 'invalid' ? result : 'fail'}`))
     setBusy(false)
   }
