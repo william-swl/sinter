@@ -55,5 +55,10 @@ it('[R-GRAPH-02] rejects cycles and referenced deletes and stores only presentat
   ).toBe('ok')
   expect((await readGraph(dir)).nodes.a).toEqual({ x: 1, y: 2 })
   expect(await change(dir, writer, { kind: 'add', title: 'Other', parent: 'a' }, [])).toBe('ok')
-  expect(await change(dir, writer, { kind: 'add', title: 'Other', parent: 'a' }, [])).toBe('conflict')
+  // The same title again is a second concept in its own file, not a refusal.
+  expect(await change(dir, writer, { kind: 'add', title: 'Other', parent: 'a' }, [])).toBe('ok')
+  expect(await readFile(join(dir, 'concepts/other-2.md'), 'utf-8')).toContain('title: Other')
+  // A title with no letters still gets a file name, and a parent that is gone is invalid, not a loop.
+  expect(await change(dir, writer, { kind: 'add', title: '???', parent: 'root' }, [])).toBe('ok')
+  expect(await readFile(join(dir, 'concepts/concept.md'), 'utf-8')).toContain('title:')
 })

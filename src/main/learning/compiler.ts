@@ -74,7 +74,8 @@ export class Compiler {
   private readonly pending = new Map<string, Pending>()
   private readonly jobs: Job[] = []
   private running = false
-  private problem: TaskProblem | null = null
+  /** What went wrong, per batch (session and concept): one concept compiling fine must not wipe another's failure. The newest is last. */
+  private readonly problems = new Map<string, TaskProblem>()
   private idleWaiters: (() => void)[] = []
   /** R-COMP-09: stops a model call that is still running when the workspace goes away. */
   private readonly shutdown = new AbortController()
@@ -89,7 +90,8 @@ export class Compiler {
     const pending = this.pending.size + this.jobs.filter((j) => j.kind === 'compile').length
     if (this.running) return { state: 'running', pending }
     const concepts = [...new Set([...this.pending.values()].map((p) => p.conceptId))]
-    if (this.problem) return { state: 'error', pending, problem: this.problem, concepts }
+    const problem = [...this.problems.values()].at(-1)
+    if (problem) return { state: 'error', pending, problem, concepts }
     const timers = [...this.pending.values()].filter((p) => p.timer)
     if (timers.length) return { state: 'debouncing', pending, nextAt: new Date(Math.min(...timers.map((p) => p.dueAt))).toISOString(), concepts }
     return { state: 'idle' }
@@ -137,7 +139,7 @@ export class Compiler {
       this.pending.delete(key)
       dropped++
     }
-    this.problem = null
+    this.problems.clear()
     this.emit()
     return dropped
   }
@@ -231,20 +233,22 @@ export class Compiler {
           files: [file],
           snapshot_id: entry?.snapshot_id ?? null
         })
-        this.problem = null
+        this.problems.delete(`${batch.sessionId}\u0000${batch.conceptId}`)
         return
       }
     } catch (e) {
       // R-COMP-09: a batch for a concept that is gone, or one stopped by shutdown, is neither retried nor reported as a failure.
       if (e instanceof ConceptGoneError || this.shutdown.signal.aborted) {
         logger?.log('compiler.dropped', { session_id: batch.sessionId, concept_id: batch.conceptId, reason: e instanceof ConceptGoneError ? 'concept_gone' : 'shutdown' })
-        if (this.pending.size === 0) this.problem = null
+        this.problems.delete(`${batch.sessionId}\u0000${batch.conceptId}`)
         return
       }
       // R-COMP-06: keep the batch waiting for the next attempt.
-      this.problem = toTaskProblem(e)
-      logger?.log('error.caught', { where: 'compiler', session_id: batch.sessionId, problem: this.problem })
       const key = `${batch.sessionId}\u0000${batch.conceptId}`
+      const problem = toTaskProblem(e)
+      this.problems.delete(key)
+      this.problems.set(key, problem)
+      logger?.log('error.caught', { where: 'compiler', session_id: batch.sessionId, problem })
       const existing = this.pending.get(key)
       if (existing) {
         existing.turns.unshift(...batch.turns)

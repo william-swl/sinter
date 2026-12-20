@@ -45,7 +45,8 @@ const isBackground = (task: TaskType) => task !== 'chat_primary'
 
 /** Cached prompt tokens cost roughly a tenth of fresh ones, so they count a tenth against the background budget (R-PROV-05). */
 export const CACHE_READ_WEIGHT = 0.1
-export const budgetWeight = (u: ModelResult['usage']): number => u.inputTokens - u.cacheReadTokens + u.cacheReadTokens * CACHE_READ_WEIGHT + u.outputTokens
+/** A gateway that counts cached tokens on another basis can report more of them than input tokens: the uncached part is never negative. */
+export const budgetWeight = (u: ModelResult['usage']): number => Math.max(0, u.inputTokens - u.cacheReadTokens) + u.cacheReadTokens * CACHE_READ_WEIGHT + u.outputTokens
 
 /** R-PROV-01..06, R-PROV-11 */
 export class ProviderRouter {

@@ -129,6 +129,20 @@ describe('compiler', () => {
     expect(await readFile(join(dir, 'concepts/kih.md'), 'utf-8')).toContain('Recovered.')
   })
 
+  it('[R-COMP-06] one concept compiling fine does not clear the failure of another', async () => {
+    await writeFiles(dir, { 'concepts/other.md': conceptText({ id: 'c_03', title: 'Other' }, 'Other body.\n') })
+    const { c } = compiler((req) => (String(req.messages[0]!.content).includes('boom') ? 'not json' : body('Fine.')))
+    c.request({ sessionId: 's1', conceptId: 'c_02', turns: [{ id: 'm1', question: 'boom', answer: 'a' }] })
+    c.flush()
+    await c.whenIdle()
+    expect(c.state()).toMatchObject({ state: 'error', problem: { kind: 'invalid_output' } })
+    c.request({ sessionId: 's2', conceptId: 'c_03', turns: [{ id: 'm2', question: 'fine', answer: 'a' }] })
+    c.flush()
+    await c.whenIdle()
+    expect(await readFile(join(dir, 'concepts/other.md'), 'utf-8')).toContain('Fine.')
+    expect(c.state()).toMatchObject({ state: 'error', pending: 1, problem: { kind: 'invalid_output' } })
+  })
+
   it('[R-COMP-08] the state names the concepts that wait; a failed batch can be skipped, clearing the failure, while the others stay', async () => {
     const { c, calls } = compiler(() => 'not json')
     c.request({ sessionId: 's1', conceptId: 'c_02', turns: [{ id: 'm1', question: 'q', answer: 'a' }] })

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ulid } from 'ulid'
 import { ChangeSchema, GraphSchema, docSchema, type Outcome, type Note, type Graph } from '../../shared/desktop'
-import { loadConceptTree } from '../fs/concepts'
+import { loadConceptTree, readConceptFiles } from '../fs/concepts'
 import { parseConceptFile, stringifyConcept, updateFrontmatter, splitFrontmatter } from '../fs/frontmatter'
 import { sha256 } from '../fs/internal-writes'
 import { GRAPH_FILE, VersionConflict, type Writer } from '../fs/writer'
@@ -33,6 +33,14 @@ export function wouldCycle(parents: Map<string, string>, id: string, parent: str
   }
   return false
 }
+/** A file name for a new concept: its title's slug (`concept` when the title has no letters), and -2, -3 … when that name is taken. */
+async function uniqueName(root: string, title: string): Promise<string> {
+  const taken = new Set((await readConceptFiles(root)).concepts.map((n) => n.file))
+  const base = slugify(title) || 'concept'
+  let name = base
+  for (let n = 2; taken.has(`concepts/${name}.md`); n++) name = `${base}-${n}`
+  return name
+}
 export async function change(root: string, writer: Writer, input: unknown, queue: QueueItem[]): Promise<Outcome> {
   const parsed = ChangeSchema.safeParse(input)
   if (!parsed.success) return 'invalid'
@@ -53,7 +61,7 @@ export async function change(root: string, writer: Writer, input: unknown, queue
         { id: 'c_' + ulid(), title: c.title, status: 'blind_spot', parent_id: c.parent, related_raw: c.related_raw ?? [], updated_at: now },
         ''
       )
-      await writer.commit([{ path: 'concepts/' + slugify(c.title) + '.md', content, expected: null }], meta)
+      await writer.commit([{ path: 'concepts/' + (await uniqueName(root, c.title)) + '.md', content, expected: null }], meta)
       return 'ok'
     }
     const id = c.kind === 'remove' ? c.id : c.note.id
@@ -72,6 +80,8 @@ export async function change(root: string, writer: Writer, input: unknown, queue
     }
     const { hash, body, ...fields } = c.note
     fields.related_raw = fields.related_raw.map((value) => value.trim()).filter(Boolean)
+    // A parent that is gone is not a loop: it is an invalid choice.
+    if (fields.parent_id !== 'root' && !parents.has(fields.parent_id)) return 'invalid'
     if (wouldCycle(parents, id, fields.parent_id)) return 'cycle'
     const current = await readFile(join(root, path), 'utf8')
     if (sha256(current) !== hash) return 'conflict'

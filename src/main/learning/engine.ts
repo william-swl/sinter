@@ -261,10 +261,12 @@ export class LearningEngine {
     return parseSession(await readFile(join(this.deps.root, sessionPath(id)), 'utf-8'))
   }
 
-  private async readContext(id: string): Promise<StoredContext> {
+  /** The stored context. A reader makes do with an empty one when the file is unusable; a writer (`strict`) must not, or it would overwrite what it could not read. */
+  private async readContext(id: string, strict = false): Promise<StoredContext> {
     try {
       return JSON.parse(await readFile(join(this.deps.root, contextPath(id)), 'utf-8')) as StoredContext
-    } catch {
+    } catch (e) {
+      if (strict && (e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
       return { system: '', info: { indexChars: 0, parentSummary: 'none', parentPreview: '', routed: [], totalChars: 0 } }
     }
   }
@@ -350,8 +352,8 @@ export class LearningEngine {
 
   private async changeSources(id: string, picks: { source: string; chunkId: string }[], reroute: boolean): Promise<void> {
     const file = await this.readSession(id)
-    const stored = await this.readContext(id)
-    const metas = await listMetas(this.deps.root)
+    const stored = await this.readContext(id, true)
+    let metas = await listMetas(this.deps.root)
     const candidate = (find: (m: RawCacheMeta) => boolean, chunkId: string): RouteCandidate => {
       const found = metas.filter(find).flatMap(candidatesOf).find((c) => c.chunk.id === chunkId)
       if (!found) throw new Error('That passage is not in the ingested sources')
@@ -359,7 +361,7 @@ export class LearningEngine {
     }
     const wanted = picks.filter((p, i) => picks.findIndex((q) => q.source === p.source && q.chunkId === p.chunkId) === i)
     if (wanted.length > MAX_MANUAL) throw new Error(`At most ${MAX_MANUAL} passages can be attached`)
-    const manual = wanted.map((p) => candidate((m) => m === metaFor(metas, p.source), p.chunkId))
+    let manual = wanted.map((p) => candidate((m) => m === metaFor(metas, p.source), p.chunkId))
     let auto: RouteCandidate[]
     if (reroute) {
       const item = file.meta.question_id ? this.queue.get(file.meta.question_id) : undefined
@@ -369,6 +371,9 @@ export class LearningEngine {
         { root: this.deps.root, router: this.requireRouter('raw_router'), ...(this.deps.logger ? { logger: this.deps.logger } : {}) },
         { question: item?.question ?? file.meta.title, relatedRaw: concept?.related_raw ?? [], parent: item ? await this.parentSummary(item) : null }
       )
+      // Routing takes a while; a source ingested again or deleted meanwhile must not leave the picks pointing at the old caches.
+      metas = await listMetas(this.deps.root)
+      manual = wanted.map((p) => candidate((m) => m === metaFor(metas, p.source), p.chunkId))
       auto = fresh.info.routed.map((r) => candidate((m) => m.id === r.cacheId, r.chunkId))
     } else {
       // R-CTX-11: an automatic passage whose source was deleted or re-ingested since is simply left out; it must not stop the others being changed.
@@ -492,9 +497,14 @@ export class LearningEngine {
     const last = answered.at(-1)
     if (!last || file.meta.summary_upto === last.id) return
     const summary = await summarizeSession(this.requireRouter('session_summarizer'), file.meta.title, file.messages)
+    let wrote = false
     await this.updateSession(id, (fresh) => {
+      // The session was deleted, or rewound past the reply this summary stands on, while the model wrote it: it is not written.
+      if (this.deleting.has(id) || !fresh.messages.some((m) => m.id === last.id)) return false
       fresh.meta = { ...fresh.meta, summary, summary_final: true, summary_upto: last.id }
+      wrote = true
     })
+    if (!wrote) return
     const children = this.queue
       .all()
       .filter((q) => q.parent_session_id === id && q.status === 'open')
@@ -591,6 +601,7 @@ export class LearningEngine {
   async renameSession(id: string, title: string): Promise<void> {
     const text = title.trim().slice(0, 120)
     if (!text) throw new Error('The title is empty')
+    this.notDeleting(id)
     await this.updateSession(id, (file) => {
       file.meta = { ...file.meta, title: text }
     }, { actor: 'user', reason: `rename session ${id}` })
@@ -677,11 +688,13 @@ export class LearningEngine {
       // Taken in the same step it is checked, like send() and retry(): nothing can truncate or answer the session meanwhile.
       this.busy.add(id)
       let handedOver = false
+      let sessionRoleAtMessage: string | undefined
       try {
         await this.updateSession(id, (file) => {
           const at = file.messages.findIndex((m) => m.id === messageId)
           const message = file.messages[at]
           if (!message) throw new Error('That message is gone')
+          sessionRoleAtMessage = message.role
           if (message.role === 'assistant') {
             if (at !== file.messages.length - 1) throw new Error('Only the last reply can be written again')
             file.messages.pop()
@@ -693,8 +706,10 @@ export class LearningEngine {
           const upto = file.meta.summary_upto
           if (upto && !file.messages.some((m) => m.id === upto)) file.meta = { ...file.meta, summary: '', summary_final: false, summary_upto: null }
         })
+        // Going back to a question drops the page attached to a turn that is gone; writing the last reply again keeps the page of a failed turn, as a retry does.
+        if (edited !== undefined || sessionRoleAtMessage !== 'assistant') this.attachments.delete(id)
         handedOver = true
-        const reply = this.reply(id)
+        const reply = this.reply(id, this.attachments.get(id))
         this.track(reply, id)
         await reply
       } finally {
