@@ -642,6 +642,7 @@
     "copied": "已复制",
     "copyText": "复制我的文字",
     "diskGone": "这个概念的文件已经不在磁盘上了，你在这里写的内容还在。",
+    "readFailed": "暂时读不到这个概念,你在这里写的内容还在,请重试。",
     "opFailedIngest": "无法采集这个页面。",
     "opFailedAuto": "无法更改下载入库设置。",
     "opFailedExternal": "无法在系统浏览器中打开。",

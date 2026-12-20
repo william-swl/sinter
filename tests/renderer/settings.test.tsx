@@ -215,6 +215,26 @@ describe('settings dialog', () => {
     expect(within(form).getByRole('button', { name: 'Save' })).toBeEnabled()
   })
 
+  it('[R-PROV-17] an older test finishing does not unlock the button of a newer test that is still running', async () => {
+    const user = userEvent.setup()
+    const finishers: ((r: { ok: boolean; detail: string }) => void)[] = []
+    vi.mocked(fake().settings.test).mockImplementation(() => new Promise((r) => finishers.push(r)))
+    render(<SettingsDialog />)
+    await user.click(await screen.findByRole('button', { name: '+ Add provider' }))
+    const form = screen.getByTestId('provider-form')
+    await user.type(within(form).getAllByRole('textbox')[0]!, 'p1')
+    await user.click(within(form).getByRole('button', { name: 'Test connection' }))
+    expect(within(form).getByRole('button', { name: 'Testing…' })).toBeDisabled()
+    // Editing a field makes the running test's answer stale and frees the button for a new one.
+    await user.type(within(form).getAllByRole('textbox')[0]!, 'x')
+    await user.click(within(form).getByRole('button', { name: 'Test connection' }))
+    expect(finishers).toHaveLength(2)
+    await act(async () => finishers[0]!({ ok: true, detail: 'old' }))
+    expect(within(form).getByRole('button', { name: 'Testing…' })).toBeDisabled()
+    await act(async () => finishers[1]!({ ok: true, detail: 'new' }))
+    expect(within(form).getByRole('button', { name: 'Test connection' })).toBeEnabled()
+  })
+
   it('[R-PROV-17] a provider this project defines can be edited, and a new one can be made project-only', async () => {
     const user = userEvent.setup()
     vi.mocked(fake().settings.get).mockResolvedValue(view({ providers: [...view().providers, { id: 'edge', type: 'gateway', protocol: 'openai_compatible', base_url: 'http://127.0.0.1:1/v1', key: 'not_needed', scope: 'project' }] }))

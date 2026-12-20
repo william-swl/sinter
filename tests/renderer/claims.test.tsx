@@ -205,6 +205,19 @@ describe('claim draft dialog', () => {
     await waitFor(() => expect(screen.queryByTestId('claim-draft')).toBeNull())
   })
 
+  it('[R-CLM-05] a draft that arrives after another workspace was opened is dropped, not shown', async () => {
+    let arrive!: (d: ReturnType<typeof draft>) => void
+    vi.mocked(fake().claims.draft).mockImplementation(() => new Promise((r) => (arrive = r as typeof arrive)))
+    useWorkspace.setState({ view: sampleView() })
+    render(<ClaimDraftDialog />)
+    act(() => useClaimDraft.getState().open({ origin: 'reply', text: 'answer' }))
+    await waitFor(() => expect(fake().claims.draft).toHaveBeenCalled())
+    act(() => useWorkspace.setState({ view: { ...sampleView(), root: '/elsewhere' } }))
+    await act(async () => arrive(draft()))
+    expect(screen.queryByDisplayValue('Knob and cavity')).toBeNull()
+    expect(screen.queryByTestId('claim-draft')).toBeNull()
+  })
+
   it('[R-CLM-05] a failed draft says so, can be cancelled, and creates nothing', async () => {
     vi.mocked(fake().claims.draft).mockRejectedValue(new Error('no model'))
     render(<ClaimDraftDialog />)

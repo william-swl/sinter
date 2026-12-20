@@ -42,6 +42,8 @@ export function ClaimEditor({ id }: { id: string }) {
   const savingRef = useRef(false)
   const [saving, setSaving] = useState(false)
   const [statusBusy, setStatusBusy] = useState(false)
+  // A save started while the status change is on its way would carry the version that change is about to replace.
+  const statusRef = useRef(false)
   const [justSaved, setJustSaved] = useState(false)
   const [menu, setMenu] = useState(false)
   const menuBox = useRef<HTMLSpanElement>(null)
@@ -122,7 +124,7 @@ export function ClaimEditor({ id }: { id: string }) {
     else useDrafts.setState((s) => ({ claims: { ...s.claims, [id]: next } }))
   }
   const send = async (edit: ClaimEdit, hash: string) => {
-    if (savingRef.current || !edit.title.trim()) return
+    if (savingRef.current || statusRef.current || !edit.title.trim()) return
     savingRef.current = true
     setSaving(true)
     try {
@@ -162,6 +164,7 @@ export function ClaimEditor({ id }: { id: string }) {
   const overwrite = () => (draft ? send(draft, disk.hash) : undefined)
   const setStatus = async (status: ClaimStatus) => {
     if (statusBusy) return
+    statusRef.current = true
     setStatusBusy(true)
     const startedIn = useWorkspace.getState().view?.root
     try {
@@ -184,6 +187,7 @@ export function ClaimEditor({ id }: { id: string }) {
     } catch {
       toast({ tone: 'warn', title: t('claims.statusFailed') })
     } finally {
+      statusRef.current = false
       setStatusBusy(false)
     }
   }
@@ -212,7 +216,7 @@ export function ClaimEditor({ id }: { id: string }) {
         }
       }}
     >
-      <Autosave token={draft} enabled={!!draft && !conflict && !saving && !!draft.title.trim()} run={() => draft && void send(draft, draft.hash)} />
+      <Autosave token={draft} enabled={!!draft && !conflict && !saving && !statusBusy && !!draft.title.trim()} run={() => draft && void send(draft, draft.hash)} />
       <div className="flex flex-wrap items-center gap-3">
         <select
           className="l-select !mt-0 !w-auto !py-0.5 !rounded-full text-meta"

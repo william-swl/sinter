@@ -347,12 +347,14 @@ function ProviderForm({
   const [result, setResult] = useState<TestResult | null>(null)
   // A test answers for the settings it was started with: editing a field while it runs makes its answer stale.
   const testSeq = useRef(0)
+  const [message, setMessage] = useState('')
+  const [testing, setTesting] = useState(false)
   const dropResult = () => {
     testSeq.current++
     setResult(null)
+    // The test that was running no longer answers for these settings, so it no longer holds the button either.
+    setTesting(false)
   }
-  const [message, setMessage] = useState('')
-  const [testing, setTesting] = useState(false)
   const [saving, setSaving] = useState(false)
   // A required box that was left empty (or a save was tried with it empty) says so right under itself.
   const [visited, setVisited] = useState({ command: false, url: false })
@@ -403,7 +405,8 @@ function ProviderForm({
     } catch (e) {
       if (mine === testSeq.current) setMessage(clean(e as Error))
     } finally {
-      setTesting(false)
+      // Only the newest test lets go: an older one finishing must not unlock the button of a newer one still running.
+      if (mine === testSeq.current) setTesting(false)
     }
   }
   const save = async () => {

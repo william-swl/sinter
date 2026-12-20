@@ -103,6 +103,8 @@ export function ConceptEditor({ id }: { id: string }) {
   const view = useWorkspace((s) => s.view)!
   const { t } = useTranslation()
   const [disk, setDisk] = useState<Note | null>()
+  // Why `disk` is null: the concept is gone, or it exists but could not be read this time (and may be read again).
+  const [readFailed, setReadFailed] = useState(false)
   const draft = useDrafts((s) => s.notes[id])
   // R-DESK-06: concepts open for reading; a draft in progress reopens in the editor.
   const titleField = useRef<HTMLInputElement>(null)
@@ -136,10 +138,14 @@ export function ConceptEditor({ id }: { id: string }) {
     let active = true
     void window.sinter.note(view.root, id).then(
       (n) => {
-        if (active) setDisk(n)
+        if (!active) return
+        setReadFailed(false)
+        setDisk(n)
       },
-      () => {
-        if (active) setDisk(null)
+      (e: unknown) => {
+        if (!active) return
+        setReadFailed(!/Missing concept/.test(String((e as Error)?.message ?? e)))
+        setDisk(null)
       }
     )
     return () => {
@@ -187,7 +193,8 @@ export function ConceptEditor({ id }: { id: string }) {
         if (!doc) return void toast({ tone: 'warn', title: t('desk.savedReadFailed') })
         setDisk(doc)
         const current = useDrafts.getState().notes[id]
-        if (draft === current) discard([id])
+        // Nothing was typed since this write began (compared on the text saved, not on a closure's older draft): the draft has been saved in full.
+        if (current && current.title === note.title && current.body === note.body && current.parent_id === note.parent_id && current.status === note.status && current.related_raw.join('\n') === note.related_raw.join('\n')) discard([id])
         else if (current && current.hash === baseHash && doc.title === note.title && doc.body === note.body &&
           doc.parent_id === note.parent_id && doc.status === note.status && doc.related_raw.join('\n') === note.related_raw.join('\n')) {
           useDrafts.setState(s => ({ notes: { ...s.notes, [id]: { ...current, hash: doc.hash } } }))
@@ -319,7 +326,12 @@ export function ConceptEditor({ id }: { id: string }) {
       )}
       {gone && (
         <div role="alert" className="p-2 rounded border-l-[3px] border-danger bg-danger/5 text-dense flex flex-wrap items-center gap-2" data-testid="concept-gone">
-          <span className="flex-1">{t('desk.diskGone')}</span>
+          <span className="flex-1">{t(readFailed ? 'desk.readFailed' : 'desk.diskGone')}</span>
+          {readFailed && (
+            <button className="l-btn l-btn-sm" onClick={() => (setDisk(undefined), setAttempt((n) => n + 1))}>
+              {t('desk.retry')}
+            </button>
+          )}
           <button
             className="l-btn l-btn-sm"
             onClick={() =>

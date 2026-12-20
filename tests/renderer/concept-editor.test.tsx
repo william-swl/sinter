@@ -100,6 +100,21 @@ it('[R-DESK-06] a parent that was deleted is named as such, not shown as the roo
   expect(within(parent).getByRole('option', { name: 'Deleted concept' })).toBeInTheDocument()
 })
 
+it('[R-DESK-06] a concept that cannot be read keeps the draft and offers a retry; one that is gone says so without one', async () => {
+  useDrafts.setState({ notes: { c_02: { ...disk, body: 'half-written' } } })
+  vi.mocked(fake().note).mockRejectedValueOnce(new Error('EACCES: permission denied'))
+  const { unmount } = render(<ConceptEditor id="c_02" />)
+  expect(await screen.findByTestId('concept-gone')).toHaveTextContent('could not be read just now')
+  expect(screen.getByLabelText('Markdown')).toHaveValue('half-written')
+  fireEvent.click(within(screen.getByTestId('concept-gone')).getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(screen.queryByTestId('concept-gone')).toBeNull())
+  unmount()
+  vi.mocked(fake().note).mockRejectedValueOnce(new Error('Missing concept'))
+  render(<ConceptEditor id="c_02" />)
+  expect(await screen.findByTestId('concept-gone')).toHaveTextContent('no longer on disk')
+  expect(within(screen.getByTestId('concept-gone')).queryByRole('button', { name: 'Retry' })).toBeNull()
+})
+
 it('[R-DESK-06] two changes in the same moment both reach the draft', async () => {
   const user = userEvent.setup()
   render(<ConceptEditor id="c_02" />)

@@ -242,11 +242,14 @@ export function GraphView() {
     const nodes = { ...graph.nodes, ...Object.fromEntries(Object.entries(placed).map(([id, p]) => [id, { ...p, collapsed: graph.nodes[id]?.collapsed }])) }
     const before = graph
     if (!(await commit(view.root, { kind: 'graph', graph: { ...graph, nodes } }))) return
+    // Another workspace was opened while this was saved: its map is not this answer's to move, or to offer an undo for.
+    if (useWorkspace.getState().view?.root !== view.root) return
     // The map is brought into view once the nodes have moved.
     fitLater(250, () => void flow?.fitView({ duration: 300, padding: 0.15 }))
     // Tidying moves every node, so it can be taken back in one step.
     // Only what tidy itself placed (the layout just committed, not whatever the store holds by now) is taken back: a node dragged since stays where it was put.
     const undo = () => {
+      if (useWorkspace.getState().view?.root !== view.root) return
       const current = useWorkspace.getState().view?.graph
       if (!current) return
       const back = { ...current.nodes }
@@ -292,6 +295,7 @@ export function GraphView() {
     const wasDragged = graph?.nodes[id]
     // R-GRAPH-03: only a move that was saved is announced; a refused one has already said so.
     if (!(await edit(id, { parent_id: parent }))) return
+    if (useWorkspace.getState().view?.root !== view.root) return
     const point = graph?.nodes[parent]
     // Where the moved node sits once the move is done: if it is somewhere else when undo is pressed, it was dragged again since, and stays there.
     const placed = useWorkspace.getState().view?.graph?.nodes[id]
@@ -304,6 +308,7 @@ export function GraphView() {
         label: t('desk.undoMove'),
         run: () =>
           void edit(id, { parent_id: before }).then(async (ok) => {
+            if (useWorkspace.getState().view?.root !== view.root) return
             const current = useWorkspace.getState().view?.graph
             if (!ok || !current) return
             const nodes = { ...current.nodes }

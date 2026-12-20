@@ -238,9 +238,11 @@ export function HistoryModal({ close }: { close: () => void }) {
                     setRestoring(true)
                     failRestore(false)
                     try {
-                      await window.sinter.history.restore(id)
-                      close()
+                      await window.sinter.history.restore(chosen)
+                      // Closed (or replaced by another dialog) while the restore ran: that one is not this answer's to close.
+                      if (live.current) close()
                     } catch {
+                      if (!live.current) return
                       failRestore(true)
                       setRestoring(false)
                     }

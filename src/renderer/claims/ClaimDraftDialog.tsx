@@ -114,9 +114,12 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
 
   useEffect(() => {
     let live = true
+    const startRoot = useWorkspace.getState().view?.root
     void window.sinter.claims.draft(request).then(
       (d) => {
         if (!live) return
+        // Another workspace was opened while the model wrote: that draft is about someone else's notes.
+        if (useWorkspace.getState().view?.root !== startRoot) return void close()
         setFailed(false)
         setDraft(d)
         setTitle(d.title)
@@ -128,7 +131,7 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
     return () => {
       live = false
     }
-  }, [request, attempt])
+  }, [request, attempt, close])
 
   const toggle = <T,>(set: Set<T>, value: T, apply: (next: Set<T>) => void) => {
     const next = new Set(set)

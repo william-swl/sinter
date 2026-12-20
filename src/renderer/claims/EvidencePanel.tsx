@@ -46,9 +46,11 @@ function Evidence({ id }: { id: string }) {
     )
   }, [id])
   const hasDraft = useDrafts((s) => !!s.claims[id] || !!s.notes[id])
+  // What the status depends on from the workspace: this target's own row and the sources; a map zoom, another session or an unrelated claim does not ask again.
+  const slice = JSON.stringify([view?.root, view?.claims.find((c) => c.id === id), view?.concepts.find((c) => c.id === id), view?.raw])
   useEffect(() => {
     void load()
-  }, [load, view])
+  }, [load, slice, hasDraft])
   if (!status)
     return failed ? (
       <section className="p-3 rounded-lg border border-line-subtle flex items-center gap-2 text-meta" role="alert" data-testid="evidence-panel">

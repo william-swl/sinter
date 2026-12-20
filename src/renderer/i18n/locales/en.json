@@ -642,6 +642,7 @@
     "copied": "Copied",
     "copyText": "Copy my text",
     "diskGone": "This concept’s file is no longer on disk. What you wrote here is still safe.",
+    "readFailed": "This concept could not be read just now. What you wrote here is still safe; try again.",
     "opFailedIngest": "Could not capture this page.",
     "opFailedAuto": "Could not change the download setting.",
     "opFailedExternal": "Could not open the page in your browser.",
