@@ -107,7 +107,8 @@ export class SourcesService {
       save: async (name, bytes, url) => {
         const saved = await this.deps.saveRaw(name, bytes)
         // Remember where it came from so the ledger can judge it and a report's reach is never counted as an independent source.
-        await patchJudgement(this.deps.writer, this.deps.root, cacheIdFor(sha256(bytes)), { origin_url: url, via_report: file }, this.deps.now)
+        // The file is already saved: a note that cannot be written must not make the fetch count as failed and be tried again as a second copy.
+        await patchJudgement(this.deps.writer, this.deps.root, cacheIdFor(sha256(bytes)), { origin_url: url, via_report: file }, this.deps.now).catch(() => undefined)
         return saved
       },
       onProgress: (results) => {

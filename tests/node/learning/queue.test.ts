@@ -72,6 +72,14 @@ describe('queue store', () => {
     expect(other.get(item.id)?.pinned).toBe(true)
   })
 
+  it('[R-Q-08] the same long selection collected twice is one question', async () => {
+    const long = 'z'.repeat(600)
+    const a = await store.add({ question: long, source: 'selection', source_ref: { type: 'session', id_or_url: 's', excerpt: 'e' } })
+    const b = await store.add({ question: long, source: 'selection', source_ref: { type: 'session', id_or_url: 's', excerpt: 'e' } })
+    expect(b.created).toBe(false)
+    expect(b.item.id).toBe(a.item.id)
+  })
+
   it('[R-Q-01] records the source, session context and truncates selections to 500 characters', async () => {
     const { item } = await store.add({
       question: 'x'.repeat(600),

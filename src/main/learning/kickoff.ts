@@ -3,8 +3,9 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { ROOT_PARENT, type RawCacheMeta } from '../../shared/schema'
 import { readConceptFiles, type Concept } from '../fs/concepts'
-import { stringifyConcept, updateFrontmatter } from '../fs/frontmatter'
-import type { FileChange, Writer } from '../fs/writer'
+import { parseConceptFile, stringifyConcept, updateFrontmatter } from '../fs/frontmatter'
+import { sha256 } from '../fs/internal-writes'
+import { VersionConflict, type FileChange, type Writer } from '../fs/writer'
 import type { Logger } from '../observability/logger'
 import type { ProviderRouter } from '../providers/router'
 import type { QueueStore } from './queue-store'
@@ -155,12 +156,23 @@ export async function runKickoff(deps: KickoffDeps, meta: RawCacheMeta, text: st
   }
 
   // Linked concepts: add the source to related_raw without touching anything else (R-FS-05).
-  const changes: FileChange[] = [...plan.creates]
-  for (const link of plan.links) {
-    const current = await readFile(join(deps.root, link.file), 'utf-8')
-    changes.push({ path: link.file, content: updateFrontmatter(current, { related_raw: link.related_raw }) })
+  // Each linked note is written only if it is still what was read; when a note changed meanwhile, it is read again and its own list is kept.
+  for (let attempt = 0; ; attempt++) {
+    const changes: FileChange[] = [...plan.creates]
+    for (const link of plan.links) {
+      const current = await readFile(join(deps.root, link.file), 'utf-8')
+      const parsed = attempt ? parseConceptFile(current) : null
+      const related = parsed?.ok ? [...new Set([...(parsed.frontmatter.related_raw ?? []), ...link.related_raw])] : link.related_raw
+      changes.push({ path: link.file, content: updateFrontmatter(current, { related_raw: related }), expected: sha256(current) })
+    }
+    if (!changes.length) break
+    try {
+      await deps.writer.commit(changes, { actor: 'system', reason: `kickoff ${meta.source}` })
+      break
+    } catch (e) {
+      if (!(e instanceof VersionConflict) || attempt >= 2) throw e
+    }
   }
-  if (changes.length) await deps.writer.commit(changes, { actor: 'system', reason: `kickoff ${meta.source}` })
 
   for (const q of questions.slice(0, MAX_KICKOFF_QUESTIONS)) {
     const conceptId = q.concept ? (plan.idBySlug.get(slugify(q.concept)) ?? existing.find((c) => c.slug === slugify(q.concept!))?.id ?? null) : null

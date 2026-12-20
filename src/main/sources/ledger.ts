@@ -86,7 +86,9 @@ export class LedgerStore {
 
   /** Reads the file once; a missing file is an empty ledger. */
   load(): Promise<void> {
-    this.reading = this.reading.then(() => this.read())
+    // A failed read does not stop the ones after it.
+    const run = () => this.read()
+    this.reading = this.reading.then(run, run)
     return this.reading
   }
 
@@ -115,7 +117,14 @@ export class LedgerStore {
   }
 
   private emit(): void {
-    for (const l of this.listeners) l(this.state())
+    for (const l of this.listeners) {
+      // One listener that throws must not keep the others (or the reader) from the new state.
+      try {
+        l(this.state())
+      } catch {
+        continue
+      }
+    }
   }
 
   /** Watches the hidden directory (not only the file) so a file created later is noticed. */
@@ -137,8 +146,15 @@ export class LedgerStore {
   /** Writes a new ledger. The caller edits `entries`; a broken file on disk is replaced by a valid one. */
   async save(entries: LedgerEntry[]): Promise<void> {
     const parsed = LedgerFileSchema.parse({ sources: entries })
-    await mkdir(dirname(this.path), { recursive: true })
-    await writeFileAtomic(this.path, serializeLedger(parsed.sources), { mode: 0o600 })
+    // Saves run one after another, so two writes finishing together cannot leave the older one on disk.
+    const run = async () => {
+      await mkdir(dirname(this.path), { recursive: true })
+      await writeFileAtomic(this.path, serializeLedger(parsed.sources), { mode: 0o600 })
+    }
+    const done = this.saving.then(run, run)
+    this.saving = done.then(() => undefined, () => undefined)
+    await done
     await this.load()
   }
+  private saving: Promise<void> = Promise.resolve()
 }

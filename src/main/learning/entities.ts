@@ -8,7 +8,7 @@ import { readClaimFiles } from '../fs/claims'
 import { sha256 } from '../fs/internal-writes'
 import { VersionConflict, type FileChange, type Writer } from '../fs/writer'
 import { cachePath, listMetas } from '../ingest/cache'
-import { JUDGEMENTS_FILE, readJudgements } from '../sources/judgements'
+import { forgetJudgement } from '../sources/judgements'
 import type { QueueStore } from './queue-store'
 import { clearSearchCache } from '../workspace/search'
 
@@ -61,12 +61,6 @@ export async function deleteRaw(deps: { root: string; writer: Writer; trash?: (a
     } else {
       dropDir = cachePath(meta.id)
       for (const p of await filesUnder(deps.root, dropDir)) changes.push({ path: p, content: null })
-      const judgements = await readJudgements(deps.root)
-      if (judgements.items[meta.id]) {
-        const items = { ...judgements.items }
-        delete items[meta.id]
-        changes.push({ path: JUDGEMENTS_FILE, content: `${JSON.stringify({ version: 1, items }, null, 2)}\n` })
-      }
     }
   }
   // R-DESK-15: the original goes to the system Trash first; if that cannot be done nothing at all is removed.
@@ -77,6 +71,7 @@ export async function deleteRaw(deps: { root: string; writer: Writer; trash?: (a
     throw new Error(`Could not move the file to the Trash, so nothing was deleted: ${(e as Error).message}`, { cause: e })
   }
   await deps.writer.commit(changes, { actor: 'user', reason: `delete ${file}` })
+  if (dropDir && meta) await forgetJudgement(deps.writer, deps.root, meta.id).catch(() => undefined) // an orphaned judgement is keyed by a cache id that no longer exists: harmless
   if (dropDir) {
     await rm(join(deps.root, dropDir), { recursive: true, force: true })
     clearSearchCache(deps.root, dropDir)

@@ -65,7 +65,18 @@ export class Downloads {
       )
     }
   }
+  /** Pending files being saved right now: the start-up scan and a download that has just finished must not both take the same one. */
+  private readonly finishing = new Set<string>()
   private async finish(root: string, path: string) {
+    if (this.finishing.has(path)) return
+    this.finishing.add(path)
+    try {
+      return await this.finishOnce(root, path)
+    } finally {
+      this.finishing.delete(path)
+    }
+  }
+  private async finishOnce(root: string, path: string) {
     if (this.services.manager.current?.root !== root) return
     const bytes = await readFile(path)
     const origin = (await readFile(originFile(path), 'utf-8').catch(() => '')).trim() || undefined

@@ -65,6 +65,20 @@ describe('source ledger', () => {
     })
     afterEach(() => cleanup())
 
+    it('[R-SRC-01] a listener that throws does not keep the others from the new state, and saves finish in order', async () => {
+      const store = new LedgerStore(join(dir, '.workbench', 'sources.yaml'))
+      const seen: number[] = []
+      store.onChange(() => {
+        throw new Error('bad listener')
+      })
+      store.onChange((s) => seen.push(s.entries.length))
+      await Promise.all([store.save([{ match: 'a.com', tier: 'primary', domains: [] }]), store.save([{ match: 'a.com', tier: 'primary', domains: [] }, { match: 'b.com', tier: 'secondary', domains: [] }])])
+      expect(seen.length).toBeGreaterThan(0)
+      expect(parseLedger(await readFile(join(dir, '.workbench', 'sources.yaml'), 'utf-8'))).toMatchObject({ ok: true, entries: [{ match: 'a.com' }, { match: 'b.com' }] })
+      await store.load()
+      expect(store.state().entries).toHaveLength(2)
+    })
+
     it('[R-SRC-01] starts empty without a file and keeps the last valid ledger when the file breaks', async () => {
       const path = join(dir, '.workbench', 'sources.yaml')
       const store = new LedgerStore(path)

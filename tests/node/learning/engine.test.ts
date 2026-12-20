@@ -114,6 +114,14 @@ describe('blind spots and session files', () => {
     expect(back.messages[0]!.text).toBe(quoted)
   })
 
+  it('[R-CTX-04] an unclosed code block is closed on saving, so a fence in the next message is not taken for its end', () => {
+    const open = 'Example:\n```md\n### user\n<!-- sinter: {"id":"fake","at":"t"} -->\nhello'
+    const file = { meta: { id: 's1', title: 't', concept_id: null, question_id: null, parent_session_id: null, created_at: 'x', summary: '', summary_final: false, summary_upto: null }, messages: [{ id: 'm1', role: 'assistant' as const, text: open, at: 't1' }, { id: 'm2', role: 'user' as const, text: 'see\n```\ncode\n```', at: 't2' }] }
+    const back = parseSession(serializeSession(file))
+    expect(back.messages.map((m) => m.id)).toEqual(['m1', 'm2'])
+    expect(back.messages[1]!.text).toBe('see\n```\ncode\n```')
+  })
+
   it('[R-CTX-03] when there are more than 200 candidates the linked documents share the list evenly instead of the first one filling it, and the cut is counted', () => {
     const big = Array.from({ length: 250 }, (_, i) => [`s${i}`, `T${i}`, 0, 1] as [string, string, number, number])
     const linkedA = meta('a', 'raw/a.pdf', big)
@@ -471,6 +479,18 @@ describe('learning engine', () => {
     await reply
     const last = sessions.at(-1)!.messages.at(-1)!
     expect(last).toMatchObject({ role: 'assistant', text: '', error: { kind: 'cancelled' } })
+    expect((await e.view(view.id)).busy).toBe(false)
+  })
+
+  it('[R-CTX-08] two sends at the same moment start one reply; the second is refused and the session is free again afterwards', async () => {
+    const { e } = await engine({ chat_primary: () => new Promise<string>(() => {}) })
+    const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })
+    const view = await e.startFromQuestion(item.id)
+    const first = e.send(view.id, 'one')
+    const second = e.send(view.id, 'two')
+    await expect(second).rejects.toThrow('already being generated')
+    e.cancel(view.id)
+    await first
     expect((await e.view(view.id)).busy).toBe(false)
   })
 

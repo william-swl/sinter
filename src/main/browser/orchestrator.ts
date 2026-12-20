@@ -106,11 +106,11 @@ export class BrowserOrchestrator {
       const url = webUrl(wc.getURL())
       if (!url || this.guests.get(id) !== g) return
       const title = wc.getTitle() || url
-      const history = wc.navigationHistory
-        .getAllEntries()
-        .map((e) => e.url)
-        .filter((s) => webUrl(s))
-      this.pages[id] = { url, title, history, index: wc.navigationHistory.getActiveIndex() }
+      const all = wc.navigationHistory.getAllEntries().map((e) => e.url)
+      const history = all.filter((s) => webUrl(s))
+      // The entries that are not web addresses are left out, so the position of the open page is counted among the ones that stay.
+      const index = all.slice(0, wc.navigationHistory.getActiveIndex()).filter((s) => webUrl(s)).length
+      this.pages[id] = { url, title, history, index }
       this.emit(g, { url, title, canGoBack: wc.navigationHistory.canGoBack(), canGoForward: wc.navigationHistory.canGoForward() })
       this.persist(ws)
     }
@@ -198,10 +198,10 @@ export class BrowserOrchestrator {
     const name = slugify(link ? new URL(url).pathname : wc.getTitle())
     let saved: string | undefined
     if (link || g.pdf || /\.(pdf|docx|xlsx|pptx)($|[?#])/i.test(url)) {
-      const { extension, bytes } = await fetchDocument(wc, url, undefined, link ? isPublicLink : undefined)
+      const { extension, bytes, contentType } = await fetchDocument(wc, url, undefined, link ? isPublicLink : undefined)
       // R-ING-23: a web page is stored as Markdown with its source; documents keep their own format.
       if (extension === '.html') {
-        const page = webPageToRaw(decodeHtml(bytes), { url, fallbackTitle: name, retrievedAt: new Date().toISOString() })
+        const page = webPageToRaw(decodeHtml(bytes, contentType), { url, fallbackTitle: name, retrievedAt: new Date().toISOString() })
         // The page's own title names the file; the address only when it has none.
         saved = await this.downloads.save(g.ws.root, (slugify(page.title) || name) + '.md', Buffer.from(page.markdown), url)
       } else saved = await this.downloads.save(g.ws.root, name + extension, bytes, url)
@@ -275,9 +275,11 @@ export class BrowserOrchestrator {
         if (!webUrl(url)) return JSON.stringify({ error: 'empty' })
         let text: string
         try {
+          // The document is fetched again with the browser's own session, which can reach the local network: only a public address, and only public redirects.
+          if ((g.pdf || /\.pdf($|[?#])/i.test(url)) && !(await isPublicLink(url))) throw new Error('Private address')
           text =
             g.pdf || /\.pdf($|[?#])/i.test(url)
-              ? await pdfText((await fetchDocument(wc, url)).bytes)
+              ? await pdfText((await fetchDocument(wc, url, undefined, isPublicLink)).bytes)
               : await pageContent(wc).then((d) => d.selected || d.markdown_content)
         } catch (e) {
           const message = (e as Error).message

@@ -94,11 +94,13 @@ export class QueueStore {
         const same = this.items.find((i) => i.challenge_id === input.challenge_id && i.source_ref?.id_or_url === input.source_ref!.id_or_url)
         if (same) return { item: same, created: false }
       }
-      const key = normalizeQuestion(input.question)
+      // A long selection is cut first, so the same selection collected twice is one question, not two.
+      const text = input.source === 'selection' ? input.question.trim().slice(0, MAX_EXCERPT) : input.question.trim()
+      const key = normalizeQuestion(text)
       const existing = this.items.find((i) => i.status !== 'resolved' && normalizeQuestion(i.question) === key)
       if (existing) return { item: existing, created: false }
       const at = this.now()
-      const question = input.source === 'selection' ? input.question.trim().slice(0, MAX_EXCERPT) : input.question.trim()
+      const question = text
       const item = QueueItemSchema.parse({
         ...input,
         question,

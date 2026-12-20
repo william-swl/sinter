@@ -216,6 +216,8 @@ export class Compiler {
           if (attempt >= 1) throw new TaskError({ kind: 'unreadable', message: `${file} kept changing during compilation` })
           continue
         }
+        // The app is closing: a model answer that arrived in this moment is not written.
+        if (this.shutdown.signal.aborted) return
         const head = updateFrontmatter(latest, { updated_at: this.now().toISOString() })
         const next = `${head.slice(0, head.length - splitFrontmatter(head).body.length)}${out.body.trim()}\n`
         const entry = await writer.commit([{ path: file, content: next, expected: sha256(latest) }], {

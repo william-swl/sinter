@@ -152,7 +152,7 @@ export function BrowserTab({ root, id, rename }: { root: string; id: string; ren
         if (!typed.current) edit(e.url)
         // Only the tab the person is in (or the one already named) speaks for "the page": in a split view the other browser stays quiet.
         const page = usePage.getState()
-        if ((slot.current?.clientWidth && (useLearning.getState().active?.id === id || page.id === id)) || !page.id) usePage.setState({ id, url: e.url, ...(e.state ? { state: e.state } : {}) })
+        if ((slot.current?.clientWidth && (useLearning.getState().active?.id === id || page.id === id)) || !page.id) usePage.setState({ id, url: e.url, state: e.state ?? (page.id === id ? page.state : undefined) })
       }
       // A page that is loading or loaded is no longer the one that failed.
       set((s) => ({ ...s, ...e, ...(e.state === 'loading' || e.state === 'ready' ? { failedUrl: undefined } : {}), ...(e.state === 'failed' && !e.failedUrl && lastTarget.current ? { failedUrl: lastTarget.current } : {}) }))

@@ -24,11 +24,23 @@ export interface SessionFile {
 
 const HEADER = /^### (user|assistant)\n<!-- sinter: (\{.*\}) -->\n/gm
 
+/** A message whose code block was never closed gets its closing fence, so a fence in a later message cannot be taken for its end. */
+function closeFences(text: string): string {
+  let fence = ''
+  for (const line of text.split('\n')) {
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1]
+    if (fence) {
+      if (marker && marker[0] === fence[0] && marker.length >= fence.length && !line.slice(line.indexOf(marker) + marker.length).trim()) fence = ''
+    } else if (marker && !(marker[0] === '`' && line.slice(line.indexOf(marker) + marker.length).includes('`'))) fence = marker
+  }
+  return fence ? `${text}${text.endsWith('\n') ? '' : '\n'}${fence}` : text
+}
+
 export function serializeSession({ meta, messages }: SessionFile): string {
   const body = messages
     .map((m) => {
       const { role, text, ...rest } = m
-      return `### ${role}\n<!-- sinter: ${JSON.stringify(rest)} -->\n${text}\n`
+      return `### ${role}\n<!-- sinter: ${JSON.stringify(rest)} -->\n${closeFences(text)}\n`
     })
     .join('\n')
   return `---\n${stringify(meta)}---\n${body}`

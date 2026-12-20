@@ -47,10 +47,24 @@ const isEmpty = (j: Judgement) =>
 /** R-SRC-02: merge a patch into one source's judgement; an all-default judgement is removed. */
 export function patchJudgement(writer: Writer, root: string, key: string, patch: JudgementPatch, now: () => Date = () => new Date()): Promise<Judgement | null> {
   // Read-modify-write runs one at a time per project: two patches finishing together (parallel fetches) would otherwise each start from the same file and lose one change.
-  const run = (patchChains.get(root) ?? Promise.resolve()).then(
-    () => applyPatch(writer, root, key, patch, now),
-    () => applyPatch(writer, root, key, patch, now)
-  )
+  return serially(root, () => applyPatch(writer, root, key, patch, now))
+}
+
+/** The judgement of a source that was deleted goes with it, in the same one-at-a-time order as every other change to the file. */
+export function forgetJudgement(writer: Writer, root: string, key: string): Promise<void> {
+  return serially(root, async () => {
+    const text = await readOptional(join(root, JUDGEMENTS_FILE))
+    if (text === null) return
+    const file = JudgementFileSchema.parse(JSON.parse(text))
+    if (!file.items[key]) return
+    const items = { ...file.items }
+    delete items[key]
+    await writer.commit([{ path: JUDGEMENTS_FILE, content: `${JSON.stringify({ version: 1, items }, null, 2)}\n` }], { actor: 'user', reason: `forget judgement ${key}` })
+  })
+}
+
+function serially<T>(root: string, job: () => Promise<T>): Promise<T> {
+  const run = (patchChains.get(root) ?? Promise.resolve()).then(job, job)
   patchChains.set(root, run.then(() => undefined, () => undefined))
   return run
 }

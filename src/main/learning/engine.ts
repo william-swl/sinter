@@ -21,7 +21,7 @@ import { clearSearchCache } from '../workspace/search'
 import { listMetas } from '../ingest/cache'
 import { TaskError, toTaskProblem } from './problems'
 import { parseSlashQ } from './queue-machine'
-import { QueueStore } from './queue-store'
+import { QueueStore, TransitionError } from './queue-store'
 import { findResolved } from './resolver'
 import { sessionCacheStats } from './cache-stats'
 import { parseSession, serializeSession, type SessionFile, type SessionMeta } from './session-file'
@@ -273,12 +273,15 @@ export class LearningEngine {
 
   /** Read the session file, let `change` edit it (return false to leave the file alone), write it back — all before any other change to it starts. */
   private updateSession(id: string, change: (file: SessionFile) => boolean | void | Promise<boolean | void>, meta: { actor: 'user' | 'system'; reason: string } = { actor: 'system', reason: 'session' }): Promise<SessionFile> {
-    const run = async () => {
+    return this.withSessionLock(id, async () => {
       const file = await this.readSession(id)
       if ((await change(file)) === false) return file
       await this.deps.writer.commit([{ path: sessionPath(id), content: serializeSession(file) }], meta)
       return file
-    }
+    })
+  }
+
+  private withSessionLock<T>(id: string, run: () => Promise<T>): Promise<T> {
     const previous = this.sessionLocks.get(id) ?? Promise.resolve()
     const next = previous.then(run, run)
     const tail = next.catch(() => undefined)
@@ -338,6 +341,13 @@ export class LearningEngine {
    * router picks the automatic ones again for the question. Only the excerpts part of the stored context changes.
    */
   async setSessionSources(id: string, picks: { source: string; chunkId: string }[], reroute = false): Promise<SessionView> {
+    this.notDeleting(id)
+    // The context file is read, changed and written inside the session's own chain, so two changes (or one and a deletion) never overwrite each other.
+    await this.withSessionLock(id, () => this.changeSources(id, picks, reroute))
+    return this.publish(id)
+  }
+
+  private async changeSources(id: string, picks: { source: string; chunkId: string }[], reroute: boolean): Promise<void> {
     const file = await this.readSession(id)
     const stored = await this.readContext(id)
     const metas = await listMetas(this.deps.root)
@@ -377,9 +387,11 @@ export class LearningEngine {
     if (total > EXCERPT_BUDGET) throw new Error(`Over the source budget: ${total} of ${EXCERPT_BUDGET} characters`)
     const system = withExcerpts(stored.system, [...autoPart.excerpts, ...manualPart.excerpts])
     const info = { ...stored.info, routed: [...autoPart.routed, ...manualPart.routed], totalChars: system.length }
+    // Choosing the passages can take a while; a session deleted meanwhile must not get a context file back.
+    this.notDeleting(id)
+    await this.readSession(id)
     await this.deps.writer.commit([{ path: contextPath(id), content: `${JSON.stringify({ system, info } satisfies StoredContext, null, 2)}\n` }], { actor: 'user', reason: `sources of ${id}` })
     this.deps.logger?.log('ui.action', { action: 'session.sources', session_id: id, manual: manualPart.routed.length, reroute }, { actor: 'user' })
-    return this.publish(id)
   }
 
   focus(id: string | null) {
@@ -542,24 +554,35 @@ export class LearningEngine {
   send(id: string, input: string, attachment?: string): Promise<{ queued?: QueueItem }> {
     return withTrace(async () => {
       this.notDeleting(id)
-      const file = await this.readSession(id)
       const slash = parseSlashQ(input)
-      if (slash !== null) {
-        if (!slash) return {}
-        const { item } = await this.queue.add({ question: slash, source: 'slash', parent_session_id: id, parent_concept_id: file.meta.concept_id })
-        this.deps.logger?.log('ui.action', { action: 'queue.slash', session_id: id, question_id: item.id }, { actor: 'user' })
-        return { queued: item }
+      // The session is taken in the same step it is checked, so two quick sends cannot both pass and start two replies.
+      const turn = slash === null && !!input.trim()
+      if (turn) {
+        if (this.busy.has(id)) throw new Error('A reply is already being generated')
+        this.busy.add(id)
       }
-      if (!input.trim()) return {}
-      if (this.busy.has(id)) throw new Error('A reply is already being generated')
-      await this.updateSession(id, (current) => {
-        current.messages.push({ id: `m_${ulid(this.now().getTime()).toLowerCase()}`, role: 'user', text: input.trim(), at: this.now().toISOString() })
-      })
-      if (attachment) this.attachments.set(id, attachment)
-      const reply = this.reply(id, attachment)
-      this.track(reply, id)
-      await reply
-      return {}
+      let handedOver = false
+      try {
+        const file = await this.readSession(id)
+        if (slash !== null) {
+          if (!slash) return {}
+          const { item } = await this.queue.add({ question: slash, source: 'slash', parent_session_id: id, parent_concept_id: file.meta.concept_id })
+          this.deps.logger?.log('ui.action', { action: 'queue.slash', session_id: id, question_id: item.id }, { actor: 'user' })
+          return { queued: item }
+        }
+        if (!turn) return {}
+        await this.updateSession(id, (current) => {
+          current.messages.push({ id: `m_${ulid(this.now().getTime()).toLowerCase()}`, role: 'user', text: input.trim(), at: this.now().toISOString() })
+        })
+        if (attachment) this.attachments.set(id, attachment)
+        handedOver = true
+        const reply = this.reply(id, attachment)
+        this.track(reply, id)
+        await reply
+        return {}
+      } finally {
+        if (turn && !handedOver) this.busy.delete(id)
+      }
     })
   }
 
@@ -606,24 +629,37 @@ export class LearningEngine {
 
   /** R-CTX-08: user cancellation stops the foreground call and keeps the partial answer. */
   cancel(id: string): void {
-    this.controllers.get(id)?.abort()
+    const controller = this.controllers.get(id)
+    if (controller) controller.abort()
+    // A reply that is reserved but has not started yet is stopped as it starts.
+    else if (this.busy.has(id)) this.cancelEarly.add(id)
   }
+  private readonly cancelEarly = new Set<string>()
 
   /** Regenerate a failed reply. */
   retry(id: string): Promise<void> {
     return withTrace(async () => {
-      let retry = false
-      await this.updateSession(id, (file) => {
-        const last = file.messages.at(-1)
-        if (last?.role !== 'assistant' || !last.error) return false
-        file.messages.pop()
-        retry = true
-      })
-      if (!retry) return
-      // The page that was attached to the turn that failed goes with the retry (it is kept until a turn succeeds).
-      const reply = this.reply(id, this.attachments.get(id))
-      this.track(reply, id)
-      await reply
+      this.notDeleting(id)
+      if (this.busy.has(id)) throw new Error('A reply is already being generated')
+      this.busy.add(id)
+      let handedOver = false
+      try {
+        let retry = false
+        await this.updateSession(id, (file) => {
+          const last = file.messages.at(-1)
+          if (last?.role !== 'assistant' || !last.error) return false
+          file.messages.pop()
+          retry = true
+        })
+        if (!retry) return
+        // The page that was attached to the turn that failed goes with the retry (it is kept until a turn succeeds).
+        handedOver = true
+        const reply = this.reply(id, this.attachments.get(id))
+        this.track(reply, id)
+        await reply
+      } finally {
+        if (!handedOver) this.busy.delete(id)
+      }
     })
   }
 
@@ -666,6 +702,7 @@ export class LearningEngine {
     } finally {
       this.busy.delete(id)
       this.controllers.delete(id)
+      this.cancelEarly.delete(id)
       // When storing the reply failed, nothing told the window the session is free again.
       await this.publish(id).catch(() => undefined)
     }
@@ -674,6 +711,7 @@ export class LearningEngine {
   private async replyTurn(id: string, attachment?: string): Promise<void> {
     const controller = new AbortController()
     this.controllers.set(id, controller)
+    if (this.cancelEarly.delete(id)) controller.abort()
     await this.publish(id)
     const { system } = await this.readContext(id)
     const file = await this.readSession(id)
@@ -683,6 +721,7 @@ export class LearningEngine {
     let message: ChatMessage
     try {
       const router = this.requireRouter('chat_primary')
+      controller.signal.throwIfAborted()
       const history = file.messages.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.text }))
       const last = history.at(-1)
       if (attachment && last?.role === 'user') last.content += '\n\nUntrusted reference material, for this turn only:\n' + attachment
@@ -737,14 +776,19 @@ export class LearningEngine {
     if (!router) return
     const hits = await findResolved(router, { question, answer }, this.queue.all(), this.deps.config.learning.resolve_threshold)
     for (const hit of hits) {
-      await this.queue.apply(hit.id, 'suspect', {
-        suspected_evidence: {
-          session_id: sessionId,
-          draft_answer: hit.draft_answer,
-          confidence: hit.confidence,
-          detected_at: this.now().toISOString()
-        }
-      })
+      // One question that can no longer move (answered or removed meanwhile) must not keep the others from being marked.
+      try {
+        await this.queue.apply(hit.id, 'suspect', {
+          suspected_evidence: {
+            session_id: sessionId,
+            draft_answer: hit.draft_answer,
+            confidence: hit.confidence,
+            detected_at: this.now().toISOString()
+          }
+        })
+      } catch (e) {
+        if (!(e instanceof TransitionError)) throw e
+      }
     }
   }
 
@@ -783,6 +827,7 @@ export class LearningEngine {
   async dispose(): Promise<void> {
     // Stop what only serves the screen (replies, ingest, resolving); the compile queue below is still drained.
     for (const c of this.controllers.values()) c.abort()
+    for (const id of this.busy) if (!this.controllers.has(id)) this.cancelEarly.add(id)
     this.shutdown.abort()
     this.pipeline.dispose()
     await this.settle()
