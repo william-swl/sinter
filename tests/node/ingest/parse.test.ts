@@ -253,7 +253,9 @@ describe('complex PDF detection', () => {
 
   it('[R-ING-06] disorder and garbled text send only the affected page', async () => {
     const clean = await extractPdf(makePdf([textPage('Introduction', 18)]))
-    const scrambled = await extractPdf(makePdf([scrambledPage()]))
+    // LiteParse hands items back already in reading order, so a scrambled stream is built directly: the rate is a pure function of item order.
+    const scrambledItems = scrambledPage().map((t) => ({ ...t, font: 'F1', bold: false }))
+    const scrambled = { pages: [page(1, 900, scrambledItems)] }
     expect(disorderRate(scrambled.pages)).toBeGreaterThan(0.1)
     expect(assessPage(scrambled.pages[0]!)).toMatchObject({ route: 'vision', reasons: expect.arrayContaining(['disorder']) })
     const mixed = assessPdf([clean.pages[0]!, { ...scrambled.pages[0]!, number: 2 }])

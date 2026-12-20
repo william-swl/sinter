@@ -21,7 +21,7 @@ const pageStreams = {
   blank: '',
   raster: 'q 468 0 0 648 72 72 cm\nBI /W 2 /H 2 /BPC 8 /CS /G /F /AHx ID\n004488FF>\nEI\nQ',
   fax: [
-    'q 468 0 0 648 72 72 cm',
+    'q 612 0 0 792 0 0 cm',
     'BI /W 8 /H 8 /BPC 1 /CS /G /F [/AHx /CCF] /DP [null << /K -1 /Columns 8 /Rows 8 >>] ID',
     'CBBFFC70010010>', // Group 4 encoding of an 8×8 bitmap with a black center square.
     'EI',

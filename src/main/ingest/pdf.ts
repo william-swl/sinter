@@ -1,6 +1,4 @@
-import { createCanvas } from '@napi-rs/canvas'
-import { createRequire } from 'node:module'
-import { dirname, join, sep } from 'node:path'
+import type { LiteParse, ParsedPage, TextItem } from '@llamaindex/liteparse'
 import { bodyFontSize, classifyHeading, repeatedEdgeLines, type OutlineHeading, type SourceLine } from './sections'
 
 /** R-ING-04 .. R-ING-07 */
@@ -50,23 +48,10 @@ export const MAX_GARBLED = 0.05
 export const HEADING_RATIO = 1.2
 export const MAX_HEADING_LENGTH = 120
 export const LINE_TOLERANCE_PT = 2
-const PDF_ASSETS = dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'))
-
-async function pdfjs() {
-  return import('pdfjs-dist/legacy/build/pdf.mjs')
-}
-
-async function open(bytes: Uint8Array) {
-  const lib = await pdfjs()
-  const task = lib.getDocument({
-    data: new Uint8Array(bytes),
-    disableFontFace: true,
-    useSystemFonts: false,
-    wasmUrl: join(PDF_ASSETS, 'wasm') + sep,
-    standardFontDataUrl: join(PDF_ASSETS, 'standard_fonts') + sep,
-    verbosity: 0
-  })
-  return { doc: await task.promise, lib, close: () => task.destroy() }
+/** R-ING-04: PDFium through LiteParse is the only PDF reader; OCR is always off, because scanned pages go to the vision route (R-ING-07). */
+async function parser(extra: ConstructorParameters<typeof LiteParse>[0] = {}): Promise<LiteParse> {
+  const { LiteParse } = await import('@llamaindex/liteparse')
+  return new LiteParse({ ocrEnabled: false, quiet: true, outputFormat: 'json', maxPages: 100_000, ...extra })
 }
 
 function itemEnd(item: PdfItem): number {
@@ -166,126 +151,49 @@ export function layoutPageItems(items: PdfItem[], width: number): { lines: PdfLi
   return { lines, columns: 2 }
 }
 
-const IMAGE_OP_NAMES = [
-  'paintImageXObject', 'paintInlineImageXObject', 'paintImageMaskXObject', 'paintSolidColorImageMask',
-  'paintImageXObjectRepeat', 'paintInlineImageXObjectGroup', 'paintImageMaskXObjectRepeat', 'paintImageMaskXObjectGroup'
-] as const
-const VECTOR_OP_NAMES = ['constructPath', 'fill', 'stroke', 'fillStroke', 'closePath', 'moveTo', 'lineTo', 'curveTo', 'rectangle'] as const
+const BOLD_FONT = /bold|black|heavy|semibold|demi/i
+/** Vector shapes and lines at which a page counts as a drawing (R-ING-06). */
+export const MIN_VECTOR_OPS = 20
 
-async function inspectOperators(
-  page: { getOperatorList: () => Promise<{ fnArray: number[]; argsArray: unknown[][] }> },
-  ops: Record<string, number>
-): Promise<Pick<PdfPage, 'imageOps' | 'vectorOps' | 'invisibleTextOnly'>> {
-  try {
-    const { fnArray, argsArray } = await page.getOperatorList()
-    const images = new Set(IMAGE_OP_NAMES.map((name) => ops[name]).filter((n): n is number => typeof n === 'number'))
-    const vectors = new Set(VECTOR_OP_NAMES.map((name) => ops[name]).filter((n): n is number => typeof n === 'number'))
-    let imageOps = 0
-    let vectorOps = 0
-    let textMode = 0
-    let sawVisibleText = false
-    let sawInvisibleText = false
-    const savedModes: number[] = []
-    for (const [i, fn] of fnArray.entries()) {
-      if (images.has(fn)) imageOps++
-      if (vectors.has(fn)) vectorOps++
-      if (fn === ops.save || fn === ops.paintFormXObjectBegin) savedModes.push(textMode)
-      if (fn === ops.restore || fn === ops.paintFormXObjectEnd) textMode = savedModes.pop() ?? 0
-      if (fn === ops.setTextRenderingMode) textMode = Number(argsArray[i]?.[0])
-      // Every operator that paints text counts: scanned pages put their invisible OCR layer in `TJ` as often as in `Tj`.
-      if (fn === ops.showText || fn === ops.showSpacedText || fn === ops.nextLineShowText || fn === ops.nextLineSetSpacingShowText) {
-        // The low two bits select fill, stroke, both or neither. Mode 7 adds only a clipping path.
-        if ((textMode & 3) === 3) sawInvisibleText = true
-        else sawVisibleText = true
-      }
-    }
-    return { imageOps, vectorOps, invisibleTextOnly: sawInvisibleText && !sawVisibleText }
-  } catch {
-    return { imageOps: 0, vectorOps: 0, invisibleTextOnly: false }
+/** One LiteParse text item in the page model: PDF space (origin bottom-left, `y` is the baseline). */
+function toItem(it: TextItem, height: number): PdfItem {
+  const font = it.fontName ?? ''
+  const size = it.fontHeight || it.fontSize || it.height
+  return {
+    x: it.x,
+    y: height - it.y - (it.fontAscent ?? it.height * 0.8),
+    size,
+    width: it.width,
+    font,
+    bold: BOLD_FONT.test(font) || (it.fontWeight ?? 0) >= 600,
+    text: it.text
   }
 }
 
-/** The font's own name (e.g. "Arial-BoldMT"); the text item only carries an internal id such as "g_d0_f1". */
-function realFontName(page: { commonObjs: { has: (id: string) => boolean; get: (id: string) => unknown } }, id: string): string {
-  try {
-    if (id && page.commonObjs.has(id)) {
-      const name = (page.commonObjs.get(id) as { name?: unknown } | null)?.name
-      if (typeof name === 'string' && name) return name
-    }
-  } catch {
-    // Not resolved yet: the id is all there is.
+function toPage(page: ParsedPage): PdfPage {
+  const items = page.textItems.map((it) => toItem(it, page.height))
+  const { lines, columns } = layoutPageItems(items, page.width)
+  const c = page.complexity
+  return {
+    number: page.pageNum,
+    width: page.width,
+    height: page.height,
+    items,
+    lines,
+    chars: lines.reduce((s, l) => s + l.text.replace(/\s/g, '').length, 0),
+    columns,
+    // A full-page raster is not counted by LiteParse as an inline image, but it is what a scan is made of.
+    imageOps: (c?.imageBlockCount ?? 0) + (c?.fullPageImage ? 1 : 0),
+    vectorOps: (page.vectorGraphics?.shapes.length ?? 0) + (page.vectorGraphics?.lines.length ?? 0),
+    invisibleTextOnly: !!c?.reasons.includes('invisible-text-layer')
   }
-  return id
-}
-
-async function readOutline(doc: { getOutline: () => Promise<unknown>; getDestination: (name: string) => Promise<unknown>; getPageIndex: (ref: unknown) => Promise<number> }): Promise<OutlineHeading[]> {
-  const entries: OutlineHeading[] = []
-  const walk = async (items: unknown): Promise<void> => {
-    if (!Array.isArray(items)) return
-    for (const raw of items) {
-      if (!raw || typeof raw !== 'object') continue
-      const item = raw as { title?: unknown; dest?: unknown; children?: unknown }
-      if (typeof item.title === 'string' && item.dest) {
-        try {
-          const dest = typeof item.dest === 'string' ? await doc.getDestination(item.dest) : item.dest
-          if (Array.isArray(dest) && dest[0] !== undefined) {
-            const index = typeof dest[0] === 'number' ? dest[0] : await doc.getPageIndex(dest[0])
-            entries.push({ title: item.title, page: index + 1 })
-          }
-        } catch {
-          // A broken outline destination must not fail ingestion.
-        }
-      }
-      await walk(item.children)
-    }
-  }
-  try {
-    await walk(await doc.getOutline())
-  } catch {
-    // PDFs without a readable outline fall back to layout-based headings.
-  }
-  return entries
 }
 
 export async function extractPdf(bytes: Uint8Array): Promise<PdfDocument> {
-  const { doc, lib, close } = await open(bytes)
-  try {
-    const pages: PdfPage[] = []
-    for (let n = 1; n <= doc.numPages; n++) {
-      const page = await doc.getPage(n)
-      const viewport = page.getViewport({ scale: 1 })
-      const content = await page.getTextContent()
-      const items: PdfItem[] = []
-      for (const it of content.items) {
-        if (!('str' in it)) continue
-        const t = it.transform as number[]
-        const font = realFontName(page, it.fontName ?? '')
-        items.push({
-          x: t[4]!,
-          y: t[5]!,
-          size: Math.hypot(t[2]!, t[3]!) || it.height,
-          width: it.width,
-          font,
-          bold: /bold|black|heavy|semibold|demi/i.test(font),
-          text: it.str
-        })
-      }
-      const { lines, columns } = layoutPageItems(items, viewport.width)
-      const ops = await inspectOperators(page, lib.OPS)
-      pages.push({
-        number: n,
-        width: viewport.width,
-        height: viewport.height,
-        items,
-        lines,
-        chars: lines.reduce((s, l) => s + l.text.replace(/\s/g, '').length, 0),
-        columns,
-        ...ops
-      })
-    }
-    return { pages, outline: await readOutline(doc as never) }
-  } finally {
-    await close()
+  const result = await (await parser({ includeComplexity: true, extractVectorGraphics: true, extractTextMetadata: true })).parse(Buffer.from(bytes))
+  return {
+    pages: result.pages.map(toPage),
+    outline: result.outline.map((o) => ({ title: o.title, page: o.pageIndex + 1 }))
   }
 }
 
@@ -380,7 +288,7 @@ export function assessPage(page: PdfPage): PageAssessment {
     if (math > MAX_GARBLED) reasons.push('math')
     if (page.columns > 1) reasons.push('columns')
     if (page.imageOps > 0) reasons.push('images')
-    if (page.vectorOps >= 20 || (page.chars === 0 && page.vectorOps > 0 && page.imageOps === 0)) reasons.push('vectors')
+    if (page.vectorOps >= MIN_VECTOR_OPS || (page.chars === 0 && page.vectorOps > 0 && page.imageOps === 0)) reasons.push('vectors')
   }
   const scanWithOcr = page.imageOps > 0 && page.invisibleTextOnly
   const needsVision = scanWithOcr || reasons.some((r) => r === 'missing_text' || r === 'disorder' || r === 'garbled')
@@ -474,25 +382,17 @@ const MAX_RENDER_PIXELS = 40_000_000
 
 /** R-ING-07: render pages to PNG at 2x (smaller when the page is very large). */
 export async function renderPages(bytes: Uint8Array, numbers: number[], scale = 2): Promise<Map<number, Buffer>> {
-  const { doc, close } = await open(bytes)
+  const input = Buffer.from(bytes)
+  const shoot = async (n: number, factor: number) => (await (await parser({ dpi: Math.max(1, Math.floor(72 * factor)) })).screenshot(input, [n]))[0]
   const out = new Map<number, Buffer>()
-  try {
-    for (const n of numbers) {
-      const page = await doc.getPage(n)
-      // A huge page would ask for a canvas larger than memory: the scale is lowered until it fits.
-      const base = page.getViewport({ scale: 1 })
-      const fit = Math.min(scale, MAX_RENDER_SIDE / Math.max(base.width, base.height), Math.sqrt(MAX_RENDER_PIXELS / (base.width * base.height)))
-      const viewport = page.getViewport({ scale: fit > 0 ? fit : scale })
-      const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height))
-      const ctx = canvas.getContext('2d')
-      ctx.fillStyle = 'white'
-      ctx.fillRect(0, 0, canvas.width, canvas.height)
-      // @napi-rs/canvas implements the 2D context API pdf.js needs in Node.
-      await page.render({ canvas: canvas as never, canvasContext: ctx as never, viewport }).promise
-      out.set(n, canvas.toBuffer('image/png'))
+  for (const n of numbers) {
+    let shot = await shoot(n, scale)
+    // A huge page would ask for a bitmap larger than memory: the scale is lowered until it fits.
+    if (shot && (Math.max(shot.width, shot.height) > MAX_RENDER_SIDE || shot.width * shot.height > MAX_RENDER_PIXELS)) {
+      const fit = Math.min(MAX_RENDER_SIDE / Math.max(shot.width, shot.height), Math.sqrt(MAX_RENDER_PIXELS / (shot.width * shot.height)))
+      shot = await shoot(n, scale * fit)
     }
-    return out
-  } finally {
-    await close()
+    if (shot) out.set(n, shot.imageBuffer)
   }
+  return out
 }
