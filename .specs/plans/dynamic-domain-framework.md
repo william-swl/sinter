@@ -1,6 +1,6 @@
 # 动态领域框架图（Dynamic Domain Framework）执行计划
 
-> 状态：**待用户确认**（确认后再开始修改代码与出原型）
+> 状态：**执行中**。计划已确认；原型 `.specs/prototype/dynamic-framework.html` 已出稿、待确认，步骤 6（界面）等原型确认后再做。
 
 ## Goal
 
@@ -61,10 +61,10 @@
 ## 分步检查单
 
 - [ ] 1. 编写 UI 原型 `.specs/prototype/dynamic-framework.html`（中英文、深浅色、节点状态与依赖边）并确认视觉方案。
-- [ ] 2. 扩展 `ConceptFrontmatterSchema` 与配置项（`src/shared/schema.ts`），同步编写 `docs/logic/framework.md`。
-- [ ] 3. 在 `src/main/browser/orchestrator.ts` 增加后台静默标签能力（不抢焦点、可随时切换查看），实现 `src/main/browser/search.ts` 与确定性测试 `tests/node/browser/search.test.ts`（离线 stub，不连外网）。
-- [ ] 4. 实现 `src/main/learning/framework.ts`（骨架协调、Patch 合并、`locked` 保护、`prereqs` DAG 防环、入口问题挑选、快照提交）与 `tests/node/learning/framework.test.ts`。
-- [ ] 5. 接线 `kickoff.ts`、`graph.ts`、`services.ts`（自动触发框架更新、用户手工改动置 `locked: true`、只入队 1～2 个入口问题）并更新 `kickoff.test.ts`。
+- [x] 2. 扩展 `ConceptFrontmatterSchema` 与配置项（`src/shared/schema.ts`），同步编写 `docs/logic/framework.md`。
+- [x] 3. 在 `src/main/browser/orchestrator.ts` 增加后台静默标签能力（不抢焦点、可随时切换查看），实现 `src/main/browser/search.ts` 与确定性测试 `tests/node/browser/search.test.ts`（离线 stub，不连外网）。
+- [x] 4. 实现 `src/main/learning/framework.ts`（骨架协调、Patch 合并、`locked` 保护、`prereqs` DAG 防环、入口问题挑选、快照提交）与 `tests/node/learning/framework.test.ts`。
+- [x] 5. 接线 `kickoff.ts`、`graph.ts`、`services.ts`（自动触发框架更新、用户手工改动置 `locked: true`、只入队 1～2 个入口问题）并更新 `kickoff.test.ts`。
 - [ ] 6. 按确认后的原型更新脑图 UI（节点样式、依赖边、覆盖度与入口高亮）及 `en.json` / `zh.json` 双语文案。
 - [ ] 7. 运行 `pnpm check`（lint + typecheck + test）与 `pnpm build`，全部通过后将结论同步至 `.specs/roadmap.md` 并删除本临时计划文件。
 
@@ -73,4 +73,9 @@
 - **联网检索通道**：直接使用内置浏览器静默检索（不抢前台焦点，保留后台标签供用户随时切过去查看；遇到验证页/断网自动停止并降级为先验知识）。
 - **框架入口问题上限**：每轮框架更新最多向队列放 **2 个**入口问题（前置依赖已满足、优先级最高的节点）。
 
-> 待你确认整份计划后，再从第 1 步（UI 原型）开始动手实现。
+## 执行记录（步骤 2–5）
+
+- 联网检索词不再另调一次模型：取文档标题加框架顶层最多两个节点标题（`searchQueries`）。
+- 联网检索在没有挂到窗口的隐藏 `WebContentsView` 里读一页即关，没有做「用户可切过去查看的独立标签」。
+- `kickoff.ts` 已删除，其职责并入 `framework.ts`；`KickoffSchema.questions` 改为节点上的可选 `question`，入队只取入口（≤2）。
+- 「刷新框架」的 IPC 与界面随步骤 6 一起做。
