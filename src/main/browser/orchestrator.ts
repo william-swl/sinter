@@ -198,8 +198,7 @@ export class BrowserOrchestrator {
     const name = slugify(link ? new URL(url).pathname : wc.getTitle())
     let saved: string | undefined
     if (link || g.pdf || /\.(pdf|docx|xlsx|pptx)($|[?#])/i.test(url)) {
-      // The page in front of the person is fetched again here, with the browser's session: it gets the same public-address check as a link, redirects included.
-      if (!link && !(await isPublicLink(url))) throw new Error('Private address')
+      // The page in front of the person is fetched again here with the browser's session. Its own address is the one they are already looking at, but a redirect on the way must not lead into the local network.
       const { extension, bytes, contentType, url: finalUrl } = await fetchDocument(wc, url, undefined, isPublicLink)
       // R-ING-23: a web page is stored as Markdown with its source; documents keep their own format. The address recorded is where the bytes came from, after redirects.
       if (extension === '.html') {
