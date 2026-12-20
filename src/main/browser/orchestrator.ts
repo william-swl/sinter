@@ -8,6 +8,7 @@ import type { AppServices } from '../services'
 import type { Workspace } from '../workspace/workspace'
 import { Downloads } from './session'
 import { fetchDocument, pageContent, pdfText } from './l1'
+import { SEARCH_TIMEOUT_MS, webSearch, type SearchHit, type SearchPage } from './search'
 import { isPublicLink } from '../sources/fetcher'
 import { slugify } from '../learning/slug'
 import { saveState } from '../workspace/state'
@@ -50,6 +51,45 @@ export class BrowserOrchestrator {
   async opened(ws: Workspace) {
     this.pages = pages.safeParse(ws.desktop.pages).data ?? {}
     await this.downloads.resume(ws.root)
+  }
+  /** R-FW-03: reads a search page in a view nobody sees (it is never added to the window), and closes it again. */
+  private readHidden: SearchPage['open'] = async (url, signal) => {
+    const view = new WebContentsView({
+      webPreferences: { session: this.partition, preload: join(__dirname, '../preload/browser.js'), sandbox: true, contextIsolation: true, nodeIntegration: false }
+    })
+    const wc = view.webContents
+    const stay = (e: Electron.Event, to: string) => {
+      if (!webUrl(to)) e.preventDefault()
+    }
+    wc.on('will-navigate', stay)
+    wc.on('will-redirect', stay)
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }))
+    let timer: NodeJS.Timeout | undefined
+    let stop: (() => void) | undefined
+    try {
+      await Promise.race([
+        new Promise<void>((resolve, reject) => {
+          wc.once('did-finish-load', () => resolve())
+          wc.once('did-fail-load', (_e, _code, description) => reject(new Error(description)))
+          wc.loadURL(url).catch(reject)
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Search timed out')), SEARCH_TIMEOUT_MS)
+          stop = () => reject(new Error('Search timed out'))
+          signal.addEventListener('abort', stop, { once: true })
+        })
+      ])
+      const page = await pageContent(wc)
+      return { url: page.url, title: page.title, markdown: page.markdown_content }
+    } finally {
+      clearTimeout(timer)
+      if (stop) signal.removeEventListener('abort', stop)
+      if (!wc.isDestroyed()) wc.close()
+    }
+  }
+  /** R-FW-03: the quiet web search the domain framework uses; it throws `SearchDegraded` when a page needs a person. */
+  search(queries: string[], signal: AbortSignal): Promise<SearchHit[]> {
+    return webSearch({ open: this.readHidden }, queries, { signal, isPublic: (u) => isPublicLink(u) })
   }
   closeAll() {
     for (const g of this.guests.values()) this.close(g)

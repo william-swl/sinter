@@ -132,6 +132,7 @@ Mastered: 1 / 3
 | `observability.retention_days` | 7 |
 | `observability.max_log_size_mb` | 200 |
 | `learning.resolve_threshold` | 0.75 |
+| `learning.framework_web_search` | true |
 
 配置不合法（YAML 语法错误、字段类型不对、`routing` 引用了不存在的 Provider）时，工作区照常打开，但改用完整的默认配置，并把每条错误以 `config.yaml: <路径>: <原因>` 的形式显示在 Provider 状态区。
 

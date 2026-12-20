@@ -85,7 +85,14 @@ export async function change(root: string, writer: Writer, input: unknown, queue
     if (wouldCycle(parents, id, fields.parent_id)) return 'cycle'
     const current = await readFile(join(root, path), 'utf8')
     if (sha256(current) !== hash) return 'conflict'
-    const updated = updateFrontmatter(current, { ...fields, updated_at: now })
+    // R-FW-05: changing a node's title, parent, role or prerequisites by hand locks its structure against the automatic framework update; a lock or an unlock on its own is taken as given.
+    const before = parseConceptFile(current)
+    const was = before.ok ? before.frontmatter : null
+    const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+    const structural = !!was && (was.title !== fields.title || was.parent_id !== fields.parent_id || !same(was.role, fields.role ?? was.role) || !same(was.prereqs, fields.prereqs ?? was.prereqs))
+    const locked = structural ? true : (fields.locked ?? was?.locked)
+    const patch = Object.fromEntries(Object.entries({ ...fields, locked }).filter(([, v]) => v !== undefined))
+    const updated = updateFrontmatter(current, { ...patch, updated_at: now })
     const content = updated.slice(0, updated.length - splitFrontmatter(updated).body.length) + body
     await writer.commit([{ path, content, expected: hash }], meta)
     return 'ok'

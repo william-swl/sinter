@@ -14,7 +14,8 @@ import { cacheHitRate } from '../providers/types'
 import { BlindSpotStreamFilter, parseBlindSpots } from './blind-spots'
 import { Compiler } from './compiler'
 import { EXCERPT_BUDGET, MAX_MANUAL, assembleContext, candidatesOf, renderPicked, withExcerpts, type ParentSummary, type SystemParts, type RouteCandidate } from './context'
-import { runKickoff } from './kickoff'
+import type { SearchHit } from '../browser/search'
+import { runFramework, webNotes, type FrameworkDeps } from './framework'
 import { shouldMaster } from './mastery'
 import { deleteRaw } from './entities'
 import { clearSearchCache } from '../workspace/search'
@@ -54,6 +55,8 @@ export interface EngineDeps {
   env?: () => Promise<NodeJS.ProcessEnv>
   /** R-DESK-15: moves a file to the system Trash. Without it nothing in raw/ is ever deleted. */
   trash?: (absPath: string) => Promise<void>
+  /** R-FW-03: a quiet web search for the domain framework; without it the framework uses the sources and prior knowledge. */
+  search?: (queries: string[], signal: AbortSignal) => Promise<SearchHit[]>
   events: EngineEvents
   now?: () => Date
 }
@@ -124,9 +127,10 @@ export class LearningEngine {
         const router = (signal ? this.scopedRouter()?.withSignal(signal) : this.scopedRouter()) ?? null
         if (!router) throw new TaskError({ kind: 'no_route', task: 'wiki_compiler' })
         const before = this.queue.all().length
-        const plan = await runKickoff({ root, writer, router, queue: this.queue, logger, now: () => this.now() }, meta, text, output)
+        const plan = await runFramework({ ...this.frameworkDeps(), router, ...(signal ? { signal } : {}) }, meta, text, output)
         events.notice({ kind: 'kickoff_done', file: meta.source, concepts: plan.created.length, questions: this.queue.all().length - before })
       },
+      notes: async (meta) => webNotes(this.frameworkDeps(), meta, (await readConceptFiles(root)).concepts),
       onStatus: (statuses) => {
         events.ingest(statuses)
         const failed = new Set(statuses.filter((s) => s.state === 'failed').map((s) => s.file))
@@ -136,6 +140,12 @@ export class LearningEngine {
       },
       onIndexed: () => events.indexed()
     })
+  }
+
+  /** R-FW-03: what a framework update needs besides the router: the queue, the quiet search and its switch. */
+  private frameworkDeps(): Omit<FrameworkDeps, 'router'> {
+    const { root, writer, logger, search, config } = this.deps
+    return { root, writer, queue: this.queue, logger, now: () => this.now(), ...(search ? { search } : {}), webSearch: config.learning.framework_web_search, signal: this.shutdown.signal }
   }
 
   private now(): Date {

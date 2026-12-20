@@ -5,6 +5,13 @@ import { z } from 'zod'
 export const CONCEPT_STATUSES = ['blind_spot', 'exploring', 'mastered', 'needs_review'] as const
 export type ConceptStatus = (typeof CONCEPT_STATUSES)[number]
 
+/** R-FW-01: what a node is in the domain framework; a file without `role` is a plain concept. */
+export const CONCEPT_ROLES = ['pillar', 'topic', 'concept'] as const
+export type ConceptRole = (typeof CONCEPT_ROLES)[number]
+/** R-FW-01: `uncovered` is a gap the field knows but no source covers; `partial` and `covered` follow the sources. */
+export const CONCEPT_COVERAGES = ['uncovered', 'partial', 'covered'] as const
+export type ConceptCoverage = (typeof CONCEPT_COVERAGES)[number]
+
 export const ConceptFrontmatterSchema = z.looseObject({
   id: z.string().min(1, 'must be a non-empty string'),
   title: z.string().min(1, 'must be a non-empty string'),
@@ -13,6 +20,12 @@ export const ConceptFrontmatterSchema = z.looseObject({
     error: (issue) => `must be one of ${CONCEPT_STATUSES.join(' | ')}, got ${JSON.stringify(issue.input)}`
   }),
   related_raw: z.array(z.string()).default([]),
+  role: z.enum(CONCEPT_ROLES).optional(),
+  /** Concept ids to learn first. */
+  prereqs: z.array(z.string()).optional(),
+  coverage: z.enum(CONCEPT_COVERAGES).optional(),
+  /** Set when a person changed the node's structure; the framework update leaves a locked node's structure alone (R-FW-05). */
+  locked: z.boolean().optional(),
   updated_at: z.string('must be an ISO 8601 string')
 })
 export type ConceptFrontmatter = z.infer<typeof ConceptFrontmatterSchema>
@@ -105,7 +118,7 @@ export const ConfigSchema = z
         max_log_size_mb: z.number().positive().default(200)
       })
       .prefault({}),
-    learning: z.object({ resolve_threshold: z.number().min(0).max(1).default(0.75) }).prefault({})
+    learning: z.object({ resolve_threshold: z.number().min(0).max(1).default(0.75), framework_web_search: z.boolean().default(true) }).prefault({})
   })
   .superRefine((cfg, ctx) => {
     for (const [task, route] of Object.entries(cfg.routing)) {

@@ -25,6 +25,7 @@ import type { LedgerEntry, LedgerState } from '../shared/sources'
 import { listTimeline, restoreChanges } from './history/snapshots'
 import { createProviders } from './providers/factory'
 import { GlobalProviders } from './providers/global-config'
+import type { SearchHit } from './browser/search'
 import { KeyStore, type Cipher } from './providers/keystore'
 import { SettingsService } from './providers/settings'
 import { loginShellEnv, resetLoginShellEnv } from './providers/login-shell-env'
@@ -39,6 +40,8 @@ export interface ServiceHooks {
   guestOpen?(ws: Workspace): Promise<void>
   guestClose?(): void
   browser?(input: unknown): Promise<string>
+  /** R-FW-03: a quiet web search for the domain framework. */
+  search?(queries: string[], signal: AbortSignal): Promise<SearchHit[]>
   saveReport?(body: string): Promise<string | null>
   /** R-BRIEF-02: the research brief is saved separately from the diagnostic report. */
   saveBrief?(body: string): Promise<string | null>
@@ -194,6 +197,7 @@ export class AppServices {
       logger: ws.logger,
       router: () => this.router,
       env: () => (this.hooks.env ?? loginShellEnv)(),
+      ...(this.hooks.search ? { search: this.hooks.search.bind(this.hooks) } : {}),
       ...(this.hooks.trashItem ? { trash: this.hooks.trashItem.bind(this.hooks) } : {}),
       events: {
         queue: (items) => emit('queue:changed', items),

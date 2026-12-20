@@ -5,7 +5,7 @@ import type { RawCacheMeta, RenderProblem } from '../../shared/schema'
 import type { ImportResult, IngestStatus } from '../../shared/workspace'
 import type { FileChange, Writer } from '../fs/writer'
 import { sha256 } from '../fs/internal-writes'
-import { extractShortDoc, SHORT_DOC_CHARS, type KickoffOutput } from '../learning/kickoff'
+import { extractShortDoc, SHORT_DOC_CHARS, type FrameworkOutput } from '../learning/framework'
 import { invokeJson } from '../learning/structured'
 import { TaskError, toTaskProblem } from '../learning/problems'
 import type { Logger } from '../observability/logger'
@@ -36,7 +36,9 @@ export interface PipelineDeps {
   router: () => ProviderRouter | null
   logger?: Logger
   /** R-KICK: run cold-start extraction for a freshly indexed document; a short document may bring its own plan. */
-  kickoff: (meta: RawCacheMeta, text: string, output?: KickoffOutput, signal?: AbortSignal) => Promise<void>
+  kickoff: (meta: RawCacheMeta, text: string, output?: FrameworkOutput, signal?: AbortSignal) => Promise<void>
+  /** R-FW-03: web notes for a short document's combined call; empty when there is no search. */
+  notes?: (meta: RawCacheMeta) => Promise<string>
   onStatus: (statuses: IngestStatus[]) => void
   /** A file finished (cache written / reused); refresh views. */
   onIndexed: () => void
@@ -237,7 +239,7 @@ export class IngestPipeline {
       const existing = await readMeta(root, id)
       let meta = existing
       let text: string
-      let kickoffOutput: KickoffOutput | null = null
+      let kickoffOutput: FrameworkOutput | null = null
       // A cache whose text is gone (cleaned by hand, or never finished) cannot be reused: the file is parsed again.
       const cachedText = meta && !reingest ? await readFile(join(root, cachePath(id, 'text.md')), 'utf-8').catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e))) : null
       if (meta && cachedText !== null) {
@@ -498,17 +500,17 @@ export class IngestPipeline {
     meta: RawCacheMeta,
     text: string,
     needsKickoff: boolean
-  ): Promise<{ sections: Section[]; kickoff: KickoffOutput | null }> {
+  ): Promise<{ sections: Section[]; kickoff: FrameworkOutput | null }> {
     const fallback = (s: Section) => text.slice(s.start, s.end).replace(/\s+/g, ' ').trim().slice(0, SUMMARY_FALLBACK_CHARS)
     const withSummaries = (summaries: Map<string, string>) => meta.sections.map((s) => ({ ...s, summary: summaries.get(s.id) || fallback(s) }))
     const router = this.router()
     if (!router) return { sections: withSummaries(new Map()), kickoff: null }
     if (needsKickoff && text.length <= SHORT_DOC_CHARS) {
       try {
-        const out = await extractShortDoc(this.deps.root, router, meta, text)
+        const out = await extractShortDoc(this.deps.root, router, meta, text, (await this.deps.notes?.(meta)) ?? '')
         return {
           sections: withSummaries(new Map(out.summaries.map((s) => [s.id, s.summary.trim()]))),
-          kickoff: { concepts: out.concepts, questions: out.questions }
+          kickoff: { concepts: out.concepts }
         }
       } catch (e) {
         // The two separate calls below still produce a complete ingest.

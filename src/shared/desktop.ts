@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CONCEPT_STATUSES } from './schema'
+import { CONCEPT_COVERAGES, CONCEPT_ROLES, CONCEPT_STATUSES } from './schema'
 const point = z.object({ x: z.number(), y: z.number() })
 export const GraphSchema = z.object({
   nodes: z.record(z.string(), point.extend({ collapsed: z.boolean().optional() })),
@@ -11,6 +11,10 @@ const fields = z.object({
   parent_id: z.string(),
   status: z.enum(CONCEPT_STATUSES),
   related_raw: z.array(z.string()),
+  role: z.enum(CONCEPT_ROLES).optional(),
+  prereqs: z.array(z.string()).optional(),
+  coverage: z.enum(CONCEPT_COVERAGES).optional(),
+  locked: z.boolean().optional(),
   body: z.string()
 })
 export const docSchema = fields.extend({ id: z.string(), hash: z.string() })

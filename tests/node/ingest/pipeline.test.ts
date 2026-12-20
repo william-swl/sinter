@@ -6,7 +6,7 @@ import type { RawCacheMeta } from '../../../src/shared/schema'
 import type { IngestStatus } from '../../../src/shared/workspace'
 import { InternalWrites, sha256 } from '../../../src/main/fs/internal-writes'
 import { Writer } from '../../../src/main/fs/writer'
-import type { KickoffOutput } from '../../../src/main/learning/kickoff'
+import type { FrameworkOutput } from '../../../src/main/learning/framework'
 import { listMetas, RAW_CACHE_DIR, readMeta } from '../../../src/main/ingest/cache'
 import { IngestPipeline, splitVisionReply, uniqueRawName, type PipelineDeps } from '../../../src/main/ingest/pipeline'
 import { readSourcePassage } from '../../../src/main/ingest/citations'
@@ -29,7 +29,7 @@ describe('ingest pipeline', () => {
   let dir: string
   let cleanup: () => Promise<void>
   let statuses: IngestStatus[][]
-  let kickoffs: { meta: RawCacheMeta; text: string; output?: KickoffOutput }[]
+  let kickoffs: { meta: RawCacheMeta; text: string; output?: FrameworkOutput }[]
   let kickoffError: Error | null
   let indexed: number
 
@@ -71,8 +71,7 @@ describe('ingest pipeline', () => {
     const ids = [...String(req.messages[0]!.content).matchAll(/\[(s\d+)\]/g)].map((m) => m[1])
     return JSON.stringify({
       summaries: ids.map((id) => ({ id, summary: `Summary of ${id}` })),
-      concepts: [{ title: 'KiH', parent: null, summary: 'Knobs into holes.' }],
-      questions: [{ question: 'Why KiH?', concept: 'KiH' }]
+      concepts: [{ title: 'KiH', parent: null, summary: 'Knobs into holes.', question: 'Why KiH?' }]
     })
   }
 
@@ -196,7 +195,7 @@ describe('ingest pipeline', () => {
     expect(meta!.sections.map((s) => s.summary)).toEqual(['Summary of s1', 'Summary of s2'])
     expect(kickoffs).toEqual([
       expect.objectContaining({
-        output: { concepts: [{ title: 'KiH', parent: null, summary: 'Knobs into holes.' }], questions: [{ question: 'Why KiH?', concept: 'KiH' }] }
+        output: { concepts: [{ title: 'KiH', parent: null, summary: 'Knobs into holes.', question: 'Why KiH?' }] }
       })
     ])
     expect(statuses.map((s) => s[0]?.state ?? 'done')).toEqual(['queued', 'parsing', 'summarizing', 'kickoff', 'done'])
@@ -204,7 +203,7 @@ describe('ingest pipeline', () => {
 
   it('[R-KICK-05] a long document keeps the summary call and the kickoff call separate', async () => {
     await writeFiles(dir, { 'raw/long.md': `# One\n${'word '.repeat(3000)}\nTAIL` })
-    const { p, calls } = pipeline({ raw_router: summaries, wiki_compiler: () => JSON.stringify({ concepts: [], questions: [] }) })
+    const { p, calls } = pipeline({ raw_router: summaries, wiki_compiler: () => JSON.stringify({ concepts: [] }) })
     p.enqueue('raw/long.md')
     await p.whenIdle()
     expect(calls.map((c) => c.taskType)).toEqual(['raw_router'])
@@ -218,7 +217,7 @@ describe('ingest pipeline', () => {
     let attempts = 0
     const { p, calls } = pipeline({
       raw_router: summaries,
-      wiki_compiler: () => (++attempts <= 2 ? 'not json' : JSON.stringify({ concepts: [], questions: [] }))
+      wiki_compiler: () => (++attempts <= 2 ? 'not json' : JSON.stringify({ concepts: [] }))
     })
     p.enqueue('raw/notes.md')
     await p.whenIdle()

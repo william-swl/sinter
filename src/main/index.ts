@@ -110,6 +110,7 @@ const services = new AppServices({
   guestOpen: (ws) => browser.opened(ws),
   guestClose: () => browser.closeAll(),
   browser: (input) => browser.handle(input),
+  search: (queries, signal) => browser.search(queries, signal),
   userDataDir: app.getPath('userData'),
   cipher: safeStorage,
   ...(userDataOverride ? { providersPath: join(userDataOverride, 'providers.yaml') } : {}),
