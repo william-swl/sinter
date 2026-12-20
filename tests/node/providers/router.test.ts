@@ -283,10 +283,11 @@ describe('ProviderRouter', () => {
     const result = (input: number, cached: number): ModelResult => ({ text: 'x', usage: { ttftMs: 1, durationMs: 1, inputTokens: input, outputTokens: 1, cacheReadTokens: cached, cacheCreationTokens: 0 } })
     const first = setup(async () => result(100, 50))
     await first.router.invoke('queue_resolver', ask)
-    const next = new ProviderRouter({ config: config(), providers: new Map([['fake', fakeProvider(async () => result(100, 100))]]), initialUsage: first.router.backgroundUsage() })
+    const next = new ProviderRouter({ config: config(), providers: new Map([['fake', fakeProvider(async () => result(100, 100))]]), usage: first.router.usage })
     await next.invoke('queue_resolver', ask)
     expect(next.backgroundUsage()).toEqual([{ task: 'queue_resolver', calls: 2, input: 200, cacheRead: 150 }])
-    expect(first.router.backgroundUsage()[0]!.calls).toBe(1)
+    // The old router and the new one count into the same numbers, so a call still running through the old one is not lost.
+    expect(first.router.backgroundUsage()[0]!.calls).toBe(2)
   })
 
   it('[R-PROV-14] cache hit rate is cached tokens over all prompt tokens', () => {

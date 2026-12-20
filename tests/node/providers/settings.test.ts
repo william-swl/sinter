@@ -239,6 +239,22 @@ describe('settings service', () => {
     expect(Object.keys(await catalog.read())).not.toContain('solo')
   })
 
+  it('[R-PROV-23] a test with an address that is not the saved one keeps no list; a CLI provider shows when its models were read', async () => {
+    await service.saveProvider({ id: 'gw', type: 'gateway', protocol: 'openai_compatible', base_url: base })
+    await catalog.remove('gw')
+    await service.test({ id: 'gw', type: 'gateway', protocol: 'openai_compatible', base_url: base.replace('/v1', '/v1/') })
+    expect(Object.keys(await catalog.read())).toEqual([])
+    expect((await service.get()).providers.find((p) => p.type === 'cli')?.modelsFetchedAt).toEqual(expect.any(String))
+  })
+
+  it('[R-PROV-23] going back to the shared settings drops the list of a same-named project provider and asks the shared one again', async () => {
+    await globals.update((c) => ({ ...c, providers: { ...c.providers, dup: { type: 'gateway', protocol: 'openai_compatible', base_url: base } } }))
+    await writeFile(join(dir, 'project', CONFIG_FILE), `providers:\n  dup: { type: gateway, protocol: openai_compatible, base_url: "http://127.0.0.1:9/v1" }\n`)
+    await catalog.set('dup', 'http', [{ id: 'project-only' }])
+    await service.useSharedSettings()
+    expect((await catalog.read()).dup!.models.map((m) => m.id)).toEqual(['a', 'b'])
+  })
+
   it('[R-PROV-23] a test of a saved provider keeps the list it fetched; a provider that is not saved keeps nothing; a missing key is reported, not thrown', async () => {
     await service.saveProvider({ id: 'gw', type: 'gateway', protocol: 'openai_compatible', base_url: base })
     await catalog.remove('gw')

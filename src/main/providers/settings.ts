@@ -61,7 +61,8 @@ export class SettingsService {
   }
   private async storeModels(id: string, seq: number, source: 'http' | 'cli', models: string[]): Promise<{ models: string[]; fetchedAt: string } | null> {
     if (this.catalogSeq.get(id) !== seq || !(await this.known(id)) || this.catalogSeq.get(id) !== seq) return null
-    const entry = await this.deps.catalog.set(id, source, models.map((m) => ({ id: m })))
+    const entry = await this.deps.catalog.set(id, source, models.map((m) => ({ id: m })), new Date(), () => this.catalogSeq.get(id) === seq)
+    if (!entry) return null
     return { models: entry.models.map((m) => m.id), fetchedAt: entry.fetchedAt }
   }
 
@@ -82,7 +83,7 @@ export class SettingsService {
     const fetched = kept ? { models: kept.models.map((m) => m.id), modelsFetchedAt: kept.fetchedAt } : {}
     if (p.type === 'cli') {
       const dialect = cliDialect(p.command)
-      return { id, type: 'cli', command: p.command, dialect, models: await cliModels(dialect, env), key: 'not_needed', scope }
+      return { id, type: 'cli', command: p.command, dialect, models: await cliModels(dialect, env), ...(kept ? { modelsFetchedAt: kept.fetchedAt } : { modelsFetchedAt: new Date().toISOString() }), key: 'not_needed', scope }
     }
     if (p.type === 'gateway') return { id, type: 'gateway', protocol: p.protocol, base_url: p.base_url, ...fetched, key: 'not_needed', scope }
     const tail = await this.deps.keys.tail(id)
@@ -142,8 +143,10 @@ export class SettingsService {
     await project.writer.commit([{ path: CONFIG_FILE, content: String(doc) }], { actor: 'user', reason: 'use shared provider settings' })
     // The providers only this project defined are gone, and so are the lists kept for them.
     const globalNow = await this.deps.globals.load()
-    for (const id of own) if (!globalNow.config.providers[id]) await this.deps.catalog.remove(id)
+    // The list kept for a project's own provider is never handed on to a shared one of the same name; that one is asked again.
+    for (const id of own) await this.deps.catalog.remove(id)
     await this.deps.changed()
+    for (const id of own) if (globalNow.config.providers[id]) await this.refreshModels(id).catch((e) => this.deps.logger?.(`model catalog: ${id} not refreshed (${(e as Error).message})`))
   }
 
   async saveProvider(input: unknown): Promise<void> {
@@ -277,7 +280,10 @@ export class SettingsService {
     const seq = v.id ? this.bump(v.id) : 0
     const result = await provider.healthCheck()
     // R-PROV-23: a provider that is already saved keeps the list this test just fetched, unless it was changed or removed meanwhile.
-    if (result.ok && result.models && v.id) await this.storeModels(v.id, seq, 'http', result.models).catch((e) => this.deps.logger?.(`model catalog: not saved (${(e as Error).message})`))
+    // Only a list fetched from the address that is saved is kept: a form with an address nobody saved must not leave its models behind.
+    const saved = v.id ? await this.definition(v.id) : undefined
+    const sameAsSaved = !!saved && saved.type !== 'cli' && saved.protocol === v.protocol && (saved.base_url ?? '') === (v.base_url ?? '')
+    if (result.ok && result.models && v.id && sameAsSaved) await this.storeModels(v.id, seq, 'http', result.models).catch((e) => this.deps.logger?.(`model catalog: not saved (${(e as Error).message})`))
     return { ok: result.ok, detail: result.detail ?? '', ...(result.problem ? { problem: result.problem } : {}) }
   }
 

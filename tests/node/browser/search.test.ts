@@ -70,6 +70,10 @@ describe('framework web search', () => {
     expect(parseSearchResults(md).map((h) => h.url)).toEqual(['https://en.wikipedia.org/wiki/Mouse_(biology)', 'https://notduckduckgo.com/x'])
   })
 
+  it('[R-FW-03] the engine’s own host is recognised with a trailing dot too', () => {
+    expect(parseSearchResults('[Help](https://help.duckduckgo.com./y)\n[Real](https://example.org/z)').map((h) => h.url)).toEqual(['https://example.org/z'])
+  })
+
   it('[R-FW-03] a redirect to an address the browser refused ends the search as blocked', async () => {
     const refused = page(async () => Promise.reject(new Error('Blocked address')))
     await expect(webSearch(refused, ['q'], opts())).rejects.toMatchObject({ reason: 'blocked' })

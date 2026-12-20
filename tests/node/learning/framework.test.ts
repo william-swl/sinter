@@ -59,6 +59,11 @@ describe('framework planning', () => {
     expect(plan.updates).toEqual([{ file: 'concepts/pairing.md', patch: { parent_id: 'c_01', role: 'topic', prereqs: ['c_01'] }, addSource: false }])
   })
 
+  it('[R-FW-07] a new note takes the next free name when an unreadable file already holds its name', () => {
+    const plan = planFramework({ concepts: [node('Antibody')] }, [], 'raw/p.pdf', NOW, new Set(['antibody', 'antibody-2']))
+    expect(plan.creates.map((c) => c.path)).toEqual(['concepts/antibody-3.md'])
+  })
+
   it('[R-FW-04] prerequisites drop self, unknown, repeated and loop-closing entries; parents that would loop go to the top', () => {
     const plan = planFramework(
       {
@@ -276,6 +281,17 @@ describe('locking by hand', () => {
 })
 
 describe('removing a concept', () => {
+  it('[R-FW-04] a note the tree left out (its parent is missing) loses the prerequisite too, and a note that vanishes meanwhile is skipped', async () => {
+    await writeFiles(dir, {
+      'concepts/a.md': conceptText({ id: 'a', title: 'A' }),
+      'concepts/lost.md': conceptText({ id: 'lost', title: 'Lost', parent_id: 'ghost', extra: 'prereqs: [a]\n' })
+    })
+    const writer = new Writer(dir, new InternalWrites())
+    const note = await readNote(dir, 'a')
+    expect(await change(dir, writer, { kind: 'remove', id: 'a', hash: note.hash }, [])).toBe('ok')
+    expect((await readConceptFiles(dir)).concepts.find((c) => c.id === 'lost')?.prereqs ?? []).toEqual([])
+  })
+
   let dir: string
   let cleanup: () => Promise<void>
   beforeEach(async () => ({ dir, cleanup } = await tempDir()))

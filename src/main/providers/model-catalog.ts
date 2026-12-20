@@ -53,7 +53,7 @@ export class ModelCatalog {
   /** Changes run one after another so two refreshes cannot overwrite each other. */
   private chain: Promise<unknown> = Promise.resolve()
 
-  private update(change: (current: Catalog) => Catalog): Promise<Catalog> {
+  private update(change: (current: Catalog) => Catalog, guard?: () => boolean): Promise<Catalog | null> {
     const job = async () => {
       let current: Catalog
       try {
@@ -64,6 +64,8 @@ export class ModelCatalog {
         this.log(`model catalog: ${this.path} is damaged and is replaced`)
         current = {}
       }
+      // R-PROV-23: checked again here, in the queue, so an answer that waited behind others is dropped if its provider changed meanwhile.
+      if (guard && !guard()) return null
       const next = change(current)
       await mkdir(dirname(this.path), { recursive: true })
       await writeFileAtomic(this.path, JSON.stringify(next, null, 2))
@@ -75,12 +77,12 @@ export class ModelCatalog {
   }
 
   /** Ids are de-duplicated and sorted; `models` keeps the capability hints of the first occurrence. */
-  set(providerId: string, source: CatalogEntry['source'], models: CatalogModel[], now = new Date()): Promise<CatalogEntry> {
+  set(providerId: string, source: CatalogEntry['source'], models: CatalogModel[], now = new Date(), guard?: () => boolean): Promise<CatalogEntry | null> {
     const first = new Map<string, CatalogModel>()
     for (const m of models) if (m.id && !first.has(m.id)) first.set(m.id, m)
     const unique = [...first.values()].sort((a, b) => a.id.localeCompare(b.id))
     const entry: CatalogEntry = { fetchedAt: now.toISOString(), source, models: unique }
-    return this.update((c) => ({ ...c, [providerId]: entry })).then(() => entry)
+    return this.update((c) => ({ ...c, [providerId]: entry }), guard).then((done) => (done ? entry : null))
   }
 
   remove(providerId: string): Promise<void> {

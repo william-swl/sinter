@@ -1,7 +1,6 @@
 import { browserShortcut } from '../../shared/shortcuts'
 import { decodeHtml, webPageToRaw, withProvenance } from '../ingest/html'
 import { WebContentsView, session, Menu, clipboard, shell, type BrowserWindow } from 'electron'
-import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { bounds, BrowserAction, webUrl, type BrowserUpdate } from '../../shared/browser'
@@ -24,6 +23,24 @@ const MAX_HOPS = 5
 /** Why an ingest from the page menu did not happen, in the words of the notice the page shows. */
 function ingestNotice(e: Error): NonNullable<BrowserUpdate['notice']> {
   return e.message === 'Private address' ? 'privateAddress' : e.message === 'Empty page' ? 'emptyPage' : /too large/i.test(e.message) ? 'documentTooLarge' : 'unreadable'
+}
+
+/** R-FW-03: the one empty, in-memory session every quiet read uses (no `persist:` prefix, so nothing reaches disk). Every request it makes, subresources included, is checked to be public before it leaves. */
+let hiddenSession: Electron.Session | undefined
+function hiddenSessionFor(): Electron.Session {
+  if (hiddenSession) return hiddenSession
+  const ses = session.fromPartition('hidden-search')
+  ses.webRequest.onBeforeRequest((details, callback) => {
+    if (details.url.startsWith('devtools:') || details.url.startsWith('data:') || details.url.startsWith('blob:')) return callback({})
+    if (!webUrl(details.url) && !/^wss?:/i.test(details.url)) return callback({ cancel: true })
+    isPublicLink(details.url.replace(/^ws/i, 'http')).then(
+      (ok) => callback({ cancel: !ok }),
+      () => callback({ cancel: true })
+    )
+  })
+  ses.setPermissionRequestHandler((_wc, _p, cb) => cb(false))
+  hiddenSession = ses
+  return ses
 }
 
 export class BrowserOrchestrator {
@@ -58,22 +75,38 @@ export class BrowserOrchestrator {
   /** R-FW-03: reads a search page in a view nobody sees (it is never added to the window), and closes it again. It has its own empty, in-memory session: no login of the person's reaches a page it is sent on to. */
   private readHidden: SearchPage['open'] = async (url, signal) => {
     const view = new WebContentsView({
-      webPreferences: { session: session.fromPartition(`hidden-search-${randomUUID()}`), preload: join(__dirname, '../preload/browser.js'), sandbox: true, contextIsolation: true, nodeIntegration: false }
+      webPreferences: { session: hiddenSessionFor(), preload: join(__dirname, '../preload/browser.js'), sandbox: true, contextIsolation: true, nodeIntegration: false }
     })
     const wc = view.webContents
     let timer: NodeJS.Timeout | undefined
     let stop: (() => void) | undefined
     let hops = 0
+    let settled = false
     try {
+      // The first address is held to the same rule as every hop.
+      if (!webUrl(url) || !(await isPublicLink(url))) throw new Error('Blocked address')
       return await Promise.race([
         (async () => {
           await new Promise<void>((resolve, reject) => {
             // R-FW-03: a redirect or a script's jump is held until its target is known to be public (the check looks the name up, so it cannot be answered on the spot); only then is it followed.
             const stay = (e: Electron.Event, to: string) => {
+              // A frame inside the page cannot steer the page itself: a public jump of a frame is left alone, a private one is refused, and neither costs the page a hop.
+              if ((e as Electron.Event & { isMainFrame?: boolean }).isMainFrame === false) {
+                if (!webUrl(to)) e.preventDefault()
+                return
+              }
               e.preventDefault()
               if (!webUrl(to) || ++hops > MAX_HOPS) return reject(new Error('Blocked address'))
               void isPublicLink(to).then(
-                (ok) => (ok ? wc.loadURL(to).catch(onLoadError) : reject(new Error('Blocked address'))),
+                (ok) => {
+                  if (settled || wc.isDestroyed()) return
+                  if (!ok) return reject(new Error('Blocked address'))
+                  try {
+                    wc.loadURL(to).catch(onLoadError)
+                  } catch (err) {
+                    reject(err)
+                  }
+                },
                 reject
               )
             }
@@ -101,9 +134,13 @@ export class BrowserOrchestrator {
         })
       ])
     } finally {
+      settled = true
       clearTimeout(timer)
       if (stop) signal.removeEventListener('abort', stop)
       if (!wc.isDestroyed()) wc.close()
+      const ses = hiddenSessionFor()
+      void ses.clearStorageData().catch(() => undefined)
+      void ses.clearCache().catch(() => undefined)
     }
   }
   /** R-FW-03: the quiet web search the domain framework uses; it throws `SearchDegraded` when a page needs a person. */

@@ -69,6 +69,11 @@ function cliStdin(dialect: CliDialect, req: ModelRequest, imageCount = 0): strin
   return hasImages(req.messages) ? claudeImageMessage(req) : transcript
 }
 
+/** Base64 as MIME writes it: line breaks and spaces may sit between groups, padding only at the very end. */
+function validBase64(data: string): boolean {
+  return /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data.replace(/\s+/g, ''))
+}
+
 const CLAUDE_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
 
 /** R-PROV-15: the whole request as one `user` line of Claude's stream-json input: the labelled transcript and the images, in the order they came. */
@@ -81,18 +86,19 @@ export function claudeImageMessage(req: ModelRequest): string {
     let labelled = false
     for (const b of blocks) {
       if (b.type === 'text') {
+        if (!b.text) continue
         content.push({ type: 'text', text: labelled ? b.text : `${label}: ${b.text}` })
         labelled = true
         continue
       }
       n++
       if (!CLAUDE_IMAGE_TYPES.includes(b.mediaType)) throw new ProviderError(`Claude image ${n} is ${b.mediaType}; only PNG, JPEG, WebP and GIF are accepted`, false)
-      if (!b.dataBase64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b.dataBase64)) throw new ProviderError(`Claude image ${n} is not valid base64`, false)
+      if (!b.dataBase64 || !validBase64(b.dataBase64)) throw new ProviderError(`Claude image ${n} is not valid base64`, false)
       if (!labelled) {
         content.push({ type: 'text', text: `${label}:` })
         labelled = true
       }
-      content.push({ type: 'image', source: { type: 'base64', media_type: b.mediaType, data: b.dataBase64 } })
+      content.push({ type: 'image', source: { type: 'base64', media_type: b.mediaType, data: b.dataBase64.replace(/\s+/g, '') } })
     }
   }
   return `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`
@@ -293,10 +299,11 @@ export function createCliProvider(opts: CliProviderOptions): ModelProvider {
     },
 
     async invoke(req, onChunk) {
-      // R-PROV-15: a malformed image is refused before any process starts.
-      if (dialect === 'claude' && hasImages(req.messages)) claudeImageMessage(req)
+      // R-PROV-15: a malformed image is refused before any process starts; the message is built once and written as it is.
+      let stdin = dialect === 'claude' ? cliStdin(dialect, req) : ''
       if (req.signal?.aborted) throw new ProviderError('Request aborted', false)
       const prepared = await prepareImages(req, dialect)
+      if (dialect === 'codex') stdin = cliStdin(dialect, req, prepared.paths.length)
       let env
       try {
         env = await opts.env()
@@ -466,7 +473,7 @@ export function createCliProvider(opts: CliProviderOptions): ModelProvider {
         child.stdin!.on('error', () => {
           // The child may close stdin early (abort or immediate failure); the close/error handlers report it.
         })
-        child.stdin!.end(cliStdin(dialect, req, prepared.paths.length))
+        child.stdin!.end(stdin)
       })
     }
   }

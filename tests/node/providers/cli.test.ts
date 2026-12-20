@@ -110,6 +110,16 @@ describe('CLI providers', () => {
     expect(plain.stdin).toBe('User: Hi')
   })
 
+  it('[R-PROV-15] Claude drops empty text blocks and accepts base64 broken over lines, but not padding in the middle', async () => {
+    const wrapped = `${PNG.slice(0, 8)}\n${PNG.slice(8)}`
+    const ok = req({ messages: [{ role: 'user', content: [{ type: 'text', text: '' }, { type: 'image', mediaType: 'image/png', dataBase64: wrapped }] }] })
+    await provider('fake-claude.mjs').invoke(ok)
+    const sent = JSON.parse(JSON.parse(await readFile(capture, 'utf-8')).stdin as string)
+    expect(sent.message.content).toEqual([{ type: 'text', text: 'User:' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }])
+    const bad = req({ messages: [{ role: 'user', content: [{ type: 'image', mediaType: 'image/png', dataBase64: 'AAAA=AAA' }] }] })
+    await expect(provider('fake-claude.mjs').invoke(bad)).rejects.toMatchObject({ message: expect.stringContaining('not valid base64') })
+  })
+
   it('[R-PROV-15] a Claude image of another type or with broken base64 is refused before a process starts, without a retry', async () => {
     const bad = (mediaType: string, dataBase64: string) => req({ messages: [{ role: 'user', content: [{ type: 'image', mediaType, dataBase64 }] }] })
     await expect(provider('fake-claude.mjs').invoke(bad('image/tiff', PNG))).rejects.toMatchObject({ retryable: false, message: expect.stringContaining('only PNG, JPEG, WebP and GIF') })

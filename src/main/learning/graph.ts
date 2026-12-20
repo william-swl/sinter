@@ -74,11 +74,13 @@ export async function change(root: string, writer: Writer, input: unknown, queue
       delete graph.nodes[id]
       // R-FW-04: no note keeps a prerequisite that points at the one that is going.
       const unlinked: FileChange[] = []
-      for (const n of nodes.filter((n) => n.concept.id !== id && n.concept.prereqs?.includes(id))) {
-        const current = await readFile(join(root, n.concept.file), 'utf8')
+      // Every readable note is looked at, also one the tree left out (a missing parent, a loop); a note that vanished meanwhile is skipped.
+      for (const n of (await readConceptFiles(root)).concepts.filter((c) => c.id !== id && c.prereqs?.includes(id))) {
+        const current = await readFile(join(root, n.file), 'utf8').catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)))
+        if (current === null) continue
         const parsed = parseConceptFile(current)
         if (!parsed.ok) continue
-        unlinked.push({ path: n.concept.file, content: updateFrontmatter(current, { prereqs: (parsed.frontmatter.prereqs ?? []).filter((p) => p !== id), updated_at: now }), expected: sha256(current) })
+        unlinked.push({ path: n.file, content: updateFrontmatter(current, { prereqs: (parsed.frontmatter.prereqs ?? []).filter((p) => p !== id), updated_at: now }), expected: sha256(current) })
       }
       await writer.commit(
         [{ path, content: null, expected: c.hash }, ...unlinked, ...(tracked ? [{ path: GRAPH_FILE, content: JSON.stringify(graph) }] : [])],

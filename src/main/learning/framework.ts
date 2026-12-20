@@ -149,7 +149,7 @@ function dependsOn(edges: Map<string, string[]>, from: string, target: string, s
 }
 
 /** R-FW-02 .. R-FW-05: turn the model output into file changes (pure apart from reading `existing`). */
-export function planFramework(output: FrameworkOutput, existing: Concept[], source: string, now: Date): FrameworkPlan {
+export function planFramework(output: FrameworkOutput, existing: Concept[], source: string, now: Date, taken: ReadonlySet<string> = new Set()): FrameworkPlan {
   const bySlug = new Map(existing.map((c) => [c.slug, c]))
   const nextId = nextConceptId(existing.map((c) => c.id))
   const idBySlug = new Map<string, string>()
@@ -210,7 +210,10 @@ export function planFramework(output: FrameworkOutput, existing: Concept[], sour
         linked.push(old.slug)
       }
     } else {
-      created.push(slug)
+      // A file that is there but cannot be read (it is reported as invalid) still holds its name: the new note takes the next free one instead of colliding with it on every try.
+      let fileSlug = slug
+      for (let n = 2; taken.has(fileSlug); n++) fileSlug = `${slug}-${n}`
+      created.push(fileSlug)
       const body = `## Summary\n\n${node.summary.trim()}\n${gap ? '' : `\n## Sources\n\n- ${source}\n`}`
       const meta: Record<string, unknown> = {
         id,
@@ -224,7 +227,7 @@ export function planFramework(output: FrameworkOutput, existing: Concept[], sour
         updated_at: now.toISOString()
       }
       // A new note is written only where nothing exists yet: a same-named file that appeared meanwhile is never overwritten.
-      creates.push({ path: `concepts/${slug}.md`, content: stringifyConcept(meta, body), expected: null })
+      creates.push({ path: `concepts/${fileSlug}.md`, content: stringifyConcept(meta, body), expected: null })
     }
   }
   return { creates, updates, idBySlug, questions, created, linked: [...new Set(linked)] }
@@ -252,7 +255,7 @@ export function pickEntries(concepts: Concept[], questions: Map<string, string>)
 
 /** R-FW-02 .. R-FW-07: `output` skips the model call when the update was already produced (short documents). */
 export async function runFramework(deps: FrameworkDeps, meta: RawCacheMeta, text: string, output?: FrameworkOutput): Promise<FrameworkPlan> {
-  const { concepts: existing } = await readConceptFiles(deps.root)
+  const { concepts: existing, invalid } = await readConceptFiles(deps.root)
   const now = deps.now?.() ?? new Date()
   let generated = output
   if (!generated) {
@@ -260,13 +263,17 @@ export async function runFramework(deps: FrameworkDeps, meta: RawCacheMeta, text
     const sections = meta.sections.map((s) => `- ${s.title}: ${s.summary}`).join('\n')
     generated = await invokeJson(deps.router, 'wiki_compiler', requestFor(meta, existing, notes, `Sections:\n${sections}\n\nText:\n${text.slice(0, FRAMEWORK_TEXT_CHARS)}`, SYSTEM), FrameworkSchema)
   }
-  let plan = planFramework(generated, existing, meta.source, now)
+  const occupied = (files: { file: string }[]) => new Set(files.map((i) => i.file.replace(/^concepts\//, '').replace(/\.md$/, '')))
+  let plan = planFramework(generated, existing, meta.source, now, occupied(invalid))
 
   // R-FW-07: one snapshot for the whole update. Each existing note is written only if it is still what was read, and each new one only where no file exists yet.
   // After a conflict the update is planned again over what is on disk now, so parents and prerequisites are checked against it (no loop through a note added meanwhile) and a note that was deleted is skipped.
   for (let attempt = 0; ; attempt++) {
     if (deps.signal?.aborted) throw new Error('Framework update aborted')
-    if (attempt > 0) plan = planFramework(generated, (await readConceptFiles(deps.root)).concepts, meta.source, now)
+    if (attempt > 0) {
+      const again = await readConceptFiles(deps.root)
+      plan = planFramework(generated, again.concepts, meta.source, now, occupied(again.invalid))
+    }
     const changes: FileChange[] = [...plan.creates]
     for (const u of plan.updates) {
       const current = await readFile(join(deps.root, u.file), 'utf-8').catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)))

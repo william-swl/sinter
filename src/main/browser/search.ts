@@ -61,7 +61,7 @@ export function parseSearchResults(markdown: string, max = MAX_HITS): SearchHit[
     if (!m) continue
     const url = unwrap(m[2]!)
     if (!url) continue
-    const host = new URL(url).hostname
+    const host = new URL(url).hostname.replace(/\.+$/, '')
     if (host === engine || host.endsWith(`.${engine}`) || seen.has(url)) continue
     seen.add(url)
     const snippet = lines

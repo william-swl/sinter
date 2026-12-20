@@ -58,12 +58,24 @@ describe('model catalog', () => {
     expect(cacheKeyFor('/work/a', 'chat_primary')).toBe(a)
   })
 
+  it('[R-PROV-23] a write whose guard fails in the queue is dropped and leaves the file as it was', async () => {
+    const { dir, cleanup } = await tempDir()
+    try {
+      const c = new ModelCatalog(join(dir, 'model-catalog.json'), () => {})
+      await c.set('p', 'http', [{ id: 'old' }])
+      expect(await c.set('p', 'http', [{ id: 'late' }], new Date(), () => false)).toBeNull()
+      expect((await c.read()).p!.models.map((m) => m.id)).toEqual(['old'])
+    } finally {
+      await cleanup()
+    }
+  })
+
   it('[R-PROV-23] a model listed twice keeps its first entry, with the hints that came with it', async () => {
     const { dir, cleanup } = await tempDir()
     try {
       const c = new ModelCatalog(join(dir, 'model-catalog.json'), () => {})
       const entry = await c.set('p', 'http', [{ id: 'm', supportsVision: true }, { id: 'a' }, { id: 'm', supportsVision: false }])
-      expect(entry.models).toEqual([{ id: 'a' }, { id: 'm', supportsVision: true }])
+      expect(entry?.models).toEqual([{ id: 'a' }, { id: 'm', supportsVision: true }])
     } finally {
       await cleanup()
     }

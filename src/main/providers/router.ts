@@ -41,7 +41,8 @@ export interface RouterOptions {
   /** R-PROV-26: what tells this workspace's calls from another's in a shared service's prompt cache (its folder); without it no cache key is sent. */
   cacheScope?: string
   /** R-OBS-08: what an earlier router of the same workspace counted, so changing a setting does not reset the totals. */
-  initialUsage?: TaskCacheStats[]
+  /** The counters of the router this one replaces, shared by reference: a call still on its way through the old router adds to the same numbers. */
+  usage?: Map<string, TaskCacheStats>
 }
 
 export type RouterRequest = Omit<ModelRequest, 'traceId' | 'taskType' | 'model'>
@@ -65,7 +66,7 @@ export class ProviderRouter {
   private readonly failures = new Map<string, number>()
   private readonly paused = new Map<string, { reason: string; cause: CircuitCause }>()
   private tokenWindow: { at: number; tokens: number }[] = []
-  private readonly usage = new Map<string, TaskCacheStats>()
+  readonly usage: Map<string, TaskCacheStats>
   /** R-PROV-05: the shared token budget; it pauses every provider's background calls. */
   private budget: { reason: string; cause: CircuitCause } | null = null
   private readonly now: () => number
@@ -74,7 +75,7 @@ export class ProviderRouter {
   constructor(private readonly opts: RouterOptions) {
     this.limit = pLimit(opts.config.execution.max_concurrency)
     this.now = opts.now ?? Date.now
-    for (const u of opts.initialUsage ?? []) this.usage.set(u.task, { ...u })
+    this.usage = opts.usage ?? new Map()
     this.sleep =
       opts.sleep ??
       ((ms, signal) =>

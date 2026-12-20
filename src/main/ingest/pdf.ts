@@ -394,6 +394,7 @@ export async function renderPages(bytes: Uint8Array, numbers: number[], scale = 
   for (const n of numbers) {
     signal?.throwIfAborted()
     const probe = await shoot(n, 0.5)
+    signal?.throwIfAborted()
     if (!probe) continue
     const width = probe.width / 0.5
     const height = probe.height / 0.5
