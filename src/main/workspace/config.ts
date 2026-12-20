@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse } from 'yaml'
+import type { DetectedCli } from '../../shared/settings'
 import { ConfigSchema, GlobalConfigSchema, type Config, type GlobalConfig } from '../../shared/schema'
 
 export const CONFIG_FILE = '.workbench/config.yaml'
@@ -29,13 +30,30 @@ routing:
   wiki_compiler:      { provider: "claude_cli", model: "claude-sonnet-4-6" }
   session_summarizer: { provider: "claude_cli", model: "claude-haiku-4-5" }
   raw_router:         { provider: "claude_cli", model: "claude-haiku-4-5" }
-  # Scanned PDFs only. The Claude CLI takes no images, so this needs ANTHROPIC_API_KEY (or route it to codex_cli / a gateway).
+  # Scanned PDFs only: the Claude CLI and Codex both take images; direct_api needs ANTHROPIC_API_KEY.
   pdf_vision:         { provider: "direct_api", model: "claude-sonnet-4-6" }
   # Optional auditors for claims (v0.1.3). Declare each model's family explicitly; the rigor check
   # refuses to run when its family is missing or equals wiki_compiler's.
   # evidence_auditor:    { provider: "codex_cli", model: "gpt-5-codex", family: "gpt" }
   # adversarial_auditor: { provider: "codex_cli", model: "gpt-5-codex", family: "gpt" }
 `
+
+const ROUTED_TASKS = ['chat_primary', 'queue_resolver', 'wiki_compiler', 'session_summarizer', 'raw_router', 'pdf_vision'] as const
+
+/**
+ * R-PROV-27: the first providers.yaml, from what was found on this machine. A tool that is installed (the signed-in one with a model list first, `claude` before `codex`) takes every task with its own default model;
+ * when none is installed the providers are listed and no task is routed, so Settings shows what to do instead of a route that fails.
+ */
+export function providersYamlFor(detected: DetectedCli[]): string {
+  const modelOf = (d: DetectedCli) => d.defaultModel ?? d.models[0]?.id ?? (d.dialect === 'claude' ? 'sonnet' : null)
+  const pick = detected
+    .filter((d) => d.installed && modelOf(d))
+    .sort((a, b) => Number(b.authStatus === 'ready') - Number(a.authStatus === 'ready') || Number(b.models.length > 0) - Number(a.models.length > 0) || (a.dialect === 'claude' ? -1 : 1))[0]
+  const providers = DEFAULT_PROVIDERS_YAML.slice(0, DEFAULT_PROVIDERS_YAML.indexOf('\nrouting:'))
+  if (!pick) return `${providers}\nrouting: {}\n`
+  const routes = ROUTED_TASKS.map((t) => `  ${t}: { provider: "${pick.id}", model: ${JSON.stringify(modelOf(pick))} }`).join('\n')
+  return `${providers}\nrouting:\n${routes}\n`
+}
 
 /** Default config written into new workspaces (roadmap §2.3). Providers and routing live in the global file; a project only overrides. */
 export const DEFAULT_CONFIG_YAML = `# Providers and the default routing are shared by all projects (Settings → AI providers).

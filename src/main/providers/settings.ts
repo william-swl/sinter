@@ -9,6 +9,7 @@ import {
   SaveProviderSchema,
   SetRouteSchema,
   TestProviderSchema,
+  type DetectedCli,
   type ProviderEntry,
   type RouteEntry,
   type RefreshResult,
@@ -20,6 +21,8 @@ import { readOptional } from '../fs/read'
 import { CONFIG_FILE } from '../workspace/config'
 import { createHttpProvider } from './http'
 import { commandExists } from './command'
+import { detectClis } from './cli-detect'
+import { resetLoginShellEnv } from './login-shell-env'
 import type { GlobalProviders } from './global-config'
 import type { KeyStore } from './keystore'
 
@@ -32,6 +35,8 @@ export interface SettingsDeps {
   project: () => { root: string; writer: Writer } | null
   /** Where a problem with the kept model lists is told (a log line); without it nothing is. */
   logger?: (message: string) => void
+  /** Looks for the local command-line tools; the real search unless a test gives its own. */
+  detect?: (env: NodeJS.ProcessEnv) => Promise<DetectedCli[]>
   /** Called after anything changed so routers and project configs are rebuilt. */
   changed: () => Promise<void>
 }
@@ -294,6 +299,12 @@ export class SettingsService {
   }
   private async known(id: string): Promise<boolean> {
     return !!(await this.definition(id))
+  }
+
+  /** R-PROV-27: the local tools found now. `fresh` forgets the cached login shell first, so a tool installed a moment ago is seen. */
+  async detectClis(fresh = false): Promise<DetectedCli[]> {
+    if (fresh) resetLoginShellEnv()
+    return (this.deps.detect ?? ((env) => detectClis(env, { log: (m) => this.deps.logger?.(m) })))(await this.deps.env())
   }
 
   /**

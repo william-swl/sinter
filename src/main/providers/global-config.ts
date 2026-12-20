@@ -4,7 +4,8 @@ import { dirname, join } from 'node:path'
 import writeFileAtomic from 'write-file-atomic'
 import { parse, stringify } from 'yaml'
 import { GlobalConfigSchema, type GlobalConfig } from '../../shared/schema'
-import { DEFAULT_GLOBAL, DEFAULT_PROVIDERS_YAML } from '../workspace/config'
+import type { DetectedCli } from '../../shared/settings'
+import { DEFAULT_GLOBAL, DEFAULT_PROVIDERS_YAML, providersYamlFor } from '../workspace/config'
 
 export const defaultProvidersPath = () => join(homedir(), '.workbench', 'providers.yaml')
 
@@ -18,7 +19,11 @@ export class GlobalProviders {
   /** True while the last load failed to read an existing file: saving then would overwrite it with defaults. */
   private unreadable = false
 
-  constructor(readonly path: string = defaultProvidersPath()) {}
+  /** `detect` is asked once, when the file does not exist yet, so the first routing follows the tools that are really installed (R-PROV-27); without it the file starts from the built-in defaults. */
+  constructor(
+    readonly path: string = defaultProvidersPath(),
+    private readonly detect?: () => Promise<DetectedCli[]>
+  ) {}
 
   /** Reads the file, creating it from the defaults on first use; a damaged file falls back to the defaults and is reported. */
   async load(): Promise<LoadedGlobal> {
@@ -35,8 +40,9 @@ export class GlobalProviders {
       }
       this.unreadable = false
       await mkdir(dirname(this.path), { recursive: true })
-      await writeFileAtomic(this.path, DEFAULT_PROVIDERS_YAML)
-      return { config: DEFAULT_GLOBAL, errors: [] }
+      const yaml = this.detect ? providersYamlFor(await this.detect().catch(() => [])) : DEFAULT_PROVIDERS_YAML
+      await writeFileAtomic(this.path, yaml)
+      return { config: GlobalConfigSchema.parse(parse(yaml)), errors: [] }
     }
     try {
       const result = GlobalConfigSchema.safeParse(parse(text) ?? {})

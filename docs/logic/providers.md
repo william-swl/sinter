@@ -225,3 +225,11 @@ R-PROV-25。见 tests/node/providers/http.test.ts、tests/node/learning/engine.t
 - OpenAI 协议发送 `prompt_cache_key`；每次尝试先固定它发出时的限制快照，400 按这份快照判断是否要降级（别的调用中途学到的限制不会让这次的 400 变成失败）；服务商返回 400 并指出该参数不被支持时，记住并去掉后重试，其它服务商不受影响。
 
 R-PROV-26。见 tests/node/providers/model-catalog.test.ts、tests/node/providers/http.test.ts。
+
+### R-PROV-27 本机命令行工具的自动发现
+- `settings:detectClis`（`fresh` 为真时先重读登录 shell 的环境，装了新工具后立即可见）在 PATH 里找 `claude` 与 `codex`（Windows 用 `;` 与 PATHEXT，其它平台看可执行位），每个工具给出：是否已安装、命中的路径、`--version` 首行（5 秒超时）、登录状态、自己设置里的默认模型、模型列表、是否缺模型缓存。探测不发起任何模型调用，也不写任何文件。
+- 登录状态：Codex 有 `OPENAI_API_KEY` 或 `${CODEX_HOME || ~/.codex}/auth.json` 为 `ready`，否则 `unauthenticated`；Claude 有 `ANTHROPIC_API_KEY`、`${CLAUDE_CONFIG_DIR || ~/.claude}/.credentials.json` 或 `.claude.json` 里的 `oauthAccount` 为 `ready`；都没有时 macOS（登录在钥匙串里，读不到）为 `unknown`，其它平台为 `unauthenticated`。
+- 默认模型：Codex 取 `config.toml` 第一个 `[表]` 之前的顶层 `model = "…"`，Claude 取 `settings.json` 的 `model`。读取按 R-PROV-20 分层：不存在静默，损坏或临时 I/O 错误记日志、当作没有。模型列表来自 R-PROV-20 的本地缓存，默认模型排第一并标记；缓存里没有它就补进去；列表为空时 `cacheMissing` 为真，界面提示先在终端运行一次该工具。
+- 首次生成 `~/.workbench/providers.yaml`（文件不存在时，只此一次）按实测绑定：只路由真正已安装的工具，已登录的优先，其次有模型列表的，再其次 `claude` 先于 `codex`；该工具的默认模型（没有则列表第一个，Claude 再没有就用别名 `sonnet`；Codex 没有任何模型可用就不绑定）用于 `chat_primary`、`queue_resolver`、`wiki_compiler`、`session_summarizer`、`raw_router`、`pdf_vision`。两个都没装时只列出服务商、不路由任何任务（`routing: {}`），设置页里引导去配置，而不是写入一定会报错的占位路由。已存在的文件不会被改写。
+
+R-PROV-27。见 tests/node/providers/cli-detect.test.ts、tests/node/providers/settings.test.ts。

@@ -32,6 +32,7 @@ export const IpcChannel = {
   settingsTest: 'settings:test',
   settingsRefreshModels: 'settings:refreshModels',
   settingsUseShared: 'settings:useShared',
+  settingsDetectClis: 'settings:detectClis',
   desktopState: 'desktop:state',
   focusSession: 'desktop:focusSession',
   note: 'desktop:note',
@@ -303,6 +304,8 @@ export interface SinterApi {
     test(input: import('./settings').TestProviderInput): Promise<import('./settings').TestResult>
     /** R-PROV-23: asks one provider for its models now and keeps the answer; the reply is what is kept, or why not. */
     refreshModels(id: string): Promise<import('./settings').RefreshResult>
+    /** R-PROV-27: looks for the `claude` and `codex` tools on this machine; `fresh` re-reads the login shell first (a tool installed a moment ago). */
+    detectClis(fresh?: boolean): Promise<import('./settings').DetectedCli[]>
     /** Drop this project's own providers and routing so it follows the shared settings. */
     useShared(): Promise<void>
   }

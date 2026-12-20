@@ -132,6 +132,7 @@ export function createIpcHandlers(deps: IpcDeps) {
     [IpcChannel.settingsRemoveProvider]: (id: unknown) => s.settings.removeProvider(matching(id, /^[a-z][a-z0-9_]{0,31}$/, 'provider id')),
     [IpcChannel.settingsSetRoute]: (input: unknown) => s.settings.setRoute(input),
     [IpcChannel.settingsUseShared]: () => s.settings.useSharedSettings(),
+    [IpcChannel.settingsDetectClis]: (fresh: unknown) => s.settings.detectClis(fresh === true),
     [IpcChannel.settingsTest]: (input: unknown) => s.settings.test(input),
     [IpcChannel.settingsRefreshModels]: (id: unknown) => s.settings.refreshModels(matching(id, /^[a-z][a-z0-9_]{0,31}$/, 'provider id')),
     [IpcChannel.cacheStats]: () => s.learning().cacheStats(),

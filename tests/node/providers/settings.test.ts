@@ -239,6 +239,14 @@ describe('settings service', () => {
     expect(Object.keys(await catalog.read())).not.toContain('solo')
   })
 
+  it('[R-PROV-27] the settings service asks for the tools with the current environment', async () => {
+    const seen: NodeJS.ProcessEnv[] = []
+    const svc = new SettingsService({ globals, keys, catalog, env: async () => env, detect: async (e) => (seen.push(e), []), project: () => null, changed: async () => {} })
+    env = { PATH: '/x' }
+    expect(await svc.detectClis()).toEqual([])
+    expect(seen).toEqual([{ PATH: '/x' }])
+  })
+
   it('[R-PROV-23] a test with an address that is not the saved one keeps no list; a CLI provider shows when its models were read', async () => {
     await service.saveProvider({ id: 'gw', type: 'gateway', protocol: 'openai_compatible', base_url: base })
     await catalog.remove('gw')

@@ -9,6 +9,7 @@ import { createIpcHandlers, registerIpcHandlers } from './ipc'
 import { CLOSE_TAB_EVENT, menuTemplate } from './menu'
 import { isAppNavigation, rendererFileUrl } from './navigation'
 import { AppServices } from './services'
+import { detectClis } from './providers/cli-detect'
 import { CODE_EXT } from './ingest/detect'
 
 // Tests and e2e runs point userData at a throwaway folder so they never touch the real recent list.
@@ -109,6 +110,7 @@ function createWindow(): BrowserWindow {
 
 let browser: BrowserOrchestrator
 const services = new AppServices({
+  detectClis: (env) => detectClis(env, { log: (m) => console.warn(m) }),
   guestOpen: (ws) => browser.opened(ws),
   guestClose: () => browser.closeAll(),
   browser: (input) => browser.handle(input),

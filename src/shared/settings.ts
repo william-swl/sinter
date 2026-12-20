@@ -101,3 +101,21 @@ export interface TestResult {
   detail: string
   problem?: HealthProblem
 }
+
+/** R-PROV-27: a command-line tool found on this machine, as Settings shows it. Nothing here costs a model call. */
+export interface DetectedCli {
+  dialect: CliDialect
+  /** The provider id it would be saved under. */
+  id: 'claude_cli' | 'codex_cli'
+  command: string
+  installed: boolean
+  version: string | null
+  /** `ready`: a login or an API key was found; `unauthenticated`: installed but none was found; `unknown`: the tool keeps its login where it cannot be read from here. */
+  authStatus: 'ready' | 'unauthenticated' | 'unknown'
+  /** The model the tool's own settings choose, if they do. */
+  defaultModel: string | null
+  /** The models the tool lists, with its default first. */
+  models: { id: string; isDefault?: boolean }[]
+  /** Installed, but the tool has not written its model list yet (running it once, signed in, does). */
+  cacheMissing: boolean
+}

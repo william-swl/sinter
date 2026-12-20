@@ -24,8 +24,8 @@ const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object'
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 
 /** Codex: `models_cache.json` lists every model with a `visibility`; only `list` ones are shown, best (lowest `priority`) first. */
-async function codexModels(env: NodeJS.ProcessEnv, log: (m: string) => void): Promise<string[]> {
-  const root = env.CODEX_HOME || join(homedir(), '.codex')
+async function codexModels(env: NodeJS.ProcessEnv, log: (m: string) => void, home: string): Promise<string[]> {
+  const root = env.CODEX_HOME || join(home, '.codex')
   const doc = obj(await readJson(join(root, 'models_cache.json'), log))
   return list(doc.models)
     .map(obj)
@@ -35,8 +35,8 @@ async function codexModels(env: NodeJS.ProcessEnv, log: (m: string) => void): Pr
 }
 
 /** Claude Code: the newest `*-cc.json` in the model catalog, else the newest `published-*.json`; only the `main` section is offered. */
-async function claudeModels(env: NodeJS.ProcessEnv, log: (m: string) => void): Promise<string[]> {
-  const dir = join(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'cache', 'model-catalog')
+async function claudeModels(env: NodeJS.ProcessEnv, log: (m: string) => void, home: string): Promise<string[]> {
+  const dir = join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'cache', 'model-catalog')
   let names: string[]
   try {
     names = await readdir(dir)
@@ -68,6 +68,6 @@ function main(models: unknown[]): string[] {
 }
 
 /** R-PROV-20: the models the local CLI itself offers, read from its own cache; nothing is hardcoded, so an unreadable cache means an empty list (the box still takes typed names). */
-export function cliModels(dialect: CliDialect, env: NodeJS.ProcessEnv, log: (m: string) => void = console.warn): Promise<string[]> {
-  return dialect === 'codex' ? codexModels(env, log) : claudeModels(env, log)
+export function cliModels(dialect: CliDialect, env: NodeJS.ProcessEnv, log: (m: string) => void = console.warn, home: string = homedir()): Promise<string[]> {
+  return dialect === 'codex' ? codexModels(env, log, home) : claudeModels(env, log, home)
 }

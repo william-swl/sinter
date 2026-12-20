@@ -30,6 +30,7 @@ import { ModelCatalog } from './providers/model-catalog'
 import { KeyStore, type Cipher } from './providers/keystore'
 import { SettingsService } from './providers/settings'
 import { loginShellEnv, resetLoginShellEnv } from './providers/login-shell-env'
+import type { DetectedCli } from '../shared/settings'
 import { ProviderRouter } from './providers/router'
 import { WorkspaceLockedElsewhereError, WorkspaceLockedError } from './workspace/lock'
 import { WorkspaceManager } from './workspace/manager'
@@ -38,6 +39,8 @@ import type { Workspace } from './workspace/workspace'
 
 export interface ServiceHooks {
   userDataDir: string
+  /** R-PROV-27: finds the local command-line tools; when given, the first providers.yaml follows what it finds. */
+  detectClis?(env: NodeJS.ProcessEnv): Promise<DetectedCli[]>
   guestOpen?(ws: Workspace): Promise<void>
   guestClose?(): void
   browser?(input: unknown): Promise<string>
@@ -102,13 +105,14 @@ export class AppServices {
 
   constructor(private readonly hooks: ServiceHooks) {
     this.ledger = new LedgerStore(hooks.ledgerPath)
-    this.globals = new GlobalProviders(hooks.providersPath)
+    this.globals = new GlobalProviders(hooks.providersPath, hooks.detectClis ? async () => hooks.detectClis!(await (hooks.env ?? loginShellEnv)()) : undefined)
     this.keys = new KeyStore(hooks.keysPath ?? join(hooks.userDataDir, 'keys.json'), hooks.cipher ?? NO_CIPHER)
     this.settings = new SettingsService({
       globals: this.globals,
       keys: this.keys,
       catalog: new ModelCatalog(hooks.providersPath ? join(dirname(hooks.providersPath), 'model-catalog.json') : undefined),
       env: () => (this.hooks.env ?? loginShellEnv)(),
+      ...(hooks.detectClis ? { detect: hooks.detectClis } : {}),
       project: () => {
         const ws = this.manager.current
         return ws ? { root: ws.root, writer: ws.writer } : null
