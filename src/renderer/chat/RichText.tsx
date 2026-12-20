@@ -46,7 +46,8 @@ export function markCitations(text: string): { text: string; anchors: string[] }
     .split('\n')
     .map((line) => {
       const before = fence
-      fence = nextFence(fence, line)
+      // Inside a display formula a backtick or tilde is just a character: it opens no fence.
+      if (!math) fence = nextFence(fence, line)
       if (before || fence) return line
       // A display formula is left as written, like code.
       if (line.trim() === '$$') {

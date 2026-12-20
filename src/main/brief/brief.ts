@@ -125,8 +125,8 @@ const sentence = (text: string) => (/^(.+?[.!?。！？])(\s|$)/s.exec(text.trim
  */
 /** The line a claim's scope is written on, in either language. */
 /** The scope line itself (it must start a line), to cut it off the statement; the lines around it keep their own breaks. */
-const SCOPE_TAIL = /^[ \t]*(?:Scope|适用范围|范围)[:：].*(?:\n|$)/m
-const SCOPE_LINE = /^(?:Scope|适用范围|范围)[:：]\s*(.+)$/m
+const SCOPE_TAIL = /^[ \t]*(?:Scope|适用范围|范围)[:：].*(?:\n|$)/gm
+const SCOPE_LINE = /^[ \t]*(?:Scope|适用范围|范围)[:：]\s*(.+)$/m
 
 export async function buildBrief(deps: { root: string; ledger: readonly LedgerEntry[]; auditCurrent?: (id: string) => Promise<boolean> }, request: unknown): Promise<Brief> {
   const req = BriefRequestSchema.parse(request)
@@ -161,7 +161,7 @@ export async function buildBrief(deps: { root: string; ledger: readonly LedgerEn
         replacements.set(anchor, `${anchor} ${status === 'source_missing' || status === 'chunk_missing' ? l.unverifiedMissing : l.unverifiedChanged}`)
         continue
       }
-      const m = /^\[\^(.+?)#(\S+)\]$/.exec(anchor)!
+      const m = /^\[\^(.+)#([^\]#\s]+)\]$/.exec(anchor)!
       // One passage that cannot be read now is reported as unverified; the rest of the brief is still built.
       const passage = await readSourcePassage(deps.root, m[1]!, m[2]!).catch(() => null)
       if (!passage) {

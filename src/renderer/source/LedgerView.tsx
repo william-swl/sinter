@@ -167,11 +167,12 @@ export function LedgerView() {
     )
 
   /** R-SRC-01: true when the ledger was really written; a failure says so and tells the caller to keep what was typed. */
-  const persist = (change: (entries: LedgerEntry[]) => LedgerEntry[]): Promise<boolean> => {
+  const persist = (change: (entries: LedgerEntry[]) => LedgerEntry[], saved?: () => void): Promise<boolean> => {
     const run = () => {
       const next = change(latest.current)
       return window.sinter.sources.saveLedger(next).then(
-        () => ((latest.current = next), true),
+        // The row ids follow the entries in the same step, before the next queued change reads them.
+        () => ((latest.current = next), saved?.(), true),
         () => (toast({ title: t('sources.ledger.saveFailed'), tone: 'warn' }), false)
       )
     }
@@ -189,8 +190,7 @@ export function LedgerView() {
     const saved = await persist((entries) => {
       const at = prior.current.findIndex((p) => p.id === id)
       return at < 0 ? entries : entries.filter((_, k) => k !== at)
-    })
-    if (saved) prior.current = prior.current.filter((p) => p.id !== id)
+    }, () => (prior.current = prior.current.filter((p) => p.id !== id)))
     if (saved) (neighbor?.querySelector('input') ?? (query ? searchBox.current : matchBox.current) ?? searchBox.current)?.focus()
   }
   const seen = new Map<string, number>()

@@ -237,13 +237,15 @@ export class AppServices {
   brief() {
     const ws = this.workspace()
     const ledger = () => this.ledger.state().entries
-    const auditCurrent = async (id: string) => (await this.audit().status(id)).current
+    // The audit of the workspace this brief was opened in: after a switch it must not answer for another project.
+    const audit = this.auditService
+    const auditCurrent = async (id: string) => (audit ? (await audit.status(id)).current : true)
     return {
       preview: (request: unknown) => buildBrief({ root: ws.root, ledger: ledger(), auditCurrent }, request),
       export: async (request: unknown, hash: string): Promise<{ status: 'saved'; path: string } | { status: 'cancelled' | 'changed' }> => {
         const brief = await buildBrief({ root: ws.root, ledger: ledger(), auditCurrent }, request)
         // The file saved is the text that was previewed; if the project moved on since, say so instead of saving something else.
-        if (brief.hash !== hash) return { status: 'changed' }
+        if (brief.hash !== hash || this.manager.current !== ws) return { status: 'changed' }
         const path = (await this.hooks.saveBrief?.(brief.markdown)) ?? null
         return path ? { status: 'saved', path } : { status: 'cancelled' }
       }

@@ -51,7 +51,10 @@ it('[R-BRW-04] Ingest waits for its answer: pressed twice it sends once, and it 
   fireEvent.click(screen.getByRole('button', { name: 'Ingesting…' }))
   expect(ops().filter((o) => o === 'ingest')).toHaveLength(1)
   expect(screen.getByRole('button', { name: 'Ingesting…' })).toBeDisabled()
+  // A download the browser saved in the background is not the answer to this press.
   act(() => fake().emit('browser:update', { id: 'web_1', notice: 'download' }))
+  expect(screen.getByRole('button', { name: 'Ingesting…' })).toBeDisabled()
+  act(() => fake().emit('browser:update', { id: 'web_1', notice: 'download', manual: true }))
   expect(await screen.findByRole('button', { name: 'Ingest page' })).toBeEnabled()
 })
 

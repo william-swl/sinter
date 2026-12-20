@@ -195,7 +195,8 @@ export class BrowserOrchestrator {
     if (!url) throw new Error('Invalid address')
     // A link is fetched with the browser's own session, which can reach the local network: only public addresses are followed.
     if (link && !(await isPublicLink(url))) throw new Error('Private address')
-    const name = slugify(link ? new URL(url).pathname : wc.getTitle())
+    // A root address (`/`) or an untitled page has no name to give: the file would be a hidden `.pdf`.
+    const name = slugify(link ? new URL(url).pathname : wc.getTitle()) || 'document'
     let saved: string | undefined
     if (link || g.pdf || /\.(pdf|docx|xlsx|pptx)($|[?#])/i.test(url)) {
       // The page in front of the person is fetched again here with the browser's session. Its own address is the one they are already looking at, but a redirect on the way must not lead into the local network.
@@ -212,7 +213,7 @@ export class BrowserOrchestrator {
       const markdown = withProvenance(doc.markdown_content, { source_url: doc.url, title: doc.title, retrieved_at: doc.extracted_at })
       saved = await this.downloads.save(g.ws.root, name + '.md', Buffer.from(markdown), doc.url)
     }
-    this.emit(g, { notice: 'download', ...(saved ? { file: saved } : {}) })
+    this.emit(g, { notice: 'download', manual: true, ...(saved ? { file: saved } : {}) })
   }
   async handle(input: unknown) {
     const a = BrowserAction.parse(input)

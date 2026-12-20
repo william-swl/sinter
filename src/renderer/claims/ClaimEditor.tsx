@@ -163,7 +163,8 @@ export function ClaimEditor({ id }: { id: string }) {
   // R-DESK-07: keep my version on purpose; it is saved against the file's current version.
   const overwrite = () => (draft ? send(draft, disk.hash) : undefined)
   const setStatus = async (status: ClaimStatus) => {
-    if (statusBusy) return
+    // Not while a save is on its way either: both would write from the same version of the file.
+    if (statusRef.current || savingRef.current) return
     statusRef.current = true
     setStatusBusy(true)
     const startedIn = useWorkspace.getState().view?.root

@@ -19,6 +19,8 @@ export interface BrowserUpdate {
   failedUrl?: string
   notice?: 'blocked' | 'empty' | 'queued' | 'queueFailed' | 'download' | 'downloadFailed' | 'unreadable' | 'privateAddress' | 'emptyPage' | 'documentTooLarge'
   open?: string
+  /** With `download`: the notice answers the person's own "ingest this page", not a download the browser saved in the background. */
+  manual?: boolean
   /** The `raw/` file a `download` notice saved. */
   file?: string
   shortcut?: string

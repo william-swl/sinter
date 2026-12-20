@@ -316,6 +316,7 @@ export function SourceView({ id }: { id: string }) {
   // Stepping through the source keeps the tab; the tab id only says where reading started.
   const [chunkId, setChunkId] = useState(parsed?.chunkId ?? '')
   const [outlineFailed, setOutlineFailed] = useState(false)
+  const [outline, setOutline] = useState<SourceOutline | null>(null)
   // The same view reused for another tab id starts at that tab's fragment.
   const [seenId, setSeenId] = useState(id)
   if (seenId !== id) {
@@ -323,8 +324,9 @@ export function SourceView({ id }: { id: string }) {
     setChunkId(parsed?.chunkId ?? '')
     setFailedChunk(null)
     setOutlineFailed(false)
+    // The previous source's outline must not be stepped through while this one's is on its way.
+    setOutline(null)
   }
-  const [outline, setOutline] = useState<SourceOutline | null>(null)
   const [outlineTry, setOutlineTry] = useState(0)
   // One press at a time: a second one while the first is still making a conversation would make another.
   const [bringing, setBringing] = useState(false)

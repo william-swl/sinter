@@ -269,9 +269,9 @@ export class LinkFetcher {
       // R-SRC-05: a web page is stored as Markdown with its source (R-ING-23); documents keep their own format.
       if (extension === '.html') {
         const page = webPageToRaw(decodeHtml(bytes, response.headers.get('content-type')), { url: current.toString(), fallbackTitle: fileName(current), retrievedAt: (this.deps.now?.() ?? new Date()).toISOString() })
-        return this.deps.save(`${fileName(current)}.md`, Buffer.from(page.markdown), start)
+        return this.deps.save(`${fileName(current)}.md`, Buffer.from(page.markdown), current.toString())
       }
-      return this.deps.save(`${fileName(current)}${extension}`, bytes, start)
+      return this.deps.save(`${fileName(current)}${extension}`, bytes, current.toString())
     }
     throw new Stop('failed', 'too_many_redirects')
   }

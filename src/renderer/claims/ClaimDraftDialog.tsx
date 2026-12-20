@@ -126,7 +126,12 @@ function DraftForm({ request }: { request: ClaimDraftRequest }) {
         setClaim(d.claim)
         setScope(d.scope)
       },
-      () => live && setFailed(true)
+      () => {
+        if (!live) return
+        // The same check as for an answer: a failure that comes after another workspace was opened is not shown over it.
+        if (useWorkspace.getState().view?.root !== startRoot) return void close()
+        setFailed(true)
+      }
     )
     return () => {
       live = false

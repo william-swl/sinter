@@ -188,7 +188,9 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
     } catch (e) {
       // One source whose cache cannot be read does not stop the others.
       deps.logger?.log('error.caught', { where: 'audit.impact.candidates', error: e as Error })
-      item.failed()
+      // A material that was only here to be checked for the claims it owes keeps owing exactly those; marking it failed would turn the next scan into a full one.
+      if (item.only) for (const claimId of item.only) owe(item.id, claimId)
+      else item.failed()
       continue
     }
     for (const claim of relevant) {
@@ -234,8 +236,9 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
         try {
           raw = await readFile(join(root, claim.file), 'utf-8')
         } catch (e) {
-          // The claim was deleted or moved while the scan ran: that claim is skipped, the rest of the scan is kept.
           deps.logger?.log('error.caught', { where: 'audit.impact.claim', id: claim.id, error: e as Error })
+          // Deleted while the scan ran: that claim is skipped. A file that is only busy or unreadable for now still has this alert to raise, so it is owed.
+          if ((e as NodeJS.ErrnoException).code !== 'ENOENT') owe(item.id, claim.id)
           continue
         }
         try {
