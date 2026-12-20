@@ -48,27 +48,25 @@ it('[R-DESK-26] the citation badges of an earlier text are not shown for the tex
   expect(result.current).toHaveLength(1)
 })
 
-it('[R-PROV-19] a task named while the dialog is open switches to the routing tab at once when no provider form holds changes', async () => {
+it('[R-PROV-19] a task named while the dialog is open opens its node at once when no provider form holds changes', async () => {
   const view: SettingsView = { secure: true, providers: [], routing: {}, overrides: {}, tasks: ['chat_primary'], errors: [] }
   vi.mocked(fake().settings.get).mockResolvedValue(view)
   useSettingsDialog.setState({ open: true, task: null })
   render(<SettingsDialog />)
-  expect(await screen.findByRole('tab', { name: 'AI providers', selected: true })).toBeInTheDocument()
+  expect(await screen.findByRole('tab', { name: 'AI pipeline', selected: true })).toBeInTheDocument()
   act(() => useSettingsDialog.getState().show('chat_primary'))
-  await waitFor(() => expect(screen.getByRole('tab', { name: 'Task models', selected: true })).toBeInTheDocument())
+  await waitFor(() => expect(screen.getByTestId('node-config')).toHaveAccessibleName('Chat answers'))
   expect(screen.queryByTestId('discard-ask')).not.toBeInTheDocument()
 })
 
-it('[R-PROV-19] naming the same task again after leaving the routing tab switches back to it', async () => {
+it('[R-PROV-19] naming the same task again after leaving the pipeline tab switches back to it', async () => {
   const view: SettingsView = { secure: true, providers: [], routing: {}, overrides: {}, tasks: ['chat_primary'], errors: [] }
   vi.mocked(fake().settings.get).mockResolvedValue(view)
   useSettingsDialog.setState({ open: true, task: null })
   render(<SettingsDialog />)
-  await screen.findByRole('tab', { name: 'AI providers', selected: true })
+  await screen.findByRole('tab', { name: 'AI pipeline', selected: true })
+  await userEvent.setup().click(screen.getByRole('tab', { name: 'General' }))
+  expect(screen.getByRole('tab', { name: 'General', selected: true })).toBeInTheDocument()
   act(() => useSettingsDialog.getState().show('chat_primary'))
-  await screen.findByRole('tab', { name: 'Task models', selected: true })
-  await userEvent.setup().click(screen.getByRole('tab', { name: 'AI providers' }))
-  expect(screen.getByRole('tab', { name: 'AI providers', selected: true })).toBeInTheDocument()
-  act(() => useSettingsDialog.getState().show('chat_primary'))
-  await waitFor(() => expect(screen.getByRole('tab', { name: 'Task models', selected: true })).toBeInTheDocument())
+  await waitFor(() => expect(screen.getByRole('tab', { name: 'AI pipeline', selected: true })).toBeInTheDocument())
 })

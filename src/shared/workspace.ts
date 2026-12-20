@@ -243,6 +243,9 @@ export interface TaskCacheStats {
   cacheRead: number
 }
 
+/** R-OBS-08: a cache read counts for a tenth of a fresh input token (`CACHE_READ_WEIGHT` in the router), so each one saves nine tenths. */
+export const savedTokens = (cacheRead: number): number => Math.round(cacheRead * 0.9)
+
 export interface CacheStats {
   /** Newest session first. */
   sessions: SessionCacheStats[]

@@ -612,7 +612,20 @@
       transform: translateX(300%);
     }
   }
+  /* R-PROV-24: the pipeline graph's edges carry a dash that travels along them while a task runs. */
+  .flow-edge-run {
+    stroke-dasharray: 6 8;
+    animation: flow-dash 0.9s linear infinite;
+  }
+  @keyframes flow-dash {
+    to {
+      stroke-dashoffset: -14;
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
+    .flow-edge-run {
+      animation: none;
+    }
     .progress-bar::after {
       animation: none;
       width: 100%;

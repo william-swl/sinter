@@ -12,6 +12,9 @@ import { SEARCH_ENGINES, type SearchEngine } from '../../shared/address'
 import { toast } from '../store/toasts'
 import { useSearchEngine, setSearchEngine } from '../browser/engine'
 import { healthProblemText } from '../workspace/problems'
+import { ModelFlowGraph, LIGHT_TASKS } from './ModelFlowGraph'
+import { NodeConfigPopover } from './NodeConfigPopover'
+import type { CacheStats } from '../../shared/workspace'
 
 /** R-PROV-17 / R-PROV-18: providers, API keys and routing (prototype `settings-providers`). */
 export function SettingsDialog() {
@@ -36,10 +39,17 @@ function Dialog() {
   const [error, setError] = useState('')
   const [confirmShared, setConfirmShared] = useState(false)
   const [discard, setDiscard] = useState<{ run: () => void } | null>(null)
+  // R-PROV-23: one list refresh at a time; its answer is dropped once the dialog is gone.
+  const [refreshing, setRefreshing] = useState<string | null>(null)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => void (mounted.current = false)
+  }, [])
   // R-PROV-19: providers and the routing of tasks are two tabs; a failure that names a task opens the second and lights that task's row.
   const focusTask = useSettingsDialog((s) => s.task)
   const ask = useSettingsDialog((s) => s.ask)
-  const [tab, setTab] = useState<'providers' | 'routing' | 'general'>(focusTask ? 'routing' : 'providers')
+  const [tab, setTab] = useState<'pipeline' | 'general'>('pipeline')
   const engine = useSearchEngine()
   // R-PROV-17: the routing tables register how to commit what is still being typed, so closing never drops it.
   const flush = useRef<() => Promise<void>>(async () => {})
@@ -54,13 +64,13 @@ function Dialog() {
   useEffect(() => {
     if (ask === seenAsk.current) return
     seenAsk.current = ask
-    if (focusTask) confirmProvider(() => (setEditing(null), setTab('routing')))
+    if (focusTask) confirmProvider(() => (setEditing(null), setTab('pipeline')))
   })
   const close = useCallback(async () => {
     try {
       await flush.current()
     } catch (e) {
-      if ((e as Error).message === MODEL_REQUIRED) return setTab('routing')
+      if ((e as Error).message === MODEL_REQUIRED) return setTab('pipeline')
     }
     hide()
   }, [hide])
@@ -76,6 +86,22 @@ function Dialog() {
   useEffect(() => {
     void load()
   }, [load])
+
+  const refresh = async (id: string) => {
+    if (refreshing) return
+    setRefreshing(id)
+    try {
+      const r = await window.sinter.settings.refreshModels(id)
+      if (!mounted.current) return
+      if (r.ok) toast({ tone: 'success', title: t('settings.refreshed', { n: r.models.length }) })
+      else toast({ tone: 'warn', title: t('settings.refreshFailed'), detail: r.problem ? healthProblemText(t, r.problem) : r.detail })
+      await load()
+    } catch (e) {
+      if (mounted.current) toast({ tone: 'error', title: t('settings.refreshFailed'), detail: clean(e as Error) })
+    } finally {
+      if (mounted.current) setRefreshing(null)
+    }
+  }
 
   /** Resolves true when the change was written; a failure is shown at the top of the dialog. */
   const run = async (job: () => Promise<unknown>): Promise<boolean> => {
@@ -97,7 +123,7 @@ function Dialog() {
     try {
       // A route still missing its model stops the change and shows that row, as closing does.
       const blocked = await flush.current().then(() => false, (e: Error) => e.message === MODEL_REQUIRED)
-      if (blocked) return setTab('routing')
+      if (blocked) return setTab('pipeline')
       await run(job)
     } finally {
       setBusy(false)
@@ -105,7 +131,7 @@ function Dialog() {
   }
 
   return (
-    <Modal title={t('settings.title')} subtitle={`${t(tab === 'providers' ? 'settings.tab' : tab === 'routing' ? 'settings.tabRouting' : 'settings.tabGeneral')}${tab === 'providers' ? ` · ${t('settings.keysNote')}` : ''}`} onClose={() => discard ? setDiscard(null) : confirmProvider(() => void close())} width="w-[680px]">
+    <Modal title={t('settings.title')} subtitle={`${t(tab === 'pipeline' ? 'settings.tabPipeline' : 'settings.tabGeneral')}${tab === 'pipeline' ? ` · ${t('settings.keysNote')}` : ''}`} onClose={() => discard ? setDiscard(null) : confirmProvider(() => void close())} width="w-[960px] max-w-[94vw]">
       {discard && <Modal title={t('providerDiscard')} onClose={() => setDiscard(null)}>
         <div className="flex justify-end gap-2">
           <button className="l-btn l-btn-sm" autoFocus onClick={() => setDiscard(null)}>{t('keepProvider')}</button>
@@ -166,7 +192,7 @@ function Dialog() {
           </div>
         )}
         <div className="mt-3 flex gap-1 border-b border-line-subtle" role="tablist" aria-label={t('settings.title')}>
-          {(['providers', 'routing', 'general'] as const).map((id) => (
+          {(['pipeline', 'general'] as const).map((id) => (
             <button
               key={id}
               type="button"
@@ -176,9 +202,9 @@ function Dialog() {
               aria-controls={`settings-panel-${id}`}
               tabIndex={tab === id ? 0 : -1}
               onKeyDown={(e) => {
-                const ids = ['providers', 'routing', 'general'] as const
+                const ids = ['pipeline', 'general'] as const
                 const at = ids.indexOf(id)
-                const next = e.key === 'ArrowRight' ? ids[(at + 1) % 3] : e.key === 'ArrowLeft' ? ids[(at + 2) % 3] : e.key === 'Home' ? ids[0] : e.key === 'End' ? ids[2] : undefined
+                const next = e.key === 'ArrowRight' ? ids[(at + 1) % 2] : e.key === 'ArrowLeft' ? ids[(at + 1) % 2] : e.key === 'Home' ? ids[0] : e.key === 'End' ? ids[1] : undefined
                 if (!next) return
                 e.preventDefault()
                 document.getElementById(`settings-tab-${next}`)?.focus()
@@ -187,15 +213,16 @@ function Dialog() {
               className="px-3 py-1.5 text-ui -mb-px border-b-2 aria-selected:border-accent aria-selected:text-fg border-transparent text-fg-2 hover:text-fg"
               onClick={() => id !== tab && confirmProvider(() => (setEditing(null), setTab(id)))}
             >
-              {t(id === 'providers' ? 'settings.tab' : id === 'routing' ? 'settings.tabRouting' : 'settings.tabGeneral')}
+              {t(id === 'pipeline' ? 'settings.tabPipeline' : 'settings.tabGeneral')}
             </button>
           ))}
         </div>
-        <div role="tabpanel" id="settings-panel-providers" aria-labelledby="settings-tab-providers" hidden={tab !== 'providers'}>
+        <div role="tabpanel" id="settings-panel-pipeline" aria-labelledby="settings-tab-pipeline" hidden={tab !== 'pipeline'}>
         <div className="mt-3">
           <ProviderPanel full />
         </div>
         <h3 className="mt-4 mb-1.5 text-xs font-semibold text-fg-2">{t('settings.providers')}</h3>
+        <div className="grid grid-cols-2 gap-x-2">
         {view?.providers.map((p) => {
           const h = health?.providers.find((x) => x.id === p.id)
           const dot = h?.ok === true ? 'bg-mastered' : h?.ok === false ? 'bg-danger' : 'bg-blind'
@@ -208,6 +235,7 @@ function Dialog() {
                 {p.scope === 'project' && <span className="ml-1.5 px-1.5 rounded text-2xs bg-exploring/20 text-exploring">{t('settings.projectOnly')}</span>}{' '}
                 <span className="font-mono-num text-xs text-fg-2">{describe(p, t)}</span>
                 {h?.ok === false && h.problem && <div className="text-xs text-danger">{healthProblemText(t, h.problem)}</div>}
+                <div className="text-2xs text-fg-3" data-testid="model-count">{t('settings.modelCount', { n: p.models?.length ?? 0 })}</div>
                 {p.key === 'env' && <div className="text-xs text-fg-3">{t('settings.usingEnv', { env: p.api_key_env })}</div>}
                 {p.key === 'none' && p.type === 'api_key' && <div className="text-xs text-exploring">{t('settings.noKey')}</div>}
                 {confirming && (
@@ -230,12 +258,15 @@ function Dialog() {
                     >
                       {t('settings.confirmRemove')}
                     </button>
-                    <button className="l-btn l-btn-subtle px-2" autoFocus onClick={() => setRemoving(null)}>
+                    <button key="cancel-remove" className="l-btn l-btn-subtle px-2" autoFocus onClick={() => setRemoving(null)}>
                       {t('settings.cancel')}
                     </button>
                   </>
                 ) : (
                   <>
+                    <button className="l-btn l-btn-subtle px-2" aria-label={`${t('settings.refreshModels')} · ${p.id}`} aria-busy={refreshing === p.id} disabled={!!refreshing} onClick={() => void refresh(p.id)}>
+                      ↻
+                    </button>
                     <button className="l-btn l-btn-subtle px-2" onClick={() => confirmProvider(() => setEditing(p))}>
                       {t('settings.edit')}
                     </button>
@@ -248,6 +279,7 @@ function Dialog() {
             </div>
           )
         })}
+        </div>
         {editing ? (
           <ProviderForm
             key={editing === 'new' ? 'new' : `${editing.scope}:${editing.id}`}
@@ -268,9 +300,7 @@ function Dialog() {
           </button>
         )}
 
-        </div>
-        <div role="tabpanel" id="settings-panel-routing" aria-labelledby="settings-tab-routing" hidden={tab !== 'routing'}>
-          {view && <Routing view={view} run={run} register={(fn) => (flush.current = fn)} focusTask={focusTask} visible={tab === 'routing'} />}
+          {view && <Routing view={view} run={run} register={(fn) => (flush.current = fn)} focusTask={focusTask} refreshing={refreshing} onRefresh={(id) => void refresh(id)} />}
         </div>
         <div role="tabpanel" id="settings-panel-general" aria-labelledby="settings-tab-general" hidden={tab !== 'general'}>
         <h3 className="mt-5 mb-1.5 text-xs font-semibold text-fg-2">{t('settings.browser')}</h3>
@@ -543,13 +573,20 @@ function ProviderForm({
   )
 }
 
-const FAMILIES = ['claude', 'gpt', 'gemini', 'deepseek', 'qwen', 'llama', 'mistral']
+type Edits = Record<string, { model?: string; family?: string }>
 
-type Edits = Record<string, { model: string; family: string }>
-
-function Routing({ view, run, register, focusTask, visible }: { view: SettingsView; run: (job: () => Promise<unknown>) => Promise<boolean>; register: (flush: () => Promise<void>) => void; focusTask: string | null; visible: boolean }) {
+function Routing({ view, run, register, focusTask, refreshing, onRefresh }: { view: SettingsView; run: (job: () => Promise<unknown>) => Promise<boolean>; register: (flush: () => Promise<void>) => void; focusTask: string | null; refreshing: string | null; onRefresh: (id: string) => void }) {
   const { t } = useTranslation()
   const ids = view.providers.map((p) => p.id)
+  const [scope, setScope] = useState<'global' | 'project'>('global')
+  // The project view only exists while the project has overrides to show.
+  const shown = view.overrides ? scope : 'global'
+  const [selected, setSelected] = useState<TaskType | null>((focusTask as TaskType | null) ?? null)
+  const [affinity, setAffinity] = useState(true)
+  const [stats, setStats] = useState<CacheStats | null>(null)
+  const [running, setRunning] = useState<ReadonlySet<TaskType>>(new Set())
+  const root = useRef<HTMLDivElement>(null)
+  const ask = useSettingsDialog((s) => s.ask)
   // What is typed but not yet saved, keyed by scope and task; committed on Enter, on leaving the box, and when the dialog closes.
   const edits = useRef<Edits>({})
   const [pending, setPending] = useState<Record<string, RouteEntry>>({})
@@ -559,35 +596,77 @@ function Routing({ view, run, register, focusTask, visible }: { view: SettingsVi
     delete next[key]
     return next
   }))
-  const stored = (scope: 'global' | 'project', task: TaskType) => (scope === 'global' ? view.routing : (view.overrides ?? {}))[task]
-  // R-PROV-19: a route that was written says so beside its row for a moment.
+  const stored = (sc: 'global' | 'project', task: TaskType) => (sc === 'global' ? view.routing : (view.overrides ?? {}))[task]
+  // R-PROV-19: a route that was written says so beside its node for a moment.
   const [saved, setSaved] = useState<string | null>(null)
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => void (savedTimer.current && clearTimeout(savedTimer.current)), [])
-  const set = (task: TaskType, scope: 'global' | 'project', route: RouteEntry | null) =>
-    run(() => window.sinter.settings.setRoute({ task, scope, route })).then((ok) => {
+
+  // A task named by the error that sent the person here is opened and scrolled into view.
+  const [seenAsk, setSeenAsk] = useState(ask)
+  if (ask !== seenAsk) {
+    setSeenAsk(ask)
+    if (focusTask) setSelected(focusTask as TaskType)
+  }
+  useEffect(() => {
+    if (focusTask) root.current?.querySelector('[data-lit="true"]')?.scrollIntoView?.({ block: 'center' })
+  }, [focusTask, ask])
+
+  // R-PROV-24: the numbers on the nodes follow the work; a burst of events is read once.
+  useEffect(() => {
+    let live = true
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const load = () => void window.sinter.cacheStats().then((s) => live && setStats(s), () => {})
+    const soon = () => {
+      if (timer) return
+      timer = setTimeout(() => ((timer = null), load()), 1500)
+    }
+    load()
+    const lit = new Map<TaskType, ReturnType<typeof setTimeout>>()
+    const flash = (tasks: TaskType[]) => {
+      setRunning((prev) => new Set([...prev, ...tasks]))
+      for (const task of tasks) {
+        clearTimeout(lit.get(task))
+        lit.set(task, setTimeout(() => live && setRunning((prev) => (new Set([...prev].filter((x) => x !== task)))), 2500))
+      }
+    }
+    const offs = [
+      window.sinter.on('session:changed', () => (flash(['chat_primary']), soon())),
+      window.sinter.on('compiler:changed', () => (flash(['wiki_compiler']), soon())),
+      window.sinter.on('ingest:changed', () => (flash(['raw_router', 'pdf_vision']), soon()))
+    ]
+    return () => {
+      live = false
+      if (timer) clearTimeout(timer)
+      lit.forEach(clearTimeout)
+      offs.forEach((off) => off())
+    }
+  }, [])
+
+  const set = (task: TaskType, sc: 'global' | 'project', route: RouteEntry | null) =>
+    run(() => window.sinter.settings.setRoute({ task, scope: sc, route })).then((ok) => {
       if (!ok) return false
-      clearPending(`${scope}|${task}`)
-      setSaved(`${scope}|${task}`)
+      clearPending(`${sc}|${task}`)
+      setSaved(`${sc}|${task}`)
       if (savedTimer.current) clearTimeout(savedTimer.current)
       savedTimer.current = setTimeout(() => setSaved(null), 1500)
       return true
     })
-  const commit = async (scope: 'global' | 'project', task: TaskType) => {
-    const key = `${scope}|${task}`
+  const commit = async (sc: 'global' | 'project', task: TaskType) => {
+    const key = `${sc}|${task}`
     const edit = edits.current[key]
-    const route = pending[key] ?? stored(scope, task)
-    // A provider of another kind was chosen and no model was given yet: say so beside the row instead of leaving it unsaved without a word.
-    const lacks = () => (setMissing(prev => new Set(prev).add(key)), 'missing' as const)
-    if (route && !route.model && !edit?.model.trim()) return lacks()
+    const route = pending[key] ?? stored(sc, task)
+    // A provider of another kind was chosen and no model was given yet: say so beside the node instead of leaving it unsaved without a word.
+    const lacks = () => (setMissing(prev => new Set(prev).add(key)), setSelected(task), setScope(sc), 'missing' as const)
+    if (route && !route.model && !edit?.model?.trim()) return lacks()
     if (!edit || !route) return void delete edits.current[key]
-    const model = edit.model.trim() || route.model
-    const family = edit.family.trim()
-    // The typed family waits with the row until a model is given: it is only let go once the row can be saved.
+    const model = edit.model?.trim() || route.model
+    const family = (edit.family ?? route.family ?? '').trim()
+    // The typed family waits with the node until a model is given: it is only let go once the route can be saved.
     if (!model) return lacks()
     if (model === route.model && family === (route.family ?? '')) return void delete edits.current[key]
     // The typed text is let go only once it was written; a failed save keeps it for another try, and text typed meanwhile is not dropped.
-    if (await set(task, scope, { provider: route.provider, model, ...(family ? { family } : {}) })) {
+    if (await set(task, sc, { provider: route.provider, model, ...(family ? { family } : {}) })) {
       if (edits.current[key] === edit) delete edits.current[key]
     }
   }
@@ -596,199 +675,93 @@ function Routing({ view, run, register, focusTask, visible }: { view: SettingsVi
       let blocked = false
       // A provider picked with no model typed yet has no edit, but is just as unfinished.
       for (const key of new Set([...Object.keys(edits.current), ...Object.keys(pending)])) {
-        const [scope, task] = key.split('|') as ['global' | 'project', TaskType]
-        if ((await commit(scope, task)) === 'missing') blocked = true
+        const [sc, task] = key.split('|') as ['global' | 'project', TaskType]
+        if ((await commit(sc, task)) === 'missing') blocked = true
       }
-      // A route that still has no model is not saved; the dialog stays open on it instead of closing over a row that was never written.
+      // A route that still has no model is not saved; the dialog stays open on it instead of closing over a node that was never written.
       if (blocked) throw new Error(MODEL_REQUIRED)
     })
   })
-  const table = (scope: 'global' | 'project') => (
-    <RouteTable
-      scope={scope}
-      saved={saved}
-      missing={missing}
-      focusTask={visible ? focusTask : null}
-      view={view}
-      entries={Object.fromEntries(view.tasks.map(task => [task, pending[`${scope}|${task}`] ?? stored(scope, task)]))}
-      choices={ids}
-      allowDefault={scope === 'project'}
-      onProvider={(task, route) => {
-        const key = `${scope}|${task}`
-        delete edits.current[key]
-        if (route && !route.model) setPending(prev => ({ ...prev, [key]: route }))
-        else void set(task, scope, route)
-      }}
-      onEdit={(task, edit) => (edits.current[`${scope}|${task}`] = edit)}
-      onCommit={(task) => void commit(scope, task)}
-    />
-  )
+
+  const entries: Partial<Record<TaskType, RouteEntry>> = Object.fromEntries(view.tasks.map((task) => [task, pending[`${shown}|${task}`] ?? stored(shown, task)]).filter(([, r]) => r))
+  const open = selected && view.tasks.includes(selected) ? selected : null
+  const key = open ? `${shown}|${open}` : ''
+  const route = open ? entries[open] : undefined
+
+  const pick = (task: TaskType, next: RouteEntry | null, previous: RouteEntry | undefined, row: HTMLElement | null) => {
+    const k = `${shown}|${task}`
+    delete edits.current[k]
+    if (!next) return void set(task, shown, null)
+    const from = view.providers.find((p) => p.id === previous?.provider)
+    const to = view.providers.find((p) => p.id === next.provider)
+    // R-PROV-21: the model only carries over to a provider of the same kind, format and command-line dialect.
+    if (!previous || !from || !to || from.type !== to.type || from.protocol !== to.protocol || from.dialect !== to.dialect || !previous.model) {
+      setPending((prev) => ({ ...prev, [k]: next }))
+      requestAnimationFrame(() => row?.querySelector<HTMLInputElement>('[data-model-of]')?.focus())
+    } else void set(task, shown, { ...previous, provider: next.provider })
+  }
+
+  // R-PROV-24: presets only rearrange routes the person already has; no model name is made up.
+  const effective = (task: TaskType) => entries[task] ?? (shown === 'project' ? view.routing[task] : undefined)
+  const applyAll = async (tasks: TaskType[], source: RouteEntry | undefined, title: string) => {
+    if (!source) return
+    const ok = await run(async () => {
+      for (const task of tasks) await window.sinter.settings.setRoute({ task, scope: shown, route: source })
+    })
+    if (ok) toast({ tone: 'success', title })
+  }
+  const tiered = () => {
+    const light = LIGHT_TASKS.filter((x) => view.tasks.includes(x))
+    return applyAll(light, light.map(effective).find(Boolean) ?? effective('chat_primary'), t('settings.presetTieredDone'))
+  }
+  const unified = () => applyAll(view.tasks.filter((x) => x !== 'chat_primary'), effective('chat_primary'), t('settings.presetUnifiedDone'))
+  const canPreset = !!effective('chat_primary') || LIGHT_TASKS.some((x) => effective(x))
+
   return (
-    <>
-      <datalist id="settings-families">
-        {FAMILIES.map((f) => (
-          <option key={f} value={f} />
-        ))}
-      </datalist>
-      <h3 className="mt-4 mb-1 text-xs font-semibold text-fg-2">{t('settings.route')}</h3>
-      {table('global')}
-      {view.overrides && (
-        <>
-          <h3 className="mt-4 mb-1 text-xs font-semibold text-fg-2">{t('settings.projectRoute')}</h3>
-          <p className="m-0 text-meta text-fg-3">{t('settings.projectNote')}</p>
-          {table('project')}
-        </>
+    <div ref={root}>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <h3 className="m-0 text-xs font-semibold text-fg-2">{t('settings.pipeline')}</h3>
+          {view.overrides && (
+            <span className="inline-flex rounded-lg border border-line-subtle p-0.5" role="group" aria-label={t('settings.scopeSwitch')}>
+              {(['global', 'project'] as const).map((sc) => (
+                <button key={sc} type="button" className="l-pill" aria-pressed={shown === sc} onClick={() => setScope(sc)}>
+                  {t(sc === 'global' ? 'settings.scopeGlobal' : 'settings.scopeThisProject')}
+                </button>
+              ))}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-2xs text-fg-3">{t('settings.presets')}</span>
+          <button type="button" className="l-btn l-btn-sm" disabled={!canPreset} onClick={() => void tiered()}>{t('settings.presetTiered')}</button>
+          <button type="button" className="l-btn l-btn-sm" disabled={!effective('chat_primary')} onClick={() => void unified()}>{t('settings.presetUnified')}</button>
+          <button type="button" className="l-pill" aria-pressed={affinity} onClick={() => setAffinity((a) => !a)}>{t('settings.affinity')}</button>
+        </div>
+      </div>
+      {shown === 'project' && <p className="m-0 mt-1 text-meta text-fg-3">{t('settings.projectNote')}</p>}
+      <ModelFlowGraph view={view} scope={shown} entries={entries} selected={open} lit={focusTask} running={running} affinity={affinity} stats={stats} onSelect={(task) => setSelected(task)} />
+      {open && (
+        <NodeConfigPopover
+          key={`${shown}|${open}`}
+          task={open}
+          scope={shown}
+          route={route}
+          inherited={view.routing[open]}
+          missing={missing.has(key)}
+          saved={saved === key}
+          refreshing={!!route && refreshing === route.provider}
+          choices={ids}
+          options={suggestions(view, route?.provider)}
+          onProvider={(next, previous, row) => pick(open, next, previous, row)}
+          onEdit={(edit) => (edits.current[key] = { ...edits.current[key], ...edit })}
+          onCommit={() => void commit(shown, open)}
+          onRefresh={() => route && onRefresh(route.provider)}
+          onClose={() => void commit(shown, open).then(() => setSelected(null))}
+        />
       )}
-    </>
+    </div>
   )
-}
-
-function RouteTable({
-  scope,
-  saved,
-  missing,
-  focusTask,
-  view,
-  entries,
-  choices,
-  allowDefault,
-  onProvider,
-  onEdit,
-  onCommit
-}: {
-  scope: 'global' | 'project'
-  saved: string | null
-  missing: Set<string>
-  focusTask: string | null
-  view: SettingsView
-  entries: Partial<Record<TaskType, RouteEntry>>
-  choices: string[]
-  allowDefault?: boolean
-  onProvider: (task: TaskType, route: RouteEntry | null) => void
-  onEdit: (task: TaskType, edit: { model: string; family: string }) => void
-  onCommit: (task: TaskType) => void
-}) {
-  const { t } = useTranslation()
-  // A task named by the error that sent the person here is scrolled into view and lit for a moment.
-  const lit = useRef<HTMLTableRowElement>(null)
-  const ask = useSettingsDialog((s) => s.ask)
-  useEffect(() => {
-    if (focusTask) lit.current?.scrollIntoView?.({ block: 'center' })
-  }, [focusTask, ask])
-  return (
-    <table className="w-full border-collapse mt-1">
-      <thead>
-        <tr className="text-xs text-fg-3 text-left">
-          <th className="py-1 font-medium">{t('settings.task')}</th>
-          <th className="py-1 font-medium">{t('settings.prov')}</th>
-          <th className="py-1 font-medium">{t('settings.model')}</th>
-          <th className="py-1 font-medium" title={t('settings.familyHint')}>
-            {t('settings.family')}
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {view.tasks.map((task) => {
-          const route = entries[task]
-          return (
-            <tr key={task} ref={task === focusTask && scope === 'global' ? lit : null} data-task={task} data-lit={task === focusTask ? 'true' : undefined} className={`border-t border-line-subtle align-top ${task === focusTask ? 'bg-accent/10 ring-1 ring-inset ring-accent' : ''}`}>
-              <td className="py-1 pr-2">
-                <div className="text-fg">{t(`settings.taskInfo.${task}.name`)}</div>
-                <div className="text-2xs text-fg-3 leading-tight">{t(`settings.taskInfo.${task}.desc`)}</div>
-                {saved === `${scope}|${task}` && (
-                  <div className="text-2xs text-mastered" role="status">
-                    {t('settings.routeSaved')}
-                  </div>
-                )}
-              </td>
-              <td className="py-1 pr-2">
-                <select
-                  className="l-select !mt-0"
-                  aria-label={`${t(`settings.taskInfo.${task}.name`)} · ${t('settings.prov')}`}
-                  value={route?.provider ?? ''}
-                  onChange={(e) => {
-                    const provider = e.target.value
-                    if (!provider) return onProvider(task, null)
-                    const previous = route ?? view.routing[task]
-                    const from = view.providers.find(p => p.id === previous?.provider)
-                    const to = view.providers.find(p => p.id === provider)
-                    if (!previous || !from || !to || from.type !== to.type || from.protocol !== to.protocol || from.dialect !== to.dialect || !previous.model) {
-                      const row = e.currentTarget.closest('tr')
-                      onProvider(task, { provider, model: '' })
-                      requestAnimationFrame(() => row?.querySelector<HTMLInputElement>('[data-model-of]')?.focus())
-                    } else onProvider(task, { ...previous, provider })
-                  }}
-                >
-                  <option value="">{allowDefault ? t('settings.useDefault') : '—'}</option>
-                  {choices.map((id) => (
-                    <option key={id} value={id}>
-                      {id}
-                    </option>
-                  ))}
-                </select>
-              </td>
-              <td className="py-1 pr-2">
-                {route ? (
-                  <>
-                  <datalist id={`settings-models-${scope}-${task}`}>
-                    {suggestions(view, route.provider).map((m) => (
-                      <option key={m} value={m} />
-                    ))}
-                  </datalist>
-                  <input
-                    key={`${task}:${route.provider}:${route.model}:m`}
-                    placeholder={t('chooseModel')}
-                    className="l-input !mt-0"
-                    data-model-of={task}
-                    aria-label={`${t(`settings.taskInfo.${task}.name`)} · ${t('settings.model')}`}
-                    list={`settings-models-${scope}-${task}`}
-                    defaultValue={route.model}
-                    onChange={(e) => onEdit(task, { model: e.target.value, family: familyRef(task, e.currentTarget) })}
-                    onBlur={e => {
-                      if (!e.currentTarget.value.trim()) e.currentTarget.value = route.model
-                      onCommit(task)
-                    }}
-                    aria-invalid={missing.has(`${scope}|${task}`) || undefined}
-                    onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && onCommit(task)}
-                  />
-                  {missing.has(`${scope}|${task}`) && <div className="mt-0.5 text-2xs text-danger" role="alert" data-testid="model-required">{t('settings.modelRequired')}</div>}
-                  </>
-                ) : (
-                  <span className="text-fg-3">—</span>
-                )}
-              </td>
-              <td className="py-1">
-                {route ? (
-                  <input
-                    key={`${task}:${route.provider}:${route.family ?? ''}:f`}
-                    className="l-input !mt-0"
-                    list="settings-families"
-                    data-family-of={task}
-                    aria-label={`${t(`settings.taskInfo.${task}.name`)} · ${t('settings.family')}`}
-                    placeholder={t('settings.familyNone')}
-                    defaultValue={route.family ?? ''}
-                    onChange={(e) => onEdit(task, { model: modelRef(task, e.currentTarget), family: e.target.value })}
-                    onBlur={() => onCommit(task)}
-                    onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && onCommit(task)}
-                  />
-                ) : (
-                  <span className="text-fg-3">—</span>
-                )}
-              </td>
-            </tr>
-          )
-        })}
-      </tbody>
-    </table>
-  )
-}
-
-/** The other box of the same row, read from the page so an edit in one keeps what is typed in the other. */
-function familyRef(task: TaskType, from: HTMLInputElement): string {
-  return from.closest('tr')?.querySelector<HTMLInputElement>(`input[data-family-of="${task}"]`)?.value ?? ''
-}
-function modelRef(task: TaskType, from: HTMLInputElement): string {
-  return from.closest('tr')?.querySelector<HTMLInputElement>(`input[data-model-of="${task}"]`)?.value ?? ''
 }
 
 /** What to offer for a route through `provider`: what is already used with it, then the models its own CLI lists (read in the main process). Nothing is made up. */
