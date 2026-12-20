@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<!-- 状态：待确认。范围：脑图中的动态领域框架（节点角色、覆盖度、前置依赖虚线、推荐入口、锁定与解锁、刷新框架、联网降级提示）；深浅主题、中英文。
+     顶部切换场景、主题与语言；点击节点打开详情浮层。配色取自主原型 design tokens。 -->
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sinter · Dynamic domain framework (prototype)</title>
+<style>
+    :root {
+      /* ── Color channels (R G B) — used as rgb(var(--c-x) / alpha) ── */
+      --c-fg: 245 246 249;          /* primary text */
+      --c-fg-body: 209 213 219;     /* long-form body text */
+      --c-fg-2: 149 153 166;        /* secondary text */
+      --c-fg-3: 94 98 110;          /* tertiary / meta labels */
+      --c-accent: 94 106 210;       /* accent fills & borders */
+      --c-accent-fg: 129 140 248;   /* accent text & icons */
+      --c-accent-soft: 165 180 252; /* accent text on accent tint */
+      --c-mastered: 52 211 153;
+      --c-exploring: 245 158 11;
+      --c-review: 167 139 250;
+      --c-blind: 107 114 128;
+      --c-error: 248 113 113;
+      --c-ink: 255 255 255;         /* overlay ink: hover / borders / tints */
+
+      /* ── Surfaces ── */
+      --bg-app: #0C0D10;
+      --bg-sidebar: #101116;
+      --bg-canvas: #131419;
+      --bg-surface: #181A21;
+      --bg-elevated: #1E2028;
+      --bg-sunken: #0E0F12;
+      --bg-inset: rgba(0, 0, 0, 0.2);
+      --bg-hover: rgba(255, 255, 255, 0.055);
+      --bg-active: rgba(255, 255, 255, 0.09);
+      --bg-selected: rgba(108, 120, 232, 0.16);
+      --bg-modal-top: #21232C;
+      --bg-modal-bottom: #1A1C23;
+      --bg-toast: rgba(28, 30, 38, 0.88);
+      --bg-graph: #0F1015;
+      --backdrop: rgba(0, 0, 0, 0.58);
+      --mask-frozen: rgba(12, 13, 16, 0.50);
+
+      --border-subtle: rgba(255, 255, 255, 0.065);
+      --border-default: rgba(255, 255, 255, 0.105);
+      --border-strong: rgba(255, 255, 255, 0.17);
+      --border-accent: rgba(114, 126, 240, 0.48);
+
+      /* Soft Layered Shadows & Specular Highlights */
+      --shadow-soft: 0 2px 10px -2px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      --shadow-card: 0 4px 16px -4px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+      --shadow-card-hover: 0 10px 26px -6px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+      --shadow-modal: 0 24px 64px -12px rgba(0, 0, 0, 0.68), 0 8px 24px -6px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      --shadow-toast: 0 14px 36px -8px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      --shadow-accent: 0 1px 2px rgba(0, 0, 0, 0.18);
+
+      /* Typography Tokens (derived from channels) */
+      --text-primary: rgb(var(--c-fg));
+      --text-body: rgb(var(--c-fg-body));
+      --text-secondary: rgb(var(--c-fg-2));
+      --text-tertiary: rgb(var(--c-fg-3));
+      --text-accent: rgb(var(--c-accent-fg));
+      --text-on-accent: #FFFFFF;
+
+      /* Accent & Semantic Status */
+      --accent: rgb(var(--c-accent));
+      --accent-hover: #7480EE;
+      --status-mastered: rgb(var(--c-mastered));
+      --status-exploring: rgb(var(--c-exploring));
+      --status-blind: rgb(var(--c-blind));
+      --status-review: rgb(var(--c-review));
+      --status-error: rgb(var(--c-error));
+
+      /* Tactile Motion Curves */
+      --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+      --ease-snappy: cubic-bezier(0.2, 0.8, 0.2, 1);
+      --ease-spring: cubic-bezier(0.22, 1.24, 0.36, 1);
+      --dur-fast: 150ms;
+      --dur-med: 240ms;
+      --dur-slow: 360ms;
+
+      /* Typography Families */
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', sans-serif;
+      --font-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      color-scheme: dark;
+    }
+    :root[data-theme="light"] {
+      --c-fg: 23 25 33;
+      --c-fg-body: 52 56 70;
+      --c-fg-2: 82 86 100;
+      --c-fg-3: 104 108 122;
+      --c-accent: 79 91 213;
+      --c-accent-fg: 67 78 200;
+      --c-accent-soft: 66 74 184;
+      --c-mastered: 4 120 87;
+      --c-exploring: 160 72 8;
+      --c-review: 124 58 237;
+      --c-blind: 107 112 126;
+      --c-error: 196 30 30;
+      --c-ink: 17 20 34;
+
+      --bg-app: #F3F4F7;
+      --bg-sidebar: #EDEEF2;
+      --bg-canvas: #F8F9FB;
+      --bg-surface: #FFFFFF;
+      --bg-elevated: #FFFFFF;
+      --bg-sunken: #E8EAEF;
+      --bg-inset: rgba(17, 20, 34, 0.035);
+      --bg-hover: rgba(17, 20, 34, 0.05);
+      --bg-active: rgba(17, 20, 34, 0.08);
+      --bg-selected: rgba(79, 91, 213, 0.12);
+      --bg-modal-top: #FFFFFF;
+      --bg-modal-bottom: #F7F8FA;
+      --bg-toast: rgba(255, 255, 255, 0.94);
+      --bg-graph: #F6F7F9;
+      --backdrop: rgba(20, 22, 32, 0.28);
+      --mask-frozen: rgba(243, 244, 247, 0.55);
+
+      --border-subtle: rgba(17, 20, 34, 0.08);
+      --border-default: rgba(17, 20, 34, 0.12);
+      --border-strong: rgba(17, 20, 34, 0.2);
+      --border-accent: rgba(79, 91, 213, 0.5);
+
+      --shadow-soft: 0 1px 3px rgba(17, 20, 34, 0.06), 0 1px 2px rgba(17, 20, 34, 0.04);
+      --shadow-card: 0 2px 8px -2px rgba(17, 20, 34, 0.08), 0 1px 2px rgba(17, 20, 34, 0.05);
+      --shadow-card-hover: 0 8px 20px -6px rgba(17, 20, 34, 0.14), 0 2px 4px rgba(17, 20, 34, 0.06);
+      --shadow-modal: 0 24px 56px -12px rgba(17, 20, 34, 0.22), 0 6px 18px -6px rgba(17, 20, 34, 0.1);
+      --shadow-toast: 0 12px 30px -8px rgba(17, 20, 34, 0.18);
+      --shadow-accent: 0 1px 2px rgba(17, 20, 34, 0.08);
+
+      --accent-hover: #4350C8;
+      color-scheme: light;
+    }
+body{margin:0;background:var(--bg-app);color:rgb(var(--c-fg));font:13px/1.45 Inter,system-ui,sans-serif}
+.bar{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--border-subtle);flex-wrap:wrap}
+.bar button,.tool button{background:var(--bg-surface);color:rgb(var(--c-fg));border:1px solid var(--border-default);border-radius:6px;padding:3px 9px;font:inherit;cursor:pointer}
+.bar button[aria-pressed=true]{border-color:var(--border-accent);background:var(--bg-selected)}
+.stage{position:relative;background:var(--bg-graph);height:520px;overflow:hidden}
+.tool{position:absolute;left:12px;right:12px;top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;z-index:2}
+.tool .msg{font-size:11px;color:rgb(var(--c-fg-2))}
+.tool .warn{color:rgb(var(--c-exploring))}
+.tool button:disabled{opacity:.6;cursor:default}
+.tool button:focus-visible,.node:focus-visible{outline:2px solid rgb(var(--c-accent-fg));outline-offset:2px}
+.spin{display:inline-block;width:9px;height:9px;border:2px solid rgb(var(--c-accent-fg));border-right-color:transparent;border-radius:50%;animation:s 1s linear infinite;vertical-align:-1px;margin-right:5px}
+@keyframes s{to{transform:rotate(360deg)}}
+svg.edges{position:absolute;inset:0;width:100%;height:100%}
+.edge-tree{stroke:var(--border-strong);stroke-width:1.3;fill:none}
+.edge-pre{stroke:rgb(var(--c-accent-fg));stroke-width:1.3;stroke-dasharray:5 4;fill:none;opacity:.85}
+.node{position:absolute;transform:translate(-50%,-50%);background:var(--bg-surface);border:1px solid var(--border-default);border-radius:8px;padding:5px 10px 5px 14px;box-shadow:var(--shadow-card);cursor:pointer;font:inherit;color:rgb(var(--c-fg));text-align:left;white-space:nowrap}
+.node::before{content:"";position:absolute;left:0;top:6px;bottom:6px;width:3px;border-radius:2px;background:rgb(var(--c-blind))}
+.node.mastered::before{background:rgb(var(--c-mastered))}.node.exploring::before{background:rgb(var(--c-exploring))}.node.review::before{background:rgb(var(--c-review))}
+.node.pillar{font-weight:600;font-size:14px;padding:8px 14px 8px 18px;border-color:var(--border-strong)}
+.node.topic{font-weight:500;font-size:13px}
+.node.concept{font-size:12px;color:rgb(var(--c-fg-body))}
+.node.uncovered{border-style:dashed;background:transparent;box-shadow:none;color:rgb(var(--c-fg-2))}
+.node.entry{border-color:var(--border-accent);box-shadow:0 0 0 3px var(--bg-selected),var(--shadow-card)}
+.node .meta{display:flex;gap:6px;align-items:center;font-size:10.5px;color:rgb(var(--c-fg-3));font-weight:400;margin-top:1px}
+.tag{border-radius:4px;padding:0 5px;font-size:10.5px;line-height:16px;border:1px solid var(--border-default);color:rgb(var(--c-fg-2))}
+.tag.entry{background:rgb(var(--c-accent));border-color:transparent;color:var(--text-on-accent)}
+.tag.gap{border-style:dashed}
+.tag.part{color:rgb(var(--c-exploring));border-color:rgb(var(--c-exploring)/.5)}
+.pop{position:absolute;right:12px;bottom:12px;width:300px;background:var(--bg-elevated);border:1px solid var(--border-default);border-radius:10px;box-shadow:var(--shadow-modal);padding:12px;display:none;z-index:3}
+.pop.open{display:block}.pop h3{margin:0 0 4px;font-size:13px}.pop p{margin:4px 0;color:rgb(var(--c-fg-body));font-size:12px}
+.pop .row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}.pop button{background:var(--bg-surface);color:rgb(var(--c-fg));border:1px solid var(--border-default);border-radius:6px;padding:3px 9px;font:inherit;cursor:pointer}
+.legend{position:absolute;left:12px;bottom:10px;display:flex;gap:12px;font-size:11px;color:rgb(var(--c-fg-2));flex-wrap:wrap;z-index:2}
+.legend i{display:inline-block;width:18px;height:0;border-top:1.3px dashed rgb(var(--c-accent-fg));vertical-align:middle;margin-right:4px}
+.legend b{display:inline-block;width:14px;height:10px;border:1px dashed var(--border-strong);border-radius:3px;vertical-align:middle;margin-right:4px}
+@media (max-width:760px){.stage{height:640px}.pop{left:12px;right:12px;width:auto}}
+</style></head><body>
+<div class="bar" role="toolbar" aria-label="Scenes">
+ <button data-s="ready" aria-pressed="true"></button><button data-s="fresh"></button><button data-s="updating"></button><button data-s="offline"></button><button data-s="empty"></button>
+ <span style="flex:1"></span><button id="th">Theme</button><button id="lg">EN / 中文</button>
+</div>
+<div class="stage" id="stage">
+ <div class="tool"><button id="refresh"></button><span class="msg" id="msg"></span></div>
+ <svg class="edges" id="edges" aria-hidden="true"><defs><marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="rgb(var(--c-accent-fg))"/></marker></defs></svg>
+ <div id="nodes"></div>
+ <div class="legend" id="legend"></div>
+ <div class="pop" id="pop" role="dialog" aria-label="Node"></div>
+</div>
+<script>
+const L={
+en:{ready:'Updated',fresh:'Just ingested',updating:'Updating',offline:'Offline degrade',empty:'Empty',refresh:'Refresh framework',refreshing:'Updating framework…',
+ updated:'Framework updated 2 min ago · from 3 sources + domain knowledge + web',freshMsg:'Framework built from 1 source · 1 entry question queued',
+ degrade:'Web search unavailable (verification page) — framework used sources and prior knowledge only',emptyMsg:'No framework yet. Add a source and it appears here.',
+ pillar:'Pillar',topic:'Topic',concept:'Concept',covered:'Covered',partial:'Partly covered',uncovered:'Gap — no source yet',entry:'Start here',locked:'Locked',
+ lock:'Lock structure',unlock:'Unlock',ask:'Queue its entry question',pre:'Prerequisite',tree:'Parent',lgPre:'Prerequisite (learn first)',lgGap:'Gap: known to the field, not in your sources',
+ lockedHint:'You changed this node, so automatic updates keep its parent, title and prerequisites.',close:'Close'},
+zh:{ready:'已更新',fresh:'刚摄入',updating:'更新中',offline:'联网降级',empty:'空',refresh:'刷新框架',refreshing:'正在更新框架…',
+ updated:'框架 2 分钟前更新 · 来自 3 份资料、领域先验与联网检索',freshMsg:'框架来自 1 份资料 · 已放入 1 个入口问题',
+ degrade:'联网检索不可用（遇到验证页）——框架只用了资料与先验知识',emptyMsg:'还没有框架。添加一份资料后会出现在这里。',
+ pillar:'支柱',topic:'主题',concept:'知识点',covered:'已覆盖',partial:'部分覆盖',uncovered:'缺口：暂无资料',entry:'从这里开始',locked:'已锁定',
+ lock:'锁定结构',unlock:'解锁',ask:'放入它的入口问题',pre:'前置',tree:'父级',lgPre:'前置依赖（先学）',lgGap:'缺口：领域应知但资料没有',
+ lockedHint:'你改过这个节点，自动更新会保留它的父级、标题和前置依赖。',close:'关闭'}};
+const N={en:{p1:'Antibody formats',t1:'Bispecific design',t2:'Chain pairing',c1:'Knobs-into-holes',c2:'CrossMab',c3:'Light-chain mispairing',c4:'Charge engineering',p2:'Developability',c5:'Aggregation & stability',c6:'Half-life extension'},
+ zh:{p1:'抗体形式',t1:'双特异性设计',t2:'链配对',c1:'Knobs-into-holes',c2:'CrossMab',c3:'轻链错配',c4:'电荷工程',p2:'成药性',c5:'聚集与稳定性',c6:'半衰期延长'}};
+const G=[
+ ['p1','pillar',50,16,null,'covered','mastered'],['t1','topic',28,36,'p1','covered','exploring'],['t2','topic',72,36,'p1','partial','blind'],
+ ['c1','concept',14,60,'t1','covered','mastered'],['c2','concept',40,60,'t1','covered','blind'],['c3','concept',64,60,'t2','partial','blind'],['c4','concept',86,60,'t2','uncovered','blind'],
+ ['p2','pillar',50,74,null,'uncovered','blind'],['c5','concept',32,88,'p2','uncovered','blind'],['c6','concept',68,88,'p2','uncovered','blind']];
+const PRE=[['c1','c2'],['c3','c2'],['c4','c3'],['c5','c6']];
+const S={ready:{entry:['c1'],locked:['t1'],msg:'updated'},fresh:{entry:['c1'],locked:[],msg:'freshMsg',only:['p1','t1','t2','c1','c2','c3']},updating:{entry:['c1'],locked:['t1'],busy:1},
+ offline:{entry:['c1'],locked:['t1'],msg:'degrade',warn:1},empty:{none:1,msg:'emptyMsg'}};
+let s='ready',lang='en',sel=null;const $=id=>document.getElementById(id),t=k=>L[lang][k];
+function render(){const d=S[s];document.documentElement.lang=lang;
+ document.querySelectorAll('[data-s]').forEach(b=>b.textContent=t(b.dataset.s));
+ $('refresh').textContent=d.busy?'':t('refresh');$('refresh').disabled=!!d.busy||!!d.none;
+ if(d.busy)$('refresh').innerHTML='<span class="spin"></span>'+t('refreshing');
+ $('msg').textContent=d.busy?'':t(d.msg||'updated');$('msg').className='msg'+(d.warn?' warn':'');
+ const ids=d.none?[]:G.filter(g=>!d.only||d.only.includes(g[0]));
+ const pos=Object.fromEntries(ids.map(g=>[g[0],g]));
+ const W=$('stage').clientWidth,H=$('stage').clientHeight,X=v=>v/100*W,Y=v=>v/100*H;
+ let e='';for(const g of ids){const p=pos[g[4]];if(p)e+=`<path class="edge-tree" d="M${X(p[2])} ${Y(p[3])+14} C${X(p[2])} ${Y(g[3])-10} ${X(g[2])} ${Y(p[3])+20} ${X(g[2])} ${Y(g[3])-16}"/>`}
+ for(const [a,b] of PRE)if(pos[a]&&pos[b])e+=`<path class="edge-pre" marker-end="url(#ar)" d="M${X(pos[a][2])+30} ${Y(pos[a][3])} Q${(X(pos[a][2])+X(pos[b][2]))/2} ${Y(pos[a][3])-26} ${X(pos[b][2])-34} ${Y(pos[b][3])}"/>`;
+ $('edges').innerHTML=$('edges').firstElementChild.outerHTML+e;
+ $('nodes').innerHTML=ids.map(g=>{const [id,role,x,y,,cov,st]=g,en=d.entry.includes(id),lk=d.locked.includes(id);
+  return `<button class="node ${role} ${cov==='uncovered'?'uncovered':''} ${st} ${en?'entry':''}" data-id="${id}" style="left:${x}%;top:${y}%" aria-label="${N[lang][id]} · ${t(role)} · ${t(cov)}${en?' · '+t('entry'):''}${lk?' · '+t('locked'):''}">${N[lang][id]}${lk?' 🔒':''}
+  <span class="meta"><span>${t(role)}</span>${cov==='uncovered'?`<span class="tag gap">${t('uncovered')}</span>`:cov==='partial'?`<span class="tag part">${t('partial')}</span>`:''}${en?`<span class="tag entry">${t('entry')}</span>`:''}</span></button>`}).join('');
+ $('legend').innerHTML=`<span><i></i>${t('lgPre')}</span><span><b></b>${t('lgGap')}</span>`;
+ document.querySelectorAll('.node').forEach(n=>n.onclick=()=>{sel=n.dataset.id;pop()});pop()}
+function pop(){const p=$('pop'),d=S[s];if(!sel||!G.find(g=>g[0]===sel)||(d.only&&!d.only.includes(sel))){p.classList.remove('open');return}
+ const g=G.find(x=>x[0]===sel),lk=d.locked.includes(sel),en=d.entry.includes(sel),pre=PRE.filter(x=>x[1]===sel).map(x=>N[lang][x[0]]);
+ p.innerHTML=`<h3>${N[lang][sel]}${lk?' 🔒':''}</h3><p>${t(g[1])} · ${t(g[5])}</p>${pre.length?`<p>${t('pre')}: ${pre.join(', ')}</p>`:''}${lk?`<p>${t('lockedHint')}</p>`:''}
+ <div class="row"><button>${lk?t('unlock'):t('lock')}</button>${en?'':`<button>${t('ask')}</button>`}<button id="x">${t('close')}</button></div>`;
+ p.classList.add('open');$('x').onclick=()=>{sel=null;pop()}}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){sel=null;pop()}});
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{s=b.dataset.s;document.querySelectorAll('[data-s]').forEach(x=>x.setAttribute('aria-pressed',x===b));sel=null;render()});
+$('th').onclick=()=>{const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'};
+$('lg').onclick=()=>{lang=lang==='en'?'zh':'en';render()};addEventListener('resize',render);render();
+</script></body></html>
