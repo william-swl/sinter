@@ -39,7 +39,7 @@ test('offline desktop learning loop', async ({ baseURL }, info) => {
   const launch = () =>
     electron.launch({
       args: [entry, '--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
-      env: { ...process.env, SINTER_USER_DATA_DIR: data }
+      env: { ...process.env, SINTER_USER_DATA_DIR: data, SINTER_BACKGROUND: '1' }
     })
   let app = await launch()
   try {

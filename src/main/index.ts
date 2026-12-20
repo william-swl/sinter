@@ -14,6 +14,8 @@ import { CODE_EXT } from './ingest/detect'
 // Tests and e2e runs point userData at a throwaway folder so they never touch the real recent list.
 const userDataOverride = process.env['SINTER_USER_DATA_DIR']
 if (userDataOverride) app.setPath('userData', userDataOverride)
+const background = process.env['SINTER_BACKGROUND'] === '1'
+if (background && process.platform === 'darwin') app.dock?.hide()
 
 let mainWindow: BrowserWindow | null = null
 let dirty = false
@@ -70,7 +72,7 @@ function createWindow(): BrowserWindow {
   win.on('leave-full-screen', () => send(IpcEvent.fullscreen, false))
   win.once('ready-to-show', () => {
     if (bounds?.maximized) win.maximize()
-    win.show()
+    if (!background) win.show()
   })
   win.on('close', (e) => {
     deferExit(e, 'close')
