@@ -2,10 +2,9 @@ import { execFile, spawn } from 'node:child_process'
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
+import { cliDialect, type CliDialect } from '../../shared/cli-dialect'
 import { schemaInstruction } from '../learning/structured'
 import { hasImages, ProviderError, systemClock, textOf, type Clock, type ModelProvider, type ModelRequest, type ModelResult, type ModelTimings } from './types'
-
-export type CliDialect = 'claude' | 'codex'
 
 export const IMAGE_TEMP_PREFIX = 'sinter-images-'
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
@@ -18,11 +17,6 @@ export interface CliProviderOptions {
   /** R-PROV-19: how long to wait for the first text, and for the whole call, before the process is stopped. */
   firstOutputMs?: number
   totalMs?: number
-}
-
-/** R-PROV-09: the dialect follows the command's file name. */
-export function cliDialect(command: string): CliDialect {
-  return basename(command).toLowerCase().includes('codex') ? 'codex' : 'claude'
 }
 
 /** R-PROV-08: messages as a labelled transcript ending with the last user turn; turn N is always a prefix of turn N+1. */

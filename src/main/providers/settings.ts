@@ -1,3 +1,5 @@
+import { cliDialect } from '../../shared/cli-dialect'
+import { cliModels } from './cli-models'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse, parseDocument } from 'yaml'
@@ -52,7 +54,10 @@ export class SettingsService {
   }
 
   private async entry(id: string, p: ProviderConfig, scope: 'global' | 'project', env: NodeJS.ProcessEnv): Promise<ProviderEntry> {
-    if (p.type === 'cli') return { id, type: 'cli', command: p.command, key: 'not_needed', scope }
+    if (p.type === 'cli') {
+      const dialect = cliDialect(p.command)
+      return { id, type: 'cli', command: p.command, dialect, models: await cliModels(dialect, env), key: 'not_needed', scope }
+    }
     if (p.type === 'gateway') return { id, type: 'gateway', protocol: p.protocol, base_url: p.base_url, key: 'not_needed', scope }
     const tail = await this.deps.keys.tail(id)
     const fromEnv = !!p.api_key_env && !!env[p.api_key_env]

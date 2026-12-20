@@ -712,7 +712,7 @@ function RouteTable({
                     const previous = route ?? view.routing[task]
                     const from = view.providers.find(p => p.id === previous?.provider)
                     const to = view.providers.find(p => p.id === provider)
-                    if (!previous || !from || !to || from.type !== to.type || from.protocol !== to.protocol || !previous.model) {
+                    if (!previous || !from || !to || from.type !== to.type || from.protocol !== to.protocol || from.dialect !== to.dialect || !previous.model) {
                       const row = e.currentTarget.closest('tr')
                       onProvider(task, { provider, model: '' })
                       requestAnimationFrame(() => row?.querySelector<HTMLInputElement>('[data-model-of]')?.focus())
@@ -791,12 +791,9 @@ function modelRef(task: TaskType, from: HTMLInputElement): string {
   return from.closest('tr')?.querySelector<HTMLInputElement>(`input[data-model-of="${task}"]`)?.value ?? ''
 }
 
-/** Models worth offering in a route's model box: the ones already used somewhere in the routing, then a few well-known ones. */
-const CLAUDE_MODELS = ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
-/** What to offer for a route through `provider`: what is already used with it, and Claude's current models when it speaks Anthropic's protocol (or is the Claude command). Nothing is made up for other providers. */
+/** What to offer for a route through `provider`: what is already used with it, then the models its own CLI lists (read in the main process). Nothing is made up. */
 export function suggestions(view: SettingsView, providerId?: string): string[] {
   const provider = view.providers.find((p) => p.id === providerId)
   const used = [...Object.values(view.routing), ...Object.values(view.overrides ?? {})].filter((r) => !providerId || r.provider === providerId).map((r) => r.model).filter(Boolean)
-  const claude = !!provider && (provider.protocol === 'anthropic' || (provider.type === 'cli' && /claude/i.test(provider.command ?? '')))
-  return [...new Set([...used, ...(claude ? CLAUDE_MODELS : [])])]
+  return [...new Set([...used, ...(provider?.models ?? [])])]
 }

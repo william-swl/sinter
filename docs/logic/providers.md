@@ -174,8 +174,16 @@ CLI 子进程（`claude`、`codex`）一次调用有两个时限，写在 `confi
 - 密钥说明写「保存在本机」，不限定操作系统。
 
 ### R-PROV-21 设置对话框的修正
-- 路由表模型框的下拉建议按所选服务商给：该服务商已经在用的模型；只有使用 Anthropic 协议的服务商（或 Claude 命令行）才加上 Claude 当前的型号。其它服务商不给编造的型号名。
+- 路由表模型框的下拉建议按所选服务商给：该服务商已经在用的模型，命令行服务商再加上它自己本机目录里列出的型号（见 R-PROV-22）。其它服务商不给编造的型号名，代码里没有任何写死的型号。
 - 对话框已经打开时再被要求定位某个任务（例如第二个失败提示点「打开设置」），也会切到「任务模型路由」并高亮那一行。
 - 在服务商表单里改「类型」会清掉上一次的连接测试结果；浏览器搜索引擎在独立的「通用」标签里。
 
-R-PROV-21。切换路由时只有类型和协议都相同才能沿用原模型。否则清空模型与系列并聚焦模型，输入有效模型后才写入，不允许把空字符串发送给路由接口。已有模型被清空后失焦恢复原值。服务商表单按回车保存，有修改时关闭需确认。切换页签同步副标题，修改搜索引擎后提示。见 tests/renderer/settings.test.tsx。
+R-PROV-21。切换路由时只有类型、协议和命令行方言（`claude` 与 `codex`）都相同才能沿用原模型。否则清空模型与系列并聚焦模型，输入有效模型后才写入，不允许把空字符串发送给路由接口。已有模型被清空后失焦恢复原值。服务商表单按回车保存，有修改时关闭需确认。切换页签同步副标题，修改搜索引擎后提示。见 tests/renderer/settings.test.tsx。
+
+### R-PROV-22 本机命令行的模型目录
+- 主进程在读设置时，按命令行方言读取该工具自己的本地缓存，作为模型框的候选；缓存里有什么就给什么，没有硬编码的备选。方言由命令文件名决定，设置页与 CLI 调用共用 `src/shared/cli-dialect.ts` 这一条规则。
+- Codex：`${CODEX_HOME 或 ~/.codex}/models_cache.json`，只取 `visibility` 为 `list` 的模型，按 `priority` 升序排列 `slug`。
+- Claude Code：`${CLAUDE_CONFIG_DIR 或 ~/.claude}/cache/model-catalog/` 中 `fetchedAt` 最新的 `*-cc.json`（不含 `.badges.json`），其 `catalog.config.models`；没有时取最新的 `published-*.json`（不含 `published-floor.json`）里 `document.surfaces.cc.model_selector_config[0].models`。两者都只保留 `section` 为 `main` 的 `id`。
+- 读取失败分三层：文件不存在静默给空列表；内容损坏或结构不符、临时 I/O 错误（`EBUSY`/`EACCES` 等）记录日志后给空列表，下次打开设置再读；从不写回这些文件。模型框始终可以手输。
+
+R-PROV-22。见 tests/node/providers/cli-models.test.ts。

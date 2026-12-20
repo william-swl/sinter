@@ -10,9 +10,10 @@ import { fake } from './fake-sinter'
 const view = (over: Partial<SettingsView> = {}): SettingsView => ({
   secure: true,
   providers: [
-    { id: 'claude_cli', type: 'cli', command: 'claude', key: 'not_needed', scope: 'global' },
+    { id: 'claude_cli', type: 'cli', command: 'claude', dialect: 'claude', models: ['claude-opus-5-5', 'claude-haiku-5-5'], key: 'not_needed', scope: 'global' },
     { id: 'direct_api', type: 'api_key', protocol: 'anthropic', key: 'saved', keyTail: 'c4Zq', scope: 'global' },
-    { id: 'viaenv', type: 'api_key', protocol: 'openai_compatible', api_key_env: 'OPENAI_API_KEY', key: 'env', scope: 'global' }
+    { id: 'viaenv', type: 'api_key', protocol: 'openai_compatible', api_key_env: 'OPENAI_API_KEY', key: 'env', scope: 'global' },
+    { id: 'codex_cli', type: 'cli', command: 'codex', dialect: 'codex', models: ['gpt-6.3-astra'], key: 'not_needed', scope: 'global' }
   ],
   routing: { chat_primary: { provider: 'claude_cli', model: 'claude-opus-4-6' } },
   overrides: { raw_router: { provider: 'direct_api', model: 'claude-haiku-4-5' } },
@@ -37,7 +38,7 @@ describe('settings dialog', () => {
   it('[R-PROV-17] lists providers with their key source and never shows a key', async () => {
     render(<SettingsDialog />)
     const cards = await screen.findAllByTestId('provider-card')
-    expect(cards).toHaveLength(3)
+    expect(cards).toHaveLength(4)
     expect(cards[1]).toHaveTextContent('saved in keychain · ends …c4Zq')
     expect(cards[2]).toHaveTextContent('Using environment variable OPENAI_API_KEY')
     expect(within(cards[0]!).getByRole('button', { name: 'Edit' })).toBeInTheDocument()
@@ -80,6 +81,20 @@ describe('settings dialog', () => {
     expect(await screen.findByText(/Secure storage is not available/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '+ Add provider' }))
     expect(within(screen.getByTestId('provider-form')).getByLabelText(/API key/)).toBeDisabled()
+  })
+
+  it('[R-PROV-21] switching to a CLI of another dialect clears the model, the same dialect keeps it, and the suggestions are the tool’s own', async () => {
+    const user = userEvent.setup()
+    render(<SettingsDialog />)
+    await screen.findAllByTestId('provider-card')
+    fireEvent.click(screen.getByRole('tab', { name: 'Task models' }))
+    const options = [...document.querySelectorAll('datalist option')].map((o) => o.getAttribute('value'))
+    expect(options).toEqual(expect.arrayContaining(['claude-opus-5-5', 'claude-haiku-5-5']))
+    expect(options).not.toContain('claude-fable-5-2')
+    vi.mocked(fake().settings.setRoute).mockClear()
+    await user.selectOptions(screen.getAllByLabelText('Chat answers · Provider')[0]!, 'codex_cli')
+    expect(screen.getAllByLabelText('Chat answers · Model')[0]).toHaveValue('')
+    expect(fake().settings.setRoute).not.toHaveBeenCalled()
   })
 
   it('[R-PROV-17] the default route and this project’s override are saved separately; “Use default” clears the override', async () => {
@@ -392,10 +407,10 @@ describe('settings dialog tabs, templates and focus', () => {
     render(<SettingsDialog />)
     await screen.findAllByTestId('provider-card')
     await user.click(screen.getByRole('tab', { name: 'Task models' }))
-    // Models already used with a provider are offered; Claude's current ones only for a provider that speaks Anthropic's protocol.
+    // Models already used with a provider are offered, plus the ones its own CLI lists; a hosted API gets nothing made up.
     const offered = (id: string) => [...document.querySelectorAll(`#${id} option`)].map((o) => (o as HTMLOptionElement).value)
     expect(offered('settings-models-global-chat_primary')).toEqual(expect.arrayContaining(['claude-opus-4-6', 'claude-opus-5-5']))
-    expect(offered('settings-models-project-raw_router')).toContain('claude-haiku-5-5')
+    expect(offered('settings-models-project-raw_router')).toEqual(['claude-haiku-4-5'])
     expect(offered('settings-models-global-chat_primary')).not.toContain('gpt-5')
     vi.mocked(fake().settings.setRoute).mockClear()
     await user.selectOptions(screen.getAllByLabelText('Chat answers · Provider')[0]!, 'direct_api')

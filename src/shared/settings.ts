@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { TASK_TYPES, type TaskType } from './schema'
+import type { CliDialect } from './cli-dialect'
 import type { HealthProblem } from './workspace'
 
 export type Protocol = 'anthropic' | 'openai_compatible'
@@ -11,6 +12,9 @@ export interface ProviderEntry {
   protocol?: Protocol
   base_url?: string
   command?: string
+  /** A command-line provider's dialect and the models its own tool offers (read from the tool's local cache; empty when none can be read). */
+  dialect?: CliDialect
+  models?: string[]
   api_key_env?: string
   /** Where the key comes from: an environment variable wins over a saved key (R-PROV-18). */
   key: 'env' | 'saved' | 'none' | 'not_needed'
