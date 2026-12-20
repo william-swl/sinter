@@ -19,6 +19,11 @@ type Block = 'no_route' | 'family_missing' | 'compiler_family_unknown' | 'same_f
 const REBUTTAL_MAX = 500
 
 export function RigorPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promise<unknown> }) {
+  // Everything the panel remembers (folds, typed rebuttals, records on show) belongs to one claim: another claim starts afresh.
+  return <Rigor key={doc.id} doc={doc} reload={reload} />
+}
+
+function Rigor({ doc, reload }: { doc: ClaimDoc; reload: () => Promise<unknown> }) {
   const { t } = useTranslation()
   // R-AUD-10: folded to one summary line; the challenges that still need a decision come first, the decided ones fold again below.
   const [expanded, setExpanded] = useState(false)

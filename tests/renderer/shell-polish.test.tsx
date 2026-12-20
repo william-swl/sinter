@@ -65,3 +65,12 @@ it('[R-DESK-31] the activity feed says it is loading and offers a retry when it 
   await user.click(screen.getByRole('button', { name: 'Problems' }))
   expect(within(screen.getByTestId('activity-list')).getAllByRole('listitem')).toHaveLength(1)
 })
+
+it('[R-DESK-31] inside the settings dialog there is no “Open settings” button', () => {
+  const base = { circuit: { open: false as const }, configErrors: [], models: {} }
+  useWorkspace.setState({ providers: { ...base, providers: [{ id: 'a', type: 'cli', ok: false, detail: 'x' }] } })
+  const { rerender } = render(<ProviderPanel />)
+  expect(screen.queryByRole('button', { name: 'Open settings' })).not.toBeNull()
+  rerender(<ProviderPanel full />)
+  expect(screen.queryByRole('button', { name: 'Open settings' })).toBeNull()
+})

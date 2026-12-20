@@ -46,6 +46,8 @@ export function DraftPrompt() {
         const note = notes[id]
         const claim = claims[id]
         if (!note && !claim) continue
+        // Another workspace may be open by the time a save returns: nothing is dropped or counted for it.
+        const here = () => useWorkspace.getState().view?.root === root
         try {
           if (!(note ?? claim)?.title.trim()) return setFailure({ prompt, id, reason: 'title' })
           if (note && !(await commit(root, { kind: 'edit', note }))) return setFailure({ prompt, id, reason: 'write' })
@@ -56,7 +58,10 @@ export function DraftPrompt() {
               return setFailure({ prompt, id, reason: 'write' })
             }
           }
-          discard([id])
+          if (!here()) return
+          // Only the text that was written is let go; a draft typed into meanwhile is still unsaved.
+          const now = useDrafts.getState()
+          if (now.notes[id] === note && now.claims[id] === claim) discard([id])
           setProgress({ prompt, n: ++done })
         } catch {
           toast({ tone: 'warn', title: t('desk.saveFailedToast', { name: draftTitle(id) }) })
@@ -161,7 +166,8 @@ export function ConceptEditor({ id }: { id: string }) {
   const conflict = !saving && draft && disk !== undefined && disk !== null && draft.hash !== disk.hash
   function patch(value: Partial<Note>) {
     if (!note) return
-    const next = { ...note, ...value }
+    // Two changes in one moment (a choice that sets two fields) each start from what the first one stored, not from what was drawn.
+    const next = { ...(useDrafts.getState().notes[id] ?? note), ...value }
     // Typing the text back to what the file says leaves nothing unsaved.
     const same = disk && next.title === disk.title && next.parent_id === disk.parent_id && next.status === disk.status && next.body === disk.body && next.related_raw.join('\n') === disk.related_raw.join('\n')
     if (same && !conflict && !savingRef.current) discard([id])
@@ -367,6 +373,8 @@ export function ConceptEditor({ id }: { id: string }) {
               {t('desk.parentId')}
               <select className="l-select !w-auto" value={note.parent_id} onChange={(e) => patch({ parent_id: e.target.value })}>
                 <option value="root">{t('desk.root')}</option>
+                {/* A parent that was deleted is shown as such, not as the root it is not. */}
+                {note.parent_id !== 'root' && !view.concepts.some((c) => c.id === note.parent_id) && <option value={note.parent_id}>{t('queue.deletedConcept')}</option>}
                 {view.concepts
                   .filter((c) => c.id !== id && !below.has(c.id))
                   .map((c) => (

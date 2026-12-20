@@ -90,9 +90,12 @@ export function ProviderPanel({ full = false }: { full?: boolean }) {
         <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" disabled={busy} onClick={() => void act(() => window.sinter.providers.recheck())}>
           {t('providers.recheck')}
         </button>
-        <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => useSettingsDialog.getState().show()}>
-          {t('providers.openSettings')}
-        </button>
+        {/* Inside the settings dialog the person is already there. */}
+        {!full && (
+          <button type="button" className="l-btn l-btn-subtle h-6 px-2 text-meta" onClick={() => useSettingsDialog.getState().show()}>
+            {t('providers.openSettings')}
+          </button>
+        )}
       </div>
 
       {status.providers.filter((p) => full || p.ok === false).map((p) => {

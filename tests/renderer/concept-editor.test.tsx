@@ -89,3 +89,23 @@ it('[R-DESK-06] “Overwrite with my version” saves the draft against the curr
   fireEvent.click(within(screen.getByTestId('discard-ask')).getByRole('button', { name: 'Load disk version' }))
   expect(useDrafts.getState().notes.c_02).toBeUndefined()
 })
+
+it('[R-DESK-06] a parent that was deleted is named as such, not shown as the root', async () => {
+  vi.mocked(fake().note).mockResolvedValue({ ...disk, parent_id: 'c_gone' })
+  const user = userEvent.setup()
+  render(<ConceptEditor id="c_02" />)
+  await user.click(await screen.findByRole('button', { name: 'Edit' }))
+  const parent = screen.getByLabelText(/Parent/i) as HTMLSelectElement
+  expect(parent.value).toBe('c_gone')
+  expect(within(parent).getByRole('option', { name: 'Deleted concept' })).toBeInTheDocument()
+})
+
+it('[R-DESK-06] two changes in the same moment both reach the draft', async () => {
+  const user = userEvent.setup()
+  render(<ConceptEditor id="c_02" />)
+  await user.click(await screen.findByRole('button', { name: 'Edit' }))
+  const title = screen.getByLabelText('Title')
+  fireEvent.change(title, { target: { value: 'New title' } })
+  fireEvent.change(screen.getByLabelText('Markdown'), { target: { value: 'New body' } })
+  expect(useDrafts.getState().notes.c_02).toMatchObject({ title: 'New title', body: 'New body' })
+})

@@ -13,6 +13,11 @@ type Impact = Awaited<ReturnType<typeof window.sinter.claims.impacts>>[number]
 
 /** R-AUD-07: new material may have met a failure condition you confirmed. You decide; nothing else changes. */
 export function ImpactPanel({ doc, reload }: { doc: ClaimDoc; reload: () => Promise<unknown> }) {
+  // Everything the panel remembers (folds, typed rebuttals, records on show) belongs to one claim: another claim starts afresh.
+  return <Impact key={doc.id} doc={doc} reload={reload} />
+}
+
+function Impact({ doc, reload }: { doc: ClaimDoc; reload: () => Promise<unknown> }) {
   const { t } = useTranslation()
   const view = useWorkspace((s) => s.view)
   const [records, setRecords] = useState<Impact[]>([])

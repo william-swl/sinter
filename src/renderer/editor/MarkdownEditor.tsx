@@ -10,6 +10,9 @@ import { useCitations } from './shared'
 const KEY = 'sinter.editor.preview'
 /** The width of the completion list (`w-72`), for keeping it inside the box. */
 const POPUP_WIDTH = 288
+/** One hidden copy of the text serves every measurement, in every editor, instead of a new element each time. */
+let copy: HTMLDivElement | null = null
+const measuringCopy = () => (copy ??= document.createElement('div'))
 const readPreview = () => {
   try {
     return localStorage.getItem(KEY) === '1'
@@ -158,19 +161,21 @@ export function MarkdownEditor({ value, onChange, onCitation, minHeight = 'min-h
   const locate = (el: HTMLTextAreaElement) => {
     const style = getComputedStyle(el)
     const height = parseFloat(style.lineHeight) || 20
-    const mirror = document.createElement('div')
+    const mirror = measuringCopy()
+    mirror.textContent = ''
     for (const p of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight', 'textTransform', 'wordSpacing', 'textIndent', 'tabSize', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'boxSizing'] as const) mirror.style[p] = style[p]
     Object.assign(mirror.style, { position: 'absolute', visibility: 'hidden', top: '0', left: '-9999px', width: `${(el.clientWidth ? el.clientWidth + parseFloat(style.borderLeftWidth || '0') + parseFloat(style.borderRightWidth || '0') : el.offsetWidth)}px`, whiteSpace: 'pre-wrap', overflowWrap: 'break-word' })
     mirror.textContent = el.value.slice(0, el.selectionStart)
     const marker = document.createElement('span')
     marker.textContent = '\u200b'
     mirror.appendChild(marker)
-    document.body.appendChild(mirror)
+    if (!mirror.isConnected) document.body.appendChild(mirror)
     const x = marker.offsetLeft - el.scrollLeft
     const y = marker.offsetTop - el.scrollTop
-    mirror.remove()
     const left = Math.max(0, Math.min(x, el.clientWidth - POPUP_WIDTH))
-    place({ left, ...(y > el.clientHeight / 2 ? { bottom: Math.max(0, el.clientHeight - y) } : { top: Math.max(0, y + height) }) })
+    // The list takes the room that is left on its side of the caret (never less than a few rows, never more than its usual height).
+    const room = (space: number) => Math.min(192, Math.max(96, space - 8))
+    place({ left, ...(y > el.clientHeight / 2 ? { bottom: Math.max(0, el.clientHeight - y), maxHeight: room(y) } : { top: Math.max(0, y + height), maxHeight: room(el.clientHeight - y - height) }) })
   }
   // The box changes width when the preview opens or the pane is dragged; an open list is measured again then.
   useEffect(() => {

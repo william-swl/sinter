@@ -142,3 +142,18 @@ it('[R-DESK-29] combobox escapes clipping and closes on Tab', async () => {
   await user.tab()
   expect(screen.queryByRole('listbox')).toBeNull()
 })
+
+it('[R-DESK-29] clicking an option clears the typed word, and a click on the box puts the caret in the field', async () => {
+  const user = userEvent.setup()
+  function Demo() {
+    const [v, setV] = useState<string[]>([])
+    return <Combobox label="Pick" options={options} value={v} onChange={setV} />
+  }
+  render(<Demo />)
+  const input = screen.getByRole('combobox', { name: 'Pick' })
+  fireEvent.click(input.closest('.l-input')!)
+  expect(input).toHaveFocus()
+  await user.type(input, 'alp')
+  await user.click(await screen.findByRole('button', { name: /Alpha/ }))
+  expect(input).toHaveValue('')
+})

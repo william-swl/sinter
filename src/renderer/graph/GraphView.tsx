@@ -11,6 +11,7 @@ import { commit, guard } from '../editor/drafts'
 import { toast } from '../store/toasts'
 import { autoLayout, dropTarget } from './layout'
 import { CONCEPT_STATUSES, type ConceptStatus } from '../../shared/schema'
+import type { WorkspaceView } from '../../shared/workspace'
 
 /** Two lines: the title on top, then a compact badge row, in a card of bounded width. */
 function NodeLabel({ title, badges }: { title: string; badges: ReactNode }) {
@@ -25,6 +26,15 @@ function NodeLabel({ title, badges }: { title: string; badges: ReactNode }) {
 }
 
 const LIGHT: Record<string, string> = { green: 'bg-mastered', yellow: 'bg-exploring', red: 'bg-danger', pending: 'bg-blind' }
+
+/** How faded a node is under the search word and the status highlight. */
+function opacityOf(view: WorkspaceView, needle: string, focusStatus: ConceptStatus | 'all', id: string): number {
+  const concept = view.concepts.find((n) => n.id === id)
+  if (concept) return (needle && !concept.title.toLowerCase().includes(needle)) || (focusStatus !== 'all' && concept.status !== focusStatus) ? 0.3 : 1
+  const claim = view.claims.find((c) => c.id === id)
+  if (!claim) return 1
+  return (needle && !claim.title.toLowerCase().includes(needle)) || (focusStatus !== 'all' && !(claim.related_concepts ?? []).some((cid) => view.concepts.find((n) => n.id === cid)?.status === focusStatus)) ? 0.3 : 1
+}
 
 export function GraphView() {
   const view = useWorkspace((s) => s.view)!
@@ -128,7 +138,7 @@ export function GraphView() {
           color: 'var(--text-primary)',
           border: '1.5px dashed ' + (c.id === selected ? 'var(--accent)' : 'var(--border-strong)'),
           borderRadius: 4,
-          opacity: (needle && !c.title.toLowerCase().includes(needle)) || (focusStatus !== 'all' && !(c.related_concepts ?? []).some((id) => view.concepts.find((n) => n.id === id)?.status === focusStatus)) ? 0.3 : 1
+          opacity: opacityOf(view, needle, focusStatus, c.id)
         }
       }
     })
@@ -172,7 +182,7 @@ export function GraphView() {
             background: 'var(--bg-surface)',
             color: 'var(--text-primary)',
             border: '1px solid ' + (n.id === selected ? 'var(--accent)' : 'var(--border-strong)'),
-            opacity: (needle && !n.title.toLowerCase().includes(needle)) || (focusStatus !== 'all' && n.status !== focusStatus) ? 0.3 : 1
+            opacity: opacityOf(view, needle, focusStatus, n.id)
           }
         }
       }),
@@ -180,7 +190,11 @@ export function GraphView() {
     ])
     // `position` only reads the graph and workspace already listed here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, graph, setNodes, selected, t, hiddenIds, hiddenUnder, needle, showClaims, focusStatus])
+  }, [view, graph, setNodes, selected, t, hiddenIds, hiddenUnder, showClaims])
+  // Typing a search word or choosing a status only changes how faded the nodes are: the nodes themselves (their size on screen, their place) are kept.
+  useEffect(() => {
+    setNodes((prev) => prev.map((n) => ({ ...n, style: { ...n.style, opacity: opacityOf(view, needle, focusStatus, n.id) } })))
+  }, [needle, focusStatus, view, setNodes])
   /** R-GRAPH-03: whether the change was really saved (it reports its own failure; the caller must not announce a success then). */
   async function edit(id: string, patch: { parent_id?: string; status?: ConceptStatus }): Promise<boolean> {
     try {
@@ -463,6 +477,8 @@ export function GraphView() {
           onNodeDragStop={async (_, node) => {
             dragTarget.current = null
             setHint(null)
+            // Whatever way the drag ends, no node keeps the drop-target ring.
+            setNodes((prev) => prev.map((n) => (n.className ? { ...n, className: '' } : n)))
             if (node.id.startsWith('cl_')) return position(node.id, node.position)
             const target = dropTarget(nodes, node, skipFor(node.id))
             if (target) {

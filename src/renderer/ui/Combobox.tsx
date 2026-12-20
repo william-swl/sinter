@@ -20,6 +20,7 @@ export function Combobox({ options, value, onChange, placeholder, label, disable
   const [position, setPosition] = useState<React.CSSProperties>({})
   const box = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLUListElement>(null)
+  const field = useRef<HTMLInputElement>(null)
   const listId = useId()
   useEffect(() => {
     if (!open) return
@@ -65,7 +66,12 @@ export function Combobox({ options, value, onChange, placeholder, label, disable
   }
   return (
     <div ref={box} className={`relative ${disabled ? 'opacity-45 pointer-events-none' : ''}`} aria-disabled={disabled || undefined}>
-      <div className="l-input flex flex-wrap items-center gap-1 min-h-[30px]" onClick={() => !disabled && setOpen(true)}>
+      <div className="l-input flex flex-wrap items-center gap-1 min-h-[30px]" onClick={() => {
+        if (disabled) return
+        // A click anywhere in the box (not only on the text field) puts the caret in the field.
+        field.current?.focus()
+        setOpen(true)
+      }}>
         {value.map((v) => (
           <span key={v} className="inline-flex items-center gap-1 max-w-full px-1.5 h-5 rounded bg-ink/10 text-meta">
             <span className={`truncate ${missingTip && !options.some((o) => o.value === v) ? 'line-through text-fg-3' : ''}`}>{label_of(v)}</span>
@@ -80,6 +86,7 @@ export function Combobox({ options, value, onChange, placeholder, label, disable
           </span>
         ))}
         <input
+          ref={field}
           role="combobox"
           aria-label={label}
           aria-expanded={open}
@@ -122,7 +129,7 @@ export function Combobox({ options, value, onChange, placeholder, label, disable
           {shown.length === 0 && <li className="px-2 py-1 text-meta text-fg-3">{t('desk.comboEmpty')}</li>}
           {shown.map((o, i) => (
             <li key={o.value} id={`${listId}-${i}`} role="option" aria-selected={value.includes(o.value)}>
-              <button type="button" tabIndex={-1} onMouseDown={e => e.preventDefault()} className={`l-row w-full text-left ${i === at ? 'bg-[var(--bg-selected)]' : ''}`} onMouseMove={() => i !== at && setActive(i)} onClick={() => toggle(o.value)}>
+              <button type="button" tabIndex={-1} onMouseDown={e => e.preventDefault()} className={`l-row w-full text-left ${i === at ? 'bg-[var(--bg-selected)]' : ''}`} onMouseMove={() => i !== at && setActive(i)} onClick={() => (toggle(o.value), setQuery(''))}>
                 <span aria-hidden className={`inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[4px] border ${value.includes(o.value) ? 'border-accent bg-accent text-white' : 'border-line'}`}>
                   {value.includes(o.value) && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
                 </span>
