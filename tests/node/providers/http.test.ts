@@ -55,6 +55,7 @@ beforeAll(async () => {
         sse(res, [
           chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: 'Hel' }, finish_reason: null }] }),
           chunk({ choices: [{ index: 0, delta: { content: 'lo' }, finish_reason: 'stop' }] }),
+          chunk({ usage: null }),
           chunk({ choices: [], usage: { prompt_tokens: 40, completion_tokens: 2, total_tokens: 42, prompt_tokens_details: { cached_tokens: 32 } } }),
           'data: [DONE]\n\n'
         ])

@@ -135,22 +135,34 @@ export function parseCliLine(dialect: CliDialect, line: string, state: ParseStat
   // R-PROV-09: exec --json emits agent text only when complete; newer builds may also update an item.
   if ((msg.type === 'item.completed' || msg.type === 'item.updated' || msg.type === 'item.started') && msg.item?.type === 'agent_message') {
     const piece = String(msg.item.text ?? '')
-    if (!piece) return null
+    const finish = () => {
+      if (msg.type !== 'item.completed') return
+      state.agentItemId = null
+      state.agentItemText = ''
+    }
+    if (!piece) return finish(), null
     const id = msg.item.id ?? null
     let delta: string | null = null
     if (id && id === state.agentItemId) {
       if (piece.startsWith(state.agentItemText)) delta = piece.slice(state.agentItemText.length)
-      else if (!state.agentItemText.endsWith(piece)) delta = piece
+      else if (!state.agentItemText.endsWith(piece)) {
+        // A revision that is not an extension: the item's text is replaced, and only what comes after the common start is new.
+        let same = 0
+        while (same < piece.length && same < state.agentItemText.length && piece[same] === state.agentItemText[same]) same++
+        state.text = state.text.slice(0, state.text.length - state.agentItemText.length) + piece
+        state.agentItemText = piece
+        finish()
+        const rest = piece.slice(same)
+        if (rest) state.sawDelta = true
+        return rest || null
+      }
       state.agentItemText = piece
     } else {
       delta = state.text ? `\n\n${piece}` : piece
       state.agentItemId = id
       state.agentItemText = piece
     }
-    if (msg.type === 'item.completed') {
-      state.agentItemId = null
-      state.agentItemText = ''
-    }
+    finish()
     if (!delta) return null
     state.text += delta
     state.sawDelta = true

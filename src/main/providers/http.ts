@@ -180,9 +180,10 @@ export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
           let text = ''
           let usage = { prompt_tokens: 0, completion_tokens: 0, prompt_tokens_details: { cached_tokens: 0 } } as OpenAI.CompletionUsage
           for await (const chunk of stream) {
-            const delta = chunk.choices[0]?.delta?.content ?? ''
+            // A closing frame that carries only the usage (or a keep-alive) has no choices.
+            const delta = chunk.choices?.[0]?.delta?.content ?? ''
             text += delta
-            emit(delta)
+            if (delta) emit(delta)
             if (chunk.usage) usage = chunk.usage
           }
           return {

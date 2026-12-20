@@ -141,6 +141,15 @@ export class IngestPipeline {
 
   /** Copy files from outside into raw/ (unique names) and queue them. Returns the new raw/ paths. */
   async importFiles(paths: string[]): Promise<ImportResult> {
+    // Picking a free name and writing it are one step at a time, so two imports of the same name cannot take the same one.
+    const run = () => this.importOne(paths)
+    const result = this.importing.then(run, run)
+    this.importing = result.then(() => undefined, () => undefined)
+    return result
+  }
+  private importing: Promise<void> = Promise.resolve()
+
+  private async importOne(paths: string[]): Promise<ImportResult> {
     const added: string[] = []
     const failed: ImportResult['failed'] = []
     for (const abs of paths) {
@@ -152,7 +161,7 @@ export class IngestPipeline {
         if (info.size > MAX_IMPORT_BYTES) throw new Error(`File is larger than ${MAX_IMPORT_BYTES / 1024 / 1024} MB`)
         const rel = await uniqueRawName(this.deps.root, basename(abs))
         const content = await readFile(abs)
-        await this.deps.writer.commit([{ path: rel, content }], { actor: 'user', reason: `import ${basename(abs)}` })
+        await this.deps.writer.commit([{ path: rel, content, expected: null }], { actor: 'user', reason: `import ${basename(abs)}` })
         added.push(rel)
         this.enqueue(rel)
       } catch (e) {
@@ -233,6 +242,7 @@ export class IngestPipeline {
         // R-ING-02: same content already indexed; remember the alias, skip parsing.
         if (meta.source !== file && !meta.aliases.includes(file)) {
           meta = { ...meta, aliases: [...meta.aliases, file] }
+          job.controller.signal.throwIfAborted()
           await this.writeMeta(meta)
         }
         text = await readFile(join(root, cachePath(id, 'text.md')), 'utf-8')
@@ -266,8 +276,10 @@ export class IngestPipeline {
         kickoffOutput = prepared.kickoff
       }
       if (!meta.kickoff_done) {
+        job.controller.signal.throwIfAborted()
         this.set(file, { state: 'kickoff' })
         await this.deps.kickoff(meta, text, kickoffOutput ?? undefined, job.controller.signal)
+        job.controller.signal.throwIfAborted()
         meta = { ...meta, kickoff_done: true }
         await this.writeMeta(meta)
       }

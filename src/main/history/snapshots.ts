@@ -50,8 +50,8 @@ export async function createSnapshot(root: string, files: string[], meta: Snapsh
   return entry
 }
 
-/** R-SNAP-05: newest first; corrupt lines are skipped. */
-export async function listTimeline(root: string): Promise<TimelineEntry[]> {
+/** R-SNAP-05: newest first; corrupt lines are skipped. With a `limit` only the newest lines are read and checked. */
+export async function listTimeline(root: string, limit = Infinity): Promise<TimelineEntry[]> {
   let text: string
   try {
     text = await readFile(join(root, TIMELINE_FILE), 'utf-8')
@@ -61,7 +61,9 @@ export async function listTimeline(root: string): Promise<TimelineEntry[]> {
     throw e
   }
   const entries: TimelineEntry[] = []
-  for (const line of text.split('\n')) {
+  const lines = text.split('\n')
+  for (let i = lines.length - 1; i >= 0 && entries.length < limit; i--) {
+    const line = lines[i]!
     if (!line.trim()) continue
     try {
       const parsed = TimelineEntrySchema.safeParse(JSON.parse(line))
@@ -70,7 +72,7 @@ export async function listTimeline(root: string): Promise<TimelineEntry[]> {
       // Skip corrupt line.
     }
   }
-  return entries.reverse()
+  return entries
 }
 
 /** The file changes that bring the workspace back to snapshot `entry` (R-SNAP-03). */

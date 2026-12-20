@@ -94,8 +94,8 @@ function sourcePicks(value: unknown): { source: string; chunkId: string }[] {
   if (!Array.isArray(value) || value.length > 5) throw new Error('Invalid passages')
   return value.map((p) => {
     const v = p as { source?: unknown; chunkId?: unknown }
-    if (typeof v.source !== 'string' || typeof v.chunkId !== 'string' || v.chunkId.length > 80) throw new Error('Invalid passage')
-    return { source: rawFile(v.source), chunkId: v.chunkId }
+    if (typeof v.source !== 'string') throw new Error('Invalid passage')
+    return { source: rawFile(v.source), chunkId: chunkId(v.chunkId) }
   })
 }
 

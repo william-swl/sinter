@@ -14,7 +14,7 @@ export interface AppInfo {
 }
 
 /** Why a workspace could not be opened or created (R-DESK-20); the renderer words it in the interface language. */
-export type OpenFailure = 'locked' | 'not_empty' | 'missing' | 'denied' | 'not_recent' | 'other'
+export type OpenFailure = 'locked' | 'locked_elsewhere' | 'not_empty' | 'missing' | 'denied' | 'not_recent' | 'other'
 
 /** Outcome of opening or creating a workspace; failures are also shown as a native dialog by main. */
 export type OpenResult = { status: 'opened'; view: WorkspaceView } | { status: 'canceled' } | { status: 'error'; reason: OpenFailure; message: string }

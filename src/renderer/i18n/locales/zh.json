@@ -47,7 +47,7 @@
     "filter": "筛选…",
     "title": "知识库",
     "invalid": "无效",
-    "openFailed": {"locked": "这个工作区已在另一个 Sinter 窗口中打开", "lockedHint": "请先在那里关闭它；如果 Sinter 曾意外退出，等几秒再试。", "not_empty": "这个文件夹不是空的", "not_emptyHint": "新建工作区需要一个空文件夹。要打开已有的，请用「打开文件夹…」。", "missing": "找不到这个文件夹", "missingHint": "它可能被移动或删除了。可以从列表里移除，或重新选择。", "denied": "没有权限使用这个文件夹", "deniedHint": "请检查文件夹权限，或换一个位置。", "not_recent": "这个文件夹不在最近列表里", "not_recentHint": "请用「打开文件夹…」选择它。", "other": "无法打开工作区" },
+    "openFailed": {"locked": "这个工作区已在另一个 Sinter 窗口中打开", "lockedHint": "请先在那里关闭它；如果 Sinter 曾意外退出，等几秒再试。", "locked_elsewhere": "这个工作区可能正在另一台电脑上打开", "locked_elsewhereHint": "如果那台电脑已退出，请删除文件夹里的 .workbench/lock 文件后再打开。", "not_empty": "这个文件夹不是空的", "not_emptyHint": "新建工作区需要一个空文件夹。要打开已有的，请用「打开文件夹…」。", "missing": "找不到这个文件夹", "missingHint": "它可能被移动或删除了。可以从列表里移除，或重新选择。", "denied": "没有权限使用这个文件夹", "deniedHint": "请检查文件夹权限，或换一个位置。", "not_recent": "这个文件夹不在最近列表里", "not_recentHint": "请用「打开文件夹…」选择它。", "other": "无法打开工作区" },
     "initFailed": "无法读取工作区状态，请尝试重新打开文件夹。",
     "actionFailed": "操作没有成功，请重试。",
     "importFailedSome": "已导入 {{added}} 个，{{failed}} 个导入失败。",

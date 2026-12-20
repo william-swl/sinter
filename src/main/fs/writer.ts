@@ -98,14 +98,18 @@ export class Writer {
       try {
         if (before === null) {
           this.internal.register(path, DELETED)
+          // Already gone: no event is coming, so the registration is taken back at once.
           await unlink(abs).catch((e: NodeJS.ErrnoException) => {
             if (e.code !== 'ENOENT') throw e
+            this.internal.consume(path, DELETED)
           })
         } else {
           this.internal.register(path, sha256(before))
           await this.write(abs, before, { tmpfileCreated: (tmp) => this.internal.markTransient(relative(this.root, tmp).split(sep).join('/')) })
         }
       } catch {
+        // Nothing was put back, so the registration would only swallow a later real change.
+        this.internal.consume(path, before === null ? DELETED : sha256(before))
         continue
       }
     }
@@ -119,6 +123,7 @@ export class Writer {
         try {
           await unlink(abs).catch((e: NodeJS.ErrnoException) => {
             if (e.code !== 'ENOENT') throw e
+            this.internal.consume(change.path, DELETED)
           })
         } catch (e) {
           // Nothing was deleted, so no event is coming: the registration would only swallow a later real one.

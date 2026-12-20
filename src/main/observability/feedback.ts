@@ -26,7 +26,7 @@ export async function feedback(ws: Workspace, input: unknown) {
       text: clean(pin.text),
       tag: pin.tag,
       at: pin.at,
-      anchor_trace_id: anchor?.trace_id ?? null,
+      anchor_trace_id: pin.trace ?? anchor?.trace_id ?? null,
       active_state: { layout, concept_id: pin.concept, session_id: pin.session, url: pin.url && clean(pin.url) },
       latest_snapshot_id: latest?.snapshot_id ?? null,
       files: latest ? [...latest.affected_files, ...latest.absent] : [],

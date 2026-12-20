@@ -139,10 +139,13 @@ export class Workspace {
   }
 
   private async doRefresh(): Promise<void> {
+    // A refresh asked for from outside after closing began must not write INDEX.md past the lock's release.
+    if (this.closing) return
     const tree = await loadConceptTree(this.root)
     const { claims, invalid } = await readClaimFiles(this.root)
     this.claims = claims
     this.tree = { ...tree, invalid: [...tree.invalid, ...invalid].sort((a, b) => a.file.localeCompare(b.file)) }
+    if (this.closing) return
     const index = renderIndex(this.tree, this.claims)
     const existing = await readFile(join(this.root, INDEX_FILE), 'utf-8').catch(() => null)
     if (existing !== index) {

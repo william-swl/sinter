@@ -2,8 +2,8 @@
 
 export const REDACTED = '[REDACTED]'
 
-const EXACT_KEYS = new Set(['authorization', 'proxy-authorization', 'cookie', 'set-cookie', 'x-api-key', 'api_key', 'api-key', 'apikey'])
-const KEY_FRAGMENTS = ['token', 'secret', 'password']
+const EXACT_KEYS = new Set(['authorization', 'proxy-authorization', 'cookie', 'set-cookie', 'x-api-key', 'x-goog-api-key', 'api_key', 'api-key', 'apikey'])
+const KEY_FRAGMENTS = ['token', 'secret', 'password', 'private_key', 'privatekey']
 
 const SECRET_PATTERNS = [
   /sk-[A-Za-z0-9_-]{16,}/g,

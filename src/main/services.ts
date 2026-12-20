@@ -29,7 +29,7 @@ import { KeyStore, type Cipher } from './providers/keystore'
 import { SettingsService } from './providers/settings'
 import { loginShellEnv, resetLoginShellEnv } from './providers/login-shell-env'
 import { ProviderRouter } from './providers/router'
-import { WorkspaceLockedError } from './workspace/lock'
+import { WorkspaceLockedElsewhereError, WorkspaceLockedError } from './workspace/lock'
 import { WorkspaceManager } from './workspace/manager'
 import { FolderNotEmptyError } from './workspace/skeleton'
 import type { Workspace } from './workspace/workspace'
@@ -79,7 +79,7 @@ const EMPTY_STATUS: ProviderStatus = { providers: [], circuit: { open: false }, 
 function openFailure(e: unknown): { reason: OpenFailure; message: string } {
   const code = (e as NodeJS.ErrnoException).code
   const reason: OpenFailure =
-    e instanceof WorkspaceLockedError ? 'locked' : e instanceof FolderNotEmptyError ? 'not_empty' : code === 'ENOENT' ? 'missing' : code === 'EACCES' || code === 'EPERM' ? 'denied' : 'other'
+    e instanceof WorkspaceLockedError ? 'locked' : e instanceof WorkspaceLockedElsewhereError ? 'locked_elsewhere' : e instanceof FolderNotEmptyError ? 'not_empty' : code === 'ENOENT' ? 'missing' : code === 'EACCES' || code === 'EPERM' ? 'denied' : 'other'
   return { reason, message: (e as Error).message }
 }
 
@@ -477,7 +477,7 @@ export class AppServices {
 
   async history(): Promise<TimelineEntry[]> {
     const ws = this.manager.current
-    return ws ? listTimeline(ws.root) : []
+    return ws ? listTimeline(ws.root, 500) : []
   }
 
   async restore(snapshotId: string): Promise<void> {

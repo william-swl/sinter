@@ -30,8 +30,19 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
   const notify = (key: string) => (result: OpenResult) => {
     if (result.status === 'opened') toast({ scope: 'global', tone: 'success', title: i18n.t(key) })
     else if (result.status === 'error')
-      toast({ tone: 'warn', title: i18n.t(`left.openFailed.${result.reason}`), detail: result.reason === 'other' ? result.message : i18n.t(`left.openFailed.${result.reason}Hint`) })
+      toast({ tone: 'warn', title: i18n.t(`left.openFailed.${result.reason}`), detail: result.reason === 'other' ? result.message : result.reason === 'locked_elsewhere' ? `${result.message}. ${i18n.t('left.openFailed.locked_elsewhereHint')}` : i18n.t(`left.openFailed.${result.reason}Hint`) })
     return result
+  }
+  // One switch at a time: a second click while the first still asks about drafts or waits for the folder dialog does nothing.
+  let busy = false
+  const switching = async (open: () => Promise<OpenResult>): Promise<OpenResult> => {
+    if (busy) return { status: 'canceled' }
+    busy = true
+    try {
+      return hasDrafts() && !(await guard()) ? { status: 'canceled' } : await open()
+    } finally {
+      busy = false
+    }
   }
   const refreshRecent = () =>
     window.sinter.workspace.recent().then(
@@ -67,7 +78,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
           // A status the main process already pushed while these were being read is newer than the one just read.
           set({ ready: true, view: get().view ?? view, recent, providers: get().providers ?? providers })
           // The workspace of last time did not open (locked by another window, say): the welcome page is not left unexplained.
-          if (failure && !get().view) toast({ tone: 'warn', title: i18n.t(`left.openFailed.${failure.reason}`), detail: failure.reason === 'other' ? failure.message : i18n.t(`left.openFailed.${failure.reason}Hint`) })
+          if (failure && !get().view) toast({ tone: 'warn', title: i18n.t(`left.openFailed.${failure.reason}`), detail: failure.reason === 'other' ? failure.message : failure.reason === 'locked_elsewhere' ? `${failure.message}. ${i18n.t('left.openFailed.locked_elsewhereHint')}` : i18n.t(`left.openFailed.${failure.reason}Hint`) })
         },
         // A failed first read must not leave the window on its skeleton for good: it opens empty, and says why.
         () => {
@@ -78,18 +89,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       return () => offs.forEach((off) => off())
     },
 
-    openFolder: async () =>
-      hasDrafts() && !(await guard())
-        ? { status: 'canceled' }
-        : window.sinter.workspace.openDialog().then(notify('left.opened'), failed),
-    newWorkspace: async () =>
-      hasDrafts() && !(await guard())
-        ? { status: 'canceled' }
-        : window.sinter.workspace.createDialog().then(notify('left.created'), failed),
-    openRecent: async (root) =>
-      hasDrafts() && !(await guard())
-        ? { status: 'canceled' }
-        : window.sinter.workspace.openRecent(root).then(notify('left.opened'), failed),
+    openFolder: () => switching(() => window.sinter.workspace.openDialog().then(notify('left.opened'), failed)),
+    newWorkspace: () => switching(() => window.sinter.workspace.createDialog().then(notify('left.created'), failed)),
+    openRecent: (root) => switching(() => window.sinter.workspace.openRecent(root).then(notify('left.opened'), failed)),
     async removeRecent(root) {
       try {
         await window.sinter.workspace.removeRecent(root)

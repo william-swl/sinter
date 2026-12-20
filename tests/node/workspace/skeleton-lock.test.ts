@@ -78,10 +78,9 @@ describe('single-instance lock', () => {
     await expect(acquireLock(dir, { pid: 20, hostname: 'mac', isAlive: alive([10, 20]) })).rejects.toBeInstanceOf(WorkspaceLockedError)
   })
 
-  it('[R-FS-03] takes over stale, foreign-host, own and corrupt locks', async () => {
+  it('[R-FS-03] takes over stale, own and corrupt locks', async () => {
     await acquireLock(dir, { pid: 10, hostname: 'mac' })
     await expect(acquireLock(dir, { pid: 20, hostname: 'mac', isAlive: alive([20]) })).resolves.toBeUndefined()
-    await expect(acquireLock(dir, { pid: 30, hostname: 'other', isAlive: alive([20, 30]) })).resolves.toBeUndefined()
     await expect(acquireLock(dir, { pid: 30, hostname: 'mac', isAlive: alive([30]) })).resolves.toBeUndefined()
     await writeFiles(dir, { [LOCK_FILE]: '{not json' })
     await expect(acquireLock(dir, { pid: 40, hostname: 'mac', isAlive: alive([40]) })).resolves.toBeUndefined()

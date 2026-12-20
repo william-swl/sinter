@@ -12,6 +12,17 @@ export class WorkspaceLockedError extends Error {
   }
 }
 
+/** The lock was written on another computer (a synced folder): it is not taken over silently, since that computer may still have the workspace open. */
+export class WorkspaceLockedElsewhereError extends Error {
+  constructor(
+    public readonly hostname: string,
+    public readonly startedAt: string | null
+  ) {
+    super(`This workspace was opened on ${hostname}${startedAt ? ` since ${startedAt}` : ''}`)
+    this.name = 'WorkspaceLockedElsewhereError'
+  }
+}
+
 export interface LockDeps {
   pid?: number
   hostname?: string
@@ -41,12 +52,15 @@ export async function acquireLock(root: string, deps: LockDeps = {}): Promise<vo
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
   }
-  let holder: { pid?: unknown; hostname?: unknown } = {}
+  let holder: { pid?: unknown; hostname?: unknown; started_at?: unknown } = {}
   try {
     const parsed: unknown = JSON.parse(await readFile(path, 'utf-8'))
     if (parsed && typeof parsed === 'object') holder = parsed
   } catch {
     // Corrupt lock file: treat as stale.
+  }
+  if (typeof holder.hostname === 'string' && holder.hostname !== host) {
+    throw new WorkspaceLockedElsewhereError(holder.hostname, typeof holder.started_at === 'string' ? holder.started_at : null)
   }
   if (typeof holder.pid === 'number' && holder.pid !== pid && holder.hostname === host && isAlive(holder.pid)) {
     throw new WorkspaceLockedError(holder.pid)

@@ -61,14 +61,18 @@ export async function renderPptxToPdf(bytes: Buffer, options: { soffice: string 
   options.signal?.throwIfAborted()
   if (!options.soffice) throw new RenderError('unavailable', 'LibreOffice was not found')
   const work = await mkdtemp(join(tmpdir(), 'sinter-soffice-'))
+  let exited: Promise<void> = Promise.resolve()
   try {
     const input = join(work, 'input.pptx')
     await writeFile(input, bytes, { mode: 0o600 })
     const args = [`-env:UserInstallation=${pathToFileURL(join(work, 'profile'))}`, '--headless', '--norestore', '--nolockcheck', '--convert-to', 'pdf', '--outdir', work, input]
     await new Promise<void>((resolve, reject) => {
       const child = spawn(options.soffice!, args, { cwd: work, env: childEnv(options.env ?? process.env, work), stdio: 'ignore', detached: true })
+      exited = new Promise<void>((done) => (child.once('close', () => done()), child.once('error', () => done())))
       // soffice starts soffice.bin; signal the whole group so no renderer outlives a timeout or a cancel.
       const kill = () => {
+        // A process that never started has no id to signal.
+        if (typeof child.pid !== 'number' || child.pid <= 0) return
         if (process.platform === 'win32') {
           // No process groups on Windows: the tree is ended by the system tool.
           spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' }).on('error', () => child.kill())
@@ -111,6 +115,8 @@ export async function renderPptxToPdf(bytes: Buffer, options: { soffice: string 
       throw new RenderError('failed', 'LibreOffice produced no PDF')
     }
   } finally {
+    // The folder is removed once the renderer has really stopped (a short wait at most), not while it is still writing into it.
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 3000).unref())])
     await rm(work, { recursive: true, force: true })
   }
 }
