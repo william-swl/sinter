@@ -67,7 +67,7 @@ describe('CLI providers', () => {
     expect(stdin).toBe('User: Hi')
   })
 
-  it('[R-PROV-08] multi-turn messages become a labelled transcript; images are rejected', async () => {
+  it('[R-PROV-08] multi-turn messages become a labelled transcript', async () => {
     expect(
       renderTranscript([
         { role: 'user', content: 'Q1' },
@@ -78,8 +78,43 @@ describe('CLI providers', () => {
     const turn1 = renderTranscript([{ role: 'user', content: 'Q1' }])
     expect(turn1).toBe('User: Q1')
     expect(renderTranscript([{ role: 'user', content: 'Q1' }, { role: 'assistant', content: 'A1' }, { role: 'user', content: 'Q2' }]).startsWith(turn1)).toBe(true)
-    const withImage = req({ messages: [{ role: 'user', content: [{ type: 'image', mediaType: 'image/png', dataBase64: 'AA==' }] }] })
-    await expect(provider('fake-claude.mjs').invoke(withImage)).rejects.toMatchObject({ retryable: false })
+  })
+
+  it('[R-PROV-15] Claude gets images as base64 blocks of one stream-json user line, in order, without temporary files; text-only requests keep the plain channel', async () => {
+    const withImage = req({
+      systemPrompt: 'Read the page.',
+      messages: [
+        { role: 'user', content: 'Earlier question' },
+        { role: 'assistant', content: 'Earlier answer' },
+        { role: 'user', content: [{ type: 'text', text: 'What is on page 1?' }, { type: 'image', mediaType: 'image/jpeg', dataBase64: PNG }, { type: 'image', mediaType: 'image/png', dataBase64: PNG }] }
+      ]
+    })
+    expect((await provider('fake-claude.mjs').invoke(withImage)).text).toBe('Hello')
+    const { argv, stdin } = JSON.parse(await readFile(capture, 'utf-8'))
+    expect(argv.slice(0, 3)).toEqual(['-p', '--input-format', 'stream-json'])
+    expect(argv).not.toContain('--image')
+    const lines = (stdin as string).trimEnd().split('\n')
+    expect(lines).toHaveLength(1)
+    const message = JSON.parse(lines[0]!)
+    expect(message).toMatchObject({ type: 'user', message: { role: 'user' } })
+    expect(message.message.content).toEqual([
+      { type: 'text', text: 'User: Earlier question' },
+      { type: 'text', text: 'Assistant: Earlier answer' },
+      { type: 'text', text: 'User: What is on page 1?' },
+      { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: PNG } },
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }
+    ])
+    await provider('fake-claude.mjs').invoke(req())
+    const plain = JSON.parse(await readFile(capture, 'utf-8'))
+    expect(plain.argv).not.toContain('--input-format')
+    expect(plain.stdin).toBe('User: Hi')
+  })
+
+  it('[R-PROV-15] a Claude image of another type or with broken base64 is refused before a process starts, without a retry', async () => {
+    const bad = (mediaType: string, dataBase64: string) => req({ messages: [{ role: 'user', content: [{ type: 'image', mediaType, dataBase64 }] }] })
+    await expect(provider('fake-claude.mjs').invoke(bad('image/tiff', PNG))).rejects.toMatchObject({ retryable: false, message: expect.stringContaining('only PNG, JPEG, WebP and GIF') })
+    await expect(provider('fake-claude.mjs').invoke(bad('image/png', ''))).rejects.toMatchObject({ retryable: false, message: expect.stringContaining('not valid base64') })
+    await expect(readFile(capture, 'utf-8')).rejects.toThrow()
   })
 
   it('[R-PROV-08] an error result or non-zero exit fails as retryable', async () => {

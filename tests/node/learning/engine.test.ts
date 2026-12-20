@@ -42,6 +42,17 @@ describe('cache statistics', () => {
     expect(cacheSummary([session], [{ task: 'raw_router', calls: 3, input: 600, cacheRead: 600 }])).toEqual({ input: 1000, cacheRead: 800, savedTokens: 720, hitRate: 0.8, turns: 5 })
     expect(cacheSummary([], [])).toEqual({ input: 0, cacheRead: 0, savedTokens: 0, hitRate: null, turns: 0 })
   })
+  it('[R-OBS-08] a hit rate never passes 100 %, and a reply that counted no prompt has none', () => {
+    const stats = sessionCacheStats(
+      file([
+        { id: '1', role: 'assistant', text: 'a', at: '', usage: { input: 100, cacheRead: 150, cacheCreation: 0 } },
+        { id: '2', role: 'assistant', text: 'b', at: '', usage: { input: 0, cacheRead: 0, cacheCreation: 0 } }
+      ])
+    )
+    expect(stats.last).toBeNull()
+    expect(sessionCacheStats(file([{ id: '1', role: 'assistant', text: 'a', at: '', usage: { input: 100, cacheRead: 150, cacheCreation: 0 } }])).last).toBe(1)
+    expect(cacheSummary([{ id: 's', title: 'T', turns: 1, input: 100, cacheRead: 150, last: 1, unrecorded: 0 }], []).hitRate).toBe(1)
+  })
   it('[R-OBS-08] weighs turns by tokens, skips failed replies and counts unrecorded ones apart', () => {
     const stats = sessionCacheStats(
       file([

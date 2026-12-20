@@ -57,4 +57,15 @@ describe('model catalog', () => {
     expect(cacheKeyFor('/work/b', 'chat_primary')).not.toBe(a)
     expect(cacheKeyFor('/work/a', 'chat_primary')).toBe(a)
   })
+
+  it('[R-PROV-23] a model listed twice keeps its first entry, with the hints that came with it', async () => {
+    const { dir, cleanup } = await tempDir()
+    try {
+      const c = new ModelCatalog(join(dir, 'model-catalog.json'), () => {})
+      const entry = await c.set('p', 'http', [{ id: 'm', supportsVision: true }, { id: 'a' }, { id: 'm', supportsVision: false }])
+      expect(entry.models).toEqual([{ id: 'a' }, { id: 'm', supportsVision: true }])
+    } finally {
+      await cleanup()
+    }
+  })
 })

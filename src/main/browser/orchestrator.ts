@@ -1,6 +1,7 @@
 import { browserShortcut } from '../../shared/shortcuts'
 import { decodeHtml, webPageToRaw, withProvenance } from '../ingest/html'
 import { WebContentsView, session, Menu, clipboard, shell, type BrowserWindow } from 'electron'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { bounds, BrowserAction, webUrl, type BrowserUpdate } from '../../shared/browser'
@@ -17,6 +18,8 @@ const pages = z.record(z.string(), z.object({ url: z.string(), title: z.string()
 type Guest = { view: WebContentsView; ws: Workspace; id: string; zh: boolean; pdf: boolean }
 /** How much of a page is attached to a chat message. */
 const READ_LIMIT = 12000
+/** Most redirects a quiet read follows. */
+const MAX_HOPS = 5
 
 /** Why an ingest from the page menu did not happen, in the words of the notice the page shows. */
 function ingestNotice(e: Error): NonNullable<BrowserUpdate['notice']> {
@@ -52,35 +55,51 @@ export class BrowserOrchestrator {
     this.pages = pages.safeParse(ws.desktop.pages).data ?? {}
     await this.downloads.resume(ws.root)
   }
-  /** R-FW-03: reads a search page in a view nobody sees (it is never added to the window), and closes it again. */
+  /** R-FW-03: reads a search page in a view nobody sees (it is never added to the window), and closes it again. It has its own empty, in-memory session: no login of the person's reaches a page it is sent on to. */
   private readHidden: SearchPage['open'] = async (url, signal) => {
     const view = new WebContentsView({
-      webPreferences: { session: this.partition, preload: join(__dirname, '../preload/browser.js'), sandbox: true, contextIsolation: true, nodeIntegration: false }
+      webPreferences: { session: session.fromPartition(`hidden-search-${randomUUID()}`), preload: join(__dirname, '../preload/browser.js'), sandbox: true, contextIsolation: true, nodeIntegration: false }
     })
     const wc = view.webContents
-    const stay = (e: Electron.Event, to: string) => {
-      if (!webUrl(to)) e.preventDefault()
-    }
-    wc.on('will-navigate', stay)
-    wc.on('will-redirect', stay)
-    wc.setWindowOpenHandler(() => ({ action: 'deny' }))
     let timer: NodeJS.Timeout | undefined
     let stop: (() => void) | undefined
+    let hops = 0
     try {
-      await Promise.race([
-        new Promise<void>((resolve, reject) => {
-          wc.once('did-finish-load', () => resolve())
-          wc.once('did-fail-load', (_e, _code, description) => reject(new Error(description)))
-          wc.loadURL(url).catch(reject)
-        }),
+      return await Promise.race([
+        (async () => {
+          await new Promise<void>((resolve, reject) => {
+            // R-FW-03: a redirect or a script's jump is held until its target is known to be public (the check looks the name up, so it cannot be answered on the spot); only then is it followed.
+            const stay = (e: Electron.Event, to: string) => {
+              e.preventDefault()
+              if (!webUrl(to) || ++hops > MAX_HOPS) return reject(new Error('Blocked address'))
+              void isPublicLink(to).then(
+                (ok) => (ok ? wc.loadURL(to).catch(onLoadError) : reject(new Error('Blocked address'))),
+                reject
+              )
+            }
+            const onLoadError = (err: { code?: string }) => {
+              // A load that was cut short to follow a checked redirect is not a failure.
+              if (err?.code !== 'ERR_ABORTED') reject(err)
+            }
+            wc.on('will-navigate', stay)
+            wc.on('will-redirect', stay)
+            wc.setWindowOpenHandler(() => ({ action: 'deny' }))
+            wc.once('did-finish-load', () => resolve())
+            // Only the page itself failing counts: a blocked image or a frame that was cut short does not.
+            wc.on('did-fail-load', (_e, code, description, _url, isMainFrame) => {
+              if (isMainFrame && code !== -3) reject(new Error(description))
+            })
+            wc.loadURL(url).catch(onLoadError)
+          })
+          const page = await pageContent(wc)
+          return { url: page.url, title: page.title, markdown: page.markdown_content }
+        })(),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error('Search timed out')), SEARCH_TIMEOUT_MS)
           stop = () => reject(new Error('Search timed out'))
           signal.addEventListener('abort', stop, { once: true })
         })
       ])
-      const page = await pageContent(wc)
-      return { url: page.url, title: page.title, markdown: page.markdown_content }
     } finally {
       clearTimeout(timer)
       if (stop) signal.removeEventListener('abort', stop)

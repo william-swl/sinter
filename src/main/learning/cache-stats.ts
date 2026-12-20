@@ -6,7 +6,7 @@ export function cacheSummary(sessions: SessionCacheStats[], background: TaskCach
   const input = sessions.reduce((n, s) => n + s.input, 0) + background.reduce((n, b) => n + b.input, 0)
   const cacheRead = sessions.reduce((n, s) => n + s.cacheRead, 0) + background.reduce((n, b) => n + b.cacheRead, 0)
   const turns = sessions.reduce((n, s) => n + s.turns, 0) + background.reduce((n, b) => n + b.calls, 0)
-  return { input, cacheRead, savedTokens: savedTokens(cacheRead), hitRate: input > 0 ? cacheRead / input : null, turns }
+  return { input, cacheRead, savedTokens: savedTokens(cacheRead), hitRate: input > 0 ? Math.min(1, cacheRead / input) : null, turns }
 }
 
 /** R-OBS-08: what a session's replies say about prompt-cache use. Failed and cancelled replies are not counted. */
@@ -21,7 +21,7 @@ export function sessionCacheStats({ meta, messages }: SessionFile): SessionCache
     stats.turns++
     stats.input += m.usage.input
     stats.cacheRead += m.usage.cacheRead
-    stats.last = m.usage.input > 0 ? m.usage.cacheRead / m.usage.input : 0
+    stats.last = m.usage.input > 0 ? Math.min(1, m.usage.cacheRead / m.usage.input) : null
   }
   return stats
 }

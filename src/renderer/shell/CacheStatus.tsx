@@ -12,7 +12,7 @@ export function cacheLevel(hit: number | null, turns: number): 'none' | 'good' |
 
 const DOT = { none: 'bg-blind', good: 'bg-mastered', mid: 'bg-exploring', low: 'bg-danger' } as const
 const pct = (hit: number | null) => (hit === null ? '—' : `${Math.round(hit * 100)}%`)
-const rate = (read: number, input: number) => (input > 0 ? read / input : null)
+const rate = (read: number, input: number) => (input > 0 ? Math.min(1, read / input) : null)
 const short = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n))
 /** At most one read of the numbers in this many milliseconds, however much work reports in. */
 export const REFRESH_MS = 1500

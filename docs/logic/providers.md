@@ -61,7 +61,7 @@
 - 调用开始前请求已被取消则不启动进程。取消时先发 `SIGTERM`，1 秒后仍未退出再发 `SIGKILL`。
 - 系统提示词超过 32,000 个字符时，写入仅当前用户可读（`0600`）的临时文件并改用 `--system-prompt-file`，调用结束后删除；较短时仍用 `--system-prompt`。这样不会触及参数总长度上限（`E2BIG`），长提示词也不出现在进程列表里。
 
-多轮消息转成文本时，按 `User:` / `Assistant:` 标注逐条拼接，以最后一条用户消息结尾。Claude CLI 不支持图片输入，请求中含图片时直接失败（不可重试，错误信息提示改用 Codex 或 HTTP Provider）。
+多轮消息转成文本时，按 `User:` / `Assistant:` 标注逐条拼接，以最后一条用户消息结尾。请求含图片时，Claude 使用 `--input-format stream-json`：整个请求作为 stdin 上的一行 JSON `user` 消息，按原顺序给出 `{type:'text'}`（带 `User:` / `Assistant:` 标注）与标准的 `{type:'image', source:{type:'base64', media_type, data}}` 块，不落盘临时文件；只接受 PNG、JPEG、WebP、GIF，base64 为空或不合法时在启动进程前失败（不可重试）。纯文本请求仍走原有的纯文本 stdin。见 R-PROV-15。
 
 ### R-PROV-09 Codex CLI 输出解析
 
@@ -76,9 +76,9 @@
 
 `command` 的文件名包含 `codex` 时使用此规则，否则使用 R-PROV-08。
 
-### R-PROV-15 Codex 图片输入
+### R-PROV-15 CLI 图片输入（Codex 落盘 PNG，Claude 内联 base64）
 
-只接受 `image/png` 内容块，单张须有 PNG 文件头。调用前把内容块按消息和块顺序写入当前用户独占的临时目录（目录权限 `0700`，文件权限 `0600`，文件名 `image-1.png`、`image-2.png`…），以 `--image <绝对路径>` 逐张传入，路径顺序与内容块顺序一致。`text` 块仍写入标准输入。
+**Codex**：只接受 `image/png` 内容块，单张须有 PNG 文件头。Claude 的做法见 R-PROV-08。调用前把内容块按消息和块顺序写入当前用户独占的临时目录（目录权限 `0700`，文件权限 `0600`，文件名 `image-1.png`、`image-2.png`…），以 `--image <绝对路径>` 逐张传入，路径顺序与内容块顺序一致。`text` 块仍写入标准输入。
 
 成功、失败、取消或超时后删除临时目录；日志与诊断包不记录图片 Base64、数据 URL 或临时路径。非 PNG、伪造 PNG、所选模型不接受图片时给出明确错误，不自动重试。
 
@@ -191,6 +191,7 @@ R-PROV-22。见 tests/node/providers/cli-models.test.ts。
 ### R-PROV-23 持久化模型目录
 - 每个服务商的可选模型保存在 `~/.workbench/model-catalog.json`（与 `providers.yaml` 同目录）：`{ [providerId]: { fetchedAt, source: 'http' | 'cli', models: [{ id, familyHint?, supportsVision?, supportsCache? }] } }`，id 去重并排序。
 - 设置页读取时直接用目录，不再每次联网；保存服务商、点「测试」成功、点「刷新」时更新。刷新失败保留旧列表，并返回 `ok: false` 与原因（缺少密钥为 `key_missing`）。命令行服务商读本机目录（见 R-PROV-22）并以 `cli` 存入。删除服务商同时删掉它的目录项。
+- 写盘按服务商编号防竞态：每次拉取、保存、删除、「改用共享设置」都给该服务商换一个新编号，慢回来的旧答案编号对不上就丢弃，已删除的服务商也不会被写回。删除项目自己定义的服务商时一律先清掉它的目录；若还有同名的共享服务商，则重新向它拉取，不会把项目服务商的列表挂到它名下。同一模型出现多次时保留第一次出现的条目与它的能力提示。
 - 读取三层：文件不存在静默给空；损坏或 I/O 错误记录日志给空（写入时损坏文件会被重建，errno 类错误则写入失败）；写入走串行链与 `write-file-atomic`。模型框始终可手输。
 
 - 模型框是可搜索的单选列表：聚焦或点 ▾ 总是显示该服务商的完整目录，不被已有值过滤，开始输入后才过滤；↑/↓ 移动、Enter 选中、Esc 只收起列表（不关对话框）；没列出的名字照原样使用；内置刷新按钮。目录里没有的能力标签（缓存、视觉）不显示，因为服务商的模型接口只给 id。
@@ -210,12 +211,13 @@ R-PROV-24。见 tests/renderer/model-flow.test.tsx、tests/renderer/settings.tes
 - `ModelRequest.systemBlocks` / `stableContext` 只描述 `systemPrompt` / 首条用户消息怎样分段，文本本身不变。分块拼接必须等于 `systemPrompt`，否则忽略分块。
 - 对话（`chat_primary`）系统提示分两层：第 1 层是跨会话稳定的基础指令与大纲，第 2 层是本会话的摘录等；追加或替换摘录不改变第 1 层的字节。
 - 路由、待答、框架、影响审计把「稳定列表」放在首条消息开头，变化的问题放在末尾，并设置 `stableContext`。
+- Anthropic 协议在发送前丢掉内容数组里的空文本块（API 拒绝空块，带缓存标记时更是）。
 - Anthropic 协议最多 4 个断点：系统分层、稳定前缀（≥3000 字符才单独分块）、历史倒数第二条；结构化输出后缀作为独立的不缓存块。
 
 R-PROV-25。见 tests/node/providers/http.test.ts、tests/node/learning/engine.test.ts。
 
 ### R-PROV-26 prompt_cache_key
 - 路由器按「工作区根 + 档位」生成 `sinter:<sha256(root)前8位>:<fast|main>`（`chat_primary` 为 main，其余为 fast），调用方没有指定时加到请求上。
-- OpenAI 协议发送 `prompt_cache_key`；服务商返回 400 并指出该参数不被支持时，记住并去掉后重试，其它服务商不受影响。
+- OpenAI 协议发送 `prompt_cache_key`；每次尝试先固定它发出时的限制快照，400 按这份快照判断是否要降级（别的调用中途学到的限制不会让这次的 400 变成失败）；服务商返回 400 并指出该参数不被支持时，记住并去掉后重试，其它服务商不受影响。
 
 R-PROV-26。见 tests/node/providers/model-catalog.test.ts、tests/node/providers/http.test.ts。

@@ -76,7 +76,9 @@ export class ModelCatalog {
 
   /** Ids are de-duplicated and sorted; `models` keeps the capability hints of the first occurrence. */
   set(providerId: string, source: CatalogEntry['source'], models: CatalogModel[], now = new Date()): Promise<CatalogEntry> {
-    const unique = [...new Map(models.filter((m) => m.id).map((m) => [m.id, m])).values()].sort((a, b) => a.id.localeCompare(b.id))
+    const first = new Map<string, CatalogModel>()
+    for (const m of models) if (m.id && !first.has(m.id)) first.set(m.id, m)
+    const unique = [...first.values()].sort((a, b) => a.id.localeCompare(b.id))
     const entry: CatalogEntry = { fetchedAt: now.toISOString(), source, models: unique }
     return this.update((c) => ({ ...c, [providerId]: entry })).then(() => entry)
   }

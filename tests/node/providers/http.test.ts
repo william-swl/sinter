@@ -189,6 +189,48 @@ describe('HTTP providers', () => {
     }
   })
 
+  it('[R-PROV-26] a 400 is read against what that attempt sent: a limit another call learned meanwhile does not turn the answer into a failure', async () => {
+    const seen: boolean[] = []
+    let first = true
+    const slow = createServer((rq, rs) => {
+      let body = ''
+      rq.on('data', (c) => (body += c)).on('end', () => {
+        const has = 'stream_options' in JSON.parse(body)
+        seen.push(has)
+        if (has) {
+          const answer = () => rs.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'Unrecognized request argument supplied: stream_options' } }))
+          // The first call's refusal arrives late, after the second call has already learned the limit.
+          if (first) return void ((first = false), setTimeout(answer, 150))
+          return answer()
+        }
+        const chunk = (o: object) => `data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', created: 1, model: 'm', ...o })}\n\n`
+        sse(rs, [chunk({ choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }] }), 'data: [DONE]\n\n'])
+      })
+    })
+    await new Promise<void>((r) => slow.listen(0, '127.0.0.1', () => r()))
+    try {
+      const p = createHttpProvider({ id: 'gw', type: 'gateway', protocol: 'openai_compatible', baseURL: `http://127.0.0.1:${(slow.address() as AddressInfo).port}/v1` })
+      const a = p.invoke(req)
+      await new Promise((r) => setTimeout(r, 30))
+      const b = p.invoke(req)
+      expect((await Promise.all([a, b])).map((r) => r.text)).toEqual(['ok', 'ok'])
+    } finally {
+      await new Promise<void>((r) => slow.close(() => r()))
+    }
+  })
+
+  it('[R-PROV-25] empty text blocks are dropped before a cache mark could land on one', () => {
+    const parts = anthropicRequestParts({
+      ...req,
+      messages: [
+        { role: 'user', content: 'Q1' },
+        { role: 'assistant', content: [{ type: 'text', text: 'A1' }, { type: 'text', text: '' }] },
+        { role: 'user', content: 'Q2' }
+      ]
+    })
+    expect(parts.messages[1]).toEqual({ role: 'assistant', content: [{ type: 'text', text: 'A1', cache_control: { type: 'ephemeral' } }] })
+  })
+
   it('[R-PROV-23] a health check lists the model ids, de-duplicated and sorted', async () => {
     nextStatus = 200
     const result = await createHttpProvider({ id: 'gw', type: 'gateway', protocol: 'openai_compatible', baseURL: `${base}/v1` }).healthCheck()

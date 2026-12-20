@@ -203,6 +203,42 @@ describe('settings service', () => {
     expect(Object.keys(await catalog.read())).not.toContain('openai')
   })
 
+  it('[R-PROV-23] a list that arrives after its provider was removed or replaced is dropped; removing a project provider never hands its list to a shared one of the same name', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    let asked!: () => void
+    const reached = new Promise<void>((r) => (asked = r))
+    const slow = createServer((_, res) => {
+      asked()
+      void gate.then(() => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ id: 'late', object: 'model' }], has_more: false })))
+    })
+    await new Promise<void>((r) => slow.listen(0, '127.0.0.1', r))
+    try {
+      const slowBase = `http://127.0.0.1:${(slow.address() as AddressInfo).port}/v1`
+      await globals.update((c) => ({ ...c, providers: { ...c.providers, late: { type: 'gateway', protocol: 'openai_compatible', base_url: slowBase } } }))
+      const pending = service.refreshModels('late')
+      await reached
+      await service.removeProvider('late')
+      release()
+      expect(await pending).toMatchObject({ ok: false, models: [] })
+      expect(Object.keys(await catalog.read())).not.toContain('late')
+    } finally {
+      release()
+      await new Promise<void>((r) => slow.close(() => r()))
+    }
+    // The project defines its own "dup" and has a list for it; a shared "dup" also exists.
+    await globals.update((c) => ({ ...c, providers: { ...c.providers, dup: { type: 'gateway', protocol: 'openai_compatible', base_url: base } } }))
+    await writeFile(join(dir, 'project', CONFIG_FILE), `providers:\n  dup: { type: gateway, protocol: openai_compatible, base_url: "http://127.0.0.1:9/v1" }\n`)
+    await catalog.set('dup', 'http', [{ id: 'project-only' }])
+    await service.removeProvider('dup')
+    expect((await catalog.read()).dup!.models.map((m) => m.id)).toEqual(['a', 'b'])
+    // Without a shared one, nothing stays behind.
+    await writeFile(join(dir, 'project', CONFIG_FILE), `providers:\n  solo: { type: gateway, protocol: openai_compatible, base_url: "http://127.0.0.1:9/v1" }\n`)
+    await catalog.set('solo', 'http', [{ id: 'x' }])
+    await service.removeProvider('solo')
+    expect(Object.keys(await catalog.read())).not.toContain('solo')
+  })
+
   it('[R-PROV-23] a test of a saved provider keeps the list it fetched; a provider that is not saved keeps nothing; a missing key is reported, not thrown', async () => {
     await service.saveProvider({ id: 'gw', type: 'gateway', protocol: 'openai_compatible', base_url: base })
     await catalog.remove('gw')

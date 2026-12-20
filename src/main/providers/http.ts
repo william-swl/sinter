@@ -49,11 +49,14 @@ function openaiContent(content: string | ContentBlock[]): OpenAI.Chat.ChatComple
 
 function anthropicContent(content: string | ContentBlock[]): Anthropic.MessageParam['content'] {
   if (typeof content === 'string') return content
-  return content.map((b) =>
-    b.type === 'text'
-      ? { type: 'text' as const, text: b.text }
-      : { type: 'image' as const, source: { type: 'base64' as const, media_type: b.mediaType as 'image/png', data: b.dataBase64 } }
-  )
+  // An empty text block is refused by the API, and more so when it carries a cache mark.
+  return content
+    .filter((b) => b.type !== 'text' || b.text)
+    .map((b) =>
+      b.type === 'text'
+        ? { type: 'text' as const, text: b.text }
+        : { type: 'image' as const, source: { type: 'base64' as const, media_type: b.mediaType as 'image/png', data: b.dataBase64 } }
+    )
 }
 
 const HEALTH_TIMEOUT_MS = 8000
@@ -193,18 +196,20 @@ export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
           let stream
           // A gateway may reject the optional fields one at a time, so up to three corrections are made.
           for (let attempt = 0; ; attempt++) {
+            // What this attempt is sent with is fixed first: another call may learn a limit meanwhile, and the answer must be read against what was actually sent.
+            const sent = { ...unsupported }
             try {
-              stream = await create(unsupported)
+              stream = await create(sent)
               break
             } catch (e) {
               // Only a 400 that names stream_options or response_format / json_schema is about them; any other 400
               // (context too long, wrong model, content filter) is a real answer and is raised as it is.
               const named = (e as { status?: number }).status === 400 ? unsupportedFeatures((e as { message?: string }).message ?? '') : { usage: false, schema: false, cacheKey: false }
-              const next = { usage: unsupported.usage || named.usage, schema: unsupported.schema || (named.schema && !!req.jsonSchema), cacheKey: unsupported.cacheKey || (named.cacheKey && !!req.cacheKey) }
-              if (attempt >= 3 || (next.usage === unsupported.usage && next.schema === unsupported.schema && next.cacheKey === unsupported.cacheKey)) throw e
-              unsupported.usage = next.usage
-              unsupported.schema = next.schema
-              unsupported.cacheKey = next.cacheKey
+              const next = { usage: sent.usage || named.usage, schema: sent.schema || (named.schema && !!req.jsonSchema), cacheKey: sent.cacheKey || (named.cacheKey && !!req.cacheKey) }
+              if (attempt >= 3 || (next.usage === sent.usage && next.schema === sent.schema && next.cacheKey === sent.cacheKey)) throw e
+              unsupported.usage ||= next.usage
+              unsupported.schema ||= next.schema
+              unsupported.cacheKey ||= next.cacheKey
             }
           }
           let text = ''

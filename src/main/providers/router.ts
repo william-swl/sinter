@@ -40,6 +40,8 @@ export interface RouterOptions {
   onCircuitChange?: (state: CircuitState) => void
   /** R-PROV-26: what tells this workspace's calls from another's in a shared service's prompt cache (its folder); without it no cache key is sent. */
   cacheScope?: string
+  /** R-OBS-08: what an earlier router of the same workspace counted, so changing a setting does not reset the totals. */
+  initialUsage?: TaskCacheStats[]
 }
 
 export type RouterRequest = Omit<ModelRequest, 'traceId' | 'taskType' | 'model'>
@@ -72,6 +74,7 @@ export class ProviderRouter {
   constructor(private readonly opts: RouterOptions) {
     this.limit = pLimit(opts.config.execution.max_concurrency)
     this.now = opts.now ?? Date.now
+    for (const u of opts.initialUsage ?? []) this.usage.set(u.task, { ...u })
     this.sleep =
       opts.sleep ??
       ((ms, signal) =>
@@ -169,7 +172,8 @@ export class ProviderRouter {
         // A call that waited in the queue past its cancellation never reaches the provider.
         if (req.signal?.aborted) throw new ProviderError('Request aborted', false)
         const result = await provider.invoke(req, onChunk)
-        this.failures.delete(providerId)
+        // R-PROV-04: only a background success says the provider recovered; a chat reply is not what the count was counting.
+        if (isBackground(req.taskType)) this.failures.delete(providerId)
         this.logCall(provider, req, attempt, { result }, queueMs)
         if (isBackground(req.taskType)) this.recordTokens(req.taskType, result)
         return result

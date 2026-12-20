@@ -53,4 +53,25 @@ describe('framework web search', () => {
     aborted.abort()
     expect(await reason(page(async (url) => ({ url, title: 'r', markdown: results })), opts({ signal: aborted.signal }))).toBe('timeout')
   })
+
+  it('[R-FW-03] an ordinary query about anomalies is not a check page; only the engine’s own challenge is', () => {
+    expect(blockedReason('anomaly detection - Results', '[Anomaly detection in time series](https://example.com/a)')).toBeNull()
+    expect(blockedReason('DuckDuckGo', 'Unfortunately, bots use DuckDuckGo too. Select all squares containing a duck.')).toBe('captcha')
+  })
+
+  it('[R-FW-03] images are not results, addresses may hold parentheses, and only the engine’s own hosts are dropped', () => {
+    const md = [
+      '![logo](https://example.com/logo.png)',
+      '[Mouse (biology)](https://en.wikipedia.org/wiki/Mouse_(biology))',
+      'About the animal.',
+      '[Notduck](https://notduckduckgo.com/x)',
+      '[Help](https://help.duckduckgo.com/y)'
+    ].join('\n')
+    expect(parseSearchResults(md).map((h) => h.url)).toEqual(['https://en.wikipedia.org/wiki/Mouse_(biology)', 'https://notduckduckgo.com/x'])
+  })
+
+  it('[R-FW-03] a redirect to an address the browser refused ends the search as blocked', async () => {
+    const refused = page(async () => Promise.reject(new Error('Blocked address')))
+    await expect(webSearch(refused, ['q'], opts())).rejects.toMatchObject({ reason: 'blocked' })
+  })
 })

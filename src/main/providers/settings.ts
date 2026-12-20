@@ -46,6 +46,25 @@ const routeOf = (r: { provider: string; model: string; family?: string | undefin
 export class SettingsService {
   constructor(private readonly deps: SettingsDeps) {}
 
+  /**
+   * R-PROV-23: a list fetched from a provider may only be stored if nothing about that provider changed while it was on its way.
+   * Every fetch takes a new number for its provider; saving, removing or going back to the shared settings takes one too, so the older answers are dropped.
+   */
+  private readonly catalogSeq = new Map<string, number>()
+  private bump(id: string): number {
+    const n = (this.catalogSeq.get(id) ?? 0) + 1
+    this.catalogSeq.set(id, n)
+    return n
+  }
+  private bumpAll(): void {
+    for (const id of [...this.catalogSeq.keys()]) this.bump(id)
+  }
+  private async storeModels(id: string, seq: number, source: 'http' | 'cli', models: string[]): Promise<{ models: string[]; fetchedAt: string } | null> {
+    if (this.catalogSeq.get(id) !== seq || !(await this.known(id)) || this.catalogSeq.get(id) !== seq) return null
+    const entry = await this.deps.catalog.set(id, source, models.map((m) => ({ id: m })))
+    return { models: entry.models.map((m) => m.id), fetchedAt: entry.fetchedAt }
+  }
+
   private async projectRaw(): Promise<{ routing: Record<string, unknown>; providers: Record<string, unknown> } | null> {
     const project = this.deps.project()
     if (!project) return null
@@ -116,9 +135,14 @@ export class SettingsService {
     if (!project) throw new Error('No project is open')
     const text = (await readOptional(join(project.root, CONFIG_FILE))) ?? ''
     const doc = parseDocument(text)
+    const own = Object.keys((await this.projectRaw())?.providers ?? {})
+    this.bumpAll()
     doc.deleteIn(['providers'])
     doc.deleteIn(['routing'])
     await project.writer.commit([{ path: CONFIG_FILE, content: String(doc) }], { actor: 'user', reason: 'use shared provider settings' })
+    // The providers only this project defined are gone, and so are the lists kept for them.
+    const globalNow = await this.deps.globals.load()
+    for (const id of own) if (!globalNow.config.providers[id]) await this.deps.catalog.remove(id)
     await this.deps.changed()
   }
 
@@ -131,6 +155,7 @@ export class SettingsService {
           ? { type: 'gateway', protocol: v.protocol, base_url: v.base_url }
           : { type: 'api_key', protocol: v.protocol, ...(v.base_url ? { base_url: v.base_url } : {}) }
     if (v.type === 'cli' && !(await commandExists(v.command, await this.deps.env()))) throw new Error(`Command "${v.command}" was not found on your PATH`)
+    this.bump(v.id)
     // The key first: if it cannot be stored securely nothing else changes. If the settings then fail to save, the previous key is put back.
     const undoKey = v.type === 'api_key' && v.api_key?.trim() ? await this.deps.keys.set(v.id, v.api_key) : null
     try {
@@ -167,6 +192,7 @@ export class SettingsService {
   async removeProvider(id: string): Promise<void> {
     // A provider this project defines for itself is removed from the project, which brings back a shared one of the same name.
     const project = this.deps.project()
+    this.bump(id)
     if ((await this.projectRaw())?.providers[id] !== undefined && project) {
       const text = await readFile(join(project.root, CONFIG_FILE), 'utf-8')
       const doc = parseDocument(text)
@@ -181,11 +207,12 @@ export class SettingsService {
       // A key saved for a provider that only this project defined has no owner left; a shared provider of the same name keeps its key.
       // A providers.yaml that cannot be read says nothing about which keys are still wanted: nothing is deleted then.
       const globalNow = await this.deps.globals.load()
-      if (globalNow.errors.length === 0 && !globalNow.config.providers[id]) {
-        await this.deps.keys.remove(id)
-        await this.deps.catalog.remove(id)
-      }
-      return this.deps.changed()
+      if (globalNow.errors.length === 0 && !globalNow.config.providers[id]) await this.deps.keys.remove(id)
+      // The list kept for the project's own provider is never handed on to a shared one of the same name; that one is asked again.
+      await this.deps.catalog.remove(id)
+      await this.deps.changed()
+      if (globalNow.config.providers[id]) await this.refreshModels(id).catch((e) => this.deps.logger?.(`model catalog: ${id} not refreshed (${(e as Error).message})`))
+      return
     }
     const own = (await this.projectRaw())?.routing ?? {}
     await this.deps.globals.update((config) => {
@@ -247,9 +274,10 @@ export class SettingsService {
     }
     if (!key) return { ok: false, detail: 'No API key', problem: { kind: 'key_missing', env: '' } }
     const provider = createHttpProvider({ id: v.id ?? 'test', type: 'gateway', protocol: v.protocol, ...(v.base_url ? { baseURL: v.base_url } : {}), apiKey: async () => key })
+    const seq = v.id ? this.bump(v.id) : 0
     const result = await provider.healthCheck()
-    // R-PROV-23: a provider that is already saved keeps the list this test just fetched.
-    if (result.ok && result.models && v.id && (await this.known(v.id))) await this.deps.catalog.set(v.id, 'http', result.models.map((id) => ({ id }))).catch((e) => this.deps.logger?.(`model catalog: not saved (${(e as Error).message})`))
+    // R-PROV-23: a provider that is already saved keeps the list this test just fetched, unless it was changed or removed meanwhile.
+    if (result.ok && result.models && v.id) await this.storeModels(v.id, seq, 'http', result.models).catch((e) => this.deps.logger?.(`model catalog: not saved (${(e as Error).message})`))
     return { ok: result.ok, detail: result.detail ?? '', ...(result.problem ? { problem: result.problem } : {}) }
   }
 
@@ -272,16 +300,22 @@ export class SettingsService {
     const before = (await this.deps.catalog.read())[id]
     const kept = (): RefreshResult => ({ ok: false, models: before?.models.map((m) => m.id) ?? [], fetchedAt: before?.fetchedAt ?? '' })
     const env = await this.deps.env()
-    if (p.type === 'cli') {
-      const entry = await this.deps.catalog.set(id, 'cli', (await cliModels(cliDialect(p.command), env)).map((m) => ({ id: m })))
-      return { ok: true, models: entry.models.map((m) => m.id), fetchedAt: entry.fetchedAt }
+    const seq = this.bump(id)
+    const stored = async (source: 'http' | 'cli', models: string[]): Promise<RefreshResult> => {
+      const entry = await this.storeModels(id, seq, source, models)
+      // Changed or removed while the answer was on its way: the answer is dropped and what is stored now is reported.
+      if (!entry) {
+        const now = (await this.deps.catalog.read())[id]
+        return { ok: false, models: now?.models.map((m) => m.id) ?? [], fetchedAt: now?.fetchedAt ?? '' }
+      }
+      return { ok: true, ...entry }
     }
+    if (p.type === 'cli') return stored('cli', await cliModels(cliDialect(p.command), env))
     const envName = p.type === 'api_key' ? p.api_key_env : undefined
     const key = p.type === 'gateway' ? 'sk-local-gateway' : (envName ? env[envName] : undefined) || (await this.deps.keys.get(id))
     if (!key) return { ...kept(), detail: 'No API key', problem: { kind: 'key_missing', env: envName ?? '' } }
     const result = await createHttpProvider({ id, type: 'gateway', protocol: p.protocol, ...(p.base_url ? { baseURL: p.base_url } : {}), apiKey: async () => key }).healthCheck()
     if (!result.ok || !result.models) return { ...kept(), ...(result.detail ? { detail: result.detail } : {}), ...(result.problem ? { problem: result.problem } : {}) }
-    const entry = await this.deps.catalog.set(id, 'http', result.models.map((m) => ({ id: m })))
-    return { ok: true, models: entry.models.map((m) => m.id), fetchedAt: entry.fetchedAt }
+    return stored('http', result.models)
   }
 }

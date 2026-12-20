@@ -26,7 +26,7 @@ export const MAX_HITS = 8
 export const SEARCH_TIMEOUT_MS = 20_000
 const SNIPPET_CHARS = 240
 
-const CHECK_PAGE = /captcha|are you (a )?human|unusual traffic|verify you are|人机验证|验证码|安全验证|robot check|anomaly/i
+const CHECK_PAGE = /captcha|are you (a )?human|unusual traffic|verify you are|人机验证|验证码|安全验证|robot check|bots use duckduckgo too|select all squares|anomaly-modal/i
 const LOGIN_PAGE = /sign in to continue|log in to continue|请先登录|登录后/i
 
 /** R-FW-03: what a page that is not a result list says about why. */
@@ -51,15 +51,18 @@ function unwrap(href: string): string | null {
 
 /** R-FW-03: `[title](address)` links of the page, minus the engine's own, each with the text that follows as its snippet. */
 export function parseSearchResults(markdown: string, max = MAX_HITS): SearchHit[] {
-  const engine = new URL(SEARCH_URL).hostname
+  const engine = 'duckduckgo.com'
   const lines = markdown.split('\n')
   const hits: SearchHit[] = []
   const seen = new Set<string>()
   for (const [i, line] of lines.entries()) {
-    const m = /\[([^\]]{3,200})\]\(([^)\s]+)[^)]*\)/.exec(line)
+    // An image (`![alt](src)`) is not a result, and an address may hold balanced parentheses (`…/Foo_(bar)`).
+    const m = /(?<!!)\[([^\]]{3,200})\]\(((?:[^()\s]|\([^()\s]*\))+)[^)]*\)/.exec(line)
     if (!m) continue
     const url = unwrap(m[2]!)
-    if (!url || new URL(url).hostname === engine || seen.has(url)) continue
+    if (!url) continue
+    const host = new URL(url).hostname
+    if (host === engine || host.endsWith(`.${engine}`) || seen.has(url)) continue
     seen.add(url)
     const snippet = lines
       .slice(i + 1, i + 4)
@@ -90,7 +93,8 @@ export async function webSearch(page: SearchPage, queries: string[], opts: WebSe
       read = await page.open(SEARCH_URL + encodeURIComponent(query), opts.signal)
     } catch (e) {
       if (e instanceof SearchDegraded) throw e
-      throw new SearchDegraded(opts.signal.aborted || /timed? ?out/i.test((e as Error).message) ? 'timeout' : 'offline')
+      const message = (e as Error).message
+      throw new SearchDegraded(opts.signal.aborted || /timed? ?out/i.test(message) ? 'timeout' : /blocked address/i.test(message) ? 'blocked' : 'offline')
     }
     if (!(await opts.isPublic(read.url))) throw new SearchDegraded('blocked')
     const blocked = blockedReason(read.title, read.markdown)

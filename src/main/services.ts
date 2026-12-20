@@ -12,7 +12,7 @@ import { readLogs } from './observability/logger'
 import { saveState } from './workspace/state'
 import type { QueueItem, TimelineEntry } from '../shared/schema'
 import type { IpcEventName, IpcEventPayloads, OpenFailure, OpenResult } from '../shared/ipc'
-import type { CompilerState, ImportResult, IngestStatus, ProviderHealth, ProviderStatus, RecentWorkspace, SessionView, WorkspaceView } from '../shared/workspace'
+import type { CompilerState, ImportResult, IngestStatus, ProviderHealth, ProviderStatus, RecentWorkspace, TaskCacheStats, SessionView, WorkspaceView } from '../shared/workspace'
 import { LearningEngine } from './learning/engine'
 import { createClaim, draftClaim, readClaim, setClaimStatus, updateClaim } from './learning/claims'
 import { handleChallenge, markRigorVerified, runRigor } from './audit/rigor'
@@ -170,17 +170,19 @@ export class AppServices {
     await ws.reloadConfig(global)
     // The workspace was switched, or a newer reload started, while this one was reading: it is not this one's to apply.
     if (this.manager.current !== ws || seq !== this.settingsSeq) return
+    const usage = this.router?.backgroundUsage()
     this.detachRouter()
-    this.attachRouter(ws)
+    this.attachRouter(ws, usage)
   }
 
-  private attachRouter(ws: Workspace): void {
+  private attachRouter(ws: Workspace, initialUsage?: TaskCacheStats[]): void {
     const env = this.hooks.env ?? loginShellEnv
     const providers = createProviders(ws.config, env, this.keys)
     this.router = new ProviderRouter({
       config: ws.config,
       providers,
       cacheScope: ws.root,
+      ...(initialUsage ? { initialUsage } : {}),
       logger: ws.logger,
       onCircuitChange: (circuit) => this.setStatus({ ...this.status, circuit })
     })

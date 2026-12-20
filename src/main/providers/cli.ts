@@ -48,6 +48,8 @@ export function cliArgs(dialect: CliDialect, req: ModelRequest, imagePaths: stri
     ]
   return [
     '-p',
+    // R-PROV-15: images reach Claude as base64 blocks of one JSON line on stdin, so the input format is stream-json too.
+    ...(hasImages(req.messages) ? ['--input-format', 'stream-json'] : []),
     '--output-format', 'stream-json',
     '--verbose',
     '--include-partial-messages',
@@ -64,7 +66,36 @@ function cliStdin(dialect: CliDialect, req: ModelRequest, imageCount = 0): strin
     const prompt = transcript || (imageCount ? `Analyze the ${imageCount} attached image(s).` : '')
     return system ? `<system>\n${system}\n</system>\n\n${prompt}` : prompt
   }
-  return transcript
+  return hasImages(req.messages) ? claudeImageMessage(req) : transcript
+}
+
+const CLAUDE_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+
+/** R-PROV-15: the whole request as one `user` line of Claude's stream-json input: the labelled transcript and the images, in the order they came. */
+export function claudeImageMessage(req: ModelRequest): string {
+  const content: ({ type: 'text'; text: string } | { type: 'image'; source: { type: 'base64'; media_type: string; data: string } })[] = []
+  let n = 0
+  for (const m of req.messages) {
+    const label = m.role === 'user' ? 'User' : 'Assistant'
+    const blocks = typeof m.content === 'string' ? [{ type: 'text' as const, text: m.content }] : m.content
+    let labelled = false
+    for (const b of blocks) {
+      if (b.type === 'text') {
+        content.push({ type: 'text', text: labelled ? b.text : `${label}: ${b.text}` })
+        labelled = true
+        continue
+      }
+      n++
+      if (!CLAUDE_IMAGE_TYPES.includes(b.mediaType)) throw new ProviderError(`Claude image ${n} is ${b.mediaType}; only PNG, JPEG, WebP and GIF are accepted`, false)
+      if (!b.dataBase64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b.dataBase64)) throw new ProviderError(`Claude image ${n} is not valid base64`, false)
+      if (!labelled) {
+        content.push({ type: 'text', text: `${label}:` })
+        labelled = true
+      }
+      content.push({ type: 'image', source: { type: 'base64', media_type: b.mediaType, data: b.dataBase64 } })
+    }
+  }
+  return `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`
 }
 
 export interface ParseState {
@@ -200,7 +231,7 @@ interface PreparedImages {
 
 /** R-PROV-15: materialize PNG blocks as user-only temporary files, preserving block order. */
 async function prepareImages(req: ModelRequest, dialect: CliDialect): Promise<PreparedImages> {
-  const blocks = imageBlocks(req)
+  const blocks = dialect === 'codex' ? imageBlocks(req) : []
   const longSystem = dialect === 'claude' && effectiveSystemPrompt(req).length > MAX_ARG_SYSTEM_CHARS
   if (!blocks.length && !longSystem) return { paths: [], cleanup: async () => {} }
   const dir = await mkdtemp(join(tmpdir(), IMAGE_TEMP_PREFIX))
@@ -262,7 +293,8 @@ export function createCliProvider(opts: CliProviderOptions): ModelProvider {
     },
 
     async invoke(req, onChunk) {
-      if (dialect === 'claude' && hasImages(req.messages)) throw new ProviderError('Claude CLI providers do not accept image input; route image tasks to Codex or an HTTP provider', false)
+      // R-PROV-15: a malformed image is refused before any process starts.
+      if (dialect === 'claude' && hasImages(req.messages)) claudeImageMessage(req)
       if (req.signal?.aborted) throw new ProviderError('Request aborted', false)
       const prepared = await prepareImages(req, dialect)
       let env

@@ -133,6 +133,18 @@ describe('ProviderRouter', () => {
     expect(circuit).toEqual([tripped])
   })
 
+  it('[R-PROV-04] a chat reply that succeeds between background failures does not reset their count', async () => {
+    let mode: 'fail' | 'ok' = 'fail'
+    const { router } = setup(() => (mode === 'fail' ? Promise.reject(new ProviderError('x', false)) : Promise.resolve(ok())))
+    await expect(router.invoke('queue_resolver', ask)).rejects.toThrow()
+    await expect(router.invoke('queue_resolver', ask)).rejects.toThrow()
+    mode = 'ok'
+    await router.invoke('chat_primary', ask)
+    mode = 'fail'
+    await expect(router.invoke('queue_resolver', ask)).rejects.toThrow()
+    expect(router.circuitState.open).toBe(true)
+  })
+
   it('[R-PROV-04] only the failing provider is paused; another provider keeps its background calls, and resuming one provider leaves the others', async () => {
     const bad = fakeProvider(() => Promise.reject(new ProviderError('x', false)))
     const good = fakeProvider(async () => ok())
@@ -265,6 +277,16 @@ describe('ProviderRouter', () => {
     await router.invoke('queue_resolver', ask)
     await router.invoke('chat_primary', ask)
     expect(router.backgroundUsage()).toEqual([{ task: 'queue_resolver', calls: 2, input: 200, cacheRead: 80 }])
+  })
+
+  it('[R-OBS-08] a router built after a settings change carries on from the totals of the one it replaces', async () => {
+    const result = (input: number, cached: number): ModelResult => ({ text: 'x', usage: { ttftMs: 1, durationMs: 1, inputTokens: input, outputTokens: 1, cacheReadTokens: cached, cacheCreationTokens: 0 } })
+    const first = setup(async () => result(100, 50))
+    await first.router.invoke('queue_resolver', ask)
+    const next = new ProviderRouter({ config: config(), providers: new Map([['fake', fakeProvider(async () => result(100, 100))]]), initialUsage: first.router.backgroundUsage() })
+    await next.invoke('queue_resolver', ask)
+    expect(next.backgroundUsage()).toEqual([{ task: 'queue_resolver', calls: 2, input: 200, cacheRead: 150 }])
+    expect(first.router.backgroundUsage()[0]!.calls).toBe(1)
   })
 
   it('[R-PROV-14] cache hit rate is cached tokens over all prompt tokens', () => {
