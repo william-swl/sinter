@@ -114,13 +114,14 @@ it('[R-DESK-24] a retryable failure offers Retry; model tasks use the learner’
   expect(taskName(i18n.t, 'unknown_task')).toBe('unknown_task')
 })
 
-it('[R-DESK-24] the status bar shows counts and a copyable path, and no trace id or cache rate', async () => {
+it('[R-DESK-24] the status bar shows counts, a copyable path and the always-visible cache indicator, and no trace id', async () => {
   const writeText = vi.fn(async () => {})
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
   render(<StatusBar />)
   const view = useWorkspace.getState().view!
   expect(screen.getByTestId('workspace-stats')).toHaveTextContent(`${view.concepts.length} concepts · ${view.raw.length} sources`)
   expect(screen.queryByTestId('trace-id')).not.toBeInTheDocument()
+  expect(screen.getByTestId('cache-status')).toBeInTheDocument()
   await act(async () => void fireEvent.click(screen.getByTestId('workspace-path')))
   expect(writeText).toHaveBeenCalledWith(view.displayPath)
   expect(screen.getByTestId('workspace-path')).toHaveTextContent('Path copied')

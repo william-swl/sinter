@@ -5,6 +5,7 @@ import { useWorkspace } from '../store/workspace'
 import { useLearning } from '../store/learning'
 import { toast } from '../store/toasts'
 import { pathParts } from '../ui/path'
+import { CacheStatus } from './CacheStatus'
 
 /** `/Users/me/very/long/path/project` → `/Users/me/…/project`: the start and the workspace's own name stay. */
 export function middleEllipsis(path: string, max = 48): string {
@@ -70,6 +71,7 @@ export function StatusBar() {
       </div>
       <div className="flex items-center gap-3 shrink-0">
         {view && compiler.state === 'running' && <span data-testid="status-syncing">{t('status.syncing')}</span>}
+        {view && <CacheStatus />}
         <span className="font-mono-num text-xs" data-testid="app-version">
           {version && t('status.version', { version })}
         </span>

@@ -107,7 +107,7 @@ it('[R-ING-24] a failed delete keeps the confirmation open for another try; a ro
 })
 
 it('[R-OBS-08] the details close on Escape only when nothing above them took the key, and follow the button when the window resizes', async () => {
-  vi.mocked(fake().cacheStats).mockResolvedValue({ sessions: [], background: [] })
+  vi.mocked(fake().cacheStats).mockResolvedValue({ sessions: [], background: [], summary: { input: 0, cacheRead: 0, savedTokens: 0, hitRate: null, turns: 0 } })
   const user = userEvent.setup()
   render(<CacheStatus />)
   await user.click(screen.getByRole('button', { name: /Cache/ }))

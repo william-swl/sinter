@@ -1,5 +1,13 @@
-import type { SessionCacheStats } from '../../shared/workspace'
+import { savedTokens, type CacheStats, type SessionCacheStats, type TaskCacheStats } from '../../shared/workspace'
 import type { SessionFile } from './session-file'
+
+/** R-OBS-08: the whole workspace in one line — replies of every session plus background calls; `turns` is how many of those there were. */
+export function cacheSummary(sessions: SessionCacheStats[], background: TaskCacheStats[]): CacheStats['summary'] {
+  const input = sessions.reduce((n, s) => n + s.input, 0) + background.reduce((n, b) => n + b.input, 0)
+  const cacheRead = sessions.reduce((n, s) => n + s.cacheRead, 0) + background.reduce((n, b) => n + b.cacheRead, 0)
+  const turns = sessions.reduce((n, s) => n + s.turns, 0) + background.reduce((n, b) => n + b.calls, 0)
+  return { input, cacheRead, savedTokens: savedTokens(cacheRead), hitRate: input > 0 ? cacheRead / input : null, turns }
+}
 
 /** R-OBS-08: what a session's replies say about prompt-cache use. Failed and cancelled replies are not counted. */
 export function sessionCacheStats({ meta, messages }: SessionFile): SessionCacheStats {

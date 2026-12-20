@@ -251,6 +251,8 @@ export interface CacheStats {
   sessions: SessionCacheStats[]
   /** Background tasks since the app started. */
   background: TaskCacheStats[]
+  /** Everything above added together; `hitRate` is null before any prompt was counted. */
+  summary: { input: number; cacheRead: number; savedTokens: number; hitRate: number | null; turns: number }
 }
 
 export interface SessionView {

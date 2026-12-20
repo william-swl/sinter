@@ -247,6 +247,10 @@
   "cache": {
     "label": "Cache",
     "tip": "Prompt-cache hit, this session",
+    "tipAll": "Prompt-cache hit, whole workspace",
+    "saves": "saves {{n}}",
+    "summary": "Whole workspace: {{rate}} hit · about {{saved}} input tokens saved",
+    "adjust": "Adjust models and cache strategy",
     "title": "Cache hit",
     "current": "This session",
     "overall": "overall",

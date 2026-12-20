@@ -24,7 +24,7 @@ import { TaskError, toTaskProblem } from './problems'
 import { parseSlashQ } from './queue-machine'
 import { QueueStore, TransitionError } from './queue-store'
 import { findResolved } from './resolver'
-import { sessionCacheStats } from './cache-stats'
+import { cacheSummary, sessionCacheStats } from './cache-stats'
 import { parseSession, serializeSession, type SessionFile, type SessionMeta } from './session-file'
 import { summarizeSession } from './summarize'
 
@@ -327,7 +327,8 @@ export class LearningEngine {
       .filter((f): f is SessionFile => !!f)
       .sort((a, b) => b.meta.created_at.localeCompare(a.meta.created_at))
       .map(sessionCacheStats)
-    return { sessions, background: this.deps.router()?.backgroundUsage() ?? [] }
+    const background = this.deps.router()?.backgroundUsage() ?? []
+    return { sessions, background, summary: cacheSummary(sessions, background) }
   }
 
   async view(id: string): Promise<SessionView> {

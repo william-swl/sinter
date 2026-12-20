@@ -247,6 +247,10 @@
   "cache": {
     "label": "缓存",
     "tip": "当前会话提示缓存命中",
+    "tipAll": "提示缓存命中率（整个工作区）",
+    "saves": "省 {{n}}",
+    "summary": "整个工作区：命中 {{rate}} · 约省 {{saved}} 个输入 Token",
+    "adjust": "调整模型与缓存策略",
     "title": "缓存命中",
     "current": "当前会话",
     "overall": "累计",

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { CacheStats } from '../../shared/workspace'
+import { savedTokens, type CacheStats } from '../../shared/workspace'
 import { useLearning } from '../store/learning'
+import { useSettingsDialog } from '../store/settings'
 
 /** R-OBS-08: green from 80 %, amber from 50 %, red below; not judged before two recorded turns (turn one is a cold cache). */
 export function cacheLevel(hit: number | null, turns: number): 'none' | 'good' | 'mid' | 'low' {
@@ -12,10 +13,13 @@ export function cacheLevel(hit: number | null, turns: number): 'none' | 'good' |
 const DOT = { none: 'bg-blind', good: 'bg-mastered', mid: 'bg-exploring', low: 'bg-danger' } as const
 const pct = (hit: number | null) => (hit === null ? '—' : `${Math.round(hit * 100)}%`)
 const rate = (read: number, input: number) => (input > 0 ? read / input : null)
+const short = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n))
+/** At most one read of the numbers in this many milliseconds, however much work reports in. */
+export const REFRESH_MS = 1500
 
 /** Status-bar item and detail popover for prompt-cache use (prototype `cache-status`). */
-/** `placement` is the side the detail opens on: `top` above the button (default), `bottom` below it when there is no room above. */
-export function CacheStatus({ placement = 'top' }: { placement?: 'top' | 'bottom' } = {}) {
+/** The details open above the button: the status bar is at the bottom of the window. */
+export function CacheStatus() {
   const { t } = useTranslation()
   const [stats, setStats] = useState<CacheStats | null>(null)
   const [open, setOpen] = useState(false)
@@ -32,31 +36,39 @@ export function CacheStatus({ placement = 'top' }: { placement?: 'top' | 'bottom
     if (r.bottom < 0 || r.top > window.innerHeight || r.right < 0 || r.left > window.innerWidth) return false
     const width = Math.min(380, window.innerWidth - 16)
     const left = Math.min(Math.max(8, r.right - width), window.innerWidth - width - 8)
-    setPos(placement === 'top' ? { left, width, bottom: window.innerHeight - r.top + 4 } : { left, width, top: r.bottom + 4 })
+    setPos({ left, width, bottom: window.innerHeight - r.top + 4 })
     return true
-  }, [placement])
-  const load = useCallback(() => {
-    void window.sinter.cacheStats().then(setStats, () => {})
   }, [])
-  useEffect(() => {
-    load()
-    // The bar shows this session's own numbers, which only change with the session.
-    return window.sinter.on('session:changed', load)
+  // R-OBS-08: the numbers are shown in the status bar all the time, so they follow every kind of work, read at most once per REFRESH_MS.
+  const last = useRef(0)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const live = useRef(true)
+  const load = useCallback(() => {
+    last.current = Date.now()
+    void window.sinter.cacheStats().then((s) => live.current && setStats(s), () => {})
+  }, [])
+  const refresh = useCallback(() => {
+    const wait = REFRESH_MS - (Date.now() - last.current)
+    if (wait <= 0) return load()
+    timer.current ??= setTimeout(() => {
+      timer.current = null
+      load()
+    }, wait)
   }, [load])
+  useEffect(() => {
+    live.current = true
+    load()
+    const offs = [window.sinter.on('session:changed', refresh), window.sinter.on('compiler:changed', refresh), window.sinter.on('ingest:changed', refresh)]
+    return () => {
+      live.current = false
+      offs.forEach((off) => off())
+      if (timer.current) clearTimeout(timer.current)
+      timer.current = null
+    }
+  }, [load, refresh])
   useEffect(() => {
     if (!open) return
     load()
-    // While the details are open, background work (ingest, compiling) changes the task totals without any session
-    // changing, so those events refresh them too — at most about once a second, and not at all while the details are closed.
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const soon = () => {
-      if (timer) return
-      timer = setTimeout(() => {
-        timer = null
-        load()
-      }, 800)
-    }
-    const offs = [window.sinter.on('compiler:changed', soon), window.sinter.on('ingest:changed', soon)]
     const close = (e: KeyboardEvent | MouseEvent) => {
       if (e instanceof KeyboardEvent) {
         // Another layer (a dialog, a menu) already took this Esc.
@@ -78,8 +90,6 @@ export function CacheStatus({ placement = 'top' }: { placement?: 'top' | 'bottom
     return () => {
       window.removeEventListener('resize', follow)
       window.removeEventListener('scroll', follow, true)
-      offs.forEach((off) => off())
-      if (timer) clearTimeout(timer)
       document.removeEventListener('keydown', close)
       document.removeEventListener('mousedown', close)
     }
@@ -87,7 +97,11 @@ export function CacheStatus({ placement = 'top' }: { placement?: 'top' | 'bottom
 
   const current = stats?.sessions.find((s) => s.id === sessionId) ?? null
   const hit = current ? rate(current.cacheRead, current.input) : null
-  const level = cacheLevel(hit, current?.turns ?? 0)
+  // The open session's own numbers once it has a recorded reply; otherwise the whole workspace's.
+  const own = !!current && current.turns > 0
+  const shownHit = own ? hit : (stats?.summary.hitRate ?? null)
+  const shownSaved = own ? savedTokens(current.cacheRead) : (stats?.summary.savedTokens ?? 0)
+  const level = cacheLevel(shownHit, own ? current.turns : (stats?.summary.turns ?? 0))
 
   return (
     <div ref={root} className="relative" data-testid="cache-status">
@@ -95,7 +109,7 @@ export function CacheStatus({ placement = 'top' }: { placement?: 'top' | 'bottom
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={t('cache.tip')}
+        title={own ? t('cache.tip') : t('cache.tipAll')}
         className="inline-flex items-center gap-1.5 px-1.5 rounded hover:bg-ink/[0.06] aria-expanded:bg-ink/[0.06]"
         ref={trigger}
         onClick={() => {
@@ -106,8 +120,9 @@ export function CacheStatus({ placement = 'top' }: { placement?: 'top' | 'bottom
         <span className={`w-1.5 h-1.5 rounded-full ${DOT[level]}`} data-level={level} />
         <span>{t('cache.label')}</span>
         <span className="font-mono-num text-xs text-fg-2" data-testid="cache-value">
-          {pct(current && current.turns > 0 ? hit : null)}
+          {pct(shownHit)}
         </span>
+        {shownSaved > 0 && <span className="font-mono-num text-xs text-fg-3" data-testid="cache-saved">· {t('cache.saves', { n: short(shownSaved) })}</span>}
       </button>
       {open && (
         <div role="dialog" aria-label={t('cache.title')} style={pos} className="fixed max-h-[70vh] overflow-y-auto z-50 p-3 rounded-[10px] border border-line bg-elevated shadow-[var(--shadow-modal)] text-fg-body text-dense">
@@ -134,6 +149,7 @@ export function CacheStatus({ placement = 'top' }: { placement?: 'top' | 'bottom
               <p className="my-1 text-xs text-fg-3">{t('cache.empty')}</p>
             )}
             <p className="mt-1.5 text-xs text-fg-3">{t('cache.hint')}</p>
+            {stats && stats.summary.input > 0 && <p className="mt-1.5 text-xs text-fg-3" data-testid="cache-summary">{t('cache.summary', { rate: pct(stats.summary.hitRate), saved: stats.summary.savedTokens.toLocaleString() })}</p>}
           </section>
           {!!stats?.sessions.length && (
             <section className="mt-3 pt-2.5 border-t border-line-subtle">
@@ -151,6 +167,16 @@ export function CacheStatus({ placement = 'top' }: { placement?: 'top' | 'bottom
               ))}
             </section>
           )}
+          <button
+            type="button"
+            className="l-btn mt-3 w-full"
+            onClick={() => {
+              setOpen(false)
+              useSettingsDialog.getState().show()
+            }}
+          >
+            {t('cache.adjust')}
+          </button>
         </div>
       )}
     </div>

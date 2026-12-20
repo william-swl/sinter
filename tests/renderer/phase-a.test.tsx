@@ -195,16 +195,6 @@ it('[R-ING-24] a row with its own action (import, cancel, retry) lays the hover 
   expect(container.querySelector('.reveal-float')).toHaveClass('reveal-inline')
 })
 
-it('[R-OBS-08] the cache panel opens downward when asked to (the activity tab has no room above it)', async () => {
-  const { CacheStatus } = await import('../../src/renderer/shell/CacheStatus')
-  render(<CacheStatus placement="bottom" />)
-  fireEvent.click(screen.getByRole('button', { name: /Prompt cache|Cache/ }))
-  const panel = await screen.findByRole('dialog')
-  // Placed against the viewport: below the button when asked to, above it otherwise.
-  expect(panel.style.top).not.toBe('')
-  expect(panel.style.bottom).toBe('')
-})
-
 it('[R-DESK-12] activity: a slow earlier answer does not cover the newer list', async () => {
   const answers: ((rows: never) => void)[] = []
   vi.mocked(fake().logs).mockImplementation(() => new Promise((resolve) => answers.push(resolve as never)))

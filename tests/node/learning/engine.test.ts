@@ -8,7 +8,7 @@ import { readConceptFiles } from '../../../src/main/fs/concepts'
 import { InternalWrites, sha256 } from '../../../src/main/fs/internal-writes'
 import { Writer } from '../../../src/main/fs/writer'
 import { BlindSpotStreamFilter, parseBlindSpots } from '../../../src/main/learning/blind-spots'
-import { sessionCacheStats } from '../../../src/main/learning/cache-stats'
+import { cacheSummary, sessionCacheStats } from '../../../src/main/learning/cache-stats'
 import { candidateCount, routeCandidates } from '../../../src/main/learning/context'
 import { LearningEngine, SESSION_CONTEXT_DIR, type EngineNotice } from '../../../src/main/learning/engine'
 import { parseSession, serializeSession } from '../../../src/main/learning/session-file'
@@ -36,6 +36,11 @@ describe('cache statistics', () => {
   const file = (messages: object[]) => ({
     meta: { id: 's', title: 'T', concept_id: null, question_id: null, parent_session_id: null, created_at: '', summary: '', summary_final: false, summary_upto: null },
     messages: messages as never
+  })
+  it('[R-OBS-08] the workspace summary adds sessions and background calls, saves nine tenths of every cache read, and has no hit rate before any prompt', () => {
+    const session = { id: 's', title: 'T', turns: 2, input: 400, cacheRead: 200, last: 0.5, unrecorded: 0 }
+    expect(cacheSummary([session], [{ task: 'raw_router', calls: 3, input: 600, cacheRead: 600 }])).toEqual({ input: 1000, cacheRead: 800, savedTokens: 720, hitRate: 0.8, turns: 5 })
+    expect(cacheSummary([], [])).toEqual({ input: 0, cacheRead: 0, savedTokens: 0, hitRate: null, turns: 0 })
   })
   it('[R-OBS-08] weighs turns by tokens, skips failed replies and counts unrecorded ones apart', () => {
     const stats = sessionCacheStats(

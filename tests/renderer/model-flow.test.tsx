@@ -36,7 +36,7 @@ beforeEach(async () => {
   useToasts.setState({ toasts: [] })
   useSettingsDialog.setState({ open: true, task: null })
   vi.mocked(fake().settings.get).mockResolvedValue(view())
-  vi.mocked(fake().cacheStats).mockResolvedValue({ sessions: [{ id: 's', title: 'S', turns: 3, input: 1000, cacheRead: 800, last: 0.8, unrecorded: 0 }], background: [{ task: 'raw_router', calls: 4, input: 2000, cacheRead: 1000 }] })
+  vi.mocked(fake().cacheStats).mockResolvedValue({ sessions: [{ id: 's', title: 'S', turns: 3, input: 1000, cacheRead: 800, last: 0.8, unrecorded: 0 }], background: [{ task: 'raw_router', calls: 4, input: 2000, cacheRead: 1000 }], summary: { input: 0, cacheRead: 0, savedTokens: 0, hitRate: null, turns: 0 } })
 })
 
 describe('pipeline graph', () => {
