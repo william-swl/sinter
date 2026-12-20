@@ -258,6 +258,21 @@ describe('learning engine', () => {
     expect(await e.refreshFramework()).toBe('no_source')
   })
 
+  it('[R-FW-07] two framework updates at once run one after the other', async () => {
+    let active = 0
+    let most = 0
+    const { e } = await engine({
+      wiki_compiler: async () => {
+        most = Math.max(most, ++active)
+        await new Promise((r) => setTimeout(r, 40))
+        active--
+        return JSON.stringify({ concepts: [{ title: 'Heavy chain pairing', parent: 'KiH', summary: 's' }] })
+      }
+    })
+    expect(await Promise.all([e.refreshFramework(), e.refreshFramework()])).toEqual(['done', 'done'])
+    expect(most).toBe(1)
+  })
+
   it('[R-CTX-01] starts an isolated session with INDEX, routed excerpts and a logged assembly', async () => {
     const { e, calls } = await engine()
     const { item } = await e.queue.add({ question: 'Why does KiH need CrossMab?', source: 'kickoff', parent_concept_id: 'c_02' })

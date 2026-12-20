@@ -283,6 +283,16 @@ describe('complex PDF detection', () => {
     expect(png.readUInt32BE(16)).toBe(1224) // 612 pt × 2
   })
 
+  it('[R-ING-07] a page that would be too large is rendered at a scale that fits, and a cancelled render stops', async () => {
+    const pdf = makePdf(['blank'])
+    // 612 pt at 20x would be 12240 px: the scale is lowered before the bitmap is made.
+    const big = (await renderPages(pdf, [1], 20)).get(1)!
+    expect(big.readUInt32BE(16)).toBeLessThanOrEqual(8000)
+    const stop = new AbortController()
+    stop.abort()
+    await expect(renderPages(pdf, [1], 2, stop.signal)).rejects.toThrow()
+  })
+
   it('[R-ING-07] decodes a fax-compressed scan into its exact dark and light pixels', async () => {
     const [png] = (await renderPages(makePdf(['fax']), [1], 1)).values()
     const image = await loadImage(png!)

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it } from 'vitest'
 import { setLanguage } from '../../src/renderer/i18n'
@@ -23,4 +23,14 @@ it('[R-DESK-03] asking for the queue switches the right pane back to it without 
   rerender(<RightPane queueRequest={1} />)
   await user.click(screen.getByRole('tab', { name: 'Graph' }))
   expect(screen.getByRole('tab', { name: 'Graph' })).toHaveAttribute('aria-selected', 'true')
+})
+
+it('[R-GRAPH-04] the map starts afresh in another workspace: what was half done in the first is not carried over', async () => {
+  const user = userEvent.setup()
+  render(<RightPane />)
+  await user.click(screen.getByRole('tab', { name: 'Graph' }))
+  await user.click(screen.getByRole('button', { name: 'New concept' }))
+  expect(screen.getByLabelText('New top-level concept…')).toBeInTheDocument()
+  act(() => useWorkspace.setState({ view: { ...sampleView({ invalid: [] }), root: '/another/workspace' } }))
+  expect(screen.queryByLabelText('New top-level concept…')).not.toBeInTheDocument()
 })

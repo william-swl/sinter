@@ -5,7 +5,7 @@ import { ChangeSchema, GraphSchema, docSchema, type Outcome, type Note, type Gra
 import { loadConceptTree, readConceptFiles } from '../fs/concepts'
 import { parseConceptFile, stringifyConcept, updateFrontmatter, splitFrontmatter } from '../fs/frontmatter'
 import { sha256 } from '../fs/internal-writes'
-import { GRAPH_FILE, VersionConflict, type Writer } from '../fs/writer'
+import { GRAPH_FILE, VersionConflict, type FileChange, type Writer } from '../fs/writer'
 import { slugify } from './slug'
 import type { QueueItem } from '../../shared/schema'
 
@@ -72,8 +72,16 @@ export async function change(root: string, writer: Writer, input: unknown, queue
       const graph = await readGraph(root)
       const tracked = Object.hasOwn(graph.nodes, id)
       delete graph.nodes[id]
+      // R-FW-04: no note keeps a prerequisite that points at the one that is going.
+      const unlinked: FileChange[] = []
+      for (const n of nodes.filter((n) => n.concept.id !== id && n.concept.prereqs?.includes(id))) {
+        const current = await readFile(join(root, n.concept.file), 'utf8')
+        const parsed = parseConceptFile(current)
+        if (!parsed.ok) continue
+        unlinked.push({ path: n.concept.file, content: updateFrontmatter(current, { prereqs: (parsed.frontmatter.prereqs ?? []).filter((p) => p !== id), updated_at: now }), expected: sha256(current) })
+      }
       await writer.commit(
-        [{ path, content: null, expected: c.hash }, ...(tracked ? [{ path: GRAPH_FILE, content: JSON.stringify(graph) }] : [])],
+        [{ path, content: null, expected: c.hash }, ...unlinked, ...(tracked ? [{ path: GRAPH_FILE, content: JSON.stringify(graph) }] : [])],
         meta
       )
       return 'ok'

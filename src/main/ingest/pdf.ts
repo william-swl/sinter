@@ -380,18 +380,25 @@ export function pdfLines(
 const MAX_RENDER_SIDE = 8000
 const MAX_RENDER_PIXELS = 40_000_000
 
-/** R-ING-07: render pages to PNG at 2x (smaller when the page is very large). */
-export async function renderPages(bytes: Uint8Array, numbers: number[], scale = 2): Promise<Map<number, Buffer>> {
+/** R-ING-07: render pages to PNG at 2x. The size of each page is learned from a small preview first, so a huge page is rendered at a scale that fits and its full-size bitmap is never made. */
+export async function renderPages(bytes: Uint8Array, numbers: number[], scale = 2, signal?: AbortSignal): Promise<Map<number, Buffer>> {
   const input = Buffer.from(bytes)
-  const shoot = async (n: number, factor: number) => (await (await parser({ dpi: Math.max(1, Math.floor(72 * factor)) })).screenshot(input, [n]))[0]
+  // One reader per resolution, reused for every page that needs it.
+  const readers = new Map<number, Promise<LiteParse>>()
+  const shoot = async (n: number, factor: number) => {
+    const dpi = Math.max(1, Math.floor(72 * factor))
+    if (!readers.has(dpi)) readers.set(dpi, parser({ dpi }))
+    return (await (await readers.get(dpi)!).screenshot(input, [n]))[0]
+  }
   const out = new Map<number, Buffer>()
   for (const n of numbers) {
-    let shot = await shoot(n, scale)
-    // A huge page would ask for a bitmap larger than memory: the scale is lowered until it fits.
-    if (shot && (Math.max(shot.width, shot.height) > MAX_RENDER_SIDE || shot.width * shot.height > MAX_RENDER_PIXELS)) {
-      const fit = Math.min(MAX_RENDER_SIDE / Math.max(shot.width, shot.height), Math.sqrt(MAX_RENDER_PIXELS / (shot.width * shot.height)))
-      shot = await shoot(n, scale * fit)
-    }
+    signal?.throwIfAborted()
+    const probe = await shoot(n, 0.5)
+    if (!probe) continue
+    const width = probe.width / 0.5
+    const height = probe.height / 0.5
+    const fit = Math.min(1, MAX_RENDER_SIDE / (Math.max(width, height) * scale), Math.sqrt(MAX_RENDER_PIXELS / (width * height * scale * scale)))
+    const shot = await shoot(n, scale * fit)
     if (shot) out.set(n, shot.imageBuffer)
   }
   return out

@@ -38,7 +38,7 @@ export interface PipelineDeps {
   /** R-KICK: run cold-start extraction for a freshly indexed document; a short document may bring its own plan. */
   kickoff: (meta: RawCacheMeta, text: string, output?: FrameworkOutput, signal?: AbortSignal) => Promise<void>
   /** R-FW-03: web notes for a short document's combined call; empty when there is no search. */
-  notes?: (meta: RawCacheMeta) => Promise<string>
+  notes?: (meta: RawCacheMeta, signal?: AbortSignal) => Promise<string>
   onStatus: (statuses: IngestStatus[]) => void
   /** A file finished (cache written / reused); refresh views. */
   onIndexed: () => void
@@ -392,6 +392,7 @@ export class IngestPipeline {
       throw new TaskError({ kind: 'unreadable', message: (e as Error).message })
     }
     const { pages, outline } = document
+    if (!pages.length) throw new TaskError({ kind: 'unreadable', message: 'The PDF has no pages' })
     const assessment = assessPdf(pages)
     const { visionPages } = assessment
     const transcripts = visionPages.length ? await this.vision(file, bytes, id, visionPages) : new Map<number, string>()
@@ -476,14 +477,17 @@ export class IngestPipeline {
         else missing.push(n)
       }
       if (missing.length) {
-        const rendered = await renderPages(bytes, missing)
+        const rendered = await renderPages(bytes, missing, 2, this.job?.controller.signal)
         const writes: FileChange[] = []
         for (const [n, png] of rendered) {
           images.set(n, png)
           writes.push({ path: cachePath(id, `${PAGE_IMAGE_DIR}/p-${n}.png`), content: png })
         }
-        await this.deps.writer.commit(writes, { actor: 'system', reason: `render pages ${file}` })
+        if (writes.length) await this.deps.writer.commit(writes, { actor: 'system', reason: `render pages ${file}` })
       }
+      // A page that could not be rendered is named here, instead of failing later on a missing image.
+      const lacking = batch.filter((n) => !images.has(n))
+      if (lacking.length) throw new TaskError({ kind: 'unreadable', message: `Page ${lacking.join(', ')} of ${basename(file)} could not be rendered` })
       const content: ContentBlock[] = [
         { type: 'text', text: `Pages ${batch.join(', ')} of ${basename(file)}.` },
         ...batch.map((n) => ({ type: 'image' as const, mediaType: 'image/png', dataBase64: images.get(n)!.toString('base64') }))
@@ -507,12 +511,14 @@ export class IngestPipeline {
     if (!router) return { sections: withSummaries(new Map()), kickoff: null }
     if (needsKickoff && text.length <= SHORT_DOC_CHARS) {
       try {
-        const out = await extractShortDoc(this.deps.root, router, meta, text, (await this.deps.notes?.(meta)) ?? '')
+        const out = await extractShortDoc(this.deps.root, router, meta, text, (await this.deps.notes?.(meta, this.job?.controller.signal)) ?? '')
         return {
           sections: withSummaries(new Map(out.summaries.map((s) => [s.id, s.summary.trim()]))),
           kickoff: { concepts: out.concepts }
         }
       } catch (e) {
+        // A cancelled ingest stops here; only a failed call falls back to the two separate ones.
+        if (this.job?.controller.signal.aborted) throw e
         // The two separate calls below still produce a complete ingest.
         this.deps.logger?.log('error.caught', { where: 'ingest.short_doc', problem: toTaskProblem(e) })
       }
@@ -531,6 +537,7 @@ export class IngestPipeline {
       )
       summaries = new Map(out.summaries.map((s) => [s.id, s.summary.trim()]))
     } catch (e) {
+      if (this.job?.controller.signal.aborted) throw e
       this.deps.logger?.log('error.caught', { where: 'ingest.summaries', problem: toTaskProblem(e) })
     }
     return { sections: withSummaries(summaries), kickoff: null }

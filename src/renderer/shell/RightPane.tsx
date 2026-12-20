@@ -3,6 +3,7 @@ import { GraphView } from '../graph/GraphView'
 import { ActivityView } from '../logs/ActivityView'
 import { QueueView } from '../queue/QueueView'
 import { useLearning } from '../store/learning'
+import { useWorkspace } from '../store/workspace'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -26,6 +27,8 @@ export function RightPane({ queueRequest = 0 }: { queueRequest?: number }) {
   }
   const count = useLearning((s) => s.queue.filter((q) => !q.archived && q.status !== 'resolved').length)
   const index = TABS.indexOf(tab)
+  // R-GRAPH-04: what the map holds (a half-typed name, a delete question, a running refresh) belongs to the workspace it was opened in.
+  const root = useWorkspace((s) => s.view?.root)
 
   return (
     <div className="h-full flex flex-col bg-sidebar">
@@ -65,7 +68,7 @@ export function RightPane({ queueRequest = 0 }: { queueRequest?: number }) {
       {TABS.map((id) => (
         <div key={id} id={`right-panel-${id}`} role="tabpanel" aria-labelledby={`right-tab-${id}`} hidden={tab !== id} className="flex-1 min-h-0 overflow-y-auto">
           {id === 'queue' && <QueueView />}
-          {id === 'graph' && <GraphView />}
+          {id === 'graph' && <GraphView key={root} />}
           {id === 'logs' && <ActivityView />}
         </div>
       ))}

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { SearchDegraded } from '../../../src/main/browser/search'
@@ -164,6 +164,74 @@ describe('runFramework', () => {
     expect((await listTimeline(dir)).filter((t) => t.reason === 'framework raw/paper.pdf')).toHaveLength(1)
   })
 
+  it('[R-FW-07] a note of the same name that appears while the update runs is never overwritten: the update is planned again and adds its source to it', async () => {
+    const { writer, queue } = await setup()
+    const real = writer.commit.bind(writer)
+    let first = true
+    writer.commit = async (changes, meta2) => {
+      if (first) {
+        first = false
+        await mkdir(join(dir, 'concepts'), { recursive: true })
+        await writeFile(join(dir, 'concepts/newcomer.md'), conceptText({ id: 'c_09', title: 'Newcomer' }, 'Written by hand.\n'))
+      }
+      return real(changes, meta2)
+    }
+    const { router } = fakeRouter({ wiki_compiler: () => JSON.stringify({ concepts: [node('Newcomer', { coverage: 'covered' })] }) })
+    await runFramework({ root: dir, writer, router, queue, now: () => NOW }, meta, 'text')
+    const text = await readFile(join(dir, 'concepts/newcomer.md'), 'utf-8')
+    expect(text).toContain('id: c_09')
+    expect(text).toContain('Written by hand.')
+    expect(text).toContain('  - raw/paper.pdf')
+    expect((await readConceptFiles(dir)).concepts).toHaveLength(1)
+  })
+
+  it('[R-FW-04] after a conflict the prerequisites are checked again against what is on disk: a loop made meanwhile is not closed', async () => {
+    await writeFiles(dir, { 'concepts/a.md': conceptText({ id: 'c_01', title: 'A' }), 'concepts/b.md': conceptText({ id: 'c_02', title: 'B' }) })
+    const { writer, queue } = await setup()
+    const real = writer.commit.bind(writer)
+    let first = true
+    writer.commit = async (changes, meta2) => {
+      if (first) {
+        first = false
+        // The person makes A depend on B while the update is about to make B depend on A.
+        await writeFile(join(dir, 'concepts/a.md'), conceptText({ id: 'c_01', title: 'A', extra: 'prereqs: [c_02]\n' }))
+      }
+      return real(changes, meta2)
+    }
+    const { router } = fakeRouter({ wiki_compiler: () => JSON.stringify({ concepts: [node('A', { coverage: 'covered' }), node('B', { prereqs: ['A'] })] }) })
+    await runFramework({ root: dir, writer, router, queue, now: () => NOW }, meta, 'text')
+    const byId = new Map((await readConceptFiles(dir)).concepts.map((c) => [c.id, c]))
+    expect(byId.get('c_01')!.prereqs).toEqual(['c_02'])
+    expect(byId.get('c_02')!.prereqs ?? []).toEqual([])
+  })
+
+  it('[R-FW-07] a note deleted while the update ran is skipped, not a crash', async () => {
+    await writeFiles(dir, { 'concepts/core.md': conceptText({ id: 'c_01', title: 'Core' }), 'concepts/other.md': conceptText({ id: 'c_02', title: 'Other' }) })
+    const { writer, queue } = await setup()
+    const real = writer.commit.bind(writer)
+    let first = true
+    writer.commit = async (changes, meta2) => {
+      if (first) {
+        first = false
+        await rm(join(dir, 'concepts/core.md'))
+        await writeFile(join(dir, 'concepts/other.md'), conceptText({ id: 'c_02', title: 'Other', extra: 'tags: [x]\n' }))
+      }
+      return real(changes, meta2)
+    }
+    const { router } = fakeRouter({ wiki_compiler: () => JSON.stringify({ concepts: [node('Core', { coverage: 'covered' }), node('Other', { coverage: 'covered' })] }) })
+    await expect(runFramework({ root: dir, writer, router, queue, now: () => NOW }, meta, 'text')).resolves.toBeDefined()
+    expect((await readConceptFiles(dir)).concepts.find((c) => c.id === 'c_02')!.related_raw).toEqual(['raw/paper.pdf'])
+  })
+
+  it('[R-FW-06] an update does not ask a second entry question about a concept that still has one waiting', async () => {
+    const { writer, queue } = await setup()
+    const { router } = fakeRouter({ wiki_compiler: () => JSON.stringify({ concepts: [node('Alpha', { question: 'Why alpha?' })] }) })
+    await runFramework({ root: dir, writer, router, queue, now: () => NOW }, meta, 'text')
+    expect(queue.all().map((q) => q.question)).toEqual(['Why alpha?'])
+    await runFramework({ root: dir, writer, router, queue, now: () => NOW }, meta, 'text')
+    expect(queue.all().map((q) => q.question)).toEqual(['Why alpha?'])
+  })
+
   it('[R-FW-05] a node locked while the update ran keeps its structure', async () => {
     await writeFiles(dir, { 'concepts/core.md': conceptText({ id: 'c_01', title: 'Core' }), 'concepts/home.md': conceptText({ id: 'c_02', title: 'Home' }) })
     const { writer, queue } = await setup()
@@ -204,5 +272,25 @@ describe('locking by hand', () => {
     expect((await edit({ locked: false })).locked).toBe(false)
     expect((await edit({ prereqs: ['b'] }))).toMatchObject({ locked: true, prereqs: ['b'] })
     expect((await edit({ title: 'A renamed', locked: false })).locked).toBe(true)
+  })
+})
+
+describe('removing a concept', () => {
+  let dir: string
+  let cleanup: () => Promise<void>
+  beforeEach(async () => ({ dir, cleanup } = await tempDir()))
+  afterEach(() => cleanup())
+
+  it('[R-FW-04] removing a concept also takes it out of the prerequisites of the others', async () => {
+    await writeFiles(dir, {
+      'concepts/a.md': conceptText({ id: 'a', title: 'A' }),
+      'concepts/b.md': conceptText({ id: 'b', title: 'B', extra: 'prereqs: [a]\n' }),
+      'concepts/c.md': conceptText({ id: 'c', title: 'C', extra: 'prereqs: [a, b]\n' })
+    })
+    const writer = new Writer(dir, new InternalWrites())
+    const note = await readNote(dir, 'a')
+    expect(await change(dir, writer, { kind: 'remove', id: 'a', hash: note.hash }, [])).toBe('ok')
+    const left = (await readConceptFiles(dir)).concepts
+    expect(left.map((c) => [c.id, c.prereqs ?? []])).toEqual([['b', []], ['c', ['b']]])
   })
 })

@@ -223,7 +223,8 @@ export function planFramework(output: FrameworkOutput, existing: Concept[], sour
         ...(prereqs.get(id)?.length ? { prereqs: prereqs.get(id) } : {}),
         updated_at: now.toISOString()
       }
-      creates.push({ path: `concepts/${slug}.md`, content: stringifyConcept(meta, body) })
+      // A new note is written only where nothing exists yet: a same-named file that appeared meanwhile is never overwritten.
+      creates.push({ path: `concepts/${slug}.md`, content: stringifyConcept(meta, body), expected: null })
     }
   }
   return { creates, updates, idBySlug, questions, created, linked: [...new Set(linked)] }
@@ -259,14 +260,17 @@ export async function runFramework(deps: FrameworkDeps, meta: RawCacheMeta, text
     const sections = meta.sections.map((s) => `- ${s.title}: ${s.summary}`).join('\n')
     generated = await invokeJson(deps.router, 'wiki_compiler', requestFor(meta, existing, notes, `Sections:\n${sections}\n\nText:\n${text.slice(0, FRAMEWORK_TEXT_CHARS)}`, SYSTEM), FrameworkSchema)
   }
-  const plan = planFramework(generated, existing, meta.source, now)
+  let plan = planFramework(generated, existing, meta.source, now)
 
-  // R-FW-07: one snapshot for the whole update. Each existing note is written only if it is still what was read; after a conflict it is read again and only this update's own changes are applied to it.
+  // R-FW-07: one snapshot for the whole update. Each existing note is written only if it is still what was read, and each new one only where no file exists yet.
+  // After a conflict the update is planned again over what is on disk now, so parents and prerequisites are checked against it (no loop through a note added meanwhile) and a note that was deleted is skipped.
   for (let attempt = 0; ; attempt++) {
     if (deps.signal?.aborted) throw new Error('Framework update aborted')
+    if (attempt > 0) plan = planFramework(generated, (await readConceptFiles(deps.root)).concepts, meta.source, now)
     const changes: FileChange[] = [...plan.creates]
     for (const u of plan.updates) {
-      const current = await readFile(join(deps.root, u.file), 'utf-8')
+      const current = await readFile(join(deps.root, u.file), 'utf-8').catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)))
+      if (current === null) continue
       const parsed = parseConceptFile(current)
       const patch: Record<string, unknown> = { ...u.patch }
       if (u.addSource && parsed.ok) patch.related_raw = [...new Set([...(parsed.frontmatter.related_raw ?? []), meta.source])]
@@ -286,7 +290,9 @@ export async function runFramework(deps: FrameworkDeps, meta: RawCacheMeta, text
 
   if (deps.signal?.aborted) throw new Error('Framework update aborted')
   const { concepts } = await readConceptFiles(deps.root)
-  const entries = pickEntries(concepts, plan.questions)
+  // A concept that still has an entry question waiting from an earlier update is not asked about again.
+  const waiting = new Set(deps.queue.all().filter((q) => q.source === 'kickoff' && q.status !== 'resolved' && !q.archived).map((q) => q.parent_concept_id))
+  const entries = pickEntries(concepts, new Map([...plan.questions].filter(([id]) => !waiting.has(id))))
   for (const e of entries) await deps.queue.add({ question: e.question, source: 'kickoff', parent_concept_id: e.id, source_ref: { type: 'raw', id_or_url: meta.source, excerpt: '' } })
   deps.logger?.log('kickoff.done', { source: meta.source, created: plan.created, linked: plan.linked, questions: entries.length })
   return plan

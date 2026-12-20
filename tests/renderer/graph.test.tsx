@@ -490,3 +490,18 @@ it('[R-FW-08] refreshing the framework reports the result once, and a missing so
   fireEvent.click(screen.getByRole('button', { name: 'Refresh framework' }))
   await waitFor(() => expect(useToasts.getState().toasts.map((t) => t.title)).toContain('Add a source first; the framework is built from your sources.'))
 })
+
+it('[R-FW-04] a prerequisite that points at nothing draws no legend entry and no line, and is not listed in the details', async () => {
+  useWorkspace.setState({
+    view: sampleView({
+      graph: { nodes: {}, viewport: { x: 0, y: 0, zoom: 1 } },
+      concepts: [{ id: 'a', title: 'Knobs', status: 'blind_spot', slug: 'a', file: 'concepts/a.md', depth: 0, parent_id: 'root', prereqs: ['gone'] }]
+    })
+  })
+  vi.mocked(fake().note).mockImplementation(async (_root: string, id: string) => ({ id, title: id, parent_id: 'root', status: 'blind_spot', related_raw: [], body: '', hash: 'h', prereqs: ['gone'] }))
+  render(<GraphView />)
+  expect(screen.queryByTestId('legend-prereq')).not.toBeInTheDocument()
+  expect((flowProps as unknown as { edges: { id: string }[] }).edges.some((e) => e.id.startsWith('pre-'))).toBe(false)
+  act(() => void (flowProps.onNodeClick as (e: unknown, n: { id: string }) => void)({}, { id: 'a' }))
+  expect(screen.queryByText(/gone/)).not.toBeInTheDocument()
+})

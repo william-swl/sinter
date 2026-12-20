@@ -464,7 +464,7 @@ export function GraphView() {
             </option>
           ))}
         </select>
-        {view.concepts.some((n) => n.prereqs?.length) && <span className="text-fg-3" data-testid="legend-prereq">┄▸ {t('desk.legendPrereq')}</span>}
+        {view.concepts.some((n) => n.prereqs?.some((p) => view.concepts.some((x) => x.id === p))) && <span className="text-fg-3" data-testid="legend-prereq">┄▸ {t('desk.legendPrereq')}</span>}
         {view.concepts.some((n) => n.coverage === 'uncovered') && <span className="text-fg-3" data-testid="legend-gap">▭ {t('desk.legendGap')}</span>}
         {hint && (
           <span className="text-accent-soft truncate" role="status" data-testid="drag-hint">
@@ -575,7 +575,7 @@ export function GraphView() {
         >
           <b>{c.title}</b>
           {c.locked && <p className="m-0 text-meta text-fg-2">{t('desk.lockedHint')}</p>}
-          {!!c.prereqs?.length && <p className="m-0 text-meta text-fg-2">{t('desk.prereqOf', { list: c.prereqs.map((id) => view.concepts.find((x) => x.id === id)?.title ?? id).join(', ') })}</p>}
+          {!!c.prereqs?.some((id) => view.concepts.some((x) => x.id === id)) && <p className="m-0 text-meta text-fg-2">{t('desk.prereqOf', { list: c.prereqs.flatMap((id) => view.concepts.find((x) => x.id === id)?.title ?? []).join(', ') })}</p>}
           <p className="m-0 text-meta text-fg-2" data-testid="concept-claim-stats">
             {t('desk.claimStats', { count: related.length, alerts: related.filter((k) => k.impact_alert).length })}
           </p>

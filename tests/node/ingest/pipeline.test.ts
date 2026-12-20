@@ -184,6 +184,26 @@ describe('ingest pipeline', () => {
     expect(indexed).toBe(1)
   })
 
+  it('[R-KICK-05] the quiet search for a short document gets the cancellation signal of its own ingest', async () => {
+    await writeFiles(dir, { 'raw/notes.md': '# KiH\nheavy chains\n## Light chains\nmispairing\n' })
+    const seen: (AbortSignal | undefined)[] = []
+    const { p } = pipeline({ wiki_compiler: shortDoc }, { notes: async (_meta, signal) => (seen.push(signal), '') })
+    p.enqueue('raw/notes.md')
+    await p.whenIdle()
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toBeInstanceOf(AbortSignal)
+  })
+
+  it('[R-ING-07] a PDF without pages is reported as unreadable, not cached as an empty document', async () => {
+    await writeFiles(dir, { 'raw/.keep': '' })
+    await writeFile(join(dir, 'raw/empty.pdf'), makePdf([]))
+    const { p } = pipeline({ raw_router: summaries })
+    p.enqueue('raw/empty.pdf')
+    await p.whenIdle()
+    expect(statuses.at(-1)![0]).toMatchObject({ file: 'raw/empty.pdf', state: 'failed', problem: { kind: 'unreadable' } })
+    expect(await listMetas(dir)).toEqual([])
+  })
+
   it('[R-KICK-05] a short document is summarized and kicked off in a single call', async () => {
     await writeFiles(dir, { 'raw/notes.md': '# KiH\nheavy chains\n## Light chains\nmispairing\n' })
     const { p, calls } = pipeline({ wiki_compiler: shortDoc })

@@ -127,10 +127,10 @@ export class LearningEngine {
         const router = (signal ? this.scopedRouter()?.withSignal(signal) : this.scopedRouter()) ?? null
         if (!router) throw new TaskError({ kind: 'no_route', task: 'wiki_compiler' })
         const before = this.queue.all().length
-        const plan = await runFramework({ ...this.frameworkDeps(), router, ...(signal ? { signal } : {}) }, meta, text, output)
+        const plan = await this.exclusiveFramework(() => runFramework({ ...this.frameworkDeps(), router, ...(signal ? { signal } : {}) }, meta, text, output))
         events.notice({ kind: 'kickoff_done', file: meta.source, concepts: plan.created.length, questions: this.queue.all().length - before })
       },
-      notes: async (meta) => webNotes(this.frameworkDeps(), meta, (await readConceptFiles(root)).concepts),
+      notes: async (meta, signal) => webNotes({ ...this.frameworkDeps(), signal: signal ? AbortSignal.any([this.shutdown.signal, signal]) : this.shutdown.signal }, meta, (await readConceptFiles(root)).concepts),
       onStatus: (statuses) => {
         events.ingest(statuses)
         const failed = new Set(statuses.filter((s) => s.state === 'failed').map((s) => s.file))
@@ -140,6 +140,14 @@ export class LearningEngine {
       },
       onIndexed: () => events.indexed()
     })
+  }
+
+  /** R-FW-07: framework updates (after an ingest, or the refresh action) run one after another, so two never plan from the same snapshot. */
+  private frameworkChain: Promise<unknown> = Promise.resolve()
+  private exclusiveFramework<T>(job: () => Promise<T>): Promise<T> {
+    const run = this.frameworkChain.then(job, job)
+    this.frameworkChain = run.catch(() => undefined)
+    return run
   }
 
   /** R-FW-03: what a framework update needs besides the router: the queue, the quiet search and its switch. */
@@ -263,7 +271,7 @@ export class LearningEngine {
       const router = this.scopedRouter()
       if (!router) throw new TaskError({ kind: 'no_route', task: 'wiki_compiler' })
       const text = await readFile(join(this.deps.root, cachePath(meta.id, 'text.md')), 'utf-8').catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? '' : Promise.reject(e)))
-      await runFramework({ ...this.frameworkDeps(), router }, meta, text)
+      await this.exclusiveFramework(() => runFramework({ ...this.frameworkDeps(), router }, meta, text))
       return 'done'
     } catch (e) {
       this.deps.logger?.log('error.caught', { where: 'framework.refresh', error: e as Error })
