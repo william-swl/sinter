@@ -49,6 +49,8 @@ const MAX_FAILED = 200
 export class AuditService {
   private chain: Promise<unknown> = Promise.resolve()
   private timer: NodeJS.Timeout | null = null
+  /** The wake-up for a failed check's back-off; kept apart from `timer`, which every edit pushes back. */
+  private retry: { at: number; handle: NodeJS.Timeout } | null = null
   private disposed = false
   /** Keys that failed, with when they may be tried again: a network or rate-limit error soon (backing off), anything else only on an explicit run. */
   private readonly failed = new Map<string, { until: number; tries: number }>()
@@ -83,6 +85,22 @@ export class AuditService {
     return out
   }
 
+  /** The file's text, or null when it was removed (or is locked) since it was listed. */
+  private async readNow(file: string): Promise<string | null> {
+    try {
+      return await readFile(join(this.deps.root, file), 'utf-8')
+    } catch (e) {
+      if (['ENOENT', 'EBUSY'].includes((e as NodeJS.ErrnoException).code ?? '')) return null
+      throw e
+    }
+  }
+
+  /** Sets a claim's light back to pending, based on the file as it is now; a file that is gone has no light to set. */
+  private async markPending(file: string): Promise<void> {
+    const text = await this.readNow(file)
+    if (text !== null) await this.setClaimLight(file, 'pending', sha256(text))
+  }
+
   private auditDeps(router: ProviderRouter) {
     return { root: this.deps.root, router, ledger: this.deps.ledger(), ...(this.deps.now ? { now: this.deps.now } : {}) }
   }
@@ -111,13 +129,19 @@ export class AuditService {
       if (!router || !router.hasRoute('evidence_auditor')) return 'unavailable'
       const entry = (await this.targets()).find((t) => t.target.id === id)
       if (!entry || this.disposed) return 'discarded'
-      return this.auditEntry(router, entry, force)
+      const outcome = await this.auditEntry(router, entry, force)
+      // A manual re-check that failed leaves no lamp that still looks current on a result the claim has outgrown.
+      if (outcome === 'failed' && force && entry.target.kind === 'claim') await this.markPending(entry.file)
+      return outcome
     })
   }
 
   private async auditEntry(router: ProviderRouter, { target, file }: { target: AuditTarget; file: string }, force: boolean): Promise<AuditOutcome> {
     const deps = this.auditDeps(router)
-    const startHash = sha256(await readFile(join(this.deps.root, file), 'utf-8'))
+    const startText = await this.readNow(file)
+    // Deleted since it was listed: this one is gone, the sweep goes on with the others.
+    if (startText === null) return 'discarded'
+    const startHash = sha256(startText)
     const key = await auditKey(deps, target)
     // A damaged audit file counts as no audit: running again replaces it.
     const stored = await readAudit(this.deps.root, target.id).catch(() => null)
@@ -133,7 +157,7 @@ export class AuditService {
       // A failure that retrying will not fix is still tried again after a while (a key may have been added meanwhile); the list stays short.
       this.failed.set(key, { until: this.clock() + (retryable ? wait : UNRETRYABLE_MS), tries })
       while (this.failed.size > MAX_FAILED) this.failed.delete(this.failed.keys().next().value!)
-      if (retryable) this.schedule(wait, true)
+      if (retryable) this.scheduleRetry(wait)
       this.deps.logger?.log('error.caught', { where: 'audit.evidence', id: target.id, error: e as Error })
       return 'failed'
     }
@@ -142,14 +166,14 @@ export class AuditService {
     this.failed.delete(key)
     // The file or what it cites may have moved while the model worked; such a result is out of date on arrival.
     const now = (await this.targets()).find((t) => t.target.id === target.id)
-    if (this.disposed || !now || (await auditKey(deps, now.target)) !== result.key || sha256(await readFile(join(this.deps.root, file), 'utf-8')) !== startHash) return 'discarded'
+    if (this.disposed || !now || (await auditKey(deps, now.target)) !== result.key || sha256((await this.readNow(file)) ?? '') !== startHash) return 'discarded'
     if (target.kind !== 'claim') {
       await writeAudit(this.deps.writer, result)
       return 'done'
     }
     // The result and the light that comes from it are one commit: a failure or a race cannot leave a detail without its light, or a light without its detail.
-    const current = await readFile(join(this.deps.root, file), 'utf-8')
-    if (sha256(current) !== startHash) return 'discarded'
+    const current = await this.readNow(file)
+    if (current === null || sha256(current) !== startHash) return 'discarded'
     const parsed = parseClaimFile(current)
     const changes = [auditChange(result), ...(parsed.ok && parsed.frontmatter.evidence_light === result.light ? [] : [{ path: file, content: updateFrontmatter(current, { evidence_light: result.light }), expected: startHash }])]
     try {
@@ -179,10 +203,10 @@ export class AuditService {
         if (router.hasRoute('evidence_auditor') && !this.blocked(key)) {
           const outcome = await this.auditEntry(router, entry, false)
           // The first failure: the old lamp must not go on showing as current.
-          if (outcome === 'failed' && target.kind === 'claim') await this.setClaimLight(file, 'pending', sha256(await readFile(join(this.deps.root, file), 'utf-8')))
+          if (outcome === 'failed' && target.kind === 'claim') await this.markPending(file)
         } else if (target.kind === 'claim') {
           // Cannot re-check now: an outdated result must not keep showing as current.
-          await this.setClaimLight(file, 'pending', sha256(await readFile(join(this.deps.root, file), 'utf-8')))
+          await this.markPending(file)
         }
       }
       // New material or a rewritten concept may meet a failure condition (R-AUD-07); cheap when nothing is new.
@@ -214,6 +238,19 @@ export class AuditService {
     }, exact ? delay : Math.min(delay, this.deps.debounceMs ?? delay))
   }
 
+  /** Back-off wake-up: the earliest due retry stands, and ordinary edits (which only move the debounce) cannot postpone it. */
+  private scheduleRetry(wait: number): void {
+    if (this.disposed) return
+    const at = Date.now() + wait
+    if (this.retry && this.retry.at <= at) return
+    if (this.retry) clearTimeout(this.retry.handle)
+    const handle = setTimeout(() => {
+      this.retry = null
+      void this.checkAll().catch((e) => this.deps.logger?.log('error.caught', { where: 'audit.check', error: e as Error }))
+    }, wait)
+    this.retry = { at, handle }
+  }
+
   /** Calls made through this view stop when the service is disposed. */
   private readonly shutdown = new AbortController()
   private router(): ProviderRouter | null {
@@ -224,5 +261,7 @@ export class AuditService {
     this.disposed = true
     this.shutdown.abort()
     if (this.timer) clearTimeout(this.timer)
+    if (this.retry) clearTimeout(this.retry.handle)
+    this.retry = null
   }
 }

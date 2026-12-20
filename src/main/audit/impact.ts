@@ -268,8 +268,8 @@ export async function acknowledgeImpact(deps: { root: string; writer: Writer }, 
   if (!/^cl_[0-9A-Za-z]+$/.test(input.id)) return 'invalid'
   const claim = (await readClaimFiles(deps.root)).claims.find((c) => c.id === input.id)
   if (!claim) return 'conflict'
-  const raw = await readFile(join(deps.root, claim.file), 'utf-8')
-  if (sha256(raw) !== input.hash) return 'conflict'
+  const raw = await readOptional(join(deps.root, claim.file))
+  if (raw === null || sha256(raw) !== input.hash) return 'conflict'
   const records = (await readImpacts(deps.root, claim.id)).map((r) => ({ ...r, acknowledged: true }))
   // One commit for both files: the alert and the list it points to can never disagree.
   try {

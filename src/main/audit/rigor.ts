@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { sha256 } from '../fs/internal-writes'
+import { readOptional } from '../fs/read'
 import { claimSections, readClaimFiles } from '../fs/claims'
 import { parseClaimFile, splitFrontmatter, updateFrontmatter } from '../fs/frontmatter'
 import { VersionConflict, type Writer } from '../fs/writer'
@@ -79,7 +80,9 @@ export async function runRigor(
   const gate = rigorGate(deps.router)
   if (!gate.ok) return { outcome: 'blocked', block: gate.reason }
   if ((claim.evidence_light === 'yellow' || claim.evidence_light === 'red') && !options.confirmEvidence) return { outcome: 'evidence_warning' }
-  const startRaw = await readFile(join(deps.root, claim.file), 'utf-8')
+  // Deleted since it was listed: there is nothing to check.
+  const startRaw = await readOptional(join(deps.root, claim.file))
+  if (startRaw === null) return { outcome: 'missing' }
   const startHash = sha256(startRaw)
   const sections = claimSections(claim.body)
   let out
@@ -94,8 +97,8 @@ export async function runRigor(
     deps.logger?.log('error.caught', { where: 'audit.rigor', id, error: e as Error })
     return { outcome: 'failed', problem: toTaskProblem(e) }
   }
-  const current = await readFile(join(deps.root, claim.file), 'utf-8')
-  if (sha256(current) !== startHash) return { outcome: 'discarded' }
+  const current = await readOptional(join(deps.root, claim.file))
+  if (current === null || sha256(current) !== startHash) return { outcome: 'discarded' }
   const parsed = parseClaimFile(current)
   if (!parsed.ok) return { outcome: 'discarded' }
   const existing = parseChallenges(claimSections(parsed.body)['Pending challenges'])
@@ -134,8 +137,8 @@ export async function handleChallenge(
   const a = parsed.data
   const claim = (await readClaimFiles(deps.root)).claims.find((c) => c.id === a.id)
   if (!claim) return 'conflict'
-  const current = await readFile(join(deps.root, claim.file), 'utf-8')
-  if (sha256(current) !== a.hash) return 'conflict'
+  const current = await readOptional(join(deps.root, claim.file))
+  if (current === null || sha256(current) !== a.hash) return 'conflict'
   const file = parseClaimFile(current)
   if (!file.ok) return 'conflict'
   const challenges = parseChallenges(claimSections(file.body)['Pending challenges'])
@@ -204,8 +207,8 @@ export async function markRigorVerified(deps: { root: string; writer: Writer; no
   if (!/^cl_[0-9A-Za-z]+$/.test(input.id)) return 'invalid'
   const claim = (await readClaimFiles(deps.root)).claims.find((c) => c.id === input.id)
   if (!claim) return 'conflict'
-  const current = await readFile(join(deps.root, claim.file), 'utf-8')
-  if (sha256(current) !== input.hash) return 'conflict'
+  const current = await readOptional(join(deps.root, claim.file))
+  if (current === null || sha256(current) !== input.hash) return 'conflict'
   const file = parseClaimFile(current)
   if (!file.ok) return 'conflict'
   const challenges = parseChallenges(claimSections(file.body)['Pending challenges'])

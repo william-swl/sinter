@@ -87,8 +87,14 @@ async function prepare(deps: AuditDeps, target: AuditTarget): Promise<Prepared> 
   for (const c of resolved) {
     let passage = ''
     let whole = ''
-    if (c.status === 'valid') {
-      const full = (await readSourcePassage(deps.root, c.source, c.chunkId)).text
+    let status = c.status
+    let full: string | null = null
+    if (status === 'valid') {
+      // One source whose text cannot be read now is unavailable for this audit; the other citations are still judged.
+      full = await readSourcePassage(deps.root, c.source, c.chunkId).then((p) => p.text, () => null)
+      if (full === null) status = 'source_missing'
+    }
+    if (full !== null) {
       whole = full
       // A cut passage says so: the model must not read the cut as the end of what the source says.
       passage = full.length > PASSAGE_CHARS ? `${full.slice(0, PASSAGE_CHARS)} […passage cut here]` : full
@@ -97,7 +103,7 @@ async function prepare(deps: AuditDeps, target: AuditTarget): Promise<Prepared> 
         sources.set(c.source, resolveSource({ judgement: meta ? (judgements[meta.id] ?? null) : null, ledger: deps.ledger, identities: [meta?.title ?? '', c.source] }))
       }
     }
-    anchors.push({ raw: c.raw, source: c.source, chunkId: c.chunkId, status: c.status, passage })
+    anchors.push({ raw: c.raw, source: c.source, chunkId: c.chunkId, status, passage })
     wholeHash.push(sha256(whole).slice(0, 16))
   }
   // What the model sees. Source ratings are deliberately absent: they only matter to the local light.

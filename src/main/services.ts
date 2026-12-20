@@ -237,10 +237,11 @@ export class AppServices {
   brief() {
     const ws = this.workspace()
     const ledger = () => this.ledger.state().entries
+    const auditCurrent = async (id: string) => (await this.audit().status(id)).current
     return {
-      preview: (request: unknown) => buildBrief({ root: ws.root, ledger: ledger() }, request),
+      preview: (request: unknown) => buildBrief({ root: ws.root, ledger: ledger(), auditCurrent }, request),
       export: async (request: unknown, hash: string): Promise<{ status: 'saved'; path: string } | { status: 'cancelled' | 'changed' }> => {
-        const brief = await buildBrief({ root: ws.root, ledger: ledger() }, request)
+        const brief = await buildBrief({ root: ws.root, ledger: ledger(), auditCurrent }, request)
         // The file saved is the text that was previewed; if the project moved on since, say so instead of saving something else.
         if (brief.hash !== hash) return { status: 'changed' }
         const path = (await this.hooks.saveBrief?.(brief.markdown)) ?? null

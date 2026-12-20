@@ -115,6 +115,20 @@ describe('research brief', () => {
     expect(b.flagged).toBeGreaterThanOrEqual(1)
   })
 
+  it('[R-BRIEF-01] risks from an audit the claim has outgrown say so, and every anchor of a line is expanded in one pass', async () => {
+    const file = join(dir, (await readClaimFiles(dir)).claims.find((c) => c.id === claimId)!.file)
+    await writeFile(file, (await readFile(file, 'utf-8')).replace(/evidence_light: \w+/, 'evidence_light: red'))
+    const audit = { version: 1, target_id: claimId, target_kind: 'claim', key: 'k', llm_key: 'l', audited_at: 't', model: 'm', statements: [], coverage: null, accuracy: null, risks: ['single_chain'], light: 'red' }
+    await mkdir(join(dir, '.workbench/audits'), { recursive: true })
+    await writeFile(join(dir, `.workbench/audits/${claimId}.json`), JSON.stringify(audit))
+    const stale = await buildBrief({ root: dir, ledger, auditCurrent: async () => false }, { concepts: [], claims: [claimId] })
+    expect(stale.markdown).toContain('risk details are from an earlier check')
+    const fresh = await buildBrief({ root: dir, ledger, auditCurrent: async () => true }, { concepts: [], claims: [claimId] })
+    expect(fresh.markdown).not.toContain('earlier check')
+    // The anchor that is located and the one that is not each keep their own note, and nothing is noted twice.
+    expect(stale.markdown.match(/\[\^raw\/gone\.pdf#p9_chunk1\] /g)).toHaveLength(1)
+  })
+
   it('[R-BRIEF-01] concepts supply the background; an empty selection says so; the title follows the counts', async () => {
     const b = await brief({ concepts: ['c_01'], claims: [] })
     expect(b.title).toBe('Research brief: 0 claim(s), 1 concept(s)')

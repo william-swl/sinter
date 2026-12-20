@@ -69,6 +69,14 @@ describe('audit service', () => {
     expect(commits.filter((c) => c.some((p) => p.includes('audit')))).toEqual([expect.arrayContaining([expect.stringContaining('audit'), expect.stringMatching(/claims\//)])])
   })
 
+  it('[R-AUD-05] a manual re-check that fails puts the lamp back to pending instead of leaving an outdated colour', async () => {
+    expect(await service.audit(claimId)).toBe('done')
+    expect(await light()).toBe('green')
+    build({ evidence_auditor: () => 'not json at all' })
+    expect(await service.audit(claimId, true)).toBe('failed')
+    expect(await light()).toBe('pending')
+  })
+
   it('[R-AUD-05] an unchanged claim is not audited again, and writing the light does not start another audit', async () => {
     await service.audit(claimId)
     expect(await service.audit(claimId)).toBe('unchanged')

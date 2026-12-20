@@ -51,6 +51,7 @@ const L = {
     impact: 'Unacknowledged impact alerts',
     impactUnreadable: 'the impact record could not be read',
     auditUnreadable: 'the evidence audit file could not be read',
+    auditStale: 'risk details are from an earlier check; run the check again',
     foot: 'Statuses are rulings you set. This brief does not decide whether the claims are true; sources shown are those recorded in the project.',
     tier: { primary: 'primary', secondary: 'secondary', tertiary: 'tertiary', synthetic_research: 'AI report', synthetic_dialogue: 'AI chat' } as Record<string, string>,
     undecided: 'source not yet judged',
@@ -95,6 +96,7 @@ const L = {
     impact: '未处理的冲击提示',
     impactUnreadable: '冲击记录无法读取',
     auditUnreadable: '证据审计文件无法读取',
+    auditStale: '风险详情来自旧版检查,请重新检查',
     foot: '状态是你设定的裁决。本简报不判断论断是否为真；所列来源均为项目中已记录的来源。',
     tier: { primary: '一手', secondary: '二手', tertiary: '三手', synthetic_research: 'AI 报告', synthetic_dialogue: 'AI 对话' } as Record<string, string>,
     undecided: '来源尚未判定',
@@ -126,7 +128,7 @@ const sentence = (text: string) => (/^(.+?[.!?。！？])(\s|$)/s.exec(text.trim
 const SCOPE_TAIL = /^[ \t]*(?:Scope|适用范围|范围)[:：].*(?:\n|$)/m
 const SCOPE_LINE = /^(?:Scope|适用范围|范围)[:：]\s*(.+)$/m
 
-export async function buildBrief(deps: { root: string; ledger: readonly LedgerEntry[] }, request: unknown): Promise<Brief> {
+export async function buildBrief(deps: { root: string; ledger: readonly LedgerEntry[]; auditCurrent?: (id: string) => Promise<boolean> }, request: unknown): Promise<Brief> {
   const req = BriefRequestSchema.parse(request)
   const l = req.zh ? L.zh : L.en
   const concepts = (await loadConceptTree(deps.root)).nodes.map((n) => n.concept).filter((c) => req.concepts.includes(c.id))
@@ -150,21 +152,28 @@ export async function buildBrief(deps: { root: string; ledger: readonly LedgerEn
 
   /** One evidence line with every anchor turned into a readable location, or flagged. */
   const renderEvidence = async (line: string, statuses: Map<string, string>) => {
-    let out = line
+    // Each anchor's text is worked out first and all of them are put in at once, so what one adds (a path, a page) is never taken for an anchor of its own.
+    const replacements = new Map<string, string>()
     for (const anchor of new Set(line.match(ANCHOR) ?? [])) {
       const status = statuses.get(anchor) ?? 'source_missing'
       if (status !== 'valid') {
         flagged++
-        out = out.split(anchor).join(`${anchor} ${status === 'source_missing' || status === 'chunk_missing' ? l.unverifiedMissing : l.unverifiedChanged}`)
+        replacements.set(anchor, `${anchor} ${status === 'source_missing' || status === 'chunk_missing' ? l.unverifiedMissing : l.unverifiedChanged}`)
         continue
       }
       const m = /^\[\^(.+?)#(\S+)\]$/.exec(anchor)!
-      const passage = await readSourcePassage(deps.root, m[1]!, m[2]!)
+      // One passage that cannot be read now is reported as unverified; the rest of the brief is still built.
+      const passage = await readSourcePassage(deps.root, m[1]!, m[2]!).catch(() => null)
+      if (!passage) {
+        flagged++
+        replacements.set(anchor, `${anchor} ${l.unverifiedMissing}`)
+        continue
+      }
       const place = passage.page !== null ? l.page(passage.page) : (passage.range ?? passage.sectionTitle)
       const { tier, where } = describeSource(m[1]!)
-      out = out.split(anchor).join(`${anchor} (${[m[1], place, tier, where !== m[1] ? where : ''].filter(Boolean).join(' · ')})`)
+      replacements.set(anchor, `${anchor} (${[m[1], place, tier, where !== m[1] ? where : ''].filter(Boolean).join(' · ')})`)
     }
-    return out
+    return line.replace(ANCHOR, (anchor) => replacements.get(anchor) ?? anchor)
   }
 
   const background = concepts.length ? concepts.map((c) => `- **${c.title}** (${l.conceptStatus[c.status] ?? c.status}) — ${firstParagraph(c.body) || l.notRecorded}`).join('\n') : l.none
@@ -204,7 +213,9 @@ export async function buildBrief(deps: { root: string; ledger: readonly LedgerEn
         unreadable = true
         return null
       })
-      const reasons = unreadable ? [l.auditUnreadable] : (audit?.risks ?? []).map((r) => l.risk[r] ?? r)
+      // Risks written by a check the claim has outgrown are shown as such, not as the claim's present state.
+      const stale = !unreadable && audit !== null && deps.auditCurrent !== undefined && !(await deps.auditCurrent(c.id).catch(() => true))
+      const reasons = unreadable ? [l.auditUnreadable] : [...(audit?.risks ?? []).map((r) => l.risk[r] ?? r), ...(stale ? [l.auditStale] : [])]
       disputes.push(`- **${c.title}**: ${l.lights(l.light[c.evidence_light]!, l.light[c.rigor_light]!)}${reasons.length ? ` — ${reasons.join('; ')}` : ''}`)
       flagged++
     }

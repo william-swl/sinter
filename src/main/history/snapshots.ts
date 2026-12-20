@@ -1,4 +1,4 @@
-import { appendFile, copyFile, mkdir, readFile, rm } from 'node:fs/promises'
+import { appendFile, copyFile, mkdir, open, readFile, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { ulid } from 'ulid'
 import { TimelineEntrySchema, isRestorable, type TimelineEntry } from '../../shared/schema'
@@ -50,27 +50,50 @@ export async function createSnapshot(root: string, files: string[], meta: Snapsh
   return entry
 }
 
-/** R-SNAP-05: newest first; corrupt lines are skipped. With a `limit` only the newest lines are read and checked. */
+const TAIL_BLOCK = 64 * 1024
+
+/** R-SNAP-05: newest first; corrupt lines are skipped. The file is read from its end in blocks, and reading stops once `limit` entries are found. */
 export async function listTimeline(root: string, limit = Infinity): Promise<TimelineEntry[]> {
-  let text: string
+  let handle
   try {
-    text = await readFile(join(root, TIMELINE_FILE), 'utf-8')
+    handle = await open(join(root, TIMELINE_FILE), 'r')
   } catch (e) {
     // Only "no timeline yet" is an empty history; a permission or I/O error is the caller's to show.
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return []
     throw e
   }
   const entries: TimelineEntry[] = []
-  const lines = text.split('\n')
-  for (let i = lines.length - 1; i >= 0 && entries.length < limit; i--) {
-    const line = lines[i]!
-    if (!line.trim()) continue
+  const take = (bytes: Buffer) => {
+    const line = bytes.toString('utf-8')
+    if (!line.trim()) return
     try {
       const parsed = TimelineEntrySchema.safeParse(JSON.parse(line))
       if (parsed.success) entries.push(parsed.data)
     } catch {
       // Skip corrupt line.
     }
+  }
+  try {
+    let pos = (await handle.stat()).size
+    // The start of a line whose beginning is in an earlier block; a newline is a single byte, so no character is ever cut by splitting on it.
+    let carry: Buffer = Buffer.alloc(0)
+    while (pos > 0 && entries.length < limit) {
+      const size = Math.min(TAIL_BLOCK, pos)
+      pos -= size
+      const block = Buffer.alloc(size)
+      const { bytesRead } = await handle.read(block, 0, size, pos)
+      let data = Buffer.concat([block.subarray(0, bytesRead), carry])
+      let end = data.length
+      for (let at = end > 0 ? data.lastIndexOf(10, end - 1) : -1; at >= 0 && entries.length < limit; at = end > 0 ? data.lastIndexOf(10, end - 1) : -1) {
+        take(data.subarray(at + 1, end))
+        end = at
+      }
+      data = data.subarray(0, end)
+      carry = Buffer.from(data)
+    }
+    if (pos === 0 && entries.length < limit) take(carry)
+  } finally {
+    await handle.close()
   }
   return entries
 }

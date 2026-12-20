@@ -148,4 +148,17 @@ describe('snapshots and the writer', () => {
     await mkdir(join(dir, TIMELINE_FILE), { recursive: true })
     await expect(listTimeline(dir)).rejects.toThrow()
   })
+
+  it('[R-SNAP-05] a timeline larger than one read block comes back whole and newest first, multi-byte text intact, and a limit stops early', async () => {
+    await mkdir(join(dir, '.workbench/history'), { recursive: true })
+    const line = (n: number) =>
+      JSON.stringify({ snapshot_id: `snap_${String(n).padStart(26, '0')}`, ts: '2026-12-01T00:00:00.000Z', actor: 'user', reason: `r${n} ${'汉字'.repeat(300)}`, affected_files: [], absent: [] })
+    await appendFile(join(dir, TIMELINE_FILE), `${Array.from({ length: 200 }, (_, i) => line(i + 1)).join('\n')}\n`)
+    const all = await listTimeline(dir)
+    expect(all).toHaveLength(200)
+    expect(all[0]!.reason.startsWith('r200 ')).toBe(true)
+    expect(all.at(-1)!.reason.startsWith('r1 ')).toBe(true)
+    expect(all.every((e) => e.reason.endsWith('汉字'))).toBe(true)
+    expect((await listTimeline(dir, 3)).map((e) => e.reason.split(' ')[0])).toEqual(['r200', 'r199', 'r198'])
+  })
 })
