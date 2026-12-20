@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { DetectedCli, RouteEntry, SettingsView } from '../../shared/settings'
+import type { TaskType } from '../../shared/schema'
 
 export interface PickGroup {
   provider: string
@@ -32,6 +33,7 @@ export function ModelPicker({
   ariaLabel,
   disabled,
   up,
+  compact,
   onPick
 }: {
   groups: PickGroup[]
@@ -39,6 +41,8 @@ export function ModelPicker({
   ariaLabel: string
   disabled?: boolean
   up?: boolean
+  /** The small, pill-shaped button of the status bar. */
+  compact?: boolean
   onPick: (provider: string, model: string) => void
 }) {
   const { t } = useTranslation()
@@ -66,10 +70,10 @@ export function ModelPicker({
   }
   const label = groups.find((g) => g.provider === value?.provider)?.label ?? value?.provider
   return (
-    <div ref={root} className="relative inline-block min-w-[260px] max-w-full" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) close() }}>
+    <div ref={root} className={`relative inline-block max-w-full ${compact ? '' : 'min-w-[260px]'}`} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) close() }}>
       <button
         type="button"
-        className="l-select !mt-0 w-full text-left font-mono-num truncate"
+        className={compact ? 'px-2 rounded-full border border-line-subtle text-xs font-mono-num text-fg-2 hover:text-fg max-w-[260px] truncate align-middle' : 'l-select !mt-0 w-full text-left font-mono-num truncate'}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
@@ -80,7 +84,7 @@ export function ModelPicker({
         {value ? `${label} · ${value.model || t('chooseModel')}` : t('settings.pickModel')}
       </button>
       {open && (
-        <div className={`absolute z-30 left-0 w-[340px] max-w-[88vw] rounded-lg border border-line-subtle bg-elevated shadow-lg p-1 ${up ? 'bottom-full mb-1' : 'top-full mt-1'}`} onMouseDown={(e) => { if (e.target !== search.current) e.preventDefault() }}>
+        <div className={`absolute z-30 ${compact ? 'right-0' : 'left-0'} w-[340px] max-w-[88vw] rounded-lg border border-line-subtle bg-elevated shadow-lg p-1 ${up ? 'bottom-full mb-1' : 'top-full mt-1'}`} onMouseDown={(e) => { if (e.target !== search.current) e.preventDefault() }}>
           <input
             ref={search}
             className="l-input !mt-0 mb-1"
@@ -136,3 +140,17 @@ export function ModelPicker({
     </div>
   )
 }
+
+/**
+ * R-PROV-28: the tasks one pick of the main model moves. When every routed task already goes through the main model (single-model mode), or nothing is routed yet, it is all of them
+ * (with nothing routed, the six every project needs; the rigor check's two stay for the person to choose); otherwise only the main task.
+ */
+export function pickedTasks(tasks: readonly TaskType[], effective: (task: TaskType) => RouteEntry | undefined): { single: boolean; tasks: TaskType[] } {
+  const main = effective('chat_primary')
+  const routed = tasks.filter((x) => effective(x))
+  const single = !!main && routed.every((x) => effective(x)?.provider === main.provider && effective(x)?.model === main.model)
+  if (!single && main) return { single, tasks: ['chat_primary'] }
+  return { single, tasks: [...new Set([...MAIN_TASKS.filter((x) => tasks.includes(x)), ...routed])] }
+}
+
+const MAIN_TASKS: TaskType[] = ['chat_primary', 'queue_resolver', 'wiki_compiler', 'session_summarizer', 'raw_router', 'pdf_vision']

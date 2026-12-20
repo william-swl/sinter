@@ -243,5 +243,6 @@ R-PROV-27。见 tests/node/providers/cli-detect.test.ts、tests/node/providers/s
 - ③ 默认折叠成一行（写明当前是单模型还是分层）。展开后节点的设置浮在流程图上、不在它下面，所以下拉列表不会被裁掉；浮层里除了服务商、模型和家族，有「跟随主力模型」（把该任务路由到主力模型，保留它已有的家族；主力任务本身没有这个按钮）、「取消」（放弃在这里输入、尚未保存的内容，不触发保存）和「完成」。
 - 失败不被吞掉：关闭或做下一项改动之前要先写入输入框里尚未保存的内容，写入抛出任何错误都显示出来并停在原处（不继续删除、不关闭）；写不进去时对话框保持打开，输入的内容留着。「读取设置」本身失败时它的错误不被先前的错误盖掉。
 - 流程图节点的命中率封顶 100%（与状态栏、统计口径一致）；图幅在对话框宽度之内，不出现常驻横向滚动条，第一列与顶行的焦点环不被裁；节点底部徽章过窄时收缩而不是撑破节点。
+- 主界面状态栏（缓存指示旁）有主力模型胶囊，显示「服务商 · 模型」，点开是同一个分组选择器（向上展开），选一项就切换当前工作区的主力模型，不用打开设置。写入的位置是它已经所在的位置：对话任务在本项目有自己的路由时写项目，否则写共享默认；规则同选择器（全部任务都跟随主力模型时一并换掉，否则只换对话任务）。失败时提示并重新读取已写入的内容；设置对话框关闭后胶囊重新读取，所以与设置页一致；换工作区时重新开始。
 
-R-PROV-28。见 tests/renderer/cli-settings.test.tsx、tests/renderer/settings.test.tsx、tests/renderer/model-flow.test.tsx。
+R-PROV-28。见 tests/renderer/model-capsule.test.tsx、tests/renderer/cli-settings.test.tsx、tests/renderer/settings.test.tsx、tests/renderer/model-flow.test.tsx。

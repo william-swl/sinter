@@ -14,7 +14,7 @@ import { useSearchEngine, setSearchEngine } from '../browser/engine'
 import { healthProblemText } from '../workspace/problems'
 import { ModelFlowGraph, LIGHT_TASKS } from './ModelFlowGraph'
 import { NodeConfigPopover } from './NodeConfigPopover'
-import { ModelPicker, modelGroups } from './ModelPicker'
+import { ModelPicker, modelGroups, pickedTasks } from './ModelPicker'
 import type { CacheStats } from '../../shared/workspace'
 
 /** R-PROV-17 / R-PROV-18: providers, API keys and routing (prototype `settings-providers`). */
@@ -713,9 +713,6 @@ function ProviderForm({
 
 type Edits = Record<string, { model?: string; family?: string }>
 
-/** The tasks a single main model covers when nothing is routed yet: the ones every project needs (the rigor check's two stay for the person to choose). */
-const MAIN_TASKS: TaskType[] = ['chat_primary', 'queue_resolver', 'wiki_compiler', 'session_summarizer', 'raw_router', 'pdf_vision']
-
 interface RoutingProps {
   view: SettingsView
   detected: DetectedCli[] | null
@@ -884,14 +881,9 @@ function Routing({ view, detected, run, change, busy, register, focusTask, refre
   const canPreset = !!effective('chat_primary') || LIGHT_TASKS.some((x) => effective(x))
   // R-PROV-28: "single" is when every routed task goes through the main model; the picker then moves them all, otherwise it moves the main model alone.
   const main = effective('chat_primary')
-  const routed = view.tasks.filter((x) => effective(x))
-  const single = !!main && routed.every((x) => effective(x)?.provider === main.provider && effective(x)?.model === main.model)
+  const { single } = pickedTasks(view.tasks, effective)
   const groups = modelGroups(view, detected, main)
-  const pickMain = (provider: string, model: string) => {
-    const next: RouteEntry = { provider, model }
-    const tasks = single || !main ? [...new Set([...MAIN_TASKS.filter((x) => view.tasks.includes(x)), ...routed])] : (['chat_primary'] as TaskType[])
-    void applyAll(tasks, next, null)
-  }
+  const pickMain = (provider: string, model: string) => void applyAll(pickedTasks(view.tasks, effective).tasks, { provider, model }, null)
   const cancelNode = () => {
     if (!open) return
     delete edits.current[key]

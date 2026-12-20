@@ -148,6 +148,8 @@
     "modeSingle": "single model",
     "modeTiered": "tiered",
     "followMain": "Follow main model",
+    "capsuleLabel": "Main model of this workspace",
+    "capsuleFailed": "The main model could not be switched",
     "presetUnifiedDone": "Every task now uses the chat model. Check that the rigor check still uses a different family.",
     "affinity": "Cache pools",
     "stageIntake": "Intake",

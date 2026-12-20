@@ -148,6 +148,8 @@
     "modeSingle": "单模型",
     "modeTiered": "分层",
     "followMain": "跟随主力模型",
+    "capsuleLabel": "当前工作区的主力模型",
+    "capsuleFailed": "没能切换主力模型",
     "presetUnifiedDone": "所有任务已改用对话模型。请确认抗压检查仍使用不同家族。",
     "affinity": "缓存亲和域",
     "stageIntake": "资料入库",
