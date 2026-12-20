@@ -77,6 +77,11 @@ export function parseStructured<T>(text: string, schema: z.ZodType<T>): T {
 }
 
 /** Invoke `task` and return validated JSON; one extra attempt when the reply is malformed. */
+/** R-PROV-25: a single user message whose first part stays the same across calls; providers that can cache a prefix are told where it ends. */
+export function stableMessage(stable: string, changing: string): Pick<RouterRequest, 'messages' | 'stableContext'> {
+  return { messages: [{ role: 'user', content: stable + changing }], stableContext: stable }
+}
+
 export async function invokeJson<T>(router: ProviderRouter, task: TaskType, req: RouterRequest, schema: z.ZodType<T>): Promise<T> {
   const jsonSchema = toJsonSchema(schema)
   for (let attempt = 0; ; attempt++) {

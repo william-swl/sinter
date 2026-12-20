@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { QueueItem } from '../../shared/schema'
 import type { ProviderRouter } from '../providers/router'
-import { invokeJson } from './structured'
+import { invokeJson, stableMessage } from './structured'
 
 const ResolveSchema = z.object({ results: z.array(z.object({ id: z.string(), confidence: z.number().min(0).max(1), draft_answer: z.string() })) })
 
@@ -23,7 +23,7 @@ export async function findResolved(router: ProviderRouter, turn: { question: str
     {
       systemPrompt:
         'Decide which open questions are answered by the latest exchange. For each answered question give a confidence between 0 and 1 and a concise draft answer in the language of the question. Return {"results":[{"id","confidence","draft_answer"}]}; omit unanswered questions.',
-      messages: [{ role: 'user', content: `Open questions:\n${list}\n\nLatest exchange\nLearner: ${turn.question}\nTutor: ${turn.answer}` }]
+      ...stableMessage(`Open questions:\n${list}\n\n`, `Latest exchange\nLearner: ${turn.question}\nTutor: ${turn.answer}`)
     },
     ResolveSchema
   )

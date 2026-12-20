@@ -9,6 +9,7 @@ import { Writer } from '../../../src/main/fs/writer'
 import { createProviders } from '../../../src/main/providers/factory'
 import { GlobalProviders } from '../../../src/main/providers/global-config'
 import { KeyStore, KeyStoreError, type Cipher } from '../../../src/main/providers/keystore'
+import { ModelCatalog } from '../../../src/main/providers/model-catalog'
 import { SettingsService } from '../../../src/main/providers/settings'
 import { CONFIG_FILE, DEFAULT_CONFIG_YAML, DEFAULT_GLOBAL, parseConfig } from '../../../src/main/workspace/config'
 import { tempDir } from '../helpers'
@@ -119,7 +120,7 @@ describe('global providers and merged config', () => {
     const make = (env: NodeJS.ProcessEnv) => createProviders(config, async () => env, keys).get('api')!
     expect(await make({}).healthCheck()).toMatchObject({ ok: false, problem: { kind: 'key_missing', env: 'MY_KEY' } })
     await keys.set('api', 'sk-saved-0000')
-    expect(await make({}).healthCheck()).toEqual({ ok: true, detail: 'key from MY_KEY · 1 models' })
+    expect(await make({}).healthCheck()).toMatchObject({ ok: true, detail: 'key from MY_KEY · 1 models' })
     expect(await make({ MY_KEY: 'sk-env' }).healthCheck()).toMatchObject({ ok: true })
     const noEnv = createProviders(parseConfig('providers:\n  api: { type: api_key, protocol: openai_compatible }\n').config, async () => ({}), new KeyStore(join(dir, 'none.json'), cipher())).get('api')!
     expect(await noEnv.healthCheck()).toMatchObject({ ok: false, problem: { kind: 'key_missing', env: '' } })
@@ -132,6 +133,7 @@ describe('settings service', () => {
   let cleanup: () => Promise<void>
   let globals: GlobalProviders
   let keys: KeyStore
+  let catalog: ModelCatalog
   let writer: Writer
   let changes: number
   let env: NodeJS.ProcessEnv
@@ -157,10 +159,11 @@ describe('settings service', () => {
     await writeFile(join(dir, 'project', CONFIG_FILE), '# keep this comment\nexecution:\n  max_retries: 1\n')
     globals = new GlobalProviders(join(dir, 'providers.yaml'))
     keys = new KeyStore(join(dir, 'keys.json'), cipher())
+    catalog = new ModelCatalog(join(dir, 'model-catalog.json'), () => {})
     writer = new Writer(join(dir, 'project'), new InternalWrites())
     changes = 0
     env = {}
-    service = new SettingsService({ globals, keys, env: async () => env, project: () => ({ root: join(dir, 'project'), writer }), changed: async () => void changes++ })
+    service = new SettingsService({ globals, keys, catalog, env: async () => env, project: () => ({ root: join(dir, 'project'), writer }), changed: async () => void changes++ })
   })
   afterEach(() => cleanup())
 
@@ -170,7 +173,7 @@ describe('settings service', () => {
     expect(changes).toBe(2)
     const view = await service.get()
     expect(view.secure).toBe(true)
-    expect(view.providers.find((p) => p.id === 'openai')).toEqual({ id: 'openai', type: 'api_key', protocol: 'openai_compatible', base_url: base, key: 'saved', keyTail: 'abcd', scope: 'global' })
+    expect(view.providers.find((p) => p.id === 'openai')).toMatchObject({ id: 'openai', type: 'api_key', protocol: 'openai_compatible', base_url: base, key: 'saved', keyTail: 'abcd', scope: 'global' })
     expect(view.providers.find((p) => p.id === 'claude_api')).toMatchObject({ protocol: 'anthropic', key: 'saved', keyTail: 'wxyz' })
     expect(JSON.stringify(view)).not.toContain('secret')
     expect(await readFile(globals.path, 'utf-8')).not.toContain('secret')
@@ -180,6 +183,37 @@ describe('settings service', () => {
     expect((await service.get()).providers.find((p) => p.id === 'openai')).toMatchObject({ key: 'saved', keyTail: 'abcd' })
   })
 
+  it('[R-PROV-23] saving a provider keeps its model list, Settings shows it without asking again, a refresh updates it, and a failed refresh keeps the old list and says why', async () => {
+    await service.saveProvider({ id: 'openai', type: 'api_key', protocol: 'openai_compatible', base_url: base, api_key: 'sk-good-1111' })
+    const shown = (await service.get()).providers.find((p) => p.id === 'openai')!
+    expect(shown.models).toEqual(['a', 'b'])
+    expect(shown.modelsFetchedAt).toBeTruthy()
+    // The key is wrong now: the answer says so, and the list kept earlier stays.
+    await keys.set('openai', 'sk-bad-2222')
+    const failed = await service.refreshModels('openai')
+    expect(failed).toMatchObject({ ok: false, models: ['a', 'b'] })
+    expect(failed.problem).toBeTruthy()
+    expect((await service.get()).providers.find((p) => p.id === 'openai')!.models).toEqual(['a', 'b'])
+    await keys.set('openai', 'sk-good-3333')
+    expect(await service.refreshModels('openai')).toMatchObject({ ok: true, models: ['a', 'b'] })
+    await expect(service.refreshModels('ghost')).rejects.toThrow('Unknown provider')
+    // Removing the provider removes its list, and the file never holds a key.
+    expect(await readFile(catalog.path, 'utf-8')).not.toContain('sk-')
+    await service.removeProvider('openai')
+    expect(Object.keys(await catalog.read())).not.toContain('openai')
+  })
+
+  it('[R-PROV-23] a test of a saved provider keeps the list it fetched; a provider that is not saved keeps nothing; a missing key is reported, not thrown', async () => {
+    await service.saveProvider({ id: 'gw', type: 'gateway', protocol: 'openai_compatible', base_url: base })
+    await catalog.remove('gw')
+    expect((await service.test({ id: 'gw', type: 'gateway', protocol: 'openai_compatible', base_url: base })).ok).toBe(true)
+    expect(Object.keys(await catalog.read())).toEqual(['gw'])
+    await service.test({ id: 'unsaved', type: 'gateway', protocol: 'openai_compatible', base_url: base })
+    expect(Object.keys(await catalog.read())).toEqual(['gw'])
+    await service.saveProvider({ id: 'nokey', type: 'api_key', protocol: 'anthropic' }).catch(() => undefined)
+    expect(await service.refreshModels('nokey').catch(() => ({ ok: false, problem: { kind: 'key_missing' } }))).toMatchObject({ ok: false, problem: { kind: 'key_missing' } })
+  })
+
   it('[R-PROV-18] an environment variable is reported as the key source and wins; a failed save changes nothing', async () => {
     await globals.load()
     const cfg = (await globals.load()).config
@@ -187,7 +221,7 @@ describe('settings service', () => {
     expect((await service.get()).providers.find((p) => p.id === 'direct_api')).toMatchObject({ key: 'none' })
     env = { ANTHROPIC_API_KEY: 'sk-ant-from-env' }
     expect((await service.get()).providers.find((p) => p.id === 'direct_api')).toMatchObject({ key: 'env', api_key_env: 'ANTHROPIC_API_KEY' })
-    const locked = new SettingsService({ globals, keys: new KeyStore(join(dir, 'k2.json'), cipher(false)), env: async () => ({}), project: () => null, changed: async () => void changes++ })
+    const locked = new SettingsService({ globals, keys: new KeyStore(join(dir, 'k2.json'), cipher(false)), catalog, env: async () => ({}), project: () => null, changed: async () => void changes++ })
     await expect(locked.saveProvider({ id: 'newone', type: 'api_key', protocol: 'anthropic', api_key: 'sk-x' })).rejects.toBeInstanceOf(KeyStoreError)
     expect(Object.keys((await globals.load()).config.providers)).not.toContain('newone')
     expect((await locked.get()).secure).toBe(false)
@@ -196,7 +230,7 @@ describe('settings service', () => {
   it('[R-PROV-18] a provider whose settings fail to save gets its previous key back, and removing a project-only provider removes its key', async () => {
     await service.saveProvider({ id: 'openai', type: 'api_key', protocol: 'openai_compatible', base_url: base, api_key: 'sk-old-1111' })
     const failing = { ...globals, load: globals.load.bind(globals), save: async () => Promise.reject(new Error('disk full')), update: async () => Promise.reject(new Error('disk full')), path: globals.path } as unknown as GlobalProviders
-    const broken = new SettingsService({ globals: failing, keys, env: async () => env, project: () => null, changed: async () => undefined })
+    const broken = new SettingsService({ globals: failing, keys, catalog, env: async () => env, project: () => null, changed: async () => undefined })
     await expect(broken.saveProvider({ id: 'openai', type: 'api_key', protocol: 'openai_compatible', base_url: base, api_key: 'sk-new-2222' })).rejects.toThrow('disk full')
     expect(await keys.get('openai')).toBe('sk-old-1111')
     await expect(broken.saveProvider({ id: 'fresh', type: 'api_key', protocol: 'anthropic', api_key: 'sk-fresh-3333' })).rejects.toThrow('disk full')

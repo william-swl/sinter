@@ -14,7 +14,9 @@ export interface ProviderEntry {
   command?: string
   /** A command-line provider's dialect and the models its own tool offers (read from the tool's local cache; empty when none can be read). */
   dialect?: CliDialect
+  /** R-PROV-23: the models last fetched from the service (or read from the tool's own cache), and when. */
   models?: string[]
+  modelsFetchedAt?: string
   api_key_env?: string
   /** Where the key comes from: an environment variable wins over a saved key (R-PROV-18). */
   key: 'env' | 'saved' | 'none' | 'not_needed'
@@ -84,6 +86,15 @@ export const TestProviderSchema = z.object({
   api_key: z.string().max(4096).optional()
 })
 export type TestProviderInput = z.infer<typeof TestProviderSchema>
+
+/** R-PROV-23: the answer to a refresh of one provider's model list. */
+export interface RefreshResult {
+  ok: boolean
+  models: string[]
+  fetchedAt: string
+  detail?: string
+  problem?: HealthProblem
+}
 
 export interface TestResult {
   ok: boolean

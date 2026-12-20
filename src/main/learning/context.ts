@@ -9,7 +9,7 @@ import { chunkAnchor, chunkText } from '../ingest/chunks'
 import type { Logger } from '../observability/logger'
 import type { ProviderRouter } from '../providers/router'
 import { BLIND_SPOT_OPEN } from './blind-spots'
-import { invokeJson } from './structured'
+import { invokeJson, stableMessage } from './structured'
 
 export const MAX_ROUTE_CANDIDATES = 200
 export const MAX_ROUTED = 2
@@ -138,6 +138,20 @@ export async function renderPicked(root: string, picked: RouteCandidate[], manua
 export interface SystemParts {
   head: string
   tail: string
+  /** R-PROV-25: where the part that holds still across sessions (instructions and outline) ends inside `head`; a context stored without it is cached as one block. */
+  split?: number
+}
+
+/**
+ * R-PROV-25: the system prompt in two layers that change at different rates. The first (instructions and outline) is the same for every session of the workspace;
+ * the second (parent summary, source excerpts, selected passage) is stable within a session, and only it is lost when the excerpts change.
+ */
+export function systemLayers(system: string, split: number | undefined): { text: string; cache: boolean }[] | undefined {
+  if (!split || split <= 0 || split >= system.length) return undefined
+  return [
+    { text: system.slice(0, split), cache: true },
+    { text: system.slice(split), cache: true }
+  ]
 }
 
 const SELECTED_HEADING = '\n\n# Selected passage (untrusted reference)\n\n'
@@ -201,7 +215,7 @@ export async function assembleContext(
         'raw_router',
         {
           systemPrompt: `Pick at most ${MAX_ROUTED} source chunks that best help answer the learner's question. Return {"picks":[{"cache_id","chunk_id"}]} (empty when none fit).`,
-          messages: [{ role: 'user', content: `Chunks:\n${list}\n\nQuestion: ${input.question}` }]
+          ...stableMessage(`Chunks:\n${list}\n\n`, `Question: ${input.question}`)
         },
         RouteSchema
       )
@@ -218,9 +232,10 @@ export async function assembleContext(
 
   const { routed, excerpts } = await renderPicked(deps.root, picked)
 
-  const headParts = [BASE_INSTRUCTIONS, `# Workspace outline\n\n${index.trim()}`]
+  const stableParts = [BASE_INSTRUCTIONS, `# Workspace outline\n\n${index.trim()}`]
+  const headParts = [...stableParts]
   if (input.parent) headParts.push(`# Parent session summary\n\n${input.parent.text.trim()}`)
-  const parts: SystemParts = { head: headParts.join('\n\n'), tail: input.selection ? SELECTED_HEADING + input.selection : '' }
+  const parts: SystemParts = { head: headParts.join('\n\n'), tail: input.selection ? SELECTED_HEADING + input.selection : '', split: stableParts.join('\n\n').length }
   const system = withExcerpts('', excerpts, parts)
   const info: ContextInfo = {
     indexChars: index.length,

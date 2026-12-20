@@ -30,6 +30,7 @@ export const IpcChannel = {
   settingsRemoveProvider: 'settings:removeProvider',
   settingsSetRoute: 'settings:setRoute',
   settingsTest: 'settings:test',
+  settingsRefreshModels: 'settings:refreshModels',
   settingsUseShared: 'settings:useShared',
   desktopState: 'desktop:state',
   focusSession: 'desktop:focusSession',
@@ -300,6 +301,8 @@ export interface SinterApi {
     removeProvider(id: string): Promise<void>
     setRoute(input: import('./settings').SetRouteInput): Promise<void>
     test(input: import('./settings').TestProviderInput): Promise<import('./settings').TestResult>
+    /** R-PROV-23: asks one provider for its models now and keeps the answer; the reply is what is kept, or why not. */
+    refreshModels(id: string): Promise<import('./settings').RefreshResult>
     /** Drop this project's own providers and routing so it follows the shared settings. */
     useShared(): Promise<void>
   }

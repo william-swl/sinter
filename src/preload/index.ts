@@ -107,6 +107,7 @@ const api: SinterApi = {
     removeProvider: (id) => invoke(IpcChannel.settingsRemoveProvider, id),
     setRoute: (input) => invoke(IpcChannel.settingsSetRoute, input),
     test: (input) => invoke(IpcChannel.settingsTest, input),
+    refreshModels: (id) => invoke(IpcChannel.settingsRefreshModels, id),
     useShared: () => invoke(IpcChannel.settingsUseShared)
   },
   session: {

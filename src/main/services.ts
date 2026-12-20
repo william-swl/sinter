@@ -5,7 +5,7 @@ import { feedback } from './observability/feedback'
 import { report } from './observability/diagnostic'
 import { CONFIG_FILE } from './workspace/config'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { readNote, change } from './learning/graph'
 import { readSourceOutline, readSourcePassage, resolveCitations } from './ingest/citations'
 import { readLogs } from './observability/logger'
@@ -26,6 +26,7 @@ import { listTimeline, restoreChanges } from './history/snapshots'
 import { createProviders } from './providers/factory'
 import { GlobalProviders } from './providers/global-config'
 import type { SearchHit } from './browser/search'
+import { ModelCatalog } from './providers/model-catalog'
 import { KeyStore, type Cipher } from './providers/keystore'
 import { SettingsService } from './providers/settings'
 import { loginShellEnv, resetLoginShellEnv } from './providers/login-shell-env'
@@ -106,6 +107,7 @@ export class AppServices {
     this.settings = new SettingsService({
       globals: this.globals,
       keys: this.keys,
+      catalog: new ModelCatalog(hooks.providersPath ? join(dirname(hooks.providersPath), 'model-catalog.json') : undefined),
       env: () => (this.hooks.env ?? loginShellEnv)(),
       project: () => {
         const ws = this.manager.current
@@ -178,6 +180,7 @@ export class AppServices {
     this.router = new ProviderRouter({
       config: ws.config,
       providers,
+      cacheScope: ws.root,
       logger: ws.logger,
       onCircuitChange: (circuit) => this.setStatus({ ...this.status, circuit })
     })

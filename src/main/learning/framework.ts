@@ -12,7 +12,7 @@ import type { ProviderRouter } from '../providers/router'
 import { wouldCycle } from './graph'
 import type { QueueStore } from './queue-store'
 import { slugify } from './slug'
-import { invokeJson } from './structured'
+import { invokeJson, stableMessage } from './structured'
 
 export const FRAMEWORK_TEXT_CHARS = 12000
 export const MAX_FRAMEWORK_NODES = 30
@@ -102,21 +102,17 @@ export async function webNotes(deps: Pick<FrameworkDeps, 'search' | 'webSearch' 
   }
 }
 
-function promptFor(meta: RawCacheMeta, existing: Concept[], notes: string, body: string): string {
-  return [
-    `Document: ${meta.title} (${meta.source})`,
-    `Existing framework:\n${describeFramework(existing)}`,
-    ...(notes ? [`Web notes:\n${notes}`] : []),
-    body
-  ].join('\n\n')
+/** R-PROV-25: the framework as it stands leads the message, so calls for different documents share that prefix. */
+function requestFor(meta: RawCacheMeta, existing: Concept[], notes: string, body: string, systemPrompt: string) {
+  const changing = [`Document: ${meta.title} (${meta.source})`, ...(notes ? [`Web notes:\n${notes}`] : []), body].join('\n\n')
+  return { systemPrompt, ...stableMessage(`Existing framework:\n${describeFramework(existing)}\n\n`, changing) }
 }
 
 /** R-KICK-05: one call that returns section summaries and the framework update for a short document. */
 export async function extractShortDoc(root: string, router: ProviderRouter, meta: RawCacheMeta, text: string, notes = ''): Promise<ShortDocOutput> {
   const { concepts: existing } = await readConceptFiles(root)
   const outline = meta.sections.map((s) => `[${s.id}] ${s.title}`).join('\n')
-  const prompt = promptFor(meta, existing, notes, `Sections:\n${outline}\n\nText:\n${text.slice(0, SHORT_DOC_CHARS)}`)
-  return invokeJson(router, 'wiki_compiler', { systemPrompt: SHORT_SYSTEM, messages: [{ role: 'user', content: prompt }] }, ShortDocSchema)
+  return invokeJson(router, 'wiki_compiler', requestFor(meta, existing, notes, `Sections:\n${outline}\n\nText:\n${text.slice(0, SHORT_DOC_CHARS)}`, SHORT_SYSTEM), ShortDocSchema)
 }
 
 /** R-KICK-03: next `c_NN` id after the highest existing numeric id. */
@@ -261,8 +257,7 @@ export async function runFramework(deps: FrameworkDeps, meta: RawCacheMeta, text
   if (!generated) {
     const notes = await webNotes(deps, meta, existing)
     const sections = meta.sections.map((s) => `- ${s.title}: ${s.summary}`).join('\n')
-    const prompt = promptFor(meta, existing, notes, `Sections:\n${sections}\n\nText:\n${text.slice(0, FRAMEWORK_TEXT_CHARS)}`)
-    generated = await invokeJson(deps.router, 'wiki_compiler', { systemPrompt: SYSTEM, messages: [{ role: 'user', content: prompt }] }, FrameworkSchema)
+    generated = await invokeJson(deps.router, 'wiki_compiler', requestFor(meta, existing, notes, `Sections:\n${sections}\n\nText:\n${text.slice(0, FRAMEWORK_TEXT_CHARS)}`, SYSTEM), FrameworkSchema)
   }
   const plan = planFramework(generated, existing, meta.source, now)
 

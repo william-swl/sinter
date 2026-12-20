@@ -1,5 +1,6 @@
 import { cliDialect } from '../../shared/cli-dialect'
 import { cliModels } from './cli-models'
+import type { Catalog, ModelCatalog } from './model-catalog'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse, parseDocument } from 'yaml'
@@ -10,6 +11,7 @@ import {
   TestProviderSchema,
   type ProviderEntry,
   type RouteEntry,
+  type RefreshResult,
   type SettingsView,
   type TestResult
 } from '../../shared/settings'
@@ -24,9 +26,12 @@ import type { KeyStore } from './keystore'
 export interface SettingsDeps {
   globals: GlobalProviders
   keys: KeyStore
+  catalog: ModelCatalog
   env: () => Promise<NodeJS.ProcessEnv>
   /** The open project, if any. */
   project: () => { root: string; writer: Writer } | null
+  /** Where a problem with the kept model lists is told (a log line); without it nothing is. */
+  logger?: (message: string) => void
   /** Called after anything changed so routers and project configs are rebuilt. */
   changed: () => Promise<void>
 }
@@ -53,12 +58,14 @@ export class SettingsService {
     }
   }
 
-  private async entry(id: string, p: ProviderConfig, scope: 'global' | 'project', env: NodeJS.ProcessEnv): Promise<ProviderEntry> {
+  private async entry(id: string, p: ProviderConfig, scope: 'global' | 'project', env: NodeJS.ProcessEnv, catalog: Catalog = {}): Promise<ProviderEntry> {
+    const kept = catalog[id]
+    const fetched = kept ? { models: kept.models.map((m) => m.id), modelsFetchedAt: kept.fetchedAt } : {}
     if (p.type === 'cli') {
       const dialect = cliDialect(p.command)
       return { id, type: 'cli', command: p.command, dialect, models: await cliModels(dialect, env), key: 'not_needed', scope }
     }
-    if (p.type === 'gateway') return { id, type: 'gateway', protocol: p.protocol, base_url: p.base_url, key: 'not_needed', scope }
+    if (p.type === 'gateway') return { id, type: 'gateway', protocol: p.protocol, base_url: p.base_url, ...fetched, key: 'not_needed', scope }
     const tail = await this.deps.keys.tail(id)
     const fromEnv = !!p.api_key_env && !!env[p.api_key_env]
     return {
@@ -67,6 +74,7 @@ export class SettingsService {
       protocol: p.protocol,
       ...(p.base_url ? { base_url: p.base_url } : {}),
       ...(p.api_key_env ? { api_key_env: p.api_key_env } : {}),
+      ...fetched,
       key: fromEnv ? 'env' : tail ? 'saved' : 'none',
       ...(tail ? { keyTail: tail } : {}),
       scope
@@ -82,9 +90,10 @@ export class SettingsService {
       const parsed = ProviderConfigSchema.safeParse(raw)
       if (parsed.success) own.set(id, parsed.data)
     }
+    const catalog = await this.deps.catalog.read()
     const providers: ProviderEntry[] = []
-    for (const [id, p] of Object.entries(config.providers)) if (!own.has(id)) providers.push(await this.entry(id, p, 'global', env))
-    for (const [id, p] of own) providers.push(await this.entry(id, p, 'project', env))
+    for (const [id, p] of Object.entries(config.providers)) if (!own.has(id)) providers.push(await this.entry(id, p, 'global', env, catalog))
+    for (const [id, p] of own) providers.push(await this.entry(id, p, 'project', env, catalog))
     return {
       secure: this.deps.keys.available,
       providers,
@@ -139,6 +148,8 @@ export class SettingsService {
       throw e
     }
     await this.deps.changed()
+    // R-PROV-23: the new or edited provider is asked for its models; failing to do so never fails the save.
+    await this.refreshModels(v.id).catch((e) => this.deps.logger?.(`model catalog: ${v.id} not refreshed (${(e as Error).message})`))
   }
 
   /** A provider this project defines for itself (R-PROV-17): written into its config.yaml, comments kept. */
@@ -170,7 +181,10 @@ export class SettingsService {
       // A key saved for a provider that only this project defined has no owner left; a shared provider of the same name keeps its key.
       // A providers.yaml that cannot be read says nothing about which keys are still wanted: nothing is deleted then.
       const globalNow = await this.deps.globals.load()
-      if (globalNow.errors.length === 0 && !globalNow.config.providers[id]) await this.deps.keys.remove(id)
+      if (globalNow.errors.length === 0 && !globalNow.config.providers[id]) {
+        await this.deps.keys.remove(id)
+        await this.deps.catalog.remove(id)
+      }
       return this.deps.changed()
     }
     const own = (await this.projectRaw())?.routing ?? {}
@@ -189,6 +203,7 @@ export class SettingsService {
       return { ...config, providers }
     })
     await this.deps.keys.remove(id)
+    await this.deps.catalog.remove(id)
     await this.deps.changed()
   }
 
@@ -233,6 +248,40 @@ export class SettingsService {
     if (!key) return { ok: false, detail: 'No API key', problem: { kind: 'key_missing', env: '' } }
     const provider = createHttpProvider({ id: v.id ?? 'test', type: 'gateway', protocol: v.protocol, ...(v.base_url ? { baseURL: v.base_url } : {}), apiKey: async () => key })
     const result = await provider.healthCheck()
+    // R-PROV-23: a provider that is already saved keeps the list this test just fetched.
+    if (result.ok && result.models && v.id && (await this.known(v.id))) await this.deps.catalog.set(v.id, 'http', result.models.map((id) => ({ id }))).catch((e) => this.deps.logger?.(`model catalog: not saved (${(e as Error).message})`))
     return { ok: result.ok, detail: result.detail ?? '', ...(result.problem ? { problem: result.problem } : {}) }
+  }
+
+  /** The saved definition of a provider, this project's own first. */
+  private async definition(id: string): Promise<ProviderConfig | undefined> {
+    const mine = ProviderConfigSchema.safeParse((await this.projectRaw())?.providers[id])
+    return mine.success ? mine.data : (await this.deps.globals.load()).config.providers[id]
+  }
+  private async known(id: string): Promise<boolean> {
+    return !!(await this.definition(id))
+  }
+
+  /**
+   * R-PROV-23: asks one provider for its models now and keeps the answer. A command-line tool is read from its own cache; a service is asked for its model list.
+   * When that fails the list kept earlier stays and the reply says why.
+   */
+  async refreshModels(id: string): Promise<RefreshResult> {
+    const p = await this.definition(id)
+    if (!p) throw new Error(`Unknown provider "${id}"`)
+    const before = (await this.deps.catalog.read())[id]
+    const kept = (): RefreshResult => ({ ok: false, models: before?.models.map((m) => m.id) ?? [], fetchedAt: before?.fetchedAt ?? '' })
+    const env = await this.deps.env()
+    if (p.type === 'cli') {
+      const entry = await this.deps.catalog.set(id, 'cli', (await cliModels(cliDialect(p.command), env)).map((m) => ({ id: m })))
+      return { ok: true, models: entry.models.map((m) => m.id), fetchedAt: entry.fetchedAt }
+    }
+    const envName = p.type === 'api_key' ? p.api_key_env : undefined
+    const key = p.type === 'gateway' ? 'sk-local-gateway' : (envName ? env[envName] : undefined) || (await this.deps.keys.get(id))
+    if (!key) return { ...kept(), detail: 'No API key', problem: { kind: 'key_missing', env: envName ?? '' } }
+    const result = await createHttpProvider({ id, type: 'gateway', protocol: p.protocol, ...(p.base_url ? { baseURL: p.base_url } : {}), apiKey: async () => key }).healthCheck()
+    if (!result.ok || !result.models) return { ...kept(), ...(result.detail ? { detail: result.detail } : {}), ...(result.problem ? { problem: result.problem } : {}) }
+    const entry = await this.deps.catalog.set(id, 'http', result.models.map((m) => ({ id: m })))
+    return { ok: true, models: entry.models.map((m) => m.id), fetchedAt: entry.fetchedAt }
   }
 }

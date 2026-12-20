@@ -14,6 +14,7 @@ let rejectModern = false
 let rejectMessage = 'Unrecognized request arguments: stream_options, response_format'
 let longPromptMode = false
 let oneAtATime = false
+let rejectCacheKey = false
 let hits = 0
 
 const sse = (res: ServerResponse, events: string[]) => {
@@ -31,6 +32,10 @@ beforeAll(async () => {
       hits++
       if (longPromptMode) {
         res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'This model maximum context length is 8192 tokens' } }))
+        return
+      }
+      if (rejectCacheKey && 'prompt_cache_key' in lastBody) {
+        res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'Unrecognized request argument supplied: prompt_cache_key' } }))
         return
       }
       if (oneAtATime && ('stream_options' in lastBody || 'response_format' in lastBody)) {
@@ -129,6 +134,67 @@ describe('HTTP providers', () => {
     expect(lastBody).toMatchObject({ system: [{ type: 'text', text: 'sys', cache_control: { type: 'ephemeral' } }] })
   })
 
+  it('[R-PROV-25] system layers carry their own breakpoints; the stable prefix of the first message is cached only when it is long enough; four breakpoints at most', () => {
+    const base = { ...req, systemPrompt: 'AB', systemBlocks: [{ text: 'A', cache: true }, { text: 'B', cache: true }] }
+    const layered = anthropicRequestParts(base)
+    expect(layered.system).toEqual([
+      { type: 'text', text: 'A', cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: 'B', cache_control: { type: 'ephemeral' } }
+    ])
+    // Blocks that do not add up to the system prompt are not trusted: it is one cached block as before.
+    expect(anthropicRequestParts({ ...base, systemPrompt: 'other' }).system).toEqual([{ type: 'text', text: 'other', cache_control: { type: 'ephemeral' } }])
+    // A schema instruction follows the layers and is not itself cached.
+    expect(anthropicRequestParts({ ...base, jsonSchema: { type: 'object' } }).system!.at(-1)!).not.toHaveProperty('cache_control')
+    const stable = 'S'.repeat(3000)
+    const split = anthropicRequestParts({ ...req, stableContext: stable, messages: [{ role: 'user', content: `${stable}question` }] })
+    expect(split.messages).toEqual([{ role: 'user', content: [{ type: 'text', text: stable, cache_control: { type: 'ephemeral' } }, { type: 'text', text: 'question' }] }])
+    // Too short, or not the start of the message: nothing changes.
+    expect(anthropicRequestParts({ ...req, stableContext: 'short', messages: [{ role: 'user', content: 'shortquestion' }] }).messages).toEqual([{ role: 'user', content: 'shortquestion' }])
+    expect(anthropicRequestParts({ ...req, stableContext: stable, messages: [{ role: 'user', content: 'x' + stable }] }).messages[0]!.content).toBe('x' + stable)
+    // With history and a stable prefix, three layers cannot all keep a breakpoint: the earliest two remain.
+    const crowded = anthropicRequestParts({
+      ...req,
+      systemPrompt: 'ABC',
+      systemBlocks: [{ text: 'A', cache: true }, { text: 'B', cache: true }, { text: 'C', cache: true }],
+      stableContext: stable,
+      messages: [{ role: 'user', content: `${stable}q1` }, { role: 'assistant', content: 'a1' }, { role: 'user', content: 'q2' }]
+    })
+    const marks = JSON.stringify(crowded).match(/cache_control/g)!.length
+    expect(marks).toBeLessThanOrEqual(4)
+    expect(crowded.system!.filter((b) => 'cache_control' in b)).toHaveLength(2)
+  })
+
+  it('[R-PROV-26] OpenAI-compatible calls carry prompt_cache_key; a 400 that names it turns it off for that provider after one retry', async () => {
+    nextStatus = 200
+    const p = createHttpProvider({ id: 'gw', type: 'gateway', protocol: 'openai_compatible', baseURL: `${base}/v1` })
+    await p.invoke({ ...req, cacheKey: 'sinter:abcd1234:fast' })
+    expect(lastBody).toMatchObject({ prompt_cache_key: 'sinter:abcd1234:fast' })
+    await p.invoke(req)
+    expect(lastBody).not.toHaveProperty('prompt_cache_key')
+    rejectCacheKey = true
+    try {
+      hits = 0
+      expect((await p.invoke({ ...req, cacheKey: 'k' })).text).toBe('Hello')
+      expect(hits).toBe(2)
+      expect(lastBody).not.toHaveProperty('prompt_cache_key')
+      await p.invoke({ ...req, cacheKey: 'k' })
+      expect(hits).toBe(3)
+      // Another 400 is not about the key and is raised as it is.
+      longPromptMode = true
+      const other = createHttpProvider({ id: 'gw2', type: 'gateway', protocol: 'openai_compatible', baseURL: `${base}/v1` })
+      await expect(other.invoke({ ...req, cacheKey: 'k' })).rejects.toMatchObject({ status: 400 })
+    } finally {
+      rejectCacheKey = false
+      longPromptMode = false
+    }
+  })
+
+  it('[R-PROV-23] a health check lists the model ids, de-duplicated and sorted', async () => {
+    nextStatus = 200
+    const result = await createHttpProvider({ id: 'gw', type: 'gateway', protocol: 'openai_compatible', baseURL: `${base}/v1` }).healthCheck()
+    expect(result).toMatchObject({ ok: true, models: ['a', 'b'] })
+  })
+
   it('[R-PROV-12] a gateway that rejects stream_options / json_schema with 400 is retried plain once, and stays plain', async () => {
     nextStatus = 200
     rejectModern = true
@@ -209,8 +275,8 @@ describe('HTTP providers', () => {
 
   it('[R-PROV-07] health checks: gateway counts models, api_key checks the variable, unreachable explains why', async () => {
     nextStatus = 200
-    expect(await createHttpProvider({ id: 'gw', type: 'gateway', protocol: 'openai_compatible', baseURL: `${base}/v1` }).healthCheck()).toEqual({ ok: true, detail: '2 models' })
-    expect(await createHttpProvider({ id: 'k', type: 'api_key', protocol: 'anthropic', baseURL: base, apiKeyEnv: 'K', apiKey: async () => 'x' }).healthCheck()).toEqual({ ok: true, detail: 'key from K · 2 models' })
+    expect(await createHttpProvider({ id: 'gw', type: 'gateway', protocol: 'openai_compatible', baseURL: `${base}/v1` }).healthCheck()).toMatchObject({ ok: true, detail: '2 models' })
+    expect(await createHttpProvider({ id: 'k', type: 'api_key', protocol: 'anthropic', baseURL: base, apiKeyEnv: 'K', apiKey: async () => 'x' }).healthCheck()).toMatchObject({ ok: true, detail: 'key from K · 2 models' })
     expect(await createHttpProvider({ id: 'k', type: 'api_key', protocol: 'anthropic', apiKeyEnv: 'K', apiKey: async () => '' }).healthCheck()).toEqual({
       ok: false,
       detail: 'Environment variable K is missing',

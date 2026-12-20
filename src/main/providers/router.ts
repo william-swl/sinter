@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import pLimit from 'p-limit'
 import type { Config, TaskType } from '../../shared/schema'
 import type { CircuitCause, TaskCacheStats } from '../../shared/workspace'
@@ -37,6 +38,8 @@ export interface RouterOptions {
   now?: () => number
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
   onCircuitChange?: (state: CircuitState) => void
+  /** R-PROV-26: what tells this workspace's calls from another's in a shared service's prompt cache (its folder); without it no cache key is sent. */
+  cacheScope?: string
 }
 
 export type RouterRequest = Omit<ModelRequest, 'traceId' | 'taskType' | 'model'>
@@ -47,6 +50,11 @@ const isBackground = (task: TaskType) => task !== 'chat_primary'
 export const CACHE_READ_WEIGHT = 0.1
 /** A gateway that counts cached tokens on another basis can report more of them than input tokens: the uncached part is never negative. */
 export const budgetWeight = (u: ModelResult['usage']): number => Math.max(0, u.inputTokens - u.cacheReadTokens) + u.cacheReadTokens * CACHE_READ_WEIGHT + u.outputTokens
+
+/** R-PROV-26: calls that share a prefix share a key: the foreground chat on its own, every background task together. */
+export function cacheKeyFor(scope: string, task: TaskType): string {
+  return `sinter:${createHash('sha256').update(scope).digest('hex').slice(0, 8)}:${isBackground(task) ? 'fast' : 'main'}`
+}
 
 /** R-PROV-01..06, R-PROV-11 */
 export class ProviderRouter {
@@ -136,7 +144,7 @@ export class ProviderRouter {
         const stop = this.budget ?? this.paused.get(this.opts.config.routing[task]!.provider)
         if (stop) throw new CircuitOpenError(stop.reason)
       }
-      const full: ModelRequest = { ...req, taskType: task, model, traceId: currentTraceId() ?? newTraceId() }
+      const full: ModelRequest = { ...req, taskType: task, model, traceId: currentTraceId() ?? newTraceId(), ...(req.cacheKey || !this.opts.cacheScope ? {} : { cacheKey: cacheKeyFor(this.opts.cacheScope, task) }) }
       const run = () => this.attempt(this.opts.config.routing[task]!.provider, provider, full, onChunk, this.now() - started)
       // R-PROV-02: only background calls share the concurrency limit.
       return isBackground(task) ? this.limit(run) : run()

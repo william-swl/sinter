@@ -8,6 +8,7 @@ import { sha256 } from '../../src/main/fs/internal-writes'
 import { GlobalProviders } from '../../src/main/providers/global-config'
 import { KeyStore } from '../../src/main/providers/keystore'
 import { CircuitOpenError, ProviderRouter } from '../../src/main/providers/router'
+import { ModelCatalog } from '../../src/main/providers/model-catalog'
 import { SettingsService } from '../../src/main/providers/settings'
 import { acquireLock, releaseLock } from '../../src/main/workspace/lock'
 import { searchWorkspace } from '../../src/main/workspace/search'
@@ -119,7 +120,7 @@ describe('0.1.22 phase A', () => {
     await writeFile(join(dir, 'providers.yaml'), 'providers: [broken')
     const { Writer } = await import('../../src/main/fs/writer')
     const writer = new Writer(project, new InternalWrites())
-    const service = new SettingsService({ globals, keys, env: async () => ({}), project: () => ({ root: project, writer }), changed: async () => undefined })
+    const service = new SettingsService({ globals, keys, catalog: new ModelCatalog(join(dir, 'model-catalog.json'), () => {}), env: async () => ({}), project: () => ({ root: project, writer }), changed: async () => undefined })
     await service.removeProvider('mine')
     expect(await keys.get('mine')).toBe('sk-shared-1234')
   })

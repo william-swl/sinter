@@ -16,6 +16,15 @@ export interface ModelRequest {
   systemPrompt: string
   messages: ModelMessage[]
   jsonSchema?: Record<string, unknown>
+  /**
+   * R-PROV-25: how `systemPrompt` splits into parts that change at different rates, for providers that can cache a prefix.
+   * The parts joined are the system prompt; providers that do not use them read `systemPrompt` as before.
+   */
+  systemBlocks?: { text: string; cache?: boolean }[]
+  /** R-PROV-25: the first user message begins with exactly this text, which stays the same across calls (a passage, a catalog); the rest of the message is what changes. */
+  stableContext?: string
+  /** R-PROV-26: a short stable name for the group of calls that share a prefix, sent to OpenAI-compatible services as `prompt_cache_key`. */
+  cacheKey?: string
   stream?: boolean
   signal?: AbortSignal
 }
@@ -50,6 +59,8 @@ export interface HealthResult {
   ok: boolean
   /** English detail for logs and tooltips. */
   detail?: string
+  /** R-PROV-23: the model ids the service lists, when it was asked. */
+  models?: string[]
   /** Structured failure the renderer localizes. */
   problem?: HealthProblem
 }

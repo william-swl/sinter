@@ -133,6 +133,7 @@ export function createIpcHandlers(deps: IpcDeps) {
     [IpcChannel.settingsSetRoute]: (input: unknown) => s.settings.setRoute(input),
     [IpcChannel.settingsUseShared]: () => s.settings.useSharedSettings(),
     [IpcChannel.settingsTest]: (input: unknown) => s.settings.test(input),
+    [IpcChannel.settingsRefreshModels]: (id: unknown) => s.settings.refreshModels(matching(id, /^[a-z][a-z0-9_]{0,31}$/, 'provider id')),
     [IpcChannel.cacheStats]: () => s.learning().cacheStats(),
     [IpcChannel.readSession]: (id: unknown) => s.learning().view(matching(id, SESSION_ID, 'session id')),
     [IpcChannel.desktopState]: (language: unknown) => {

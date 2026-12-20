@@ -23,7 +23,7 @@ export function createFakeSinter(): FakeSinter {
     setTheme: vi.fn().mockResolvedValue(undefined),
     layout: vi.fn(async () => undefined),
     readSession: vi.fn(),
-    settings: { get: vi.fn(async () => ({ secure: true, providers: [{ id: 'claude_cli' }], routing: { chat_primary: { provider: 'claude_cli', model: 'm' } }, overrides: null, tasks: [], errors: [] }) as never), saveProvider: vi.fn(async () => {}), removeProvider: vi.fn(async () => {}), setRoute: vi.fn(async () => {}), test: vi.fn(), useShared: vi.fn(async () => {}) },
+    settings: { get: vi.fn(async () => ({ secure: true, providers: [{ id: 'claude_cli' }], routing: { chat_primary: { provider: 'claude_cli', model: 'm' } }, overrides: null, tasks: [], errors: [] }) as never), saveProvider: vi.fn(async () => {}), removeProvider: vi.fn(async () => {}), setRoute: vi.fn(async () => {}), test: vi.fn(), refreshModels: vi.fn(async () => ({ ok: true, models: [], fetchedAt: '' })), useShared: vi.fn(async () => {}) },
     cacheStats: vi.fn(async () => ({ sessions: [], background: [] })),
     desktopState: vi.fn(async () => false),
     focusSession: vi.fn(),

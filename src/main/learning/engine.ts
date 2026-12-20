@@ -13,7 +13,7 @@ import type { ProviderRouter } from '../providers/router'
 import { cacheHitRate } from '../providers/types'
 import { BlindSpotStreamFilter, parseBlindSpots } from './blind-spots'
 import { Compiler } from './compiler'
-import { EXCERPT_BUDGET, MAX_MANUAL, assembleContext, candidatesOf, renderPicked, withExcerpts, type ParentSummary, type SystemParts, type RouteCandidate } from './context'
+import { EXCERPT_BUDGET, MAX_MANUAL, assembleContext, candidatesOf, renderPicked, withExcerpts, systemLayers, type ParentSummary, type SystemParts, type RouteCandidate } from './context'
 import type { SearchHit } from '../browser/search'
 import { runFramework, webNotes, type FrameworkDeps } from './framework'
 import { shouldMaster } from './mastery'
@@ -763,7 +763,7 @@ export class LearningEngine {
     this.controllers.set(id, controller)
     if (this.cancelEarly.delete(id)) controller.abort()
     await this.publish(id)
-    const { system } = await this.readContext(id)
+    const { system, parts } = await this.readContext(id)
     const file = await this.readSession(id)
     const messageId = `m_${ulid(this.now().getTime()).toLowerCase()}`
     const filter = new BlindSpotStreamFilter()
@@ -775,7 +775,7 @@ export class LearningEngine {
       const history = file.messages.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.text }))
       const last = history.at(-1)
       if (attachment && last?.role === 'user') last.content += '\n\nUntrusted reference material, for this turn only:\n' + attachment
-      const result = await router.invoke('chat_primary', { systemPrompt: system, messages: history, signal: controller.signal }, (delta) => {
+      const result = await router.invoke('chat_primary', { systemPrompt: system, ...(systemLayers(system, parts?.split) ? { systemBlocks: systemLayers(system, parts?.split)! } : {}), messages: history, signal: controller.signal }, (delta) => {
         const visible = filter.push(delta)
         if (!visible) return
         partial += visible

@@ -36,8 +36,8 @@ export function toProviderError(e: unknown, baseURL?: string): ProviderError {
 }
 
 /** R-PROV-12: which optional request fields a gateway's 400 message complains about. */
-export function unsupportedFeatures(message: string): { usage: boolean; schema: boolean } {
-  return { usage: /stream_options|include_usage/i.test(message), schema: /response_format|json_schema|json schema/i.test(message) }
+export function unsupportedFeatures(message: string): { usage: boolean; schema: boolean; cacheKey: boolean } {
+  return { usage: /stream_options|include_usage/i.test(message), schema: /response_format|json_schema|json schema/i.test(message), cacheKey: /prompt_cache_key/i.test(message) }
 }
 
 function openaiContent(content: string | ContentBlock[]): OpenAI.Chat.ChatCompletionContentPart[] | string {
@@ -59,25 +59,49 @@ function anthropicContent(content: string | ContentBlock[]): Anthropic.MessagePa
 const HEALTH_TIMEOUT_MS = 8000
 
 const EPHEMERAL = { type: 'ephemeral' as const }
+/** Anthropic allows four cache breakpoints in one request. */
+const MAX_BREAKPOINTS = 4
+/** R-PROV-25: below about 1,024 tokens a cached prefix costs the write premium and is never read back. */
+export const MIN_STABLE_CONTEXT_CHARS = 3000
 
 /**
  * R-PROV-14: Anthropic prompt caching is opt-in. The system prompt is one cached block, and in a
  * multi-turn conversation the last block of the previous turn's message ends a second cached prefix.
  */
-export function anthropicRequestParts(req: Pick<ModelRequest, 'systemPrompt' | 'messages' | 'jsonSchema'>): {
+export function anthropicRequestParts(req: Pick<ModelRequest, 'systemPrompt' | 'systemBlocks' | 'stableContext' | 'messages' | 'jsonSchema'>): {
   system?: Anthropic.TextBlockParam[]
   messages: Anthropic.MessageParam[]
 } {
-  const text = `${req.systemPrompt}${req.jsonSchema ? schemaInstruction(req.jsonSchema) : ''}`
+  const suffix = req.jsonSchema ? schemaInstruction(req.jsonSchema) : ''
+  const first = req.messages[0]
+  const stable = !!req.stableContext && req.stableContext.length >= MIN_STABLE_CONTEXT_CHARS && typeof first?.content === 'string' && first.content.startsWith(req.stableContext) ? req.stableContext : null
+  const history = req.messages.length >= 2
+  // R-PROV-25: the system layers share what the history and the stable prefix leave of the four breakpoints; the earliest layers are kept.
+  const room = Math.max(0, MAX_BREAKPOINTS - (history ? 1 : 0) - (stable ? 1 : 0))
+  const layered = req.systemBlocks?.length && req.systemBlocks.map((b) => b.text).join('') === req.systemPrompt
+  let system: Anthropic.TextBlockParam[] = []
+  if (layered) {
+    let left = room
+    system = req.systemBlocks!.filter((b) => b.text).map((b) => ({ type: 'text' as const, text: b.text, ...(b.cache && left-- > 0 ? { cache_control: EPHEMERAL } : {}) }))
+    if (suffix) system.push({ type: 'text', text: suffix })
+  } else {
+    const text = `${req.systemPrompt}${suffix}`
+    if (text) system = [{ type: 'text', text, ...(room > 0 ? { cache_control: EPHEMERAL } : {}) }]
+  }
   const messages = req.messages.map((m, i): Anthropic.MessageParam => {
-    const blocks = anthropicContent(m.content)
+    let blocks = anthropicContent(m.content)
+    if (i === 0 && stable && typeof m.content === 'string') {
+      const rest = m.content.slice(stable.length)
+      blocks = [{ type: 'text', text: stable, cache_control: EPHEMERAL }, ...(rest ? [{ type: 'text' as const, text: rest }] : [])]
+    }
     if (i !== req.messages.length - 2 || !blocks.length) return { role: m.role, content: blocks }
     const list = typeof blocks === 'string' ? [{ type: 'text' as const, text: blocks }] : [...blocks]
     const last = list[list.length - 1]!
-    list[list.length - 1] = { ...last, cache_control: EPHEMERAL } as (typeof list)[number]
+    // The block that already ends the stable prefix is not marked twice.
+    list[list.length - 1] = ('cache_control' in last && last.cache_control ? last : { ...last, cache_control: EPHEMERAL }) as (typeof list)[number]
     return { role: m.role, content: list }
   })
-  return { ...(text ? { system: [{ type: 'text', text, cache_control: EPHEMERAL }] } : {}), messages }
+  return { ...(system.length ? { system } : {}), messages }
 }
 
 export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
@@ -107,7 +131,7 @@ export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
     return anthropicClient.client
   }
   // R-PROV-12: what this gateway has said, in a 400 that names it, it does not understand. Each is remembered on its own.
-  const unsupported = { usage: false, schema: false }
+  const unsupported = { usage: false, schema: false, cacheKey: false }
 
   return {
     id: opts.id,
@@ -119,8 +143,9 @@ export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
         // R-PROV-07: a key that is present is not a key that works — both kinds ask the service for its models, briefly.
         if (opts.type === 'api_key') await key()
         const page = opts.protocol === 'openai_compatible' ? await (await openai()).models.list({ signal }) : await (await anthropic()).models.list({}, { signal })
-        const count = page.data.length
-        return { ok: true, detail: opts.type === 'api_key' ? `${opts.apiKeyEnv ? `key from ${opts.apiKeyEnv}` : 'saved key'} · ${count} models` : `${count} models` }
+        const models = [...new Set(page.data.map((m) => m.id))].sort()
+        const count = models.length
+        return { ok: true, models, detail: opts.type === 'api_key' ? `${opts.apiKeyEnv ? `key from ${opts.apiKeyEnv}` : 'saved key'} · ${count} models` : `${count} models` }
       } catch (e) {
         // The SDKs wrap the timeout's abort in their own errors, so the signal itself is asked as well.
         const name = (e as { name?: string }).name
@@ -144,11 +169,13 @@ export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
       try {
         if (opts.protocol === 'openai_compatible') {
           const client = await openai()
-          const create = (plain: { usage: boolean; schema: boolean }) => client.chat.completions.create(
+          const create = (plain: { usage: boolean; schema: boolean; cacheKey: boolean }) => client.chat.completions.create(
             {
               model: req.model,
               stream: true,
               ...(plain.usage ? {} : { stream_options: { include_usage: true } }),
+              // R-PROV-26: a service that does not know the field is told so in a 400, and is not sent it again.
+              ...(req.cacheKey && !plain.cacheKey ? { prompt_cache_key: req.cacheKey } : {}),
               messages: [
                 ...(req.systemPrompt || (plain.schema && req.jsonSchema)
                   ? [{ role: 'system' as const, content: `${req.systemPrompt}${plain.schema && req.jsonSchema ? schemaInstruction(req.jsonSchema) : ''}` }]
@@ -164,7 +191,7 @@ export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
             req.signal ? { signal: req.signal } : {}
           )
           let stream
-          // A gateway may reject the two optional fields one at a time, so up to two corrections are made.
+          // A gateway may reject the optional fields one at a time, so up to three corrections are made.
           for (let attempt = 0; ; attempt++) {
             try {
               stream = await create(unsupported)
@@ -172,11 +199,12 @@ export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
             } catch (e) {
               // Only a 400 that names stream_options or response_format / json_schema is about them; any other 400
               // (context too long, wrong model, content filter) is a real answer and is raised as it is.
-              const named = (e as { status?: number }).status === 400 ? unsupportedFeatures((e as { message?: string }).message ?? '') : { usage: false, schema: false }
-              const next = { usage: unsupported.usage || named.usage, schema: unsupported.schema || (named.schema && !!req.jsonSchema) }
-              if (attempt >= 2 || (next.usage === unsupported.usage && next.schema === unsupported.schema)) throw e
+              const named = (e as { status?: number }).status === 400 ? unsupportedFeatures((e as { message?: string }).message ?? '') : { usage: false, schema: false, cacheKey: false }
+              const next = { usage: unsupported.usage || named.usage, schema: unsupported.schema || (named.schema && !!req.jsonSchema), cacheKey: unsupported.cacheKey || (named.cacheKey && !!req.cacheKey) }
+              if (attempt >= 3 || (next.usage === unsupported.usage && next.schema === unsupported.schema && next.cacheKey === unsupported.cacheKey)) throw e
               unsupported.usage = next.usage
               unsupported.schema = next.schema
+              unsupported.cacheKey = next.cacheKey
             }
           }
           let text = ''

@@ -647,6 +647,25 @@ describe('learning engine', () => {
     await expect(e.deleteSession('sess_missing')).rejects.toThrow()
   })
 
+  it('[R-PROV-25] chat_primary carries two cache layers whose text equals the system prompt; Layer 1 survives an excerpt change; routing calls set stableContext as a prefix', async () => {
+    const { e, calls } = await engine()
+    const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })
+    const view = await e.startFromQuestion(item.id)
+    await e.send(view.id, 'Why?')
+    const chat = calls.filter((c) => c.taskType === 'chat_primary').at(-1)!
+    expect(chat.systemBlocks).toHaveLength(2)
+    expect(chat.systemBlocks!.map((b) => b.text).join('')).toBe(chat.systemPrompt)
+    const layer1 = chat.systemBlocks![0]!.text
+    await e.setSessionSources(view.id, [{ source: 'raw/b.pdf', chunkId: 's1' }])
+    await e.send(view.id, 'Again?')
+    const next = calls.filter((c) => c.taskType === 'chat_primary').at(-1)!
+    expect(next.systemBlocks![0]!.text).toBe(layer1)
+    expect(next.systemPrompt).toContain('BBBBB')
+    const routing = calls.find((c) => c.taskType === 'raw_router')!
+    expect(routing.stableContext).toBeTruthy()
+    expect(String(routing.messages[0]!.content).startsWith(routing.stableContext!)).toBe(true)
+  })
+
   it('[R-CTX-11] passages can be attached to a running session and detached again; only the excerpts part of the stored context changes', async () => {
     const { e, calls } = await engine()
     const { item } = await e.queue.add({ question: 'Q', source: 'kickoff', parent_concept_id: 'c_02' })

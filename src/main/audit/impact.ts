@@ -9,7 +9,7 @@ import { sha256 } from '../fs/internal-writes'
 import { VersionConflict, type Writer } from '../fs/writer'
 import { listMetas, readCacheText } from '../ingest/cache'
 import { chunkAnchor } from '../ingest/chunks'
-import { invokeJson } from '../learning/structured'
+import { invokeJson, stableMessage } from '../learning/structured'
 import type { Logger } from '../observability/logger'
 import type { ProviderRouter } from '../providers/router'
 
@@ -213,7 +213,7 @@ export async function scanImpacts(deps: ImpactDeps): Promise<{ checked: number; 
         const listing = labelled.map((p) => `${p.label}\n${p.text}`).join('\n\n')
         let out
         try {
-          out = await invokeJson(router, 'evidence_auditor', { systemPrompt: SYSTEM, messages: [{ role: 'user', content: `PASSAGES:\n${listing}\n\nCONDITION: ${condition}` }] }, OutputSchema)
+          out = await invokeJson(router, 'evidence_auditor', { systemPrompt: SYSTEM, ...stableMessage(`PASSAGES:\n${listing}\n\n`, `CONDITION: ${condition}`) }, OutputSchema)
         } catch (e) {
           deps.logger?.log('error.caught', { where: 'audit.impact', id: claim.id, error: e as Error })
           owe(item.id, claim.id)

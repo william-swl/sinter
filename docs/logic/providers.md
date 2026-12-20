@@ -187,3 +187,24 @@ R-PROV-21。切换路由时只有类型、协议和命令行方言（`claude` �
 - 读取失败分三层：文件不存在静默给空列表；内容损坏或结构不符、临时 I/O 错误（`EBUSY`/`EACCES` 等）记录日志后给空列表，下次打开设置再读；从不写回这些文件。模型框始终可以手输。
 
 R-PROV-22。见 tests/node/providers/cli-models.test.ts。
+
+### R-PROV-23 持久化模型目录
+- 每个服务商的可选模型保存在 `~/.workbench/model-catalog.json`（与 `providers.yaml` 同目录）：`{ [providerId]: { fetchedAt, source: 'http' | 'cli', models: [{ id, familyHint?, supportsVision?, supportsCache? }] } }`，id 去重并排序。
+- 设置页读取时直接用目录，不再每次联网；保存服务商、点「测试」成功、点「刷新」时更新。刷新失败保留旧列表，并返回 `ok: false` 与原因（缺少密钥为 `key_missing`）。命令行服务商读本机目录（见 R-PROV-22）并以 `cli` 存入。删除服务商同时删掉它的目录项。
+- 读取三层：文件不存在静默给空；损坏或 I/O 错误记录日志给空（写入时损坏文件会被重建，errno 类错误则写入失败）；写入走串行链与 `write-file-atomic`。模型框始终可手输。
+
+R-PROV-23。见 tests/node/providers/model-catalog.test.ts、tests/node/providers/settings.test.ts、tests/node/providers/http.test.ts。
+
+### R-PROV-25 稳定前缀与分层缓存断点
+- `ModelRequest.systemBlocks` / `stableContext` 只描述 `systemPrompt` / 首条用户消息怎样分段，文本本身不变。分块拼接必须等于 `systemPrompt`，否则忽略分块。
+- 对话（`chat_primary`）系统提示分两层：第 1 层是跨会话稳定的基础指令与大纲，第 2 层是本会话的摘录等；追加或替换摘录不改变第 1 层的字节。
+- 路由、待答、框架、影响审计把「稳定列表」放在首条消息开头，变化的问题放在末尾，并设置 `stableContext`。
+- Anthropic 协议最多 4 个断点：系统分层、稳定前缀（≥3000 字符才单独分块）、历史倒数第二条；结构化输出后缀作为独立的不缓存块。
+
+R-PROV-25。见 tests/node/providers/http.test.ts、tests/node/learning/engine.test.ts。
+
+### R-PROV-26 prompt_cache_key
+- 路由器按「工作区根 + 档位」生成 `sinter:<sha256(root)前8位>:<fast|main>`（`chat_primary` 为 main，其余为 fast），调用方没有指定时加到请求上。
+- OpenAI 协议发送 `prompt_cache_key`；服务商返回 400 并指出该参数不被支持时，记住并去掉后重试，其它服务商不受影响。
+
+R-PROV-26。见 tests/node/providers/model-catalog.test.ts、tests/node/providers/http.test.ts。
