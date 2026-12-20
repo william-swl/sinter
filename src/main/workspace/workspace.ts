@@ -208,7 +208,11 @@ export class Workspace {
         status: c.status,
         slug: c.slug,
         file: c.file,
-        depth
+        depth,
+        ...(c.role ? { role: c.role } : {}),
+        ...(c.coverage ? { coverage: c.coverage } : {}),
+        ...(c.prereqs?.length ? { prereqs: c.prereqs } : {}),
+        ...(c.locked ? { locked: true } : {})
       })),
       invalid: this.tree.invalid,
       raw: (await listFiles(this.root, 'raw')).map((file) => ({ file, name: file.slice(4), kind: rawKind(file), indexed: indexed.has(file), ...(sectionCounts.has(file) ? { sections: sectionCounts.get(file)! } : {}), render: renderProblems.get(file) ?? null })),

@@ -110,7 +110,8 @@ export const IpcChannel = {
   sessionQueueSelection: 'session:queueSelection',
   compilerState: 'compiler:state',
   compilerFlush: 'compiler:flush',
-  compilerSkip: 'compiler:skip'
+  compilerSkip: 'compiler:skip',
+  frameworkRefresh: 'framework:refresh'
 } as const
 
 /** Main → renderer push events. */
@@ -324,6 +325,10 @@ export interface SinterApi {
     flush(): Promise<void>
     /** Drop the batches that failed to compile and clear the failure (R-COMP-06). Returns how many were dropped. */
     skip(): Promise<number>
+  }
+  framework: {
+    /** R-FW-08: runs the framework update again over the newest source and the whole framework. */
+    refresh(): Promise<'done' | 'no_source' | 'failed'>
   }
   on<E extends IpcEventName>(event: E, listener: (payload: IpcEventPayloads[E]) => void): () => void
 }

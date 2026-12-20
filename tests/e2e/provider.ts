@@ -8,10 +8,9 @@ function result(req: ModelRequest) {
       results: Array.from(content.matchAll(/- id=(q_\w+):/g), (m) => ({ id: m[1], confidence: 0.96, draft_answer: 'Scattering' }))
     })
   if (req.taskType === 'wiki_compiler') {
-    if (req.systemPrompt.includes('concept skeleton'))
+    if (req.systemPrompt.includes('domain framework'))
       return JSON.stringify({
-        concepts: [{ title: 'Optics', parent: null, summary: 'Sky' }],
-        questions: ['Why is the sky blue?', 'What is light?', 'Which colors?'].map((question) => ({ question, concept: 'Optics' }))
+        concepts: [{ title: 'Optics', parent: null, summary: 'Sky', question: 'Why is the sky blue?' }]
       })
     return JSON.stringify({ body: 'Compiled · Scattering' })
   }

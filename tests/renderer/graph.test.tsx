@@ -15,6 +15,7 @@ vi.mock('@xyflow/react', () => ({
     return <div data-testid="flow">{props.children}</div>
   },
   Background: () => null,
+  MarkerType: { ArrowClosed: 'arrowclosed' },
   Controls: () => <div data-testid="flow-controls" />,
   MiniMap: () => <div data-testid="flow-minimap" />,
   useNodesState: (initial: unknown[]) => {
@@ -433,4 +434,59 @@ it('[R-GRAPH-03] a view move that changes nothing is not written, and one that b
   useWorkspace.setState({ view: { ...useWorkspace.getState().view!, root: '/other' } })
   moved({}, { x: 50, y: 50, zoom: 2 })
   expect(fake().change).not.toHaveBeenCalled()
+})
+
+type FwNode = { id: string; style?: Record<string, unknown>; data: { label: React.ReactNode } }
+const frameworkView = () =>
+  sampleView({
+    graph: { nodes: {}, viewport: { x: 0, y: 0, zoom: 1 } },
+    concepts: [
+      { id: 'p', title: 'Antibody formats', status: 'exploring', slug: 'p', file: 'concepts/p.md', depth: 0, parent_id: 'root', role: 'pillar', coverage: 'covered', locked: true },
+      { id: 'a', title: 'Knobs', status: 'blind_spot', slug: 'a', file: 'concepts/a.md', depth: 1, parent_id: 'p', coverage: 'covered' },
+      { id: 'b', title: 'CrossMab', status: 'blind_spot', slug: 'b', file: 'concepts/b.md', depth: 1, parent_id: 'p', coverage: 'partial', prereqs: ['a'] },
+      { id: 'g', title: 'Charge pairs', status: 'blind_spot', slug: 'g', file: 'concepts/g.md', depth: 1, parent_id: 'p', coverage: 'uncovered' }
+    ]
+  })
+
+it('[R-FW-08] nodes show role, coverage, lock and the recommended entry; prerequisites are dashed arrows; a gap has a dashed border', async () => {
+  const { useLearning } = await import('../../src/renderer/store/learning')
+  useLearning.setState({ queue: [{ id: 'q1', question: 'Why knobs?', status: 'open', source: 'kickoff', parent_concept_id: 'a', created_at: '' } as never] })
+  useWorkspace.setState({ view: frameworkView() })
+  render(<GraphView />)
+  const nodes = flowProps.nodes as unknown as FwNode[]
+  const text = (id: string) => render(<>{nodes.find((n) => n.id === id)!.data.label}</>).container.textContent
+  expect(text('p')).toContain('Pillar')
+  expect(text('b')).toContain('Partly covered')
+  expect(text('g')).toContain('Gap — no source yet')
+  expect(text('a')).toContain('Start here')
+  expect(text('b')).not.toContain('Start here')
+  expect(nodes.find((n) => n.id === 'g')!.style!.border).toContain('dashed')
+  expect(screen.getByTestId('legend-prereq')).toBeInTheDocument()
+  expect(screen.getByTestId('legend-gap')).toBeInTheDocument()
+  const edges = (flowProps as unknown as { edges: { id: string; source: string; target: string; style?: { strokeDasharray?: string } }[] }).edges
+  expect(edges.find((e) => e.id === 'pre-a-b')).toMatchObject({ source: 'a', target: 'b', style: { strokeDasharray: '5 4' } })
+  useLearning.setState({ queue: [] })
+})
+
+it('[R-FW-08] the selected node can be locked or unlocked, and says what it needs first', async () => {
+  useWorkspace.setState({ view: frameworkView() })
+  vi.mocked(fake().note).mockImplementation(async (_root: string, id: string) => ({ id, title: id, parent_id: 'p', status: 'blind_spot', related_raw: [], body: '', hash: 'h', locked: id === 'p' }))
+  render(<GraphView />)
+  await act(async () => void (flowProps.onNodeClick as (e: unknown, n: unknown) => void)({}, { id: 'b' }))
+  expect(await screen.findByText('Learn first: Knobs')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Lock structure' })).toBeInTheDocument()
+  await act(async () => void (flowProps.onNodeClick as (e: unknown, n: unknown) => void)({}, { id: 'p' }))
+  expect(await screen.findByText(/You changed this node/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Unlock' }))
+  await waitFor(() => expect(fake().change).toHaveBeenCalledWith(expect.any(String), { kind: 'edit', note: expect.objectContaining({ id: 'p', locked: false }) }))
+})
+
+it('[R-FW-08] refreshing the framework reports the result once, and a missing source is said plainly', async () => {
+  useWorkspace.setState({ view: frameworkView() })
+  render(<GraphView />)
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh framework' }))
+  await waitFor(() => expect(useToasts.getState().toasts.map((t) => t.title)).toContain('Framework updated'))
+  vi.mocked(fake().framework.refresh).mockResolvedValueOnce('no_source')
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh framework' }))
+  await waitFor(() => expect(useToasts.getState().toasts.map((t) => t.title)).toContain('Add a source first; the framework is built from your sources.'))
 })

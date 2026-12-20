@@ -19,7 +19,7 @@ import { runFramework, webNotes, type FrameworkDeps } from './framework'
 import { shouldMaster } from './mastery'
 import { deleteRaw } from './entities'
 import { clearSearchCache } from '../workspace/search'
-import { listMetas, metaFor } from '../ingest/cache'
+import { cachePath, listMetas, metaFor } from '../ingest/cache'
 import { TaskError, toTaskProblem } from './problems'
 import { parseSlashQ } from './queue-machine'
 import { QueueStore, TransitionError } from './queue-store'
@@ -253,6 +253,22 @@ export class LearningEngine {
   async reconcileAfterRollback(): Promise<number> {
     const { concepts } = await readConceptFiles(this.deps.root)
     return this.queue.releaseMissingConcepts(new Set(concepts.map((c) => c.id)))
+  }
+
+  /** R-FW-08: the framework update again over the newest source, with the whole framework in view; a failure is logged and reported, never thrown. */
+  async refreshFramework(): Promise<'done' | 'no_source' | 'failed'> {
+    const meta = (await listMetas(this.deps.root)).at(-1)
+    if (!meta) return 'no_source'
+    try {
+      const router = this.scopedRouter()
+      if (!router) throw new TaskError({ kind: 'no_route', task: 'wiki_compiler' })
+      const text = await readFile(join(this.deps.root, cachePath(meta.id, 'text.md')), 'utf-8').catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? '' : Promise.reject(e)))
+      await runFramework({ ...this.frameworkDeps(), router }, meta, text)
+      return 'done'
+    } catch (e) {
+      this.deps.logger?.log('error.caught', { where: 'framework.refresh', error: e as Error })
+      return 'failed'
+    }
   }
 
   compileNow(): void {

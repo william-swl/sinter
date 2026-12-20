@@ -1,4 +1,4 @@
-import type { ClaimStatus, ConceptStatus, EvidenceLight, RenderProblem, RigorLight } from './schema'
+import type { ConceptCoverage, ConceptRole, ClaimStatus, ConceptStatus, EvidenceLight, RenderProblem, RigorLight } from './schema'
 
 /** Read-only view of an open workspace, pushed to the renderer. */
 export interface WorkspaceView {
@@ -39,6 +39,11 @@ export interface ConceptRow {
   slug: string
   file: string
   depth: number
+  /** R-FW-01: the domain framework's view of this node. */
+  role?: ConceptRole
+  coverage?: ConceptCoverage
+  prereqs?: string[]
+  locked?: boolean
 }
 
 export type RawKind = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'web' | 'code' | 'text' | 'other'

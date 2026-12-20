@@ -229,6 +229,19 @@ describe('learning engine', () => {
     expect(await readFile(join(dir, 'concepts/kih.md'), 'utf8')).toContain('Compiled body.')
   })
 
+  it('[R-FW-08] refreshing the framework updates it from the newest source, and failure or no source is reported, not thrown', async () => {
+    const { e, calls } = await engine({ wiki_compiler: () => JSON.stringify({ concepts: [{ title: 'Heavy chain pairing', parent: 'KiH', summary: 's', role: 'concept', question: 'Why pair heavy chains?' }] }) })
+    expect(await e.refreshFramework()).toBe('done')
+    expect(String(calls.at(-1)!.messages[0]!.content)).toContain('Document: Doc b')
+    expect((await readConceptFiles(dir)).concepts.find((c) => c.slug === 'heavy-chain-pairing')).toMatchObject({ parent_id: 'c_02', role: 'concept' })
+    expect(e.queue.all().map((q) => q.question)).toEqual(['Why pair heavy chains?'])
+    const broken = await engine({ wiki_compiler: () => 'not json' })
+    expect(await broken.e.refreshFramework()).toBe('failed')
+    expect(logs.some((l) => l.event === 'error.caught' && l.payload.where === 'framework.refresh')).toBe(true)
+    await rm(join(dir, '.workbench/raw_cache'), { recursive: true })
+    expect(await e.refreshFramework()).toBe('no_source')
+  })
+
   it('[R-CTX-01] starts an isolated session with INDEX, routed excerpts and a logged assembly', async () => {
     const { e, calls } = await engine()
     const { item } = await e.queue.add({ question: 'Why does KiH need CrossMab?', source: 'kickoff', parent_concept_id: 'c_02' })

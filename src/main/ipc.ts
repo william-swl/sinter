@@ -254,7 +254,8 @@ export function createIpcHandlers(deps: IpcDeps) {
       s.learning().queueSelection(matching(id, SESSION_ID, 'session id'), text(selection)),
     [IpcChannel.compilerState]: () => s.compilerState(),
     [IpcChannel.compilerFlush]: () => s.learning().compileNow(),
-    [IpcChannel.compilerSkip]: () => s.learning().skipCompile()
+    [IpcChannel.compilerSkip]: () => s.learning().skipCompile(),
+    [IpcChannel.frameworkRefresh]: () => s.learning().refreshFramework()
   }
 }
 

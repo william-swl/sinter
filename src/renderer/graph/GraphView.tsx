@@ -1,5 +1,5 @@
-import { ReactFlow, Background, Controls, MiniMap, useNodesState, type Node, type ReactFlowInstance } from '@xyflow/react'
-import { Plus, Search } from 'lucide-react'
+import { ReactFlow, Background, Controls, MarkerType, MiniMap, useNodesState, type Node, type ReactFlowInstance } from '@xyflow/react'
+import { Lock, Plus, RefreshCw, Search } from 'lucide-react'
 import { FilterPill } from '../ui/Switch'
 import '@xyflow/react/dist/style.css'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -53,6 +53,17 @@ export function GraphView() {
   const [showClaims, setShowClaims] = useState(true)
   const [focusStatus, setFocusStatus] = useState<ConceptStatus | 'all'>('all')
   const [flow, setFlow] = useState<ReactFlowInstance | null>(null)
+  // R-FW-06: the nodes a framework update picked as where to start are the ones with an open starter question.
+  const queue = useLearning((s) => s.queue)
+  const entryIds = useMemo(() => new Set(queue.filter((q) => q.source === 'kickoff' && q.status !== 'resolved' && q.parent_concept_id).map((q) => q.parent_concept_id!)), [queue])
+  const [refreshing, setRefreshing] = useState(false)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   const liveAt = useRef<Record<string, { x: number; y: number }>>({})
   const needle = search.trim().toLowerCase()
   // Which of the matches Enter has brought into view; Enter goes forward, Shift+Enter back, and the count is shown.
@@ -156,6 +167,11 @@ export function GraphView() {
                 badges={
                   <>
                     <span>{t('desk.' + n.status)}</span>
+                    {n.role && n.role !== 'concept' && <span>{t('desk.role_' + n.role)}</span>}
+                    {n.coverage === 'partial' && <span className="rounded border border-exploring/50 px-1 text-exploring">{t('desk.cov_partial')}</span>}
+                    {n.coverage === 'uncovered' && <span className="rounded border border-dashed border-line-strong px-1">{t('desk.cov_uncovered')}</span>}
+                    {entryIds.has(n.id) && <span className="rounded bg-accent px-1 text-on-accent">{t('desk.entryTag')}</span>}
+                    {n.locked && <Lock className="h-3 w-3" aria-label={t('desk.lockedTag')} />}
                     {folded ? (
                       <button
                         type="button"
@@ -181,7 +197,9 @@ export function GraphView() {
           style: {
             background: 'var(--bg-surface)',
             color: 'var(--text-primary)',
-            border: '1px solid ' + (n.id === selected ? 'var(--accent)' : 'var(--border-strong)'),
+            border: (n.coverage === 'uncovered' ? '1px dashed ' : '1px solid ') + (n.id === selected || entryIds.has(n.id) ? 'var(--accent)' : 'var(--border-strong)'),
+            fontWeight: n.role === 'pillar' ? 600 : undefined,
+            boxShadow: entryIds.has(n.id) ? '0 0 0 3px var(--bg-selected)' : undefined,
             opacity: opacityOf(view, needle, focusStatus, n.id)
           }
         }
@@ -190,13 +208,13 @@ export function GraphView() {
     ])
     // `position` only reads the graph and workspace already listed here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, graph, setNodes, selected, t, hiddenIds, hiddenUnder, showClaims])
+  }, [view, graph, setNodes, selected, t, hiddenIds, hiddenUnder, showClaims, entryIds])
   // Typing a search word or choosing a status only changes how faded the nodes are: the nodes themselves (their size on screen, their place) are kept.
   useEffect(() => {
     setNodes((prev) => prev.map((n) => ({ ...n, style: { ...n.style, opacity: opacityOf(view, needle, focusStatus, n.id) } })))
   }, [needle, focusStatus, view, setNodes])
   /** R-GRAPH-03: whether the change was really saved (it reports its own failure; the caller must not announce a success then). */
-  async function edit(id: string, patch: { parent_id?: string; status?: ConceptStatus }): Promise<boolean> {
+  async function edit(id: string, patch: { parent_id?: string; status?: ConceptStatus; locked?: boolean }): Promise<boolean> {
     try {
       if (!(await guard([id]))) return false
       const note = await window.sinter.note(view.root, id)
@@ -279,6 +297,21 @@ export function GraphView() {
     const folds = Object.entries(latest?.nodes ?? {}).filter(([id, p]) => p.collapsed && ancestorsOf(target.id).includes(id))
     if (folds.length && latest) void commit(view.root, { kind: 'graph', graph: { ...latest, nodes: { ...latest.nodes, ...Object.fromEntries(folds.map(([id, p]) => [id, { ...p, collapsed: false }])) } } })
     fitLater(folds.length ? 250 : 0, () => void flow?.fitView({ nodes: [{ id: target.id }], duration: 300, maxZoom: 1.2 }))
+  }
+  /** R-FW-08: updates the framework again; only the workspace it started in hears about the result. */
+  async function refreshFramework() {
+    if (refreshing) return
+    const root = view.root
+    setRefreshing(true)
+    try {
+      const result = await window.sinter.framework.refresh()
+      if (!mounted.current || useWorkspace.getState().view?.root !== root) return
+      toast(result === 'done' ? { tone: 'success', title: t('desk.frameworkDone') } : { tone: 'warn', title: t(result === 'no_source' ? 'desk.frameworkNoSource' : 'desk.frameworkFailed') })
+    } catch {
+      if (mounted.current && useWorkspace.getState().view?.root === root) toast({ tone: 'warn', title: t('desk.frameworkFailed') })
+    } finally {
+      if (mounted.current) setRefreshing(false)
+    }
   }
   async function busy(job: Promise<unknown>) {
     setUpdating(true)
@@ -413,6 +446,10 @@ export function GraphView() {
         <button className="l-btn l-btn-subtle px-2" onClick={() => void tidy()}>
           {t('desk.autoLayout')}
         </button>
+        <button className="l-btn l-btn-subtle px-2 gap-1" disabled={refreshing} aria-busy={refreshing} onClick={() => void refreshFramework()}>
+          <RefreshCw className={`h-3 w-3 ${refreshing ? 'animate-spin' : ''}`} aria-hidden />
+          {t(refreshing ? 'desk.refreshingFramework' : 'desk.refreshFramework')}
+        </button>
         <button className="l-btn l-btn-subtle px-2" aria-pressed={minimap} onClick={() => setMinimap((m) => !m)}>
           {t('desk.minimap')}
         </button>
@@ -427,6 +464,8 @@ export function GraphView() {
             </option>
           ))}
         </select>
+        {view.concepts.some((n) => n.prereqs?.length) && <span className="text-fg-3" data-testid="legend-prereq">┄▸ {t('desk.legendPrereq')}</span>}
+        {view.concepts.some((n) => n.coverage === 'uncovered') && <span className="text-fg-3" data-testid="legend-gap">▭ {t('desk.legendGap')}</span>}
         {hint && (
           <span className="text-accent-soft truncate" role="status" data-testid="drag-hint">
             {t('desk.moveHint', { a: view.concepts.find((n) => n.id === hint.node)?.title ?? hint.node, b: view.concepts.find((n) => n.id === hint.target)?.title ?? hint.target })}
@@ -443,6 +482,12 @@ export function GraphView() {
           onInit={setFlow}
           edges={[
             ...view.concepts.filter((n) => n.parent_id && n.parent_id !== 'root').map((n) => ({ id: n.id, source: n.parent_id!, target: n.id, hidden: hiddenIds.has(n.id) || hiddenIds.has(n.parent_id!) })),
+            // R-FW-01: a prerequisite is a dashed accent line from what to learn first to what needs it.
+            ...view.concepts.flatMap((n) =>
+              (n.prereqs ?? [])
+                .filter((p) => view.concepts.some((x) => x.id === p))
+                .map((p) => ({ id: `pre-${p}-${n.id}`, source: p, target: n.id, hidden: hiddenIds.has(n.id) || hiddenIds.has(p), markerEnd: { type: MarkerType.ArrowClosed, color: 'var(--text-accent)' }, style: { strokeDasharray: '5 4', stroke: 'var(--text-accent)' } }))
+            ),
             // A claim whose concept is folded away hangs from the nearest concept still showing (the fold itself), instead of losing its line.
             ...(showClaims ? view.claims : []).flatMap((k) => [...new Set((k.related_concepts ?? []).filter((id) => view.concepts.some((n) => n.id === id)).map((id) => (hiddenIds.has(id) ? ancestorsOf(id).find((a) => !hiddenIds.has(a)) ?? id : id)))].map((id) => ({ id: `${k.id}-${id}`, source: id, target: k.id, hidden: hiddenIds.has(id), style: { strokeDasharray: '4 3' } })))
           ]}
@@ -529,6 +574,8 @@ export function GraphView() {
           }}
         >
           <b>{c.title}</b>
+          {c.locked && <p className="m-0 text-meta text-fg-2">{t('desk.lockedHint')}</p>}
+          {!!c.prereqs?.length && <p className="m-0 text-meta text-fg-2">{t('desk.prereqOf', { list: c.prereqs.map((id) => view.concepts.find((x) => x.id === id)?.title ?? id).join(', ') })}</p>}
           <p className="m-0 text-meta text-fg-2" data-testid="concept-claim-stats">
             {t('desk.claimStats', { count: related.length, alerts: related.filter((k) => k.impact_alert).length })}
           </p>
@@ -553,6 +600,9 @@ export function GraphView() {
                   </option>
                 ))}
             </select>
+            <button className="l-btn" disabled={updating} onClick={() => void busy(edit(c.id, { locked: !c.locked }))}>
+              {t(c.locked ? 'desk.unlockNode' : 'desk.lockNode')}
+            </button>
             {(children > 0 || graph?.nodes[c.id]?.collapsed) && (
               <button className="l-btn" onClick={() => { const at = nodes.find((n) => n.id === c.id)?.position; if (at) position(c.id, at, !graph?.nodes[c.id]?.collapsed) }}>
                 {t(graph?.nodes[c.id]?.collapsed ? 'desk.expand' : 'desk.collapse')}

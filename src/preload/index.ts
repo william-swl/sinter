@@ -126,6 +126,9 @@ const api: SinterApi = {
     flush: () => invoke(IpcChannel.compilerFlush),
     skip: () => invoke(IpcChannel.compilerSkip)
   },
+  framework: {
+    refresh: () => invoke(IpcChannel.frameworkRefresh)
+  },
   on: (event: IpcEventName, listener) => {
     if (!EVENTS.has(event)) throw new Error(`Unknown event: ${event}`)
     const wrapped = (_e: IpcRendererEvent, payload: unknown) => listener(payload as never)
