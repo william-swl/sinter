@@ -80,7 +80,9 @@ export function CacheStatus() {
       } else if (!root.current?.contains(e.target as Node)) setOpen(false)
     }
     // The window or any scrolling ancestor moving the button moves the card with it; out of sight, it closes.
-    const follow = () => {
+    const follow = (e: Event) => {
+      // The details scrolling inside themselves do not move the button.
+      if (e.target instanceof Node && root.current?.contains(e.target)) return
       if (!place()) setOpen(false)
     }
     document.addEventListener('keydown', close)
@@ -172,7 +174,7 @@ export function CacheStatus() {
             className="l-btn mt-3 w-full"
             onClick={() => {
               setOpen(false)
-              useSettingsDialog.getState().show()
+              useSettingsDialog.getState().show(undefined, 'pipeline')
             }}
           >
             {t('cache.adjust')}

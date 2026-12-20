@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type InputExtras = Record<`data-${string}`, string>
@@ -43,6 +43,10 @@ export function ModelCombobox({
   const needle = text.trim().toLowerCase()
   const shown = typed && needle ? options.filter((o) => o.toLowerCase().includes(needle)) : options
   const close = () => (setOpen(false), setTyped(false), setAt(-1))
+  // The highlighted entry of a long list stays in view as the arrow keys move it.
+  useEffect(() => {
+    if (open && at >= 0) document.getElementById(`${id}-${at}`)?.scrollIntoView?.({ block: 'nearest' })
+  }, [open, at, id])
   const pick = (v: string) => {
     setText(v)
     onChange(v)
@@ -85,8 +89,11 @@ export function ModelCombobox({
               e.preventDefault()
               if (!open) return setOpen(true)
               if (!shown.length) return
-              setAt((a) => (e.key === 'ArrowDown' ? (a + 1) % shown.length : (a - 1 + shown.length) % shown.length))
+              // From nothing highlighted, Down goes to the first entry and Up to the last.
+              setAt((a) => (e.key === 'ArrowDown' ? (a + 1) % shown.length : a <= 0 ? shown.length - 1 : a - 1))
             } else if (e.key === 'Enter') {
+              // Inside a form, Enter picks or commits; it does not also submit the form.
+              e.preventDefault()
               if (open && at >= 0 && shown[at]) pick(shown[at])
               else {
                 close()

@@ -1,13 +1,14 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLanguage } from '../../src/renderer/i18n'
 import { SettingsDialog } from '../../src/renderer/settings/SettingsDialog'
 import { cachePool, sameFamily } from '../../src/renderer/settings/ModelFlowGraph'
+import { useWorkspace } from '../../src/renderer/store/workspace'
 import { useToasts } from '../../src/renderer/store/toasts'
 import { useSettingsDialog } from '../../src/renderer/store/settings'
 import type { SettingsView } from '../../src/shared/settings'
-import { fake } from './fake-sinter'
+import { fake, sampleView } from './fake-sinter'
 
 const TASKS = ['chat_primary', 'queue_resolver', 'wiki_compiler', 'session_summarizer', 'raw_router', 'pdf_vision', 'evidence_auditor', 'adversarial_auditor'] as const
 const r = (provider: string, model: string, family?: string) => ({ provider, model, ...(family ? { family } : {}) })
@@ -119,5 +120,86 @@ describe('pipeline graph', () => {
     expect(fake().settings.refreshModels).toHaveBeenCalledWith('api')
     await waitFor(() => expect(useToasts.getState().toasts[0]).toMatchObject({ tone: 'warn', title: 'Could not refresh the model list', detail: 'offline' }))
     expect(within((await screen.findAllByTestId('provider-card'))[1]!).getByTestId('model-count')).toHaveTextContent('2 models')
+  })
+
+  it('[R-PROV-24] the lines meet the cards’ centres and nothing is cut off on the right', async () => {
+    render(<SettingsDialog />)
+    const graph = await screen.findByTestId('flow-graph')
+    // raw_router sits at y 130 and is 84 tall: its line leaves at 172; the card itself starts at 130.
+    expect(screen.getByRole('button', { name: 'Source routing' })).toHaveStyle({ top: '130px', height: '84px' })
+    const d = graph.querySelector('[data-edge="pdf_vision>raw_router"]')!.getAttribute('d')!
+    expect(d.startsWith('M 212 42 ')).toBe(true)
+    expect(d.endsWith(' 212 172')).toBe(true)
+    // The drawing is wider than the last column of cards, so the curves out of it are whole.
+    const svg = graph.querySelector('svg')!
+    expect(Number(svg.getAttribute('width'))).toBeGreaterThanOrEqual(660 + 212 + 56)
+    // The amber line sits level with the two cards it joins.
+    expect(screen.getByTestId('family-warning-line').getAttribute('d')).toMatch(/^M 542 \d+ L 660 \d+$/)
+  })
+
+  it('[R-PROV-24] seen from the shared default, a clash the project’s own routes create is pointed out', async () => {
+    const user = userEvent.setup()
+    vi.mocked(fake().settings.get).mockResolvedValue(view({ routing: { ...view().routing, adversarial_auditor: r('api', 'x-2', 'claude') }, overrides: { adversarial_auditor: r('api', 'x-2', 'gpt') } }))
+    render(<SettingsDialog />)
+    await screen.findByTestId('flow-graph')
+    expect(screen.queryByTestId('family-warning')).not.toBeInTheDocument()
+    expect(screen.getByTestId('family-warning-project')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'This project only' }))
+    expect(screen.queryByTestId('family-warning-project')).not.toBeInTheDocument()
+    expect(screen.getByTestId('family-warning')).toBeInTheDocument()
+  })
+
+  it('[R-PROV-24] Done does not close a node whose model is still missing', async () => {
+    const user = userEvent.setup()
+    render(<SettingsDialog />)
+    await screen.findByTestId('flow-graph')
+    await user.click(screen.getByRole('button', { name: 'Chat answers' }))
+    await user.selectOptions(screen.getByLabelText('Chat answers · Provider'), 'claude_cli')
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+    expect(screen.getByTestId('node-config')).toBeInTheDocument()
+    expect(screen.getByTestId('model-required')).toBeInTheDocument()
+    expect(fake().settings.setRoute).not.toHaveBeenCalled()
+  })
+
+  it('[R-PROV-24] a preset is one change at a time: its buttons wait while it runs, a failure half-way shows what was written, and a success leaves no open node behind', async () => {
+    const user = userEvent.setup()
+    let finish!: () => void
+    vi.mocked(fake().settings.setRoute).mockReset()
+    vi.mocked(fake().settings.setRoute).mockImplementationOnce(() => new Promise<void>((r) => (finish = r)))
+    render(<SettingsDialog />)
+    await screen.findByTestId('flow-graph')
+    await user.click(screen.getByRole('button', { name: 'Chat answers' }))
+    expect(screen.getByTestId('node-config')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Cost tiered' }))
+    expect(screen.getByRole('button', { name: 'Cost tiered' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Single model' })).toBeDisabled()
+    finish()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cost tiered' })).toBeEnabled())
+    expect(screen.queryByTestId('node-config')).not.toBeInTheDocument()
+    // A failure after the first write: the error is shown and the settings are read again.
+    vi.mocked(fake().settings.setRoute).mockReset()
+    vi.mocked(fake().settings.setRoute).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('disk full'))
+    vi.mocked(fake().settings.get).mockClear()
+    await user.click(screen.getByRole('button', { name: 'Cost tiered' }))
+    await waitFor(() => expect(screen.getByText(/disk full/)).toBeInTheDocument())
+    expect(fake().settings.get).toHaveBeenCalled()
+  })
+
+  it('[R-PROV-24] switching workspace reads the cache numbers again', async () => {
+    render(<SettingsDialog />)
+    await screen.findByTestId('flow-graph')
+    const before = vi.mocked(fake().cacheStats).mock.calls.length
+    act(() => useWorkspace.setState({ view: { ...sampleView(), root: '/another/workspace' } }))
+    await waitFor(() => expect(vi.mocked(fake().cacheStats).mock.calls.length).toBeGreaterThan(before))
+  })
+
+  it('[R-PROV-24] asking for the pipeline page brings it back from General', async () => {
+    const user = userEvent.setup()
+    render(<SettingsDialog />)
+    await screen.findByTestId('flow-graph')
+    await user.click(screen.getByRole('tab', { name: 'General' }))
+    expect(screen.getByRole('tab', { name: 'General', selected: true })).toBeInTheDocument()
+    act(() => useSettingsDialog.getState().show(undefined, 'pipeline'))
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'AI pipeline', selected: true })).toBeInTheDocument())
   })
 })

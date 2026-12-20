@@ -90,7 +90,13 @@ export function ModelFlowGraph({
   const effective = (task: TaskType): RouteEntry | undefined => entries[task] ?? (scope === 'project' ? view.routing[task] : undefined)
   const pool = cachePool(effective, tasks)
   const warn = tasks.includes('wiki_compiler') && tasks.includes('adversarial_auditor') && sameFamily(effective('wiki_compiler'), effective('adversarial_auditor'))
-  const at = (task: TaskType) => ({ x: COL_X[SPOT[task].col]!, y: SPOT[task].y + 34 })
+  // R-PROV-24: seen from the shared default, this project's own routes may still put the two on one family.
+  const projectClash =
+    scope === 'global' && !!view.overrides && !warn && tasks.includes('wiki_compiler') && tasks.includes('adversarial_auditor') &&
+    sameFamily(view.overrides.wiki_compiler ?? view.routing.wiki_compiler, view.overrides.adversarial_auditor ?? view.routing.adversarial_auditor)
+  const at = (task: TaskType) => ({ x: COL_X[SPOT[task].col]!, y: SPOT[task].y })
+  // The last column's curves bulge past its cards, so the drawing is wider than the cards.
+  const width = COL_X[2]! + NODE_W + 56
   const height = Math.max(...tasks.map((x) => SPOT[x].y), 0) + NODE_H + 40
   const edge = (from: TaskType, to: TaskType) => {
     const a = at(from)
@@ -109,13 +115,13 @@ export function ModelFlowGraph({
   }
   return (
     <div className="overflow-x-auto" data-testid="flow-graph">
-      <div className="relative mt-2" style={{ width: COL_X[2]! + NODE_W + 8, height: height + 24 }}>
+      <div className="relative mt-2" style={{ width, height: height + 24 }}>
         {(['stageIntake', 'stageExplore', 'stageVerify'] as const).map((s, i) => (
           <div key={s} className="absolute top-0 text-2xs font-semibold uppercase tracking-wide text-fg-3" style={{ left: COL_X[i] }}>
             {i + 1} · {t(`settings.${s}`)}
           </div>
         ))}
-        <svg className="absolute left-0 pointer-events-none" style={{ top: 24 }} width={COL_X[2]! + NODE_W + 8} height={height} aria-hidden="true">
+        <svg className="absolute left-0 pointer-events-none" style={{ top: 24 }} width={width} height={height} aria-hidden="true">
           {EDGES.filter((e) => tasks.includes(e.from) && tasks.includes(e.to)).map((e) => {
             const on = running.has(e.from) || running.has(e.to)
             return <path key={`${e.from}-${e.to}`} d={edge(e.from, e.to)} fill="none" strokeWidth={on ? 2 : 1.4} strokeDasharray={e.dashed ? '4 5' : undefined} className={`${on ? 'flow-edge-run stroke-accent' : 'stroke-line-strong'}`} data-edge={`${e.from}>${e.to}`} />
@@ -124,7 +130,7 @@ export function ModelFlowGraph({
             <path d={`M ${at('wiki_compiler').x + NODE_W} ${at('wiki_compiler').y + NODE_H / 2 + 14} L ${at('adversarial_auditor').x} ${at('adversarial_auditor').y + NODE_H / 2 + 14}`} className="stroke-exploring" strokeWidth={2} strokeDasharray="7 5" fill="none" data-testid="family-warning-line" />
           )}
         </svg>
-        <div className="absolute left-0" style={{ top: 24, width: COL_X[2]! + NODE_W, height }}>
+        <div className="absolute left-0" style={{ top: 24, width, height }}>
           {tasks.map((task) => {
             const route = effective(task)
             const own = entries[task]
@@ -145,7 +151,7 @@ export function ModelFlowGraph({
                 aria-label={name}
                 onClick={() => onSelect(task)}
                 className={`absolute text-left rounded-lg border p-2 bg-elevated hover:border-line-accent focus-visible:outline-2 ${selected === task ? 'border-accent ring-1 ring-accent' : 'border-line-subtle'} ${task === lit ? 'ring-2 ring-accent' : ''} ${affinity && pool.has(task) ? 'outline outline-2 -outline-offset-2 outline-dashed outline-mastered/70' : ''}`}
-                style={{ left: x, top: y - 34, width: NODE_W, height: NODE_H }}
+                style={{ left: x, top: y, width: NODE_W, height: NODE_H }}
               >
                 <span className="flex items-center justify-between gap-1">
                   <span className="text-ui text-fg truncate">{name}</span>
@@ -164,6 +170,11 @@ export function ModelFlowGraph({
           })}
         </div>
       </div>
+      {projectClash && (
+        <p role="status" className="m-0 mt-2 p-2 rounded-lg border-l-[3px] border-exploring bg-ink/[0.04] text-meta text-fg-body" data-testid="family-warning-project">
+          {t('settings.sameFamilyProject')}
+        </p>
+      )}
       {warn && (
         <p role="alert" className="m-0 mt-2 p-2 rounded-lg border-l-[3px] border-exploring bg-ink/[0.04] text-meta text-fg-body" data-testid="family-warning">
           {t('settings.sameFamily')}

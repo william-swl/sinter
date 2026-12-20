@@ -55,4 +55,24 @@ describe('model combobox', () => {
     expect(box).toHaveValue('beta')
     expect(onCommit).toHaveBeenCalled()
   })
+
+  it('[R-PROV-23] Up from nothing highlighted goes to the last entry, Down to the first, and Enter inside a form does not submit it', async () => {
+    const submit = vi.fn((e: { preventDefault: () => void }) => e.preventDefault())
+    const onChange = vi.fn()
+    render(
+      <form onSubmit={submit}>
+        <ModelCombobox value="" options={['alpha', 'beta', 'gamma']} ariaLabel="Model" onChange={onChange} onCommit={() => {}} />
+      </form>
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByLabelText('Model'))
+    await user.keyboard('{ArrowUp}')
+    expect(screen.getByLabelText('Model')).toHaveAttribute('aria-activedescendant', screen.getAllByRole('option')[2]!.id)
+    await user.keyboard('{ArrowDown}')
+    expect(screen.getByLabelText('Model')).toHaveAttribute('aria-activedescendant', screen.getAllByRole('option')[0]!.id)
+    await user.keyboard('{Enter}')
+    expect(onChange).toHaveBeenLastCalledWith('alpha')
+    await user.keyboard('{Enter}')
+    expect(submit).not.toHaveBeenCalled()
+  })
 })

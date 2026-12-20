@@ -143,3 +143,14 @@ it('[R-DESK-24] the activity feed words known events and hides the developer-onl
   expect(describeEvent(i18n.t, { ts: at, trace_id: 't', event: 'llm.call', payload: {} } as never)).toBeNull()
   cleanup()
 })
+
+it('[R-OBS-08] the status bar’s cache numbers belong to the workspace that is open: opening another starts them afresh', async () => {
+  vi.mocked(fake().cacheStats).mockResolvedValue({ sessions: [], background: [{ task: 'raw_router', calls: 4, input: 100, cacheRead: 90 }], summary: { input: 100, cacheRead: 90, savedTokens: 81, hitRate: 0.9, turns: 4 } })
+  render(<StatusBar />)
+  expect(await screen.findByTestId('cache-value')).toHaveTextContent('90%')
+  let answer!: (v: never) => void
+  vi.mocked(fake().cacheStats).mockImplementation(() => new Promise((r) => (answer = r as never)))
+  act(() => useWorkspace.setState({ view: { ...sampleView(), root: '/another/workspace' } }))
+  expect(screen.getByTestId('cache-value')).toHaveTextContent('—')
+  await act(async () => answer({ sessions: [], background: [], summary: { input: 0, cacheRead: 0, savedTokens: 0, hitRate: null, turns: 0 } } as never))
+})

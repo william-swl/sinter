@@ -113,3 +113,16 @@ it('[R-OBS-08] the numbers follow background work too, read once per burst and a
     vi.useRealTimers()
   }
 })
+
+it('[R-OBS-08] scrolling inside the details does not move or close them, while the window scrolling the button out of sight does', async () => {
+  render(<CacheStatus />)
+  const button = screen.getByRole('button', { name: /Cache/ })
+  fireEvent.click(button)
+  const dialog = await screen.findByRole('dialog', { name: 'Cache hit' })
+  const rect = vi.spyOn(button, 'getBoundingClientRect')
+  rect.mockReturnValue({ top: -500, bottom: -480, left: 0, right: 10, width: 10, height: 20, x: 0, y: -500, toJSON: () => ({}) })
+  fireEvent.scroll(dialog)
+  expect(screen.getByRole('dialog', { name: 'Cache hit' })).toBeInTheDocument()
+  fireEvent.scroll(document.body)
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+})

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import i18n, { currentLanguage, DEFAULT_LANGUAGE, LANGUAGE_STORAGE_KEY, readStoredLanguage, setLanguage } from '../../src/renderer/i18n'
 import en from '../../src/renderer/i18n/locales/en.json'
@@ -12,6 +13,33 @@ function keys(obj: object, prefix = ''): string[] {
 describe('i18n resources', () => {
   it('en and zh define exactly the same keys', () => {
     expect(keys(zh).sort()).toEqual(keys(en).sort())
+  })
+
+  /** `JSON.parse` keeps the last of two equal keys without a word, so a repeated key silently hides the first text. */
+  function repeated(text: string): string[] {
+    const found: string[] = []
+    const stack: Set<string>[] = []
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i]!
+      if (c === '{') stack.push(new Set())
+      else if (c === '}') stack.pop()
+      else if (c === '"') {
+        let j = i + 1
+        while (text[j] !== '"') j += text[j] === '\\' ? 2 : 1
+        const word = text.slice(i + 1, j)
+        i = j
+        if (/^\s*:/.test(text.slice(j + 1, j + 12)) && stack.length) {
+          const seen = stack.at(-1)!
+          if (seen.has(word)) found.push(word)
+          seen.add(word)
+        }
+      }
+    }
+    return found
+  }
+
+  it('no key is written twice in the same object', () => {
+    for (const lang of ['en', 'zh']) expect(repeated(readFileSync(`src/renderer/i18n/locales/${lang}.json`, 'utf-8')), lang).toEqual([])
   })
 
   it('no translation is empty', () => {

@@ -49,6 +49,7 @@ function Dialog() {
   // R-PROV-19: providers and the routing of tasks are two tabs; a failure that names a task opens the second and lights that task's row.
   const focusTask = useSettingsDialog((s) => s.task)
   const ask = useSettingsDialog((s) => s.ask)
+  const wantsPipeline = useSettingsDialog((s) => s.pipeline)
   const [tab, setTab] = useState<'pipeline' | 'general'>('pipeline')
   const engine = useSearchEngine()
   // R-PROV-17: the routing tables register how to commit what is still being typed, so closing never drops it.
@@ -64,7 +65,7 @@ function Dialog() {
   useEffect(() => {
     if (ask === seenAsk.current) return
     seenAsk.current = ask
-    if (focusTask) confirmProvider(() => (setEditing(null), setTab('pipeline')))
+    if (focusTask || wantsPipeline) confirmProvider(() => (setEditing(null), setTab('pipeline')))
   })
   const close = useCallback(async () => {
     try {
@@ -111,12 +112,17 @@ function Dialog() {
       await load()
       return true
     } catch (e) {
+      // What was written before the failure is on disk: show it, then say what went wrong.
+      await load()
       setError(clean(e as Error))
       return false
     }
   }
   // R-PROV-17: removing a provider or going back to the shared settings is one change at a time, and first saves any route text that was typed but not yet committed.
   const [busy, setBusy] = useState(false)
+  // A change that went through leaves nothing typed or half-chosen behind: the routes start afresh from what was written.
+  const [epoch, setEpoch] = useState(0)
+  const root = useWorkspace((s) => s.view?.root ?? '')
   const change = async (job: () => Promise<unknown>) => {
     if (busy) return
     setBusy(true)
@@ -124,7 +130,7 @@ function Dialog() {
       // A route still missing its model stops the change and shows that row, as closing does.
       const blocked = await flush.current().then(() => false, (e: Error) => e.message === MODEL_REQUIRED)
       if (blocked) return setTab('pipeline')
-      await run(job)
+      if (await run(job)) setEpoch((n) => n + 1)
     } finally {
       setBusy(false)
     }
@@ -300,7 +306,7 @@ function Dialog() {
           </button>
         )}
 
-          {view && <Routing view={view} run={run} register={(fn) => (flush.current = fn)} focusTask={focusTask} refreshing={refreshing} onRefresh={(id) => void refresh(id)} />}
+          {view && <Routing key={`${epoch}:${root}`} view={view} run={run} change={change} busy={busy} register={(fn) => (flush.current = fn)} focusTask={focusTask} refreshing={refreshing} onRefresh={(id) => void refresh(id)} />}
         </div>
         <div role="tabpanel" id="settings-panel-general" aria-labelledby="settings-tab-general" hidden={tab !== 'general'}>
         <h3 className="mt-5 mb-1.5 text-xs font-semibold text-fg-2">{t('settings.browser')}</h3>
@@ -455,7 +461,7 @@ function ProviderForm({
     <form onSubmit={e => { e.preventDefault(); if (!blocked && !saving && !testing) void save() }} className="mt-2 p-3 rounded-lg border border-line-accent" data-testid="provider-form">
       <b className="text-fg">{entry ? t('settings.edit') : t('settings.add')}</b>
       {!entry && (
-        <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={t('settings.presets')}>
+        <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={t('settings.providerTemplates')}>
           {PRESETS.map((p) => (
             <button key={p.key} type="button" className="l-pill" onClick={() => applyPreset(p)}>
               {t(`settings.preset_${p.key}`)}
@@ -575,7 +581,7 @@ function ProviderForm({
 
 type Edits = Record<string, { model?: string; family?: string }>
 
-function Routing({ view, run, register, focusTask, refreshing, onRefresh }: { view: SettingsView; run: (job: () => Promise<unknown>) => Promise<boolean>; register: (flush: () => Promise<void>) => void; focusTask: string | null; refreshing: string | null; onRefresh: (id: string) => void }) {
+function Routing({ view, run, change, busy, register, focusTask, refreshing, onRefresh }: { view: SettingsView; run: (job: () => Promise<unknown>) => Promise<boolean>; change: (job: () => Promise<unknown>) => Promise<void>; busy: boolean; register: (flush: () => Promise<void>) => void; focusTask: string | null; refreshing: string | null; onRefresh: (id: string) => void }) {
   const { t } = useTranslation()
   const ids = view.providers.map((p) => p.id)
   const [scope, setScope] = useState<'global' | 'project'>('global')
@@ -703,12 +709,15 @@ function Routing({ view, run, register, focusTask, refreshing, onRefresh }: { vi
 
   // R-PROV-24: presets only rearrange routes the person already has; no model name is made up.
   const effective = (task: TaskType) => entries[task] ?? (shown === 'project' ? view.routing[task] : undefined)
+  // One change at a time, like removing a provider: what is typed is saved first, a failure half-way reloads what was written, and a success starts the routes afresh.
   const applyAll = async (tasks: TaskType[], source: RouteEntry | undefined, title: string) => {
-    if (!source) return
-    const ok = await run(async () => {
+    if (!source || busy) return
+    let done = false
+    await change(async () => {
       for (const task of tasks) await window.sinter.settings.setRoute({ task, scope: shown, route: source })
+      done = true
     })
-    if (ok) toast({ tone: 'success', title })
+    if (done) toast({ tone: 'success', title })
   }
   const tiered = () => {
     const light = LIGHT_TASKS.filter((x) => view.tasks.includes(x))
@@ -734,8 +743,8 @@ function Routing({ view, run, register, focusTask, refreshing, onRefresh }: { vi
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-2xs text-fg-3">{t('settings.presets')}</span>
-          <button type="button" className="l-btn l-btn-sm" disabled={!canPreset} onClick={() => void tiered()}>{t('settings.presetTiered')}</button>
-          <button type="button" className="l-btn l-btn-sm" disabled={!effective('chat_primary')} onClick={() => void unified()}>{t('settings.presetUnified')}</button>
+          <button type="button" className="l-btn l-btn-sm" disabled={!canPreset || busy} onClick={() => void tiered()}>{t('settings.presetTiered')}</button>
+          <button type="button" className="l-btn l-btn-sm" disabled={!effective('chat_primary') || busy} onClick={() => void unified()}>{t('settings.presetUnified')}</button>
           <button type="button" className="l-pill" aria-pressed={affinity} onClick={() => setAffinity((a) => !a)}>{t('settings.affinity')}</button>
         </div>
       </div>
@@ -757,7 +766,7 @@ function Routing({ view, run, register, focusTask, refreshing, onRefresh }: { vi
           onEdit={(edit) => (edits.current[key] = { ...edits.current[key], ...edit })}
           onCommit={() => void commit(shown, open)}
           onRefresh={() => route && onRefresh(route.provider)}
-          onClose={() => void commit(shown, open).then(() => setSelected(null))}
+          onClose={() => void commit(shown, open).then((r) => r !== 'missing' && setSelected(null))}
         />
       )}
     </div>

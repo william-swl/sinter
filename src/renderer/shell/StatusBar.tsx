@@ -71,7 +71,7 @@ export function StatusBar() {
       </div>
       <div className="flex items-center gap-3 shrink-0">
         {view && compiler.state === 'running' && <span data-testid="status-syncing">{t('status.syncing')}</span>}
-        {view && <CacheStatus />}
+        {view && <CacheStatus key={view.root} />}
         <span className="font-mono-num text-xs" data-testid="app-version">
           {version && t('status.version', { version })}
         </span>
