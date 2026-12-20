@@ -96,11 +96,9 @@ describe('loading concepts from disk', () => {
     expect(tree.invalid).toEqual([{ file: 'concepts/bad.md', reason: expect.stringMatching(/^Frontmatter line 5: status/), problem: expect.objectContaining({ kind: 'field_enum' }) }])
   })
 
-  it('[R-FS-06] a concept file that cannot be read is skipped instead of failing the whole read', async () => {
+  it('[R-FS-06] a concept file that cannot be read for a real reason fails the read instead of silently vanishing', async () => {
     await writeFiles(dir, { 'concepts/a.md': conceptText({ id: 'c_a', title: 'A' }) })
-    await mkdir(join(dir, 'concepts', 'gone.md')) // reading it fails the way a file removed or locked mid-read does
-    const read = await readConceptFiles(dir)
-    expect(read.concepts.map((c) => c.id)).toEqual(['c_a'])
-    expect(read.invalid).toEqual([])
+    await mkdir(join(dir, 'concepts', 'odd.md')) // EISDIR: not the "removed or locked mid-read" case that is skipped
+    await expect(readConceptFiles(dir)).rejects.toMatchObject({ code: 'EISDIR' })
   })
 })

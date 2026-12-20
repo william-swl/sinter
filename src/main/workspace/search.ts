@@ -12,7 +12,7 @@ const CONTEXT = 40
 export const SEARCH_CACHE_FILES = 200
 export const SEARCH_CACHE_CHARS = 32 * 1024 * 1024
 /** One read per file until it changes: path → modification time and text, oldest use first. */
-const texts = new Map<string, { mtime: number; text: string }>()
+const texts = new Map<string, { mtime: number; size: number; text: string }>()
 let cachedChars = 0
 
 const keyOf = (root: string, rel: string) => `${root}\u0000${rel}`
@@ -35,16 +35,17 @@ export const searchCacheSize = () => ({ files: texts.size, chars: cachedChars })
 
 async function cached(root: string, rel: string, read: () => Promise<string>): Promise<string> {
   const key = keyOf(root, rel)
-  const mtime = (await stat(join(root, rel))).mtimeMs
+  const info = await stat(join(root, rel))
+  const mtime = info.mtimeMs
   const hit = texts.get(key)
-  if (hit?.mtime === mtime) {
+  if (hit?.mtime === mtime && hit.size === info.size) {
     texts.delete(key)
     texts.set(key, hit)
     return hit.text
   }
   drop(key)
   const text = await read()
-  texts.set(key, { mtime, text })
+  texts.set(key, { mtime, size: info.size, text })
   cachedChars += text.length
   while ((texts.size > SEARCH_CACHE_FILES || cachedChars > SEARCH_CACHE_CHARS) && texts.size > 1) drop(texts.keys().next().value!)
   return text
@@ -96,7 +97,7 @@ export async function searchWorkspace(root: string, query: string): Promise<Sear
   const add = (hit: SearchHit) => void (full() || hits.push(hit))
 
   for (const c of (await readConceptFiles(root)).concepts) {
-    const s = snippet(c.body, q)
+    const s = snippet(c.body, q) ?? snippet(c.title, q) ?? snippet(c.slug, q)
     if (s) add({ kind: 'concept', id: c.id, title: c.title, slug: c.slug, ...s })
   }
   const claimNames = await readdir(join(root, 'claims')).catch(() => [] as string[])
@@ -106,7 +107,7 @@ export async function searchWorkspace(root: string, query: string): Promise<Sear
     if (text === null) continue
     const parsed = parseClaimFile(text)
     if (!parsed.ok) continue
-    const s = snippet(parsed.body, q)
+    const s = snippet(parsed.body, q) ?? snippet(parsed.frontmatter.title, q)
     if (s) add({ kind: 'claim', id: parsed.frontmatter.id, title: parsed.frontmatter.title, ...s })
   }
   const sessionNames = await readdir(join(root, 'sessions')).catch(() => [] as string[])
@@ -119,16 +120,18 @@ export async function searchWorkspace(root: string, query: string): Promise<Sear
     } catch {
       continue
     }
-    const s = snippet(file.messages.map((m) => m.text).join('\n'), q)
+    const s = snippet(file.messages.map((m) => m.text).join('\n'), q) ?? snippet(file.meta.title, q)
     if (s) add({ kind: 'session', id: file.meta.id, title: file.meta.title, ...s })
   }
   for (const meta of await listMetas(root)) {
     if (full()) break
     const text = await cached(root, `.workbench/raw_cache/${meta.id}/text.md`, () => readCacheText(root, meta.id)).catch(() => '')
-    const s = snippet(text, q)
+    const inText = snippet(text, q)
+    const s = inText ?? snippet(meta.title, q)
     if (!s) continue
-    const chunk = meta.chunks.find((c) => s.at >= c.start && s.at < c.end)
-    const section = meta.sections.find((x) => s.at >= x.start && s.at < x.end)
+    // Offsets only mean something inside the text: a title-only hit points at no chunk.
+    const chunk = inText && meta.chunks.find((c) => inText.at >= c.start && inText.at < c.end)
+    const section = inText && meta.sections.find((x) => inText.at >= x.start && inText.at < x.end)
     add({ kind: 'raw', id: meta.source, title: meta.title, source: meta.source, chunkId: chunk?.id ?? section?.id ?? '', page: chunk?.page ?? null, ...s })
   }
   return hits

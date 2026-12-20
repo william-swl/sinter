@@ -10,29 +10,41 @@ export function sha256(content: string | Buffer): string {
 /** A temporary file's events arrive right after the rename; ten minutes is far longer than that. */
 const TRANSIENT_TTL_MS = 10 * 60_000
 
+/** A registered write whose event never arrived (identical content makes no event) is dropped after this, so it cannot swallow a later external edit. */
+const PENDING_TTL_MS = 2 * 60_000
+
 /**
  * R-FS-08 / R-FS-09: hashes of content the app itself is about to write, keyed by workspace-relative path.
  * The watcher consumes a matching entry and ignores the event; anything else is an external edit.
  */
 export class InternalWrites {
-  private readonly pending = new Map<string, string[]>()
+  private readonly pending = new Map<string, { hash: string; at: number }[]>()
   /** Temporary-file paths with the time they were marked: each name is used once, so old ones are dropped. */
   private readonly transient = new Map<string, number>()
 
   register(path: string, hash: string): void {
-    this.pending.set(path, [...(this.pending.get(path) ?? []), hash])
+    this.pending.set(path, [...this.live(path), { hash, at: Date.now() }])
+  }
+
+  /** The unexpired registrations for `path`; an emptied list is removed. */
+  private live(path: string): { hash: string; at: number }[] {
+    const now = Date.now()
+    const list = (this.pending.get(path) ?? []).filter((e) => now - e.at <= PENDING_TTL_MS)
+    if (list.length === 0) this.pending.delete(path)
+    else this.pending.set(path, list)
+    return list
   }
 
   /** Whether the app has an unconsumed write registered for `path`. */
   has(path: string): boolean {
-    return this.pending.has(path)
+    return this.live(path).length > 0
   }
 
   /** True (and the entry is consumed) when `hash` is a write the app made to `path`. */
   consume(path: string, hash: string): boolean {
-    const list = this.pending.get(path)
-    const i = list?.indexOf(hash) ?? -1
-    if (!list || i < 0) return false
+    const list = this.live(path)
+    const i = list.findIndex((e) => e.hash === hash)
+    if (i < 0) return false
     list.splice(i, 1)
     if (list.length === 0) this.pending.delete(path)
     return true
@@ -48,6 +60,7 @@ export class InternalWrites {
       if (now - at <= TRANSIENT_TTL_MS) break
       this.transient.delete(p)
     }
+    this.transient.delete(path)
     this.transient.set(path, now)
   }
 

@@ -136,6 +136,16 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
       if (button.dataset.dockId === activeId) button.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
     })
   }, [activeId])
+  // Dragging a divider fires the model change on every frame: the layout is saved once it settles, and when the pane goes away.
+  const layoutSave = useRef<{ timer: ReturnType<typeof setTimeout>; root: string; model: unknown } | null>(null)
+  const flushLayout = useCallback(() => {
+    const pending = layoutSave.current
+    if (!pending) return
+    clearTimeout(pending.timer)
+    layoutSave.current = null
+    window.sinter.layout(pending.root, pending.model).catch(() => undefined)
+  }, [])
+  useEffect(() => flushLayout, [flushLayout])
   const focused = useRef<string | null>(null)
   const [closing, setClosing] = useState<string>()
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null)
@@ -393,7 +403,8 @@ export function CenterPane({ onOpenQueue }: { onOpenQueue: () => void }) {
         renderEmptyTabset={() => <NoSession onOpenQueue={onOpenQueue} />}
         renderTabContent={content}
         onModelChanged={(model, meta) => {
-          void window.sinter.layout(view.root, model)
+          if (layoutSave.current) clearTimeout(layoutSave.current.timer)
+          layoutSave.current = { timer: setTimeout(flushLayout, 250), root: view.root, model }
           if (meta.reason !== 'select' && meta.reason !== 'close') return
           const groups = leaves(model.root)
           const group = groups.find((g) => g.id === ref.current?.getActiveTabsetId()) ?? groups[0]

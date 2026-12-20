@@ -192,7 +192,8 @@ async function inspectOperators(
       if (fn === ops.save || fn === ops.paintFormXObjectBegin) savedModes.push(textMode)
       if (fn === ops.restore || fn === ops.paintFormXObjectEnd) textMode = savedModes.pop() ?? 0
       if (fn === ops.setTextRenderingMode) textMode = Number(argsArray[i]?.[0])
-      if (fn === ops.showText) {
+      // Every operator that paints text counts: scanned pages put their invisible OCR layer in `TJ` as often as in `Tj`.
+      if (fn === ops.showText || fn === ops.showSpacedText || fn === ops.nextLineShowText || fn === ops.nextLineSetSpacingShowText) {
         // The low two bits select fill, stroke, both or neither. Mode 7 adds only a clipping path.
         if ((textMode & 3) === 3) sawInvisibleText = true
         else sawVisibleText = true
@@ -202,6 +203,19 @@ async function inspectOperators(
   } catch {
     return { imageOps: 0, vectorOps: 0, invisibleTextOnly: false }
   }
+}
+
+/** The font's own name (e.g. "Arial-BoldMT"); the text item only carries an internal id such as "g_d0_f1". */
+function realFontName(page: { commonObjs: { has: (id: string) => boolean; get: (id: string) => unknown } }, id: string): string {
+  try {
+    if (id && page.commonObjs.has(id)) {
+      const name = (page.commonObjs.get(id) as { name?: unknown } | null)?.name
+      if (typeof name === 'string' && name) return name
+    }
+  } catch {
+    // Not resolved yet: the id is all there is.
+  }
+  return id
 }
 
 async function readOutline(doc: { getOutline: () => Promise<unknown>; getDestination: (name: string) => Promise<unknown>; getPageIndex: (ref: unknown) => Promise<number> }): Promise<OutlineHeading[]> {
@@ -245,7 +259,7 @@ export async function extractPdf(bytes: Uint8Array): Promise<PdfDocument> {
       for (const it of content.items) {
         if (!('str' in it)) continue
         const t = it.transform as number[]
-        const font = it.fontName ?? ''
+        const font = realFontName(page, it.fontName ?? '')
         items.push({
           x: t[4]!,
           y: t[5]!,

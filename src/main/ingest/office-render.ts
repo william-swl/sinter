@@ -48,7 +48,7 @@ export async function findSoffice(env: NodeJS.ProcessEnv = process.env, bundle =
 
 /** Only what the converter needs; on Windows it also needs the system folders to start at all. */
 function childEnv(source: NodeJS.ProcessEnv, work: string): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { PATH: source.PATH ?? '', HOME: work, LANG: 'en_US.UTF-8' }
+  const env: NodeJS.ProcessEnv = { PATH: source.PATH ?? source.Path ?? '', HOME: work, LANG: 'en_US.UTF-8' }
   if (process.platform === 'win32') for (const key of ['SystemRoot', 'TEMP', 'TMP', 'APPDATA']) if (source[key]) env[key] = source[key]
   return env
 }
@@ -116,7 +116,10 @@ export async function renderPptxToPdf(bytes: Buffer, options: { soffice: string 
     }
   } finally {
     // The folder is removed once the renderer has really stopped (a short wait at most), not while it is still writing into it.
-    await Promise.race([exited, new Promise((r) => setTimeout(r, 3000).unref())])
-    await rm(work, { recursive: true, force: true })
+    let wait: NodeJS.Timeout | undefined
+    await Promise.race([exited, new Promise((r) => (wait = setTimeout(r, 3000)))])
+    clearTimeout(wait)
+    // A folder that cannot be removed now must not replace the conversion's own result or error.
+    await rm(work, { recursive: true, force: true }).catch(() => undefined)
   }
 }

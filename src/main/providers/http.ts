@@ -114,15 +114,17 @@ export function createHttpProvider(opts: HttpProviderOptions): ModelProvider {
     type: opts.type,
 
     async healthCheck() {
+      const signal = AbortSignal.timeout(HEALTH_TIMEOUT_MS)
       try {
         // R-PROV-07: a key that is present is not a key that works — both kinds ask the service for its models, briefly.
         if (opts.type === 'api_key') await key()
-        const signal = AbortSignal.timeout(HEALTH_TIMEOUT_MS)
         const page = opts.protocol === 'openai_compatible' ? await (await openai()).models.list({ signal }) : await (await anthropic()).models.list({}, { signal })
         const count = page.data.length
         return { ok: true, detail: opts.type === 'api_key' ? `${opts.apiKeyEnv ? `key from ${opts.apiKeyEnv}` : 'saved key'} · ${count} models` : `${count} models` }
       } catch (e) {
-        if ((e as { name?: string }).name === 'TimeoutError' || (e as { name?: string }).name === 'AbortError') {
+        // The SDKs wrap the timeout's abort in their own errors, so the signal itself is asked as well.
+        const name = (e as { name?: string }).name
+        if (signal.aborted || name === 'TimeoutError' || name === 'AbortError' || e instanceof OpenAI.APIConnectionTimeoutError || e instanceof Anthropic.APIConnectionTimeoutError || e instanceof OpenAI.APIUserAbortError || e instanceof Anthropic.APIUserAbortError) {
           const message = `No answer within ${HEALTH_TIMEOUT_MS / 1000} s${opts.baseURL ? ` from ${opts.baseURL}` : ''}`
           return { ok: false, detail: message, problem: { kind: 'other', message } }
         }

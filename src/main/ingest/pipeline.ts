@@ -251,7 +251,8 @@ export class IngestPipeline {
         meta = {
           id,
           source: file,
-          aliases: existing?.aliases ?? [],
+          // The earlier path of this content stays reachable when it is ingested again under another name.
+          aliases: existing ? [...new Set([existing.source, ...existing.aliases])].filter((a) => a !== file) : [],
           sha256: sha,
           ...parsed.meta,
           parser_version: 2,

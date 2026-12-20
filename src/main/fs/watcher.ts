@@ -56,7 +56,9 @@ export class WorkspaceWatcher {
       if (kind === 'change') {
         try {
           hash = await hashFile(join(this.opts.root, path))
-        } catch {
+        } catch (e) {
+          // A change whose file is already gone is followed by the real unlink; that one matches the delete marker.
+          if ((e as NodeJS.ErrnoException).code === 'ENOENT') return
           hash = DELETED
         }
       }

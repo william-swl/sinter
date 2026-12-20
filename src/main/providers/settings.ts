@@ -162,7 +162,9 @@ export class SettingsService {
       if (projectUses.length) throw new Error(`"${id}" is still used by ${projectUses.join(', ')}; route those tasks elsewhere first`)
       await project.writer.commit([{ path: CONFIG_FILE, content: String(doc) }], { actor: 'user', reason: `remove project provider ${id}` })
       // A key saved for a provider that only this project defined has no owner left; a shared provider of the same name keeps its key.
-      if (!((await this.deps.globals.load()).config.providers[id])) await this.deps.keys.remove(id)
+      // A providers.yaml that cannot be read says nothing about which keys are still wanted: nothing is deleted then.
+      const globalNow = await this.deps.globals.load()
+      if (globalNow.errors.length === 0 && !globalNow.config.providers[id]) await this.deps.keys.remove(id)
       return this.deps.changed()
     }
     const { config } = await this.deps.globals.load()

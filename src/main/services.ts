@@ -339,9 +339,9 @@ export class AppServices {
     if (outcome === 'ok') await ws.refresh()
     return outcome
   }
-  async preview(id: string) {
+  async preview(id: string, timeline?: Awaited<ReturnType<typeof listTimeline>>) {
     const ws = this.workspace()
-    const entry = (await listTimeline(ws.root)).find((x) => x.snapshot_id === id)
+    const entry = (timeline ?? (await listTimeline(ws.root))).find((x) => x.snapshot_id === id)
     if (!entry) return []
     return Promise.all(
       (await restoreChanges(ws.root, entry)).map(async (c) => ({
@@ -370,10 +370,11 @@ export class AppServices {
     const ws = this.workspace()
     await ws.logger.flush()
     const events = await readLogs(ws.root, false)
+    const timeline = await listTimeline(ws.root)
     for (const e of events) {
       if (e.event !== 'human.feedback' || typeof e.payload.latest_snapshot_id !== 'string') continue
       if (this.manager.current !== ws) throw new Error('Workspace changed')
-      const files = await this.preview(e.payload.latest_snapshot_id).catch(() => [])
+      const files = await this.preview(e.payload.latest_snapshot_id, timeline).catch(() => [])
       e.payload.comparison = 'snapshot → export'
       e.payload.snapshot_changes = files.length
         ? files.map((f) => ({
@@ -411,11 +412,11 @@ export class AppServices {
   }
 
   /** R-PROV-07: run all health checks and publish the results. */
-  async recheck(): Promise<void> {
+  async recheck(fresh = false): Promise<void> {
     const router = this.router
     if (!router) return
-    // A re-check is when the person has just added a key or installed a CLI, so read the login shell again.
-    if (!this.hooks.env) resetLoginShellEnv()
+    // A re-check the person asked for is when they have just added a key or installed a CLI, so read the login shell again; automatic ones do not restart it.
+    if (fresh && !this.hooks.env) resetLoginShellEnv()
     // Of two checks running at once only the one started last may publish: the other may have read the settings before a change.
     const seq = ++this.recheckSeq
     const results = await router.healthCheckAll()

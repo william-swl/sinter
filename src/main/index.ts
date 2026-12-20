@@ -43,7 +43,7 @@ ipcMain.on('desktop:exit-decision', (e, ok: unknown) => {
 })
 
 function send<E extends IpcEventName>(event: E, payload: IpcEventPayloads[E]): void {
-  for (const w of BrowserWindow.getAllWindows()) w.webContents.send(event, payload)
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && !w.webContents.isDestroyed()) w.webContents.send(event, payload)
 }
 
 function createWindow(): BrowserWindow {
@@ -174,7 +174,9 @@ function installMenu(zh: boolean) {
   menuZh = zh
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(
-      menuTemplate({ zh, canCloseTab, command: command => send(IpcEvent.menuCommand, command), isMac: process.platform === 'darwin', name: app.name, dev: !app.isPackaged, closeTab: () => mainWindow?.webContents.send(CLOSE_TAB_EVENT) })
+      menuTemplate({ zh, canCloseTab, command: command => send(IpcEvent.menuCommand, command), isMac: process.platform === 'darwin', name: app.name, dev: !app.isPackaged, closeTab: () => {
+        if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) mainWindow.webContents.send(CLOSE_TAB_EVENT)
+      } })
     )
   )
 }

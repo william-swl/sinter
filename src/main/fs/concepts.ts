@@ -47,9 +47,10 @@ export async function readConceptFiles(root: string): Promise<{ concepts: Concep
     let text: string
     try {
       text = await readFile(join(root, file), 'utf-8')
-    } catch {
+    } catch (e) {
       // Removed or locked between the listing and the read: skip it rather than fail the whole refresh; the next one picks it up.
-      continue
+      if (['ENOENT', 'EBUSY'].includes((e as NodeJS.ErrnoException).code ?? '')) continue
+      throw e
     }
     const parsed = parseConceptFile(text)
     if (parsed.ok) concepts.push({ ...parsed.frontmatter, slug: name.slice(0, -3), file, body: parsed.body })

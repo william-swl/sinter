@@ -69,23 +69,24 @@ export async function acquireLock(root: string, deps: LockDeps = {}): Promise<vo
   await writeFileAtomic(path, body)
   // Two instances may take over the same stale lock at once; the one whose write survived keeps it.
   const now = await readHolder(path)
-  if (typeof now.pid === 'number' && now.pid !== pid) throw new WorkspaceLockedError(now.pid)
+  if (typeof now.pid === 'number' && (now.pid !== pid || (typeof now.hostname === 'string' && now.hostname !== host))) throw new WorkspaceLockedError(now.pid)
 }
 
 /** The lock's content, or an empty holder when it is missing or damaged. */
-async function readHolder(path: string): Promise<{ pid?: unknown }> {
+async function readHolder(path: string): Promise<{ pid?: unknown; hostname?: unknown }> {
   try {
     const parsed: unknown = JSON.parse(await readFile(path, 'utf-8'))
-    return parsed && typeof parsed === 'object' ? (parsed as { pid?: unknown }) : {}
+    return parsed && typeof parsed === 'object' ? (parsed as { pid?: unknown; hostname?: unknown }) : {}
   } catch {
     return {}
   }
 }
 
 /** Only the holder removes the lock: a lock another live process has taken over since is left alone. */
-export async function releaseLock(root: string, deps: Pick<LockDeps, 'pid'> = {}): Promise<void> {
+export async function releaseLock(root: string, deps: Pick<LockDeps, 'pid' | 'hostname'> = {}): Promise<void> {
   const path = join(root, LOCK_FILE)
   const holder = await readHolder(path)
-  if (holder && typeof holder.pid === 'number' && holder.pid !== (deps.pid ?? process.pid)) return
+  // Same PID on another computer (a synced folder) is not this process's lock.
+  if (typeof holder.pid === 'number' && (holder.pid !== (deps.pid ?? process.pid) || (typeof holder.hostname === 'string' && holder.hostname !== (deps.hostname ?? osHostname())))) return
   await unlink(path).catch(() => undefined)
 }

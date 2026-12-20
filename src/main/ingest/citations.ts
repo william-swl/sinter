@@ -63,15 +63,16 @@ export async function resolveCitations(root: string, text: string, shared: { met
       out.push({ ...anchor, page: chunk.page, status: 'fingerprint_changed' })
       continue
     }
-    if (!sourceHashes.has(meta.source)) {
+    // The copy the anchor names is the one checked: an alias and its original may differ on disk, and neither hides the other's state.
+    if (!sourceHashes.has(anchor.source)) {
       sourceHashes.set(
-        meta.source,
-        await readFile(join(root, meta.source))
+        anchor.source,
+        await readFile(join(root, anchor.source))
           .then((bytes) => sha256(bytes))
           .catch(() => null)
       )
     }
-    const sourceHash = sourceHashes.get(meta.source)
+    const sourceHash = sourceHashes.get(anchor.source)
     if (sourceHash === null) {
       out.push({ ...anchor, page: chunk.page, status: 'source_missing' })
       continue

@@ -151,6 +151,11 @@ export class ProviderRouter {
   private async attempt(providerId: string, provider: ModelProvider, req: ModelRequest, onChunk: ((delta: string) => void) | undefined, queueMs: number): Promise<ModelResult> {
     const { max_retries } = this.opts.config.execution
     for (let attempt = 0; ; attempt++) {
+      // A call that waited for a slot (or for its backoff) while the breaker tripped must not go out anyway.
+      if (isBackground(req.taskType)) {
+        const stop = this.budget ?? this.paused.get(providerId)
+        if (stop) throw new CircuitOpenError(stop.reason)
+      }
       try {
         // A call that waited in the queue past its cancellation never reaches the provider.
         if (req.signal?.aborted) throw new ProviderError('Request aborted', false)

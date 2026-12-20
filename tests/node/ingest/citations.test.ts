@@ -57,6 +57,7 @@ describe('citations', () => {
 
   it('[R-ING-14] resolves a valid chunk with its page and accepts aliases', async () => {
     const m = await cache('raw/paper.pdf', 'PDF', { aliases: ['raw/copy.pdf'] })
+    await writeFile(join(dir, 'raw/copy.pdf'), 'PDF')
     expect(await resolveCitations(dir, 'Use [^raw/paper.pdf#p12_chunk3] and [^raw/copy.pdf#p12_chunk3].')).toEqual([
       { raw: '[^raw/paper.pdf#p12_chunk3]', source: 'raw/paper.pdf', chunkId: 'p12_chunk3', page: 12, status: 'valid' },
       { raw: '[^raw/copy.pdf#p12_chunk3]', source: 'raw/copy.pdf', chunkId: 'p12_chunk3', page: 12, status: 'valid' }

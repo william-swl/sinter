@@ -159,7 +159,7 @@ export function createIpcHandlers(deps: IpcDeps) {
     [IpcChannel.workspaceRemoveRecent]: (root: unknown) => s.removeRecent(absolutePath(root)),
     [IpcChannel.providersStatus]: () => s.providerStatus(),
     [IpcChannel.providersResume]: (id?: unknown) => s.resume(id === undefined ? undefined : matching(id, /^[a-z][a-z0-9_]{0,31}$/, 'provider id')),
-    [IpcChannel.providersRecheck]: () => s.recheck(),
+    [IpcChannel.providersRecheck]: () => s.recheck(true),
     [IpcChannel.historyList]: () => s.history(),
     [IpcChannel.historyRestore]: (id: unknown) => s.restore(matching(id, SNAPSHOT_ID, 'snapshot id')),
     [IpcChannel.logUiAction]: (action: unknown, detail: unknown) => {

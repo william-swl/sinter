@@ -160,7 +160,10 @@ export class Workspace {
         await this.writer.commit([{ path: INDEX_FILE, content: index }], { actor: 'system', reason: 'project INDEX.md' })
       }
     }
-    this.current = await this.buildView()
+    const view = await this.buildView()
+    // Closed (or switched away from) while the view was being built: nothing stale is published.
+    if (this.closing) return
+    this.current = view
     this.opts.onChange?.(this.current)
   }
 
